@@ -82,7 +82,7 @@ export function CT01Form({ customer, onSubmit, isLoading }: CT01FormProps) {
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-        <fieldset disabled={isLoading} className="space-y-6">
+        <fieldset disabled={isLoading} className="min-w-0 space-y-6">
         {/* Cơ quan ĐKCT - full width */}
         <FormField
           control={form.control}

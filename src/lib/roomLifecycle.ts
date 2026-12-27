@@ -437,9 +437,9 @@ export interface EventLabelInfo {
   label: string;
   tone: EventTone;
   /**
-   * Nhãn đã nói trạng thái phiếu (chờ duyệt / đã đảo / ngoài sổ…) ⇒ feed KHÔNG
+   * Nhãn đã nói trạng thái phiếu (chưa chi / đã hoàn tác / ngoài sổ…) ⇒ feed KHÔNG
    * gắn thêm "· chưa vào sổ thật" khi trusted=false — câu đó thừa, và sai nghĩa
-   * với phiếu đã đảo.
+   * với phiếu đã hoàn tác.
    */
   statusInLabel?: true;
 }
@@ -453,12 +453,13 @@ export const COMMISSION_KIND_LABEL: Record<CommissionKind, string> = {
 
 /** Chữ trạng thái phiếu hoa hồng/thưởng — dùng chung cho ngăn kéo (ghi chú) và /thu-tien (nhãn). */
 export const STAGE_TEXT: Record<CommissionStage, string> = {
-  PENDING: 'Chờ duyệt',
-  UNPOSTED: 'Đã duyệt, chưa ghi sổ',
+  PENDING: 'Chưa chi',
+  // Phiếu đã duyệt kiểu cũ mà tiền chưa ra khỏi sổ cũng là Chưa chi.
+  UNPOSTED: 'Chưa chi',
   PAID: 'Đã chi',
   // NOT_APPLICABLE gồm cả sổ ảo lẫn trả qua lương ⇒ không gọi là "sổ ảo".
   OFFBOOK: 'Trả ngoài sổ tiền',
-  REVERSED: 'Đã đảo',
+  REVERSED: 'Đã hoàn tác',
 };
 
 const STAGE_TONE: Record<CommissionStage, EventTone> = {

@@ -1,3 +1,4 @@
+import { useAttachmentGuard } from '@/hooks/useAttachmentGuard';
 import { useState, useEffect, useRef } from 'react';
 import { useForm, type FieldErrors, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -36,9 +37,12 @@ import { Plus, Trash2, ArrowUp, ArrowDown, Layers } from 'lucide-react';
 import {
   batchChildVoucherName,
   incomeExpenseBatchFormSchema,
+  incomeExpenseBatchNoAccountFormSchema,
   type IncomeExpenseBatchFormValues,
 } from '@/lib/incomeExpenseValidation';
 import { useCreateIncomeExpenseBatch } from '@/hooks/useIncomeExpenses';
+import { useMyCashbookAccessV2 } from '@/hooks/income-expenses/financeV2Mutations';
+import { BO_CHON_SO, NHAC_KHONG_GIU_SO, NHAC_SO_KHI_LAP_CHI, soDeChi } from '@/lib/thuChi/lapPhieu';
 import {
   dateToMonth,
   monthToStartDate,
@@ -84,6 +88,10 @@ const ITEM_FIELD_LABELS: Partial<Record<keyof BatchItemRow, string>> = {
   start_date: 'Từ tháng',
   end_date: 'Đến tháng',
 };
+
+// Phiếu tổng thu phải chọn sổ; phiếu tổng chi được để trống, các phiếu lẻ lưu ở Chưa chi.
+const KIEM_CO_SO = zodResolver(incomeExpenseBatchFormSchema) as Resolver<IncomeExpenseBatchFormValues>;
+const KIEM_TRONG_SO = zodResolver(incomeExpenseBatchNoAccountFormSchema) as Resolver<IncomeExpenseBatchFormValues>;
 
 interface IncomeExpenseBatchFormProps {
   open: boolean;
@@ -291,11 +299,13 @@ const IncomeExpenseBatchForm = ({
   const { data: authUser } = useAuth();
   const isMobile = useIsMobile();
 
+  const { attachmentsBlocked, trackAttachment } = useAttachmentGuard();
   const [isItemSelectorOpen, setIsItemSelectorOpen] = useState(false);
   const [itemRows, setItemRows] = useState<BatchItemRow[]>([]);
 
   const { data: buildings = [] } = useIncomeExpenseFormBuildings();
   const { data: accounts = [] } = useAccounts();
+  const { data: myAccess } = useMyCashbookAccessV2({ enabled: open });
   const { data: incomeTypes = [] } = useIncomeExpenseTypes('income');
   const { data: expenseTypes = [] } = useIncomeExpenseTypes('expense');
 
@@ -317,7 +327,7 @@ const IncomeExpenseBatchForm = ({
   const form = useForm<IncomeExpenseBatchFormValues>({
     shouldFocusError: false,
     // Dòng hạng mục cọc phải chọn phòng — xem depositRoomRule.ts.
-    resolver: withDepositRoomRule(zodResolver(incomeExpenseBatchFormSchema) as Resolver<IncomeExpenseBatchFormValues>, (values) =>
+    resolver: withDepositRoomRule((values, context, options) => (values.type === 'EXPENSE' ? KIEM_TRONG_SO : KIEM_CO_SO)(values, context, options), (values) =>
       values.items.flatMap((it, i) =>
         needsDepositRoom([it.income_expense_type_id], it.room_id, depositTypeIds) ? [`items.${i}.room_id`] : [],
       ),
@@ -337,6 +347,14 @@ const IncomeExpenseBatchForm = ({
 
   const voucherType = form.watch('type');
   const sharedName = form.watch('shared_name') ?? '';
+  const laPhieuChi = voucherType === 'EXPENSE';
+  const soChonDuoc = laPhieuChi ? soDeChi(accounts, myAccess) : accounts.filter((a) => !a.is_virtual);
+  // Sổ đã chọn cho phiếu thu có thể không phải sổ mình đang giữ: đổi sang phiếu chi thì bỏ chọn.
+  const soDangChon = form.watch('account_id');
+  const soLa = laPhieuChi && !!soDangChon && Array.isArray(myAccess) && accounts.length > 0 && !soChonDuoc.some((a) => a.id === soDangChon);
+  useEffect(() => {
+    if (soLa) form.setValue('account_id', '');
+  }, [soLa, form]);
 
   // Reset khi mở dialog hoặc đổi default type
   useEffect(() => {
@@ -420,7 +438,7 @@ const IncomeExpenseBatchForm = ({
   };
 
   const onSubmit = async (data: IncomeExpenseBatchFormValues) => {
-    if (reconcileRequired) return;
+    if (attachmentsBlocked || reconcileRequired) return;
     setSubmitError(null);
     try {
       await createMutation.mutateAsync(data);
@@ -499,9 +517,9 @@ const IncomeExpenseBatchForm = ({
                   name="account_id"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Sổ quỹ *</FormLabel>
+                      <FormLabel>{laPhieuChi ? 'Sổ quỹ' : 'Sổ quỹ *'}</FormLabel>
                       <Select
-                        onValueChange={field.onChange}
+                        onValueChange={(v) => field.onChange(v === BO_CHON_SO.value ? '' : v)}
                         value={field.value || ''}
                       >
                         <FormControl>
@@ -510,7 +528,8 @@ const IncomeExpenseBatchForm = ({
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
-                          {accounts.map((a: any) => (
+                          {laPhieuChi && <SelectItem value={BO_CHON_SO.value}>{BO_CHON_SO.label}</SelectItem>}
+                          {soChonDuoc.map((a) => (
                             <SelectItem key={a.id} value={a.id}>
                               {a.name}
                               {a.bank_name ? ` (${a.bank_name})` : ''}
@@ -518,6 +537,7 @@ const IncomeExpenseBatchForm = ({
                           ))}
                         </SelectContent>
                       </Select>
+                      {laPhieuChi && <p className="text-xs text-muted-foreground">{soChonDuoc.length ? NHAC_SO_KHI_LAP_CHI : NHAC_KHONG_GIU_SO}</p>}
                       <FormMessage />
                     </FormItem>
                   )}
@@ -709,10 +729,11 @@ const IncomeExpenseBatchForm = ({
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>
-                      Đính kèm (dùng chung cho tất cả phiếu trong đợt)
+                      {laPhieuChi ? 'Ảnh chứng từ' : 'Đính kèm'} (dùng chung cho tất cả phiếu trong đợt)
                     </FormLabel>
                     <FormControl>
                       <AttachmentUpload
+                        onPendingChange={trackAttachment}
                         attachments={field.value ?? []}
                         onChange={field.onChange}
                         userId={authUser?.id ?? ''}
@@ -751,7 +772,7 @@ const IncomeExpenseBatchForm = ({
                 </Button>
                 <Button
                   type="submit"
-                  disabled={isPending || reconcileRequired}
+                  disabled={attachmentsBlocked || isPending || reconcileRequired}
                   className={isMobile ? 'flex-1' : ''}
                 >
                   {submitLabel}

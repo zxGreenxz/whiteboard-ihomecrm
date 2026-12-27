@@ -24,7 +24,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useContractSettlement, type UseContractSettlementArgs } from '@/hooks/useContractSettlement';
 import {
-  CAN_CU_HOAN_TRA_KHI_MO_PHIEU, isBlocker, laneOf, matchScope, viewStatusOf,
+  CAN_CU_HOAN_TRA_KHI_MO_PHIEU, isBlocker, matchScope, viewStatusOf,
   type PeriodScope,
 } from '@/lib/contractSettlement';
 
@@ -365,7 +365,7 @@ describe('useContractSettlement — HHMG thủ công vào Hoa hồng', () => {
     expect(isBlocker('BASIS_UNAVAILABLE')).toBe(true);
     // Số trên phiếu vẫn nguyên và phiếu bị giữ lại để người ta nhìn.
     expect(r.amount).toBe(4_500_000);
-    expect(laneOf(r)).toBe('can-ra-soat');
+    expect(viewStatusOf(r)).toBe('review');
   });
 
   it('thiếu quyền toà (RPC trả 0 dòng) chỉ là CẢNH BÁO, không phải lỗi đọc', async () => {
@@ -378,7 +378,7 @@ describe('useContractSettlement — HHMG thủ công vào Hoa hồng', () => {
     await waitFor(() => expect(result.current.rows[0]?.basis.kind).toBe('not-found'));
     expect(result.current.rows[0].issues).toContain('BASIS_NOT_FOUND');
     expect(result.current.rows[0].issues).not.toContain('BASIS_UNAVAILABLE');
-    expect(laneOf(result.current.rows[0])).toBe('cho-duyet');
+    expect(viewStatusOf(result.current.rows[0])).toBe('unpaid');
   });
 
   it('ghi chú bổ sung vẫn chạy cho phiếu vừa đổi nhóm', async () => {
@@ -539,7 +539,7 @@ describe('useContractSettlement — xung đột và chưa xác định', () => {
     ]);
     const { result } = chay();
     await waitFor(() => expect(result.current.rows).toHaveLength(1));
-    expect(laneOf(result.current.rows[0])).toBe('cho-duyet');
+    expect(viewStatusOf(result.current.rows[0])).toBe('unpaid');
   });
 });
 
@@ -587,7 +587,7 @@ describe('useContractSettlement — tier_percent tại boundary reader', () => {
     await waitFor(() => expect(result.current.rows[0]?.basis.kind).toBe('matched'));
     const r = result.current.rows[0];
     expect(r.voucherId).toBe(V_HHMG_T8);
-    expect(r.status).toBe('pending');
+    expect(r.status).toBe('unpaid');
     expect(r.approvalStatus).toBe('UNAPPROVED');
   });
 
@@ -797,7 +797,7 @@ describe('useContractSettlement — ngày chi lấy từ posted_on của bút to
     })], []);
     const { result } = chay();
     await waitFor(() => expect(result.current.rows).toHaveLength(1));
-    expect(result.current.rows[0].status).toBe('approved');
+    expect(result.current.rows[0].status).toBe('unpaid');
     expect(result.current.rows[0].postedOn).toBeNull();
   });
 
@@ -927,7 +927,7 @@ describe('useContractSettlement — truy vấn theo phạm vi, ĐỘC LẬP tr�
     expect(theo.get(la)).toBe('unknown');
   });
 
-  it('phiếu bị ĐẢO bút toán có trạng thái riêng, không quay về chờ chi', async () => {
+  it('phiếu đã hoàn tác về lại Chưa chi, giữ dấu đã từng ghi sổ', async () => {
     const id = '0f0f0f0f-0000-4000-8000-0000000000b4';
     nap([phieu({
       id, system_source: 'termination.refund.v1',
@@ -936,9 +936,9 @@ describe('useContractSettlement — truy vấn theo phạm vi, ĐỘC LẬP tr�
     const { result } = chay();
     await waitFor(() => expect(result.current.rows).toHaveLength(1));
     const r = result.current.rows[0];
-    expect(r.status).toBe('reversed');
+    expect(r.status).toBe('unpaid');
     expect(r.postedOn).toBeNull();
-    // Hai cột THÔ vẫn nguyên để writer và bảng nút đọc, không suy từ `status`.
+    // Hai cột THÔ vẫn nguyên: bảng dùng để ghi «Đã hoàn tác lần chi trước».
     expect(r.approvalStatus).toBe('APPROVED');
     expect(r.postingStatus).toBe('REVERSED');
   });
@@ -985,10 +985,9 @@ describe('useContractSettlement — hai phiếu giống hệt trừ UUID và tr�
 
     const choDuyet = theo.get(V_CHO_DUYET);
     const soAo = theo.get(V_SO_AO);
-    expect(choDuyet?.status).toBe('pending');
+    expect(choDuyet?.status).toBe('unpaid');
     expect(viewStatusOf(choDuyet!)).toBe('review');
     expect(choDuyet!.issues.some(isBlocker)).toBe(true);
-    expect(laneOf(choDuyet!)).toBe('can-ra-soat');
 
     expect(soAo?.status).toBe('noncash');
     expect(soAo?.postingMode).toBe('NON_CASH');
@@ -1027,7 +1026,7 @@ describe('useContractSettlement — hai phiếu giống hệt trừ UUID và tr�
     const { result } = chay();
     await waitFor(() => expect(result.current.rows).toHaveLength(2));
     const theo = new Map(result.current.rows.map((r) => [r.voucherId, r]));
-    expect(theo.get(a)?.status).toBe('pending');
+    expect(theo.get(a)?.status).toBe('unpaid');
     expect(theo.get(a)?.postedOn).toBeNull();
     expect(theo.get(b)?.status).toBe('paid');
     expect(theo.get(b)?.postedOn).toBe('2026-09-04');
@@ -1056,7 +1055,7 @@ describe('read scheduling, validation and cache boundaries', () => {
     }
   });
 
-  it('returns base rows while delayed basis is blocked from the approval lane', async () => {
+  it('returns base rows while delayed basis keeps the row in review', async () => {
     nap([hh('one')], []);
     const basis = defer<{ data: DongCanCu[]; error: null }>();
     H.goiRpc.mockReturnValue(basis.promise);
@@ -1065,11 +1064,11 @@ describe('read scheduling, validation and cache boundaries', () => {
     expect(result.current.isLoading).toBe(false);
     expect(result.current.isEnriching).toBe(true);
     expect(result.current.rows[0].validationState).toBe('loading');
-    expect(laneOf(result.current.rows[0])).toBe('can-ra-soat');
+    expect(viewStatusOf(result.current.rows[0])).toBe('review');
     await act(async () => { basis.resolve({ data: [], error: null }); });
     await waitFor(() => expect(result.current.rows[0].validationState).toBe('ready'));
     expect(result.current.rows[0].basis.kind).toBe('not-found');
-    expect(laneOf(result.current.rows[0])).toBe('cho-duyet');
+    expect(viewStatusOf(result.current.rows[0])).toBe('unpaid');
   });
 
   it('keeps rows visible and blocks only the rows whose supplement read failed', async () => {
@@ -1099,7 +1098,7 @@ describe('read scheduling, validation and cache boundaries', () => {
     const h = hookCache();
     await waitFor(() => expect(h.result.current.rows[0]?.validationState).toBe('error'));
     expect(h.result.current.rows[0].basis.kind).toBe('unavailable');
-    expect(laneOf(h.result.current.rows[0])).toBe('can-ra-soat');
+    expect(viewStatusOf(h.result.current.rows[0])).toBe('review');
     expect(h.result.current.enrichmentError).toBeInstanceOf(Error);
   });
 
@@ -1180,7 +1179,7 @@ describe('read scheduling, validation and cache boundaries', () => {
     H.supplements.mockReturnValue(notes.promise);
     const h = hookCache();
     await waitFor(() => expect(h.result.current.rows).toHaveLength(2));
-    expect(laneOf(h.result.current.rows.find(r => r.voucherId === 'pending')!)).toBe('can-ra-soat');
+    expect(viewStatusOf(h.result.current.rows.find(r => r.voucherId === 'pending')!)).toBe('review');
     expect(h.result.current.rows.find(r => r.voucherId === 'approved')?.validationState).toBe('ready');
     await act(async () => { notes.resolve([{ id: 'pending', supplements: [] }]); });
     await waitFor(() => expect(h.result.current.rows.find(r => r.voucherId === 'pending')?.validationState).toBe('ready'));

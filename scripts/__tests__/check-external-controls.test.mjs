@@ -22,7 +22,8 @@ import {
   readBranchControl,
   danhGiaNhanh,
   danhGiaRepo,
-  danhGiaVercel,
+  assessWorker,
+  assessDeployedWorker,
   lyDoTuHttp,
   locPhanOnDinh,
   trangThaiNhanhPhatHanh,
@@ -74,7 +75,12 @@ describe("external-controls CLI evidence", () => {
             secret_scanning_push_protection: { status: 'enabled' },
           } } : {}),
         });
-        if (url === API + '/rules/branches/main' || url === API + '/rules/branches/production') return reply(200, rules);
+        if (url === API + '/rules/branches/main') return reply(200, rules);
+        if (url === API + '/rules/branches/production') return reply(200, [
+          ...rules.slice(0, 2),
+          { type: 'required_status_checks', ruleset_id: 7,
+            parameters: { required_status_checks: [{ context: 'ihomecrm-main-verified', integration_id: 15368 }] } },
+        ]);
         if (url === API + '/rulesets/7') return reply(200, authed ? { id: 7, bypass_actors: [] } : { id: 7 });
         if (url === API + '/branches/main/protection' || url === API + '/branches/production/protection') {
           return authed ? reply(404, { message: 'Branch not protected' }) : reply(401, { message: 'Requires authentication' });
@@ -89,14 +95,14 @@ describe("external-controls CLI evidence", () => {
     const run = (...args) => spawnSync(process.execPath, ["--import", pathToFileURL(preload).href, script, ...args], {
       encoding: "utf8",
       timeout: 10_000,
-      env: { ...process.env, GH_TOKEN: "fixture-only", GITHUB_TOKEN: "", VERCEL_TOKEN: "" },
+      env: { ...process.env, GH_TOKEN: "fixture-only", GITHUB_TOKEN: "", CLOUDFLARE_API_TOKEN: "", IHOME_CF_PROFILE: "" },
     });
     // No token: the `gh` fallback is refused by the fixture, so only anonymous
     // reads of public endpoints remain.
     const runAnon = (...args) => spawnSync(process.execPath, ["--import", pathToFileURL(preload).href, script, ...args], {
       encoding: "utf8",
       timeout: 10_000,
-      env: { ...process.env, GH_TOKEN: "", GITHUB_TOKEN: "", VERCEL_TOKEN: "" },
+      env: { ...process.env, GH_TOKEN: "", GITHUB_TOKEN: "", CLOUDFLARE_API_TOKEN: "", IHOME_CF_PROFILE: "" },
     });
     const first = run("--write");
     assert.equal(first.status, 0, first.stderr);
@@ -171,21 +177,20 @@ describe("external-controls CLI evidence", () => {
     assert.equal(c.githubRepoVisibility.status, "checked");
     assert.equal(c.githubSecretScanning.status, UNVERIFIED);
     assert.equal(c.githubBranchMain.status, "present");
-    assert.equal(c.githubBranchProduction.status, "present");
+    assert.equal(c.githubBranchProduction.status, UNVERIFIED);
     assert.equal(c.githubBranchMain.classicProtection, "absent");
     assert.equal(c.githubBranchMain.bypassActors, undefined);
     assert.match(c.githubBranchMain.note, /bypass_actors không đọc được/);
     assert.match(result.stdout, /chưa xác minh/);
   });
 
-  it("an admin and a read-only measurement of the same settings do not drift on bypass visibility", (t) => {
+  it("an anonymous measurement cannot attest to production bypasses", (t) => {
     const f = fixture(t);
     const anon = f.runAnon("--write", "--output", f.freshOutput);
     assert.equal(anon.status, 0, anon.stderr);
     const readOnly = JSON.parse(readFileSync(f.freshOutput, "utf8"));
-    for (const k of ["githubBranchMain", "githubBranchProduction"]) {
-      assert.deepEqual(locPhanOnDinh(readOnly).controls[k], locPhanOnDinh(f.baseline).controls[k]);
-    }
+    assert.deepEqual(locPhanOnDinh(readOnly).controls.githubBranchMain, locPhanOnDinh(f.baseline).controls.githubBranchMain);
+    assert.equal(readOnly.controls.githubBranchProduction.status, UNVERIFIED);
   });
 
   for (const original of ["missing", "malformed"]) {
@@ -402,12 +407,23 @@ describe("danhGiaNhanh — ruleset phải chặn CẢ xoá lẫn force-push", ()
   const rule = (type, extra = {}) => ({ type, ruleset_id: 9, ...extra });
   const absent = { status: "absent" };
 
-  it("deletion + non_fast_forward, no bypass ⇒ present; missing required checks points at the known gap", () => {
+  it("production cannot rely on history protection alone", () => {
     const r = danhGiaNhanh("production", ok([rule("deletion"), rule("non_fast_forward")]), absent, { 9: [] });
-    assert.equal(r.status, "present");
+    assert.equal(r.status, "hollow");
     assert.deepEqual(r.requiredChecks, []);
     assert.deepEqual(r.rulesetIds, [9]);
-    assert.match(r.note, /required-checks-khong-cuong-che-duoc/);
+    assert.match(r.note, /ihomecrm-main-verified/);
+  });
+
+  it("rejects a PR check, an unpinned app, unreadable bypass actors or an exception", () => {
+    const production = (context, integration_id, actors = {9:[]}) => danhGiaNhanh("production",
+      ok([rule("deletion"),rule("non_fast_forward"),rule("required_status_checks",
+        {parameters:{required_status_checks:[{context,integration_id}]}})]),absent,actors).status;
+    assert.equal(production("gate-aggregate",15368), "hollow");
+    assert.equal(production("ihomecrm-main-verified",null), "hollow");
+    assert.equal(production("ihomecrm-main-verified",15368,{}), "unverified");
+    assert.equal(production("ihomecrm-main-verified",15368,{9:[{bypass_mode:'pull_request'}]}), "hollow");
+    assert.equal(production("ihomecrm-main-verified",15368), "present");
   });
 
   for (const only of ["deletion", "non_fast_forward"]) {
@@ -479,7 +495,10 @@ describe("readBranchControl — đọc đúng nhánh và ruleset", () => {
     const r = await readBranchControl("production", async (path) => {
       seen.push(path);
       if (path.endsWith("/rules/branches/production")) {
-        return ok([{ type: "deletion", ruleset_id: 3 }, { type: "non_fast_forward", ruleset_id: 3 }]);
+        return ok([{ type: "deletion", ruleset_id: 3 }, { type: "non_fast_forward", ruleset_id: 3 },
+          { type: "required_status_checks", ruleset_id: 3, parameters: {
+            required_status_checks: [{ context: "ihomecrm-main-verified", integration_id: 15368 }],
+          } }]);
       }
       if (path.endsWith("/branches/production/protection")) return { ok: false, reason: "not-found" };
       if (path.endsWith("/rulesets/3")) return ok({ id: 3, bypass_actors: [] });
@@ -535,60 +554,38 @@ describe("interpretProtection — HTTP 200 không có nghĩa là đang bảo v�
   });
 });
 
-describe("danhGiaVercel — production branch bị gạt về main phải ĐỎ", () => {
-  // danhGiaVercel CHỈ phán trên project deploy TỪ REPO NÀY (đổi 11/08/2026, lô 26):
-  // tài khoản Vercel còn ihome-market và n2store thuộc repo khác, và repo này không
-  // sửa được cấu hình của chúng bằng bất kỳ commit nào. Fixture thiếu `repo` sẽ bị
-  // lọc hết ⇒ 0 project trong phạm vi ⇒ `unverified`, không phải `failed`.
-  const REPO = "zxGreenxz/whiteboard-ihomecrm";
-  it("production branch = main ⇒ failed", () => {
-    // Kịch bản thật: ai đó vào dashboard Vercel gạt production branch từ
-    // 'production' về 'main' ⇒ mọi push vào main lại là một lần phát hành.
-    const r = danhGiaVercel([{ name: "ihomecrm", repo: REPO, productionBranch: "main" }]);
-    assert.equal(r.status, "failed");
+describe("Cloudflare release controls", () => {
+  const full = [{ versions: [{ version_id: 'fixture', percentage: 100 }] }];
+  const docs = [{ name: 'DEMO_RESET_SECRET' }, { name: 'DOCS_PASSWORD' }];
+  const active = { id: 'fixture', env: {
+    DOCS_PASSWORD: { type: 'secret_text' }, DEMO_RESET_SECRET: { type: 'secret_text' },
+    STAGE: { type: 'plain_text', text: 'private fixture' },
+  } };
+  it("checks only secret binding names on the deployed version", () => {
+    const stale = { id: 'stale', env: {} };
+    const report = assessDeployedWorker('ihomecrm-docs', full, [stale, active]);
+    assert.equal(report.status, 'checked');
+    assert.deepEqual(report.secretNames, ['DEMO_RESET_SECRET', 'DOCS_PASSWORD']);
+    assert.equal(JSON.stringify(report).includes('private fixture'), false);
+    const wrongType = { id: active.id, env: { ...active.env, DOCS_PASSWORD: { type: 'plain_text' } } };
+    assert.equal(assessDeployedWorker('ihomecrm-docs', full, [{ ...active, id: 'new' }, wrongType]).status, 'failed');
   });
-
-  it("productionBranch null (mặc định = main) ⇒ failed", () => {
-    assert.equal(danhGiaVercel([{ name: "ihomecrm", repo: REPO, productionBranch: null }]).status, "failed");
+  it("does not accept partial, missing or ambiguous version evidence", () => {
+    for (const versions of [undefined, [], [active, active], [{ id: 'fixture' }], [{ ...active, id: 'new' }]]) {
+      assert.equal(assessDeployedWorker('ihomecrm-docs', full, versions).status, UNVERIFIED);
+    }
+    const split = [{ versions: [{ version_id: 'fixture', percentage: 50 }] }];
+    assert.equal(assessDeployedWorker('ihomecrm-docs', split, [active]).status, 'failed');
+    assert.equal(assessDeployedWorker('ihomecrm-docs', [], [active]).status, 'failed');
   });
-
-  it("production branch đúng ⇒ checked", () => {
-    assert.equal(
-      danhGiaVercel([{ name: "ihomecrm", repo: REPO, productionBranch: "production" }]).status,
-      "checked",
-    );
-  });
-
-  it("một project sai trong nhiều project ⇒ failed", () => {
-    const r = danhGiaVercel([
-      { name: "a", repo: REPO, productionBranch: "production" },
-      { name: "b", repo: REPO, productionBranch: "main" },
-    ]);
-    assert.equal(r.status, "failed");
-    assert.match(r.note, /b→main/);
-  });
-
-  it("project của repo KHÁC không kéo kết luận — ngoài phạm vi thì ngoài phạm vi", () => {
-    // Trước lô 26 hàm này phán trên MỌI project của tài khoản, và đo thật 08/08/2026
-    // cho ra 'failed' vì hai project thuộc repo khác deploy từ main. Một gate đỏ vì
-    // thứ nó không sửa được sẽ bị bỏ qua.
-    const r = danhGiaVercel([
-      { name: "ihomecrm", repo: REPO, productionBranch: "production" },
-      { name: "ihome-market", repo: "zxGreenxz/ihome-market", productionBranch: "main" },
-    ]);
-    assert.equal(r.status, "checked");
-  });
-
-  it("KHÔNG project nào thuộc repo này ⇒ unverified, KHÔNG phải checked", () => {
-    // Lọc quá tay cũng phải ồn ào: không còn gì để đối chiếu thì không kết luận được.
-    assert.equal(
-      danhGiaVercel([{ name: "khac", repo: "ai-do/khac", productionBranch: "main" }]).status,
-      UNVERIFIED,
-    );
-  });
-
-  it("0 project ⇒ unverified, KHÔNG phải checked (token sai team cũng trả 200)", () => {
-    assert.equal(danhGiaVercel([]).status, UNVERIFIED);
+  it("requires a complete deployment and exact Worker bindings", () => {
+    assert.equal(assessWorker('ihomecrm-docs', full, docs).status, 'checked');
+    assert.equal(assessWorker('ihomecrm', full, docs).status, 'failed');
+    assert.equal(assessWorker('ihomecrm-docs', full, docs.slice(1)).status, 'failed');
+    assert.equal(assessWorker('ihomecrm-docs', [], docs).status, 'failed');
+    assert.equal(assessWorker('ihomecrm-docs', [{versions:[{version_id:'x',percentage:50}]}], docs).status, 'failed');
+    assert.equal(assessWorker('unknown', full, docs).status, UNVERIFIED);
+    assert.equal(assessWorker('ihomecrm-docs', undefined, docs).status, UNVERIFIED);
   });
 });
 
@@ -599,7 +596,7 @@ describe("trangThaiNhanhPhatHanh — ba trạng thái, không phải hai", () =>
 
   it("hỏi được và KHÔNG có nhánh ⇒ absent", () => {
     assert.equal(trangThaiNhanhPhatHanh(false).status, "absent");
-    assert.match(trangThaiNhanhPhatHanh(false).note, /mọi push vào main là một lần phát hành/);
+    assert.match(trangThaiNhanhPhatHanh(false).note, /không thể phát hành qua promote/);
   });
 
   it("HỎI KHÔNG ĐƯỢC ⇒ unverified, KHÔNG phải absent", () => {

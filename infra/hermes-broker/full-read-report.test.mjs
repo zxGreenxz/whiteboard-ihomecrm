@@ -255,6 +255,14 @@ test('invoice_report stats: nợ thực — nợ kéo sang hoá đơn gánh cùn
   assert.deepEqual([await bodyMd5(), await remaining({})], [live, '3000000.00'], 'forward lại');
 }));
 
+test('monthly_pnl tính trọn khoản thu nợ vào đúng kỳ ghi nhận', { timeout: 120000 }, () => inCase(async env => {
+  await seedPnl(env.db);
+  await env.db.query("UPDATE public.income_expenses SET profit_recognition_month='2026-10-01',voucher_date='2026-10-10' WHERE id=$1", [V1]);
+  const { value } = await run(env, 'monthly_pnl', { fromDate: '2026-08-01', toDate: '2026-10-31' });
+  assert.deepEqual(value.items.filter(row => Number(row.revenue) > 0).map(row => [row.month, Number(row.revenue)]),
+    [['2026-10-01', 1200000]]);
+}));
+
 test('monthly_pnl = the Phân tích tài chính RPC (accrual by default, cash on request) plus the pending part BC Doanh Thu Chi Phí adds', { timeout: 120000 }, () => inCase(async env => {
   const { db } = env;
   await seedPnl(db);

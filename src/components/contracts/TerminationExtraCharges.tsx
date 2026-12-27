@@ -1,3 +1,5 @@
+import { useTerminationPricing } from "./TerminationPricing";
+import { moveOutRent } from '@/lib/contract-lifecycle/renewalRent';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Trash2, Building2, Zap, Sparkles } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -10,12 +12,13 @@ import { classifyDbError } from '@/lib/contracts/errors';
 import { readActiveElectricMeter, readLatestApprovedReading, resolveMeterBilling } from '@/lib/meter-capture/service';
 import { isCaptureBackedSource, meterSourceReference, type MeterBillingSource } from '@/lib/meter-capture/types';
 import { MeterEvidenceThumb } from '@/components/meter-readings/MeterEvidenceThumb';
-import { useBuildingServices } from "@/hooks/useBuildingServices";
-import { resolveInvoicePricing } from "@/lib/contractServicePricing";
 import { prorateAmount, calcProratedDays } from "@/lib/prorateCalculation";
 import type { ExtraChargeItem } from "@/lib/contractValidation";
 import type { ExtraChargesDraft } from "@/lib/contractExitSettlementDrafts";
 import type { ContractWithRelations } from "@/types/contract";
+
+/** Dòng gợi ý từ biên bản trả phòng (món hư, mất). Luôn 0 đồng: người quyết toán tự nhập tiền. */
+export interface SuggestedChargeRow { name: string; amount: number }
 
 interface TerminationExtraChargesProps {
   contract: ContractWithRelations;
@@ -26,6 +29,8 @@ interface TerminationExtraChargesProps {
   onValidityChange?: (valid: boolean) => void;
   /** Bỏ cọc: không bắt buộc chốt số điện — thiếu nguồn chỉ số thì không thu tiền điện thay vì chặn quyết toán. */
   meterOptional?: boolean;
+  /** Món hư, mất chờ nhập tiền. Có nháp thì không tự chèn (dòng đã xoá sẽ sống lại), chỉ hiện nút để thêm. */
+  suggestedRows?: SuggestedChargeRow[];
   /** Nháp đã lưu: điền lại các ô người dùng tự nhập lúc mở. */
   initialDraft?: ExtraChargesDraft | null;
   /** Emit trạng thái các ô tự nhập (để lưu nháp) mỗi khi có thay đổi. */
@@ -38,6 +43,10 @@ interface CustomRow {
   name: string;
   amount: number;
 }
+
+// Nháp quyết toán nhận tối đa 30 dòng, tên 200 ký tự: chừa chỗ cho dòng tự thêm.
+const MAX_SUGGESTED_ROWS = 25;
+const toCustomRow = ({ name, amount }: SuggestedChargeRow): CustomRow => ({ id: ++customRowSeq, name: name.slice(0, 200), amount });
 
 function formatVND(value: number): string {
   return new Intl.NumberFormat("vi-VN").format(value);
@@ -60,44 +69,13 @@ export function TerminationExtraCharges({
   onChange,
   onValidityChange,
   meterOptional = false,
+  suggestedRows = [],
   initialDraft,
   onDraftChange,
 }: TerminationExtraChargesProps) {
-  const buildingId = contract.room?.building_id || "";
-  const { data: bldSvc } = useBuildingServices(buildingId);
-
-  // Đơn giá toà (giống GenerateInvoiceDialog) → resolveInvoicePricing theo HĐ.
-  const defaults = useMemo(() => {
-    let elec = 3500;
-    let water = 100000;
-    let pdv = 150000;
-    let elecServiceId: string | null = null;
-    let waterServiceId: string | null = null;
-    let pdvServiceId: string | null = null;
-    for (const bs of (bldSvc ?? []).filter((b: any) => b.is_active)) {
-      const name = bs.service?.name?.toLowerCase() ?? "";
-      const price = bs.unit_price_override ?? bs.service?.unit_price ?? 0;
-      if (name.includes("điện")) {
-        elec = Number(price) || elec;
-        elecServiceId = bs.service_id;
-      } else if (name.includes("nước")) {
-        water = Number(price) || water;
-        waterServiceId = bs.service_id;
-      } else if (name.includes("dịch vụ") || name.includes("phí")) {
-        pdv = Number(price) || pdv;
-        pdvServiceId = bs.service_id;
-      }
-    }
-    return { elec, water, pdv, elecServiceId, waterServiceId, pdvServiceId };
-  }, [bldSvc]);
-
-  const pricing = useMemo(
-    () => resolveInvoicePricing(contract.contract_services, defaults),
-    [contract.contract_services, defaults],
-  );
-
+  const { pricing, blocked, feedback } = useTerminationPricing(contract);
   const occupants = contract.contract_customers?.length || 1;
-  const rent = Number(contract.rent_price) || 0;
+  const rent = moveOutRent(contract, chargeDate);
   // Cơ sở prorate tháng: tiền phòng + nước (×số người nếu HĐ áp) + PDV (nếu áp).
   const proratedBase = useMemo(
     () =>
@@ -137,11 +115,11 @@ export function TerminationExtraCharges({
         return meter ? [{ ...meter, meterType: 'ELECTRICITY', serviceId: null, decimalPlaces: 2, registerCode: '', start: null, end: null, issues: ['MISSING_START', 'MISSING_END'] }] : [];
       })
       .then(async sources => {
-        // Đồng hồ ghi tay: số đầu như trước 23/10 — chỉ số đã duyệt mới nhất, chưa có thì số đầu theo
+        // Đồng hồ ghi tay: số đầu như trước 23/10 — chỉ số đã duyệt đến ngày trả, chưa có thì số đầu theo
         // hợp đồng — và sửa được. Không biết số đầu thì để trống cho nhập, không tính từ 0.
         const only = sources.length === 1 ? sources[0] : undefined;
         const manual = only && !isCaptureBackedSource(only) ? only : null;
-        const latest = manual ? await readLatestApprovedReading(manual.meterId) : null;
+        const latest = manual ? await readLatestApprovedReading(manual.meterId, chargeDate, contract.id) : null;
         const fromLatest = latest && latest.value > 0 ? latest : null;
         const start = fromLatest ? fromLatest.value : initialReading != null ? Number(initialReading) : null;
         if (cancelled) return;
@@ -170,7 +148,11 @@ export function TerminationExtraCharges({
   const [proratedTouched, setProratedTouched] = useState(() => initialDraft?.proratedTouched ?? false);
   const [cleaningAmount, setCleaningAmount] = useState(() => initialDraft?.cleaningAmount ?? 200000);
   const [customRows, setCustomRows] = useState<CustomRow[]>(() =>
-    (initialDraft?.customRows ?? []).map((row) => ({ id: ++customRowSeq, name: row.name, amount: row.amount })));
+    (initialDraft?.customRows ?? suggestedRows.slice(0, MAX_SUGGESTED_ROWS)).map(toCustomRow));
+  // Món đã đưa vào bảng (kể cả sau đó sửa tên hay xoá) thì không mời thêm lần nữa.
+  const [offered, setOffered] = useState<string[]>(() => customRows.map((row) => row.name));
+  const notOffered = suggestedRows.filter((row) => !offered.includes(row.name.slice(0, 200)))
+    .slice(0, Math.max(0, MAX_SUGGESTED_ROWS - customRows.length));
 
   const days = calcProratedDays(fromDate, toDate);
 
@@ -197,7 +179,8 @@ export function TerminationExtraCharges({
   const electricValid = meterOptional
     ? meterLookup !== 'loading' && !manualInvalid && !replacedReading
     : meterLookup === 'ready' && !unresolvedSources && !manualInvalid;
-  useEffect(() => { onValidityChange?.(electricValid); }, [electricValid, onValidityChange]);
+  const valid = electricValid && !blocked && (proratedTouched || proratedAmount === autoProrated);
+  useEffect(() => { onValidityChange?.(valid); }, [valid, onValidityChange]);
   const electricItems = useMemo<ExtraChargeItem[]>(() => {
     if (meterLookup !== 'ready' || !chargeDate) return [];
     return meterSources.flatMap(source => {
@@ -284,6 +267,10 @@ export function TerminationExtraCharges({
 
   const addCustomRow = () =>
     setCustomRows((rows) => [...rows, { id: ++customRowSeq, name: "", amount: 0 }]);
+  const addSuggestedRows = () => {
+    setCustomRows((rows) => [...rows, ...notOffered.map(toCustomRow)]);
+    setOffered((names) => [...names, ...notOffered.map((row) => row.name.slice(0, 200))]);
+  };
   const updateCustomRow = (id: number, patch: Partial<CustomRow>) =>
     setCustomRows((rows) => rows.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   const removeCustomRow = (id: number) =>
@@ -308,6 +295,7 @@ export function TerminationExtraCharges({
         </span>
       </div>
 
+      {feedback}
       <div className="rounded-xl border bg-card divide-y divide-border/70 overflow-hidden">
         {/* Dòng 1: Tiền phòng + Nước + PDV (theo khoảng ngày ở thêm) */}
         <div className="px-3.5 py-3 space-y-2">
@@ -402,14 +390,14 @@ export function TerminationExtraCharges({
 
         {/* Dòng tuỳ ý */}
         {customRows.map((r) => (
-          <div key={r.id} className="flex items-center gap-2 px-3.5 py-3">
+          <div key={r.id} className="flex flex-wrap items-center gap-2 px-3.5 py-3">
             <Input
-              className="h-9 flex-1 min-w-0 text-sm"
+              className="h-9 min-w-0 flex-1 basis-full text-sm sm:basis-0"
               placeholder="Tên khoản thu thêm…"
               value={r.name}
               onChange={(e) => updateCustomRow(r.id, { name: e.target.value })}
             />
-            <div className="w-36 shrink-0">
+            <div className="ml-auto w-36 shrink-0">
               <CurrencyInput
                 className="h-9 text-sm text-right"
                 value={r.amount}
@@ -425,8 +413,15 @@ export function TerminationExtraCharges({
             >
               <Trash2 className="h-4 w-4" />
             </Button>
+            {r.name.trim() && !(r.amount > 0) && <p className="basis-full text-xs text-muted-foreground">Chưa nhập số tiền thì không tính.</p>}
           </div>
         ))}
+
+        {notOffered.length > 0 && <div className="px-3.5 py-3">
+          <Button type="button" variant="outline" size="sm" className="h-auto min-h-9 whitespace-normal text-left" onClick={addSuggestedRows}>
+            Thêm {notOffered.length} món hư, mất theo biên bản trả phòng
+          </Button>
+        </div>}
 
         {/* Footer: thêm khoản + tổng */}
         <div className="flex items-center justify-between gap-2 bg-muted/40 px-3.5 py-2.5">

@@ -53,7 +53,7 @@ function LedgerPhotoThumb({ photos, onOpen }: { photos: string[]; onOpen: () => 
 
 export default function SalaryLedger({
   ledger, managers, buildings, period, requirePhoto, initialFilter, onlyWho, compact,
-  onToggleExclude, busyJobId,
+  onToggleExclude, busyJobId, lockedStaffIds,
 }: {
   ledger: SalLedgerRow[];
   managers: SalManager[] | LedgerManager[];
@@ -65,6 +65,7 @@ export default function SalaryLedger({
   compact?: boolean;
   // Chỉ admin truyền vào → hiện nút bật/tắt "không tính thưởng" cho từng việc.
   onToggleExclude?: (jobId: string, next: boolean) => void;
+  lockedStaffIds?: ReadonlySet<string>;
   busyJobId?: string | null;
 }) {
   const I = SAL_ICONS;
@@ -188,7 +189,7 @@ export default function SalaryLedger({
                         : b.note
                           ? <><span className="sal-num" style={{ fontWeight: 700 }}>0₫</span><span className="sal-warn">{b.note}</span></>
                           : <span className="sal-num" style={{ fontWeight: 700, color: "hsl(var(--status-success-fg))" }}>{salFmt(b.val)}</span>}
-                      {onToggleExclude && r.item_type === "JOB" && r.source_id && (
+                      {onToggleExclude && !lockedStaffIds?.has(r.staff_id) && r.item_type === "JOB" && r.source_id && (
                         <button
                           type="button"
                           className={"sal-exbtn" + (r.excluded ? " on" : "")}

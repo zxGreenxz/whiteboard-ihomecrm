@@ -57,8 +57,8 @@ export default function AdminUsersPage() {
   };
 
   return (
-    <div className="container mx-auto py-6 space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="container mx-auto py-6 max-md:p-3 space-y-6">
+      <div className="flex items-center justify-between max-md:flex-col max-md:items-stretch max-md:gap-3">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
             <Users className="w-6 h-6" /> Quản lý tài khoản
@@ -149,7 +149,7 @@ export default function AdminUsersPage() {
           {isLoading ? (
             <LoadingState label="danh sách tài khoản và phân công" variant="table" rows={6} />
           ) : (
-            <Table>
+            <Table phoneCards>
               <TableHeader>
                 <TableRow>
                   <TableHead>Họ tên</TableHead>

@@ -54,3 +54,26 @@ describe('unified contract draft editor metadata', () => {
     expect(contractDraftPayloadSchema.safeParse({ ...payload, editor_state: { ...payload.editor_state, deposit_rows: [{ uid: 'x', amount: 1, account_id: '', received_date: '', images: [], created_receipt_id: room }] } }).success).toBe(false);
   });
 });
+
+describe('tài sản bàn giao trong bản nháp', () => {
+  const base = { form: { ...emptyContractDraftPayload().form, room_id: room }, selectedCustomers: [], selectedServices: [], buildingServices: [],
+    useCustomServices: false, depositRows: [], invoiceItems: [], rentUnlocked: false, depositUnlocked: false };
+  const line = { asset_id: null, name: ' Tủ lạnh ', quantity: 1, unit: '', condition: 'GOOD' as const, note: '' };
+
+  it('lưu danh sách đã bỏ dòng trống, mở lại ra đúng danh sách đó', () => {
+    const payload = buildContractDraftPayload({ ...base, assets: [line, { ...line, name: '' }] }, emptyDraftOwner());
+    expect(payload.assets).toEqual([{ asset_id: null, name: 'Tủ lạnh', quantity: 1, unit: 'cái', condition: 'GOOD', note: '' }]);
+    expect(restoreContractDraftEditorState(draft(payload)).assets).toEqual(payload.assets);
+  });
+  it('phân biệt chưa biết danh sách với phòng không bàn giao món nào', () => {
+    const unknown = buildContractDraftPayload(base, emptyDraftOwner());
+    expect(unknown).not.toHaveProperty('assets');
+    expect(restoreContractDraftEditorState(draft(unknown))).not.toHaveProperty('assets');
+    const empty = buildContractDraftPayload({ ...base, assets: [] }, emptyDraftOwner());
+    expect(empty.assets).toEqual([]);
+    expect(restoreContractDraftEditorState(draft(empty)).assets).toEqual([]);
+  });
+  it('từ chối dòng tài sản có khoá lạ', () => {
+    expect(contractDraftPayloadSchema.safeParse({ ...emptyContractDraftPayload(), assets: [{ ...line, price: 1 }] }).success).toBe(false);
+  });
+});

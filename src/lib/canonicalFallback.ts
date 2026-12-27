@@ -32,19 +32,3 @@ export function isIeCreateFallbackSignal(error: RpcErrorLike | null | undefined)
   if (error.code === "0A000") return true;
   return false;
 }
-
-/**
- * LIFECYCLE income-expense (approve/cancel/verify _v1) → legacy: writer nhận
- * MỌI grant nhưng chỉ xử lý row canonical; row legacy trả 55000 kèm marker
- * 'chưa thuộc luồng canonical'. KHÁC base: 42501 ở đây là TỪ CHỐI QUYỀN THẬT
- * (writer không bị gate bởi grant/flag) — fallback 42501 sẽ làm lỗi quyền
- * hiện ra thành lỗi freeze khó hiểu, nên KHÔNG fallback.
- */
-export function isIeLifecycleFallbackSignal(error: RpcErrorLike | null | undefined): boolean {
-  if (!error) return false;
-  if (error.code === "PGRST202") return true;
-  if (error.code === "55000" && (error.message ?? "").includes("chưa thuộc luồng canonical")) {
-    return true;
-  }
-  return false;
-}

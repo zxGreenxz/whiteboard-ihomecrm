@@ -6,6 +6,14 @@
 // đây là tổng hợp lại từ các thành phần salCalc/snapshot đã có.
 import type { SalManager } from "@/lib/managerSalary";
 
+/**
+ * Phần của SalManager mà báo cáo quỹ dùng. Kỳ trước chỉ đọc đúng chừng này (useSalaryFundPeriod): `investment` và
+ * `commission` vắng nghĩa là KHÔNG hỏi, không phải bằng 0.
+ */
+export type FundManager =
+  Pick<SalManager, "id" | "name" | "status" | "workdays" | "base" | "bonusAuto" | "adjustments" | "calc" | "frozen">
+  & Partial<Pick<SalManager, "investment" | "commission">>;
+
 export type FundGroupKey = "base" | "work" | "extra";
 
 export interface FundLine {
@@ -51,13 +59,14 @@ const WORK_ICON_KEY: Record<string, { key: string; label?: string }> = {
 // Lương cứng của kỳ. Kỳ đã chốt: m.base là cấu hình HIỆN TẠI (v5 còn đổi base
 // thành chuyên cần) → dùng base_salary đã đóng băng; thiếu thì suy ngược từ
 // gross_total trừ các phần đã đóng băng (không dùng đầu tư/HH live — có thể trôi).
-export function baseOf(m: SalManager): number {
+export function baseOf(m: FundManager): number {
   if (m.status !== "LOCKED" || !m.calc) return m.base;
   if (m.frozen) return m.frozen.base;
+  if (m.investment === undefined || m.commission === undefined) throw new Error("Thiếu số đã chốt để tính lương cứng của kỳ.");
   return m.calc.gross - m.calc.bonus - m.investment - m.commission;
 }
 
-export function fundLinesOf(m: SalManager): FundLine[] {
+export function fundLinesOf(m: FundManager): FundLine[] {
   const out: FundLine[] = [{ key: "base", label: "Lương cứng · chuyên cần", group: "base", amount: baseOf(m), supplementary: false, note: `${m.workdays} ngày công` }];
 
   let workSum = 0;
@@ -96,7 +105,7 @@ export function fundLinesOf(m: SalManager): FundLine[] {
   return out.filter((l) => Math.round(l.amount) !== 0 || l.key === "base");
 }
 
-export function fundPeopleOf(managers: SalManager[]): FundPerson[] {
+export function fundPeopleOf(managers: FundManager[]): FundPerson[] {
   return managers.map((m) => {
     const lines = fundLinesOf(m);
     return { id: m.id, name: m.name, lines, total: lines.reduce((s, l) => s + l.amount, 0) };
@@ -148,7 +157,7 @@ export function per100(values: number[]): number[] {
 }
 
 /** Tổng lương vận hành (lương cứng + thưởng + thưởng/trừ nhập tay) của cả kỳ. */
-export function operationalTotal(managers: SalManager[]): number {
+export function operationalTotal(managers: FundManager[]): number {
   return fundPeopleOf(managers).reduce((s, p) => s + p.total, 0);
 }
 

@@ -1,3 +1,5 @@
+import { formatHandoverAmount as fmt } from '@/lib/amountDisplay';
+import { HandoverStat } from './HandoverStat';
 import {focusFirstError} from '@/lib/formErrors';
 import {friendlyError} from '@/lib/friendlyError';
 import {voucherFailureMessage,voucherOutcomeUnknown} from '@/lib/voucherFeedback';
@@ -9,10 +11,10 @@ import { QueryRegion } from "@/components/errors/QueryRegion";
 //  - Theo TỪNG sổ: đã thu / đã chi (kỳ) · đã bàn giao cho chủ · CÒN PHẢI NỘP
 //    (= số dư hiện tại). Sổ chuyển khoản (tkHiep) có nút "Chốt số" (đối soát).
 //  - Danh sách phiên bàn giao trong kỳ (thu − chi = thực nộp).
-// Dữ liệu: RPC cashbook_settlement_report (useSettlementReport).
+// Dữ liệu: RPC cashbook_settlement_report_v2 (useSettlementReport), theo công ty đang chọn.
 // =============================================
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, HandCoins, CheckCircle2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -36,13 +38,12 @@ import { useSettlementReport, type SettlementAccount } from '@/hooks/useSettleme
 import { usePersistedDateRange } from '@/hooks/usePersistedState';
 import { useProposeReconciliation } from '@/hooks/useReconciliations';
 import { fmtDateTime } from '@/lib/handover';
+import { useOpenedOnce } from '@/lib/openedWith';
 import { useStaffUsers } from '@/hooks/useStaffUsers';
 import { useAuth } from '@/hooks/useAuth';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
 
-const fmt = (n: number) =>
-  new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(n || 0);
 const toDate = (d: Date) => format(d, 'yyyy-MM-dd');
 const fmtDay = (d?: string | null) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '');
 
@@ -74,16 +75,21 @@ export default function BanGiaoReport() {
     );
   }, [accounts]);
 
+  // Bảng chính mở trang này từ một sổ: có quyền thì mở luôn hộp Chốt số, không thì kéo tới đúng dòng.
+  const openedId = useOpenedOnce('flt:rpt-ban-giao:account');
   const [reconFor, setReconFor] = useState<SettlementAccount | null>(null);
-
-  const stat = (label: string, value: number, tone?: string) => (
-    <Card>
-      <CardContent className="pt-5">
-        <div className="text-xs font-medium text-muted-foreground">{label}</div>
-        <div className={`mt-1 text-xl font-bold tabular-nums ${tone ?? ''}`}>{fmt(value)}</div>
-      </CardContent>
-    </Card>
-  );
+  const opened = accounts.find((a) => a.account_id === openedId);
+  const openedRow = useRef<HTMLTableRowElement>(null);
+  const shown = useRef(false);
+  // Hộp Chốt số điền sẵn số đếm theo số dư, nên phải chờ số mới về chứ không lấy số còn nhớ từ lần trước.
+  const ready = !!perms && !settlementReportQuery.isFetching;
+  useEffect(() => {
+    if (!opened || !ready || shown.current) return;
+    shown.current = true;
+    openedRow.current?.scrollIntoView?.({ block: 'center' });
+    // Người dùng đã tự mở hộp của sổ khác trong lúc chờ thì để yên, kẻo số vừa gõ nằm sang sổ này.
+    if (canReconcile) setReconFor((current) => current ?? opened);
+  }, [opened, ready, canReconcile]);
 
   return (
     <MainLayout>
@@ -110,15 +116,15 @@ export default function BanGiaoReport() {
 
         <QueryRegion label="báo cáo bàn giao và đối soát" queries={[settlementReportQuery]} skeleton="cards" rows={4}>
         <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
-          {stat('Đã thu (kỳ)', totals.collected, 'text-emerald-700')}
-          {stat('Đã chi (kỳ)', totals.spent, 'text-red-700')}
-          {stat('Đã bàn giao cho chủ (kỳ)', totals.handed, 'text-blue-700')}
-          {stat('Đang giữ (số dư hiện tại)', totals.balance)}
+          <HandoverStat label="Đã thu (kỳ)" value={totals.collected} tone="text-emerald-700" />
+          <HandoverStat label="Đã chi (kỳ)" value={totals.spent} tone="text-red-700" />
+          <HandoverStat label="Đã bàn giao cho chủ (kỳ)" value={totals.handed} tone="text-blue-700" />
+          <HandoverStat label="Đang giữ (số dư hiện tại)" value={totals.balance} />
         </div>
 
         {/* Bảng theo sổ */}
         <div className="rounded-md border bg-card overflow-x-auto">
-          <Table>
+          <Table phoneCards>
             <TableHeader>
               <TableRow className="bg-muted/40 hover:bg-muted/40">
                 <TableHead className="border-r font-semibold">Sổ quỹ</TableHead>
@@ -143,7 +149,8 @@ export default function BanGiaoReport() {
                 </TableRow>
               ) : (
                 accounts.map((a, idx) => (
-                  <TableRow key={a.account_id} className={idx % 2 === 1 ? 'bg-muted/20' : ''}>
+                  <TableRow key={a.account_id} ref={a === opened ? openedRow : undefined}
+                    className={a === opened ? 'bg-primary/10' : idx % 2 === 1 ? 'bg-muted/20' : ''}>
                     <TableCell className="border-r font-medium">
                       {a.name}
                       {a.is_bank && <Badge variant="outline" className="ml-2 text-[10px]">Chuyển khoản</Badge>}
@@ -190,7 +197,7 @@ export default function BanGiaoReport() {
             {sessions.length === 0 ? (
               <p className="text-sm text-muted-foreground py-2">Chưa có phiên bàn giao nào hoàn tất trong kỳ.</p>
             ) : (
-              <Table>
+              <Table phoneCards>
                 <TableHeader>
                   <TableRow className="bg-muted/40 hover:bg-muted/40">
                     <TableHead className="border-r font-semibold">Mã</TableHead>

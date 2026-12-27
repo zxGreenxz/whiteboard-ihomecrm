@@ -21,7 +21,7 @@ const harness = vi.hoisted(() => {
     removeChannel: vi.fn(),
     channelFactory: vi.fn(() => channel),
     useEffect: vi.fn(),
-    prefetchDomain: vi.fn(),
+    napPrefetchPages: vi.fn(),
   };
 });
 
@@ -48,125 +48,24 @@ vi.mock("@/integrations/supabase/client", () => ({
   },
 }));
 
-// prefetchPages kéo theo hooks của 4 trang (supabase client, permission…) — hub
-// import ĐỘNG nó, nên mock ở đây vừa giữ test nhẹ vừa cho phép ĐẾM số lần hâm
-// cache. Cửa chặn route/throttle nằm ở prefetchGate, KHÔNG bị mock.
-// Từ 21/10 hub gọi prefetchDomainTuHub (kiểm quyền xem domain rồi mới
-// prefetchDomain) — phần kiểm quyền có test riêng ở prefetchDomainTuHub.test.ts.
-vi.mock("@/lib/prefetchPages", () => ({
-  prefetchDomain: harness.prefetchDomain,
-  prefetchDomainTuHub: harness.prefetchDomain,
-}));
+// Hub không được nạp module tải trước các trang (ca «màn đang đóng» bên dưới).
+vi.mock("@/lib/prefetchPages", () => {
+  harness.napPrefetchPages();
+  return {};
+});
 
 import {
   useRealtimeDataSync,
   __hubRefsForTest,
   markLocalWrite,
 } from "@/hooks/useRealtimeDataSync";
-// Nạp sẵn module ĐÃ MOCK ở trên. Với fake timers, lần `import()` ĐẦU TIÊN cần
-// một nhịp thật của event loop nên không resolve trong microtask — thiếu dòng
-// này thì ca prefetch đo nhầm thành "hub không gọi" dù hub có gọi.
-import "@/lib/prefetchPages";
 import { __resetLocalWriteEchoForTest } from "@/lib/realtime/localWriteEcho";
-import { __resetPrefetchGateForTest } from "@/lib/realtime/prefetchGate";
+import { __resetTabNghiForTest } from "@/lib/realtime/tabNghi";
 import { QueryClient } from "@tanstack/react-query";
 
-/** Đẩy hết microtask đang chờ — dynamic import của hub resolve ở đây. */
-async function xaMicrotask() {
-  for (let i = 0; i < 50; i += 1) await Promise.resolve();
-}
-
 const NEW_REPORT_ROOTS = new Set([
-  "business-performance",
   "occupancy-dashboard",
 ]);
-
-const businessPerformanceKeys = {
-  organizations: ["business-performance", "user-a", "organizations"],
-  pnlAccrual: [
-    "business-performance",
-    "user-a",
-    "pnl",
-    "org-a",
-    "ACCRUAL",
-    "2026-01-01",
-    "2026-12-31",
-    ["building-a"],
-  ],
-  pnlVoucherDate: [
-    "business-performance",
-    "user-a",
-    "pnl",
-    "org-a",
-    "VOUCHER_DATE",
-    "2026-01-01",
-    "2026-12-31",
-    ["building-a"],
-  ],
-  snapshot: [
-    "business-performance",
-    "user-a",
-    "snapshot",
-    "org-a",
-    ["building-a"],
-  ],
-  occupancySnapshot: [
-    "business-performance",
-    "user-a",
-    "occupancy-snapshot",
-    "org-a",
-    "2026-07-26",
-    ["building-a"],
-  ],
-  upcomingVacancy: [
-    "business-performance",
-    "user-a",
-    "upcoming-vacancy",
-    "org-a",
-    "2026-07-26",
-    90,
-    ["building-a"],
-  ],
-  occupancyTrend12m: [
-    "business-performance",
-    "user-a",
-    "occupancy-trend-12m",
-    "org-a",
-    "2025-08-01",
-    "2026-07-01",
-    ["building-a"],
-  ],
-} as const;
-
-type BusinessPerformanceQueryName = keyof typeof businessPerformanceKeys;
-
-const expectedBusinessPerformanceInvalidations = {
-  invoices: ["pnlAccrual", "snapshot"],
-  income_expenses: ["pnlAccrual", "pnlVoucherDate"],
-  contracts: [
-    "snapshot",
-    "occupancySnapshot",
-    "upcomingVacancy",
-    "occupancyTrend12m",
-  ],
-  rooms: [
-    "snapshot",
-    "occupancySnapshot",
-    "upcomingVacancy",
-    "occupancyTrend12m",
-  ],
-  buildings: [
-    "organizations",
-    "pnlAccrual",
-    "pnlVoucherDate",
-    "snapshot",
-    "occupancySnapshot",
-    "upcomingVacancy",
-    "occupancyTrend12m",
-  ],
-  jobs: [],
-  customers: [],
-} as const satisfies Record<string, readonly BusinessPerformanceQueryName[]>;
 
 function invalidatedReportRoots() {
   return harness.invalidateQueries.mock.calls
@@ -187,24 +86,6 @@ function invalidatedRoots() {
   );
 }
 
-function seedBusinessPerformanceQueries() {
-  for (const queryKey of Object.values(businessPerformanceKeys)) {
-    harness.queryClient.setQueryData(queryKey, []);
-  }
-}
-
-function invalidatedBusinessPerformanceQueries(): BusinessPerformanceQueryName[] {
-  return (
-    Object.entries(businessPerformanceKeys) as Array<
-      [BusinessPerformanceQueryName, readonly unknown[]]
-    >
-  )
-    .filter(([, queryKey]) =>
-      Boolean(harness.queryClient.getQueryState(queryKey)?.isInvalidated),
-    )
-    .map(([name]) => name);
-}
-
 function getRealtimeHandler(table: string) {
   const handler = harness.handlers.get(table);
   expect(handler, `Missing realtime handler for ${table}`).toBeTypeOf(
@@ -221,12 +102,12 @@ function triggerTable(table: string) {
 describe("useRealtimeDataSync report invalidation", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.stubGlobal("document", { visibilityState: "hidden" });
-    // Hai sổ cấp MODULE: mốc "vừa tự ghi" và mốc prefetch gần nhất. Không dọn thì
-    // ca sau thừa hưởng mốc của ca trước và xanh/đỏ theo thứ tự chạy.
+    // Không có document thì cụm vẫn nhả; `visibilityState: "hidden"` nghĩa là GIỮ cụm tới khi tab hiện lại.
+    vi.stubGlobal("document", undefined);
+    __resetTabNghiForTest();
+    // Sổ cấp MODULE: mốc "vừa tự ghi". Không dọn thì ca sau thừa hưởng mốc của ca trước và xanh/đỏ theo thứ tự chạy.
     __resetLocalWriteEchoForTest();
-    __resetPrefetchGateForTest();
-    harness.prefetchDomain.mockReset();
+    harness.napPrefetchPages.mockReset();
     harness.handlers.clear();
     harness.queryClient = new QueryClient();
     harness.invalidateQueries.mockReset();
@@ -352,11 +233,11 @@ describe("useRealtimeDataSync report invalidation", () => {
   });
 
   it.each([
-    ["invoices", [["business-performance"]]],
-    ["income_expenses", [["business-performance"]]],
-    ["contracts", [["business-performance"], ["occupancy-dashboard"]]],
-    ["rooms", [["business-performance"]]],
-    ["buildings", [["business-performance"]]],
+    ["invoices", []],
+    ["income_expenses", []],
+    ["contracts", [["occupancy-dashboard"]]],
+    ["rooms", []],
+    ["buildings", []],
     ["jobs", []],
     ["customers", []],
   ])("invalidates exact report roots for %s", (table, expectedRoots) => {
@@ -431,10 +312,10 @@ describe("useRealtimeDataSync report invalidation", () => {
     const keys = [['income-expense-supplements', 'voucher'], ['income-expenses'],
       ['voucher-with-batch', 'voucher'], ['income-expense', 'print', 'voucher'], ['reservation-refund-evidence', 'settlement']];
     for (const key of keys) harness.queryClient.setQueryData(key, []);
-    harness.queryClient.setQueryData(['business-performance', 'pnl'], []);
+    harness.queryClient.setQueryData(['financial-analysis', 'monthly-pnl'], []);
     useRealtimeDataSync(); triggerTable('income_expense_supplements');
     for (const key of keys) expect(harness.queryClient.getQueryState(key)?.isInvalidated, key[0]).toBe(true);
-    expect(harness.queryClient.getQueryState(['business-performance', 'pnl'])?.isInvalidated).toBe(false);
+    expect(harness.queryClient.getQueryState(['financial-analysis', 'monthly-pnl'])?.isInvalidated).toBe(false);
   });
 
   it("registers every realtime table exactly once per mount", () => {
@@ -535,165 +416,6 @@ describe("useRealtimeDataSync report invalidation", () => {
     expect(duplicatedTables(), "bảng bị hai miền cùng khai").toEqual([]);
   });
 
-  it.each(Object.entries(expectedBusinessPerformanceInvalidations))(
-    "invalidates the exact Business Performance subtype matrix for %s",
-    (table, expectedQueries) => {
-      seedBusinessPerformanceQueries();
-
-      useRealtimeDataSync();
-      triggerTable(table);
-
-      expect(invalidatedBusinessPerformanceQueries()).toEqual(expectedQueries);
-    },
-  );
-
-  it("refetches only active queries targeted by an invoice change", async () => {
-    const fetchers = {} as Record<
-      BusinessPerformanceQueryName,
-      ReturnType<typeof vi.fn>
-    >;
-    const unsubscribers: Array<() => void> = [];
-
-    seedBusinessPerformanceQueries();
-    for (const [name, queryKey] of Object.entries(businessPerformanceKeys) as Array<
-      [BusinessPerformanceQueryName, readonly unknown[]]
-    >) {
-      const queryFn = vi.fn(async () => `fresh-${name}`);
-      fetchers[name] = queryFn;
-      const observer = new QueryObserver(harness.queryClient, {
-        queryKey,
-        queryFn,
-        staleTime: Infinity,
-      });
-      unsubscribers.push(observer.subscribe(() => {}));
-    }
-
-    try {
-      useRealtimeDataSync();
-      triggerTable("invoices");
-
-      await vi.waitFor(() => {
-        expect(fetchers.pnlAccrual).toHaveBeenCalledTimes(1);
-        expect(fetchers.snapshot).toHaveBeenCalledTimes(1);
-      });
-      for (const [name, queryFn] of Object.entries(fetchers) as Array<
-        [BusinessPerformanceQueryName, ReturnType<typeof vi.fn>]
-      >) {
-        const expectedCalls = ["pnlAccrual", "snapshot"].includes(name)
-          ? 1
-          : 0;
-        expect(queryFn, name).toHaveBeenCalledTimes(expectedCalls);
-      }
-    } finally {
-      unsubscribers.forEach((unsubscribe) => unsubscribe());
-    }
-  });
-
-  it("coalesces invoice and income changes into one Business Performance refresh", async () => {
-    const fetchers = {} as Record<
-      BusinessPerformanceQueryName,
-      ReturnType<typeof vi.fn>
-    >;
-    const unsubscribers: Array<() => void> = [];
-
-    seedBusinessPerformanceQueries();
-    for (const [name, queryKey] of Object.entries(businessPerformanceKeys) as Array<
-      [BusinessPerformanceQueryName, readonly unknown[]]
-    >) {
-      const queryFn = vi.fn(async () => `fresh-${name}`);
-      fetchers[name] = queryFn;
-      const observer = new QueryObserver(harness.queryClient, {
-        queryKey,
-        queryFn,
-        staleTime: Infinity,
-      });
-      unsubscribers.push(observer.subscribe(() => {}));
-    }
-
-    try {
-      useRealtimeDataSync();
-      getRealtimeHandler("invoices")();
-      getRealtimeHandler("income_expenses")();
-      vi.advanceTimersByTime(800);
-
-      await vi.waitFor(() => {
-        expect(fetchers.pnlAccrual).toHaveBeenCalledTimes(1);
-        expect(fetchers.pnlVoucherDate).toHaveBeenCalledTimes(1);
-        expect(fetchers.snapshot).toHaveBeenCalledTimes(1);
-      });
-      expect(invalidatedReportRoots()).toEqual([["business-performance"]]);
-      for (const [name, queryFn] of Object.entries(fetchers) as Array<
-        [BusinessPerformanceQueryName, ReturnType<typeof vi.fn>]
-      >) {
-        const expectedCalls = [
-          "pnlAccrual",
-          "pnlVoucherDate",
-          "snapshot",
-        ].includes(name)
-          ? 1
-          : 0;
-        expect(queryFn, name).toHaveBeenCalledTimes(expectedCalls);
-      }
-    } finally {
-      unsubscribers.forEach((unsubscribe) => unsubscribe());
-    }
-  });
-
-  it("coalesces contract and room changes without duplicate occupancy refreshes", async () => {
-    const fetchers = {} as Record<
-      BusinessPerformanceQueryName,
-      ReturnType<typeof vi.fn>
-    >;
-    const unsubscribers: Array<() => void> = [];
-
-    seedBusinessPerformanceQueries();
-    for (const [name, queryKey] of Object.entries(businessPerformanceKeys) as Array<
-      [BusinessPerformanceQueryName, readonly unknown[]]
-    >) {
-      const queryFn = vi.fn(async () => `fresh-${name}`);
-      fetchers[name] = queryFn;
-      const observer = new QueryObserver(harness.queryClient, {
-        queryKey,
-        queryFn,
-        staleTime: Infinity,
-      });
-      unsubscribers.push(observer.subscribe(() => {}));
-    }
-
-    try {
-      useRealtimeDataSync();
-      getRealtimeHandler("contracts")();
-      getRealtimeHandler("rooms")();
-      vi.advanceTimersByTime(800);
-
-      await vi.waitFor(() => {
-        expect(fetchers.snapshot).toHaveBeenCalledTimes(1);
-        expect(fetchers.occupancySnapshot).toHaveBeenCalledTimes(1);
-        expect(fetchers.upcomingVacancy).toHaveBeenCalledTimes(1);
-        expect(fetchers.occupancyTrend12m).toHaveBeenCalledTimes(1);
-      });
-      expect(invalidatedReportRoots()).toEqual([
-        ["occupancy-dashboard"],
-        ["business-performance"],
-      ]);
-      for (const [name, queryFn] of Object.entries(fetchers) as Array<
-        [BusinessPerformanceQueryName, ReturnType<typeof vi.fn>]
-      >) {
-        const expectedCalls = [
-          "snapshot",
-          "occupancySnapshot",
-          "upcomingVacancy",
-          "occupancyTrend12m",
-        ].includes(name)
-          ? 1
-          : 0;
-        expect(queryFn, name).toHaveBeenCalledTimes(expectedCalls);
-      }
-    } finally {
-      unsubscribers.forEach((unsubscribe) => unsubscribe());
-    }
-  });
-
   // ĐỔI CÓ CHỦ ĐÍCH 21/10/2026 (RT-HUB-7). Ca cũ "keeps table invalidations
   // independent" ghim việc contracts nhả ở 800ms trong khi rooms còn chờ — tức
   // ghim đúng hành vi gây refetch lặp: một giao dịch chạm hai bảng nhả hai lượt
@@ -732,7 +454,7 @@ describe("useRealtimeDataSync report invalidation", () => {
     // ["rooms"] nằm ở CẢ entry contracts lẫn rooms — bản gom theo bảng gọi hai lần.
     expect(roots.filter((root) => root === "rooms")).toHaveLength(1);
     expect(new Set(roots).size).toBe(roots.length);
-    expect(roots.filter((root) => root === "business-performance")).toHaveLength(1);
+    expect(roots.filter((root) => root === "occupancy-dashboard")).toHaveLength(1);
   });
 
   it("một query active chạm bởi hai bảng trong cụm chỉ fetch MỘT lần", async () => {
@@ -765,8 +487,8 @@ describe("useRealtimeDataSync report invalidation", () => {
 
     vi.advanceTimersByTime(1);
     // One refresh for each affected read, including the new building fee directory.
-    expect(originalInvalidations()).toHaveLength(5);
-    expect(invalidatedRoots()).toEqual(["fee-config-matrix", "spend-engine", "buildings", "rooms", "business-performance"]);
+    expect(originalInvalidations()).toHaveLength(4);
+    expect(invalidatedRoots()).toEqual(["fee-config-matrix", "spend-engine", "buildings", "rooms"]);
   });
 
   // ── TRẦN CHỜ (MAX_WAIT_MS) ────────────────────────────────────────────────
@@ -843,14 +565,14 @@ describe("useRealtimeDataSync report invalidation", () => {
     expect(harness.removeChannel).toHaveBeenCalledTimes(1);
   });
 
-  // ĐỔI CÓ CHỦ ĐÍCH 21/10/2026 (RT-HUB-3). Ca cũ "invalidates only the Business
-  // Performance root" ghim đúng lỗ hổng: phòng/toà đổi mà Danh mục căn hộ, Sơ đồ
+  // ĐỔI CÓ CHỦ ĐÍCH 21/10/2026 (RT-HUB-3). Ca cũ chỉ đòi làm mới một báo cáo,
+  // tức ghim đúng lỗ hổng: phòng/toà đổi mà Danh mục căn hộ, Sơ đồ
   // toà, chi tiết phòng không ai làm mới. Nay ghim tập key thật của các màn đó.
   it.each([
     ["rooms", ["rooms", "rooms-with-contracts", "room-detail-contracts", "room-detail-tenants",
-      "room-active-contract", "business-performance"]],
-    ["buildings", ["fee-config-matrix", "spend-engine", "buildings", "rooms", "business-performance"]],
-  ])("%s làm mới màn phòng/toà + đúng một lượt báo cáo", (table, expected) => {
+      "room-active-contract", "sale-room-inventory", "room-reservations"]],
+    ["buildings", ["fee-config-matrix", "spend-engine", "buildings", "rooms"]],
+  ])("%s làm mới đúng các màn phòng/toà", (table, expected) => {
     useRealtimeDataSync();
     triggerTable(table);
 
@@ -869,11 +591,11 @@ describe("useRealtimeDataSync report invalidation", () => {
 
   it.each([
     ["income_expenses", ["contract-pending-forfeit", "contract-termination-info", "invoice-vouchers",
-      "cashbook-closing-blockers", "income-cancel-eligibility", "pending-approvals", "revenue-chart"]],
+      "cashbook-closing-blockers", "thu-chi-nut", "invoice-refundable", "revenue-chart"]],
     ["income_expense_items", ["contract-pending-forfeit", "contract-termination-info", "invoice-vouchers",
-      "cashbook-closing-blockers", "income-cancel-eligibility"]],
+      "cashbook-closing-blockers", "thu-chi-nut", "invoice-refundable"]],
     ["invoices", ["room-detail-invoices", "building-detail-invoices", "room-latest-invoice",
-      "ie-related-invoice", "income-cancel-eligibility", "revenue-chart", "debt-chart", "reports"]],
+      "ie-related-invoice", "thu-chi-nut", "invoice-refundable", "revenue-chart", "debt-chart", "reports"]],
     ["payments", ["payments-summary"]],
     ["meter_readings", ["meter-readings", "meter-reading-stats", "unrecorded-meters",
       "meters-with-latest-reading", "contract-meter-followups"]],
@@ -883,22 +605,6 @@ describe("useRealtimeDataSync report invalidation", () => {
     triggerTable(table);
     const roots = invalidatedRoots();
     for (const root of expected) expect(roots, `${table} thiếu ['${root}']`).toContain(root);
-  });
-
-  // RT-HUB-11: bốn khối của GatedData ở /bao-cao/hieu-qua chỉ có staleTime.
-  it.each([
-    ["invoices", ["break-even", "invoice-cohort", "cash-received"]],
-    ["income_expenses", ["break-even", "category-breakdown"]],
-    ["payments", ["cash-received", "invoice-cohort"]],
-  ])("%s làm mới đúng các subtype báo cáo mới", (table, expected) => {
-    const all = ["break-even", "invoice-cohort", "cash-received", "category-breakdown"];
-    const key = (subtype: string) => ["business-performance", "user-a", subtype, "org-a", "ACCRUAL", ["b"]];
-    for (const subtype of all) harness.queryClient.setQueryData(key(subtype), []);
-    useRealtimeDataSync();
-    triggerTable(table);
-    const invalidated = all.filter((subtype) =>
-      harness.queryClient.getQueryState(key(subtype))?.isInvalidated);
-    expect(invalidated.sort()).toEqual([...expected].sort());
   });
 
   // ── CỬA SỔ "VỪA TỰ GHI" (plan con B, mục 1) ──────────────────────────────
@@ -931,13 +637,12 @@ describe("useRealtimeDataSync report invalidation", () => {
     expect(filters.predicate({ queryKey: ["invoices"] })).toBe(false);
   });
 
-  it("hợp đồng vừa tự ghi: 11 lượt invalidate còn 2 (entry gộp + báo cáo)", () => {
+  it("hợp đồng vừa tự ghi: cả entry gộp còn một lượt invalidate", () => {
     useRealtimeDataSync();
     markLocalWrite(["contracts"]);
     triggerTable("contracts");
 
-    // 10 key ngoài business-performance + 1 lượt gom báo cáo = 11.
-    expect(originalInvalidations()).toHaveLength(2);
+    expect(originalInvalidations()).toHaveLength(1);
   });
 
   it("chỉ bảng ĐƯỢC đánh dấu mới vào cửa sổ — bảng khác giữ nguyên đường đầy đủ", () => {
@@ -973,64 +678,20 @@ describe("useRealtimeDataSync report invalidation", () => {
     expect(invalidatedRoots()).toEqual(["customers", "customer-residence"]);
   });
 
-  // ── CỬA CHẶN PREFETCH (plan con B, mục 2) ────────────────────────────────
-  it("không prefetch domain khi đang đứng ở chính trang của domain đó", async () => {
-    vi.stubGlobal("document", { visibilityState: "visible" });
-    vi.stubGlobal("window", { location: { pathname: "/contracts" } });
-
-    useRealtimeDataSync();
-    triggerTable("contracts");
-    await xaMicrotask();
-
-    expect(harness.prefetchDomain).not.toHaveBeenCalled();
-  });
-
-  it("không prefetch domain trong cửa sổ vừa tự ghi", async () => {
+  it("đang ở màn khác: chỉ đánh dấu dữ liệu cũ, không tải trước màn đang đóng", async () => {
     vi.stubGlobal("document", { visibilityState: "visible" });
     vi.stubGlobal("window", { location: { pathname: "/dashboard" } });
+    const key = ["income-expenses", "list"];
+    harness.queryClient.setQueryData(key, ["cũ"]);
 
     useRealtimeDataSync();
-    markLocalWrite(["contracts"]);
-    triggerTable("contracts");
-    await xaMicrotask();
+    triggerTable("income_expenses");
+    // `import()` chỉ chạy ở nhịp thật của event loop.
+    vi.useRealTimers();
+    await new Promise((xong) => setTimeout(xong, 50));
 
-    expect(harness.prefetchDomain).not.toHaveBeenCalled();
-  });
-
-  it("prefetch khi ở trang khác, nhưng throttle 10 giây theo domain", async () => {
-    vi.stubGlobal("document", { visibilityState: "visible" });
-    vi.stubGlobal("window", { location: { pathname: "/dashboard" } });
-
-    useRealtimeDataSync();
-    triggerTable("contracts");
-    await xaMicrotask();
-    expect(harness.prefetchDomain).toHaveBeenCalledTimes(1);
-    expect(harness.prefetchDomain.mock.calls[0]?.[1]).toBe("contracts");
-
-    vi.advanceTimersByTime(5000);
-    triggerTable("contracts");
-    await xaMicrotask();
-    expect(harness.prefetchDomain).toHaveBeenCalledTimes(1);
-
-    vi.advanceTimersByTime(10_000);
-    triggerTable("contracts");
-    await xaMicrotask();
-    expect(harness.prefetchDomain).toHaveBeenCalledTimes(2);
-  });
-
-  it("throttle đếm RIÊNG từng domain — hoá đơn không bị chặn vì hợp đồng", async () => {
-    vi.stubGlobal("document", { visibilityState: "visible" });
-    vi.stubGlobal("window", { location: { pathname: "/dashboard" } });
-
-    useRealtimeDataSync();
-    triggerTable("contracts");
-    await xaMicrotask();
-    triggerTable("invoices");
-    await xaMicrotask();
-
-    expect(
-      harness.prefetchDomain.mock.calls.map((c) => c[1]),
-    ).toEqual(["contracts", "invoices"]);
+    expect(harness.queryClient.getQueryState(key)).toMatchObject({ isInvalidated: true, fetchStatus: "idle" });
+    expect(harness.napPrefetchPages).not.toHaveBeenCalled();
   });
 
   // ── BẮT KỊP SAU GIÁN ĐOẠN (21/10/2026, RT-HUB-1 / RT-DB-3) ────────────────
@@ -1051,7 +712,54 @@ describe("useRealtimeDataSync report invalidation", () => {
     expect(harness.invalidateQueries).not.toHaveBeenCalled();
   });
 
-  it("CHANNEL_ERROR → SUBSCRIBED gọi catchUp đúng MỘT lần, phủ gốc key hub + báo cáo + quyết toán", () => {
+  it("tab ẩn: thay đổi tới không tải; hiện lại lúc kênh vừa rớt thì đợi kênh rồi tải đúng một lượt", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const doc = Object.assign(new EventTarget(), { visibilityState: "visible" });
+    vi.stubGlobal("document", doc);
+    const hienThi = (state: "visible" | "hidden") => {
+      doc.visibilityState = state;
+      doc.dispatchEvent(new Event("visibilitychange"));
+    };
+    let starts = 0;
+    const observer = new QueryObserver(harness.queryClient, {
+      queryKey: ["invoices", "dang-mo"], initialData: ["cũ"], staleTime: Infinity,
+      queryFn: () => { starts += 1; return Promise.resolve(["mới"]); },
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    useRealtimeDataSync();
+    const cb = trangThaiKenh();
+    cb("SUBSCRIBED");
+    hienThi("hidden");
+    for (let i = 0; i < 5; i += 1) {
+      getRealtimeHandler("invoices")();
+      await vi.advanceTimersByTimeAsync(5_000);
+    }
+    expect(harness.invalidateQueries).not.toHaveBeenCalled();
+    cb("CHANNEL_ERROR", new Error("1000"));
+    hienThi("visible");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(starts).toBe(0);
+    cb("SUBSCRIBED");
+    // Listener `system` không khai bảng nên nằm ở khoá undefined của harness.
+    (harness.handlers.get(undefined as unknown as string) as unknown as (p: unknown) => void)(
+      { extension: "postgres_changes", status: "ok" },
+    );
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(starts).toBe(1);
+    expect(harness.invalidateQueries).toHaveBeenCalledTimes(1);
+
+    hienThi("hidden");
+    getRealtimeHandler("invoices")();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(starts).toBe(1);
+    hienThi("visible");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(starts).toBe(2);
+    unsubscribe();
+    warn.mockRestore();
+  });
+
+  it("CHANNEL_ERROR → SUBSCRIBED gọi catchUp đúng MỘT lần, phủ gốc key hub + quyết toán", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     useRealtimeDataSync();
     const cb = trangThaiKenh();
@@ -1067,7 +775,7 @@ describe("useRealtimeDataSync report invalidation", () => {
     expect(filters.queryKey).toBeUndefined();
     expect(filters.refetchType).toBe("active");
     for (const root of ["income-expenses", "invoices", "contracts", "jobs", "rooms-with-contracts",
-      "business-performance", "contract-settlement", "termination-refund-facts", "commission-voucher-facts"]) {
+      "contract-settlement", "termination-refund-facts", "commission-voucher-facts"]) {
       expect(filters.predicate({ queryKey: [root, "x"] }), root).toBe(true);
     }
     // Gốc ngoài hub (chuông, quyền) không bị kéo theo.

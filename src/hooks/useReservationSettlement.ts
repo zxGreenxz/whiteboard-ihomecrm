@@ -86,7 +86,7 @@ const affectedQueryKeys = [
   ["reservation-refund-evidence"],
   ["reservation-settlements"], ["reservation-settlement-summary"],
   ["rooms"], ["contracts"], ["phong-trong"], ["financial-analysis"],
-  ["business-performance"], ["cash-flow-by-day"], ["accounts-with-balance"],
+  ["cash-flow-by-day"], ["accounts-with-balance"],
 ] as const;
 
 function useStableIdempotencyKey(prefix: string) {

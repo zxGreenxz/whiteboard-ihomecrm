@@ -5,6 +5,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 vi.mock('@/components/layout/MainLayout', () => ({ default: ({ children }: { children: ReactNode }) => <main>{children}</main> }));
 vi.mock('@/hooks/use-mobile', () => ({ usePhoneViewport: () => false }));
+const owner = vi.hoisted(() => ({ data: false, isError: false, refetch: vi.fn() }));
+vi.mock('@/hooks/useIsCompanyOwner', () => ({ useIsCompanyOwner: () => owner }));
+vi.mock('@/components/sale-phong/SaleDepositInbox', () => ({ default: () => <p>Hộp thư giấy cọc</p> }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: {} }) }));
 vi.mock('@/lib/permissionPages', () => ({ canUse: () => true }));
 vi.mock('@/components/sale-phong/ShareTokensTab', () => ({ default: () => <p>Nội dung link</p> }));
@@ -29,10 +32,17 @@ import SalePhongPage from '../SalePhongPage';
 
 const openTab = (name: string) => fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0, ctrlKey: false });
 
-beforeEach(() => { vi.spyOn(window, 'confirm').mockReturnValue(false); });
+beforeEach(() => { owner.data = false; owner.isError = false; vi.spyOn(window, 'confirm').mockReturnValue(false); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-it('đủ 7 tab, tab Cập nhật phòng luôn có và không còn dòng "chỉ có quyền xem" chết', () => {
+it('gắn kiểu dáng Phòng trống trong lúc mở, rời trang thì gỡ để màn khác không đổi phông', () => {
+  const { unmount } = render(<SalePhongPage />);
+  expect(document.head.querySelectorAll('style')).toHaveLength(1);
+  unmount();
+  expect(document.head.querySelectorAll('style')).toHaveLength(0);
+});
+
+it('không phải chủ thì chỉ thấy 7 tab, có Cập nhật phòng dù không có tab Giấy cọc', () => {
   render(<SalePhongPage />);
   expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([
     'Cập nhật phòng', 'Link chia sẻ', 'Cài đặt hiển thị', 'Thông tin sale', 'Khách nhờ sale', 'Sơ đồ tòa nhà', 'Thống kê',
@@ -41,25 +51,39 @@ it('đủ 7 tab, tab Cập nhật phòng luôn có và không còn dòng "chỉ 
   expect(screen.queryByText(/Bạn chỉ có quyền xem trang này/)).toBeNull();
 });
 
+it('chỉ chủ công ty mở được tab giấy cọc, mất quyền thì gỡ ngay dữ liệu đang đọc', async () => {
+  owner.data = true;
+  const mounted = render(<SalePhongPage />);
+  expect(screen.queryByText('Hộp thư giấy cọc')).toBeNull();
+  openTab('Giấy cọc');
+  await screen.findByText('Hộp thư giấy cọc');
+  owner.data = false;
+  mounted.rerender(<SalePhongPage />);
+  expect(screen.queryByText('Hộp thư giấy cọc')).toBeNull();
+  expect(screen.queryByRole('tab', { name: 'Giấy cọc' })).toBeNull();
+  expect(screen.getByText('Nội dung cập nhật phòng')).toBeTruthy();
+});
+
 it.each([
   ['Sơ đồ tòa nhà', 'Kéo phòng thử'],
   ['Thông tin sale', 'Sửa thông tin sale thử'],
-])('tab %s còn thay đổi chưa lưu: đổi tab phải hỏi; huỷ thì ở lại, đồng ý thì chuyển', (tab, edit) => {
+])('tab %s còn thay đổi chưa lưu: đổi tab phải hỏi; huỷ thì ở lại, đồng ý thì chuyển', async (tab, edit) => {
   render(<SalePhongPage />);
   openTab(tab);
   // Chưa sửa gì: đổi tab không hỏi.
   openTab('Thống kê');
   expect(window.confirm).not.toHaveBeenCalled();
-  expect(screen.getByText('Nội dung thống kê')).toBeTruthy();
+  expect(await screen.findByText('Nội dung thống kê')).toBeTruthy();
   openTab(tab);
   fireEvent.click(screen.getByRole('button', { name: edit }));
   openTab('Thống kê');
   expect(window.confirm).toHaveBeenCalledWith('Tab đang mở còn thay đổi chưa lưu. Bỏ các thay đổi này và chuyển tab?');
   expect(screen.getByRole('button', { name: edit })).toBeTruthy();
+  expect(screen.getByRole('tab', { name: tab }).getAttribute('aria-selected')).toBe('true');
   expect(screen.queryByText('Nội dung thống kê')).toBeNull();
   vi.mocked(window.confirm).mockReturnValueOnce(true);
   openTab('Thống kê');
-  expect(screen.getByText('Nội dung thống kê')).toBeTruthy();
+  expect(await screen.findByText('Nội dung thống kê')).toBeTruthy();
   // Sang tab khác rồi đổi tiếp: bản cũ đã bỏ nên không hỏi lại.
   vi.mocked(window.confirm).mockClear();
   openTab('Link chia sẻ');
@@ -76,15 +100,16 @@ it('đã lưu xong sơ đồ thì đổi tab không hỏi', () => {
   expect(screen.getByText('Nội dung cập nhật phòng')).toBeTruthy();
 });
 
-it('sơ đồ đang lưu thì khoá đổi tab (không mất câu báo xung đột/từ chối), lưu xong mở lại', () => {
+it('sơ đồ đang lưu thì khoá đổi tab (không mất câu báo xung đột/từ chối), lưu xong mở lại', async () => {
   render(<SalePhongPage />);
   openTab('Sơ đồ tòa nhà');
   fireEvent.click(screen.getByRole('button', { name: 'Đang lưu sơ đồ thử' }));
   expect(screen.getByRole('tab', { name: 'Thống kê' })).toHaveProperty('disabled', true);
   openTab('Thống kê');
+  expect(screen.getByRole('tab', { name: 'Sơ đồ tòa nhà' }).getAttribute('aria-selected')).toBe('true');
   expect(screen.queryByText('Nội dung thống kê')).toBeNull();
   expect(window.confirm).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Lưu xong sơ đồ thử' }));
   openTab('Thống kê');
-  expect(screen.getByText('Nội dung thống kê')).toBeTruthy();
+  expect(await screen.findByText('Nội dung thống kê')).toBeTruthy();
 });

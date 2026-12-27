@@ -82,7 +82,7 @@ Xoá một loại công việc bỏ nó khỏi danh sách chọn khi tạo việ
 | Bật **Tiền thưởng** nhưng lương vẫn không cộng | Công tắc **Tính vào lương** đang tắt — đây là công tắc tổng, phải bật thì mức thưởng mới có hiệu lực. |
 | Không thấy **phụ cấp Chủ nhật/Lễ** cho việc sửa | Việc đó phải bật cờ **Là việc sửa chữa** (hoặc là việc ký hợp đồng), và ngày hoàn thành phải rơi vào **Chủ nhật/Lễ** theo danh sách ngày lễ trong Bảng lương. |
 | Sửa mức thưởng mà **tháng cũ không đổi** | Tháng lương đã **chốt** đóng băng số, không tính lại. Chỉ tháng chưa chốt mới áp mức mới. |
-| Bấm thẻ **Loại công việc** bị đưa về **Bảng tin** | Tài khoản chưa có quyền **Loại công việc** (xem). Nhờ chủ nhà cấp quyền ở [Phân quyền](/05-cai-dat/phan-quyen/). |
+| Bấm thẻ **Loại công việc** bị đưa về **trang chủ** | Tài khoản chưa có quyền **Loại công việc** (xem). Nhờ chủ nhà cấp quyền ở [Phân quyền](/05-cai-dat/phan-quyen/). |
 
 ## Thử trực tiếp trên sandbox
 

@@ -6,6 +6,7 @@ const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,199}$/;
 // 09/2026 — gôm về nút Huỷ. RPC soft_delete_* vẫn tồn tại trong DB (fail-closed,
 // không call site) để lịch sử canonical_write_operations còn tra được.
 export type CustomerCreditMutationKind =
+  | "customer-refund"
   | "invoice-create"
   | "contract-forfeit"
   | "contract-move-out"
@@ -42,6 +43,7 @@ export type CustomerCreditRpcInvoker<Args = Record<string, unknown>> = (
 ) => PromiseLike<{ data: unknown; error: CustomerCreditRpcError | null }>;
 
 const KEY_PREFIX: Record<CustomerCreditMutationKind, string> = {
+  "customer-refund": "customer-credit-refund",
   "invoice-create": "invoice-credit-create",
   "contract-forfeit": "contract-credit-forfeit",
   "contract-move-out": "contract-credit-moveout",
@@ -124,6 +126,28 @@ export function selectInvoiceCreateRpc(appliedCredit: number):
   return appliedCredit > 0
     ? "create_invoice_with_credit_v1"
     : "create_invoice_v1";
+}
+
+export function buildCustomerCreditRefundArgs(
+  contractId: string,
+  amount: number,
+  request: PreparedCustomerCreditRequest,
+) {
+  return {
+    p_contract_id: contractId,
+    p_expected_amount: requirePositiveMoney(amount, "expected_amount"),
+    p_idempotency_key: normalizeIdempotencyKey(request.idempotencyKey),
+  };
+}
+
+export function readCustomerCreditRefund(result: unknown, expected: number) {
+  if (typeof result === "object" && result !== null && "voucher_id" in result &&
+      typeof result.voucher_id === "string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(result.voucher_id) &&
+      "amount" in result && result.amount === expected && "code" in result &&
+      typeof result.code === "string" && result.code.trim()) {
+    return { voucherId: result.voucher_id, code: result.code };
+  }
+  throw new Error("Chưa xác nhận được phiếu chi. Kiểm tra ở Thu chi trước khi thử lại.");
 }
 
 export function buildCreditInvoiceCreateRpcArgs(

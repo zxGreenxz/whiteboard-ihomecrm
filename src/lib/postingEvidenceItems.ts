@@ -13,7 +13,7 @@
 // Hàm ở đây thuần tuý để test được không cần dựng DOM (xem
 // `src/lib/__tests__/postingEvidenceItems.test.ts`).
 
-/** Lý do server trả về khi một ảnh KHÔNG dùng được làm chứng từ cho lần ghi sổ này. */
+/** Ảnh mà hàm nhận chứng từ của máy chủ bỏ qua, kèm mã lý do. */
 export interface PostingEvidenceSkip {
   url: string;
   reason: string;
@@ -41,16 +41,14 @@ export interface BuildPostingEvidenceItemsInput {
 }
 
 /**
- * Đổi mã lý do của server sang câu người dùng hiểu được.
- *
- * `ATTACHED` là mã hay gặp nhất và cũng dễ gây hiểu nhầm nhất: nó KHÔNG phải
- * lỗi, mà là luật one-shot — mỗi lần ghi sổ phải có chứng từ riêng, nên ảnh đã
- * dùng cho lần chi trước không tính lại cho lần chi sau (kể cả sau khi hoàn tác).
+ * `ATTACHED` là ảnh đã làm chứng từ cho một lần chi trước. Từ 25/12/2026 máy chủ nhận lại
+ * chính ảnh đó khi Chi lại sau Hoàn tác, nên ở đây nó là ảnh dùng được, không phải lý do loại.
  */
+const NHAN_LAI_DUOC = 'ATTACHED';
+
+/** Đổi mã lý do của server sang câu người dùng hiểu được. */
 export function describeEvidenceSkipReason(reason: string | undefined): string {
   switch (reason) {
-    case 'ATTACHED':
-      return 'Đã dùng cho lần ghi sổ trước — mỗi lần chi cần chứng từ riêng';
     case 'QUARANTINED':
       return 'Ảnh đang bị cách ly';
     case 'FILE_KHONG_CON_TRONG_STORAGE':
@@ -82,7 +80,7 @@ export function buildPostingEvidenceItems(
 ): PostingEvidenceItem[] {
   const skipByUrl = new Map<string, string>();
   for (const s of input.skipped ?? []) {
-    if (s && typeof s.url === 'string') skipByUrl.set(s.url, s.reason);
+    if (s && typeof s.url === 'string' && s.reason !== NHAN_LAI_DUOC) skipByUrl.set(s.url, s.reason);
   }
   const session = new Set((input.sessionUploaded ?? []).filter(Boolean));
 

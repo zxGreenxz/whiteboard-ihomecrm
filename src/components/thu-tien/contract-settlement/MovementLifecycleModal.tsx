@@ -3,9 +3,8 @@
 // bỏ cọc · giữ chỗ), theo bản thiết kế 03.
 //
 // ⚠ THUẦN ĐỌC, CÓ CHỦ Ý. Không một nút tiền nào ở đây. Thiết kế nói rõ:
-// "Hồ sơ biến động chỉ để đối chiếu. Mọi thao tác duyệt và chi thực hiện trong
-// hồ sơ khoản chi." Bấm một khoản chi liên quan sẽ MỞ hồ sơ phiếu đó — nơi duy
-// nhất có nút, và nơi đó gọi xuống đúng hàm của Thu chi.
+// hồ sơ biến động chỉ để đối chiếu. Bấm một khoản chi liên quan sẽ MỞ hồ sơ phiếu
+// đó — nơi có nút, và nơi đó mở đúng hộp của trang Thu chi.
 // =============================================================================
 
 import { createPortal } from 'react-dom';
@@ -236,8 +235,7 @@ export function MovementLifecycleModal({ ev, lienQuan, readState = 'ready', onRe
 
             <div className="cs-acts">
               <div className="cs-note-s">
-                Hồ sơ biến động chỉ để đối chiếu. Mọi thao tác duyệt và chi thực hiện trong hồ sơ
-                khoản chi.
+                Hồ sơ biến động chỉ để đối chiếu. Muốn chi hay huỷ thì mở hồ sơ khoản chi.
               </div>
             </div>
           </div>

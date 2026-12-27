@@ -12,7 +12,7 @@ import { saleLockErrorMessage, saleLockRemaining, type RoomSaleLock } from '@/li
  * Phòng đang lock tạm chờ quản lý tạo phiếu cọc (chủ chốt 10/10/2026). Ẩn hẳn khi không có lock.
  * "Tạo phiếu cọc" mở form cọc chung, chọn sẵn đúng phòng đang lock.
  */
-export function RoomSaleLocksPanel({ enabled = true }: { enabled?: boolean }) {
+export function RoomSaleLocksPanel({ enabled = true, roomId }: { enabled?: boolean; roomId?: string }) {
   const { data: perms } = useMyPermissions();
   const canRead = can(perms, 'deposits', 'view');
   const canRelease = can(perms, 'deposits', 'create');
@@ -29,7 +29,7 @@ export function RoomSaleLocksPanel({ enabled = true }: { enabled?: boolean }) {
     try { await release.mutateAsync(lock.id); toast.success(`Đã gỡ lock phòng ${lock.room_name}`); setConfirmId(null); }
     catch (e) { toast.error(saleLockErrorMessage(e)); }
   };
-  const locks = query.data?.locks ?? [];
+  const locks = (query.data?.locks ?? []).filter(lock => !roomId || lock.room_id === roomId);
   let content: ReactNode = null;
   if (!enabled || !canRead) content = null;
   else if (query.isLoading) content = <LoadingState label="phòng đang lock" rows={1} onRetry={() => void query.refetch()} />;

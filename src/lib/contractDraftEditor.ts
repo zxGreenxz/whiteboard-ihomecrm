@@ -1,6 +1,7 @@
 import type { ContractFormData } from '@/lib/contractValidation';
 import { supportPlanInputSchema } from '@/lib/rentSupport';
 import type { FirstInvoiceItem } from '@/lib/firstInvoiceBuilder';
+import { assetLinesPayload, type AssetLine } from '@/lib/assetHandover';
 import type { DepositRow, SelectedCustomer, SelectedService } from '@/components/contracts/contract-form/types';
 import { contractDraftPayloadSchema, type ContractDraft, type ContractDraftPayload,
   type ContractDraftService, type DraftOwner } from '@/lib/contractDrafts';
@@ -15,6 +16,8 @@ export interface ContractDraftEditorInput {
   invoiceItems: FirstInvoiceItem[];
   rentUnlocked: boolean;
   depositUnlocked: boolean;
+  /** Vắng khi chưa biết danh sách tài sản của phòng. */
+  assets?: readonly AssetLine[];
 }
 
 const copyService = (service: SelectedService): ContractDraftService => ({
@@ -56,6 +59,7 @@ export function buildContractDraftPayload(input: ContractDraftEditorInput, owner
       discount_amount_per_month: form.discount_amount_per_month ?? 0,
     },
     ...(form.rent_support ? { rent_support: supportPlanInputSchema.parse(form.rent_support) } : {}),
+    ...(input.assets ? { assets: assetLinesPayload(input.assets, 'AGREED') } : {}),
     customers: input.selectedCustomers.map(customer => ({
       id: customer.id, full_name: customer.full_name, phone: customer.phone,
       id_number: customer.id_number, is_representative: customer.is_representative, notes: customer.notes,
@@ -96,6 +100,7 @@ export interface RestoredContractDraftEditorState {
   invoiceItems: FirstInvoiceItem[];
   rentUnlocked: boolean;
   depositUnlocked: boolean;
+  assets?: AssetLine[];
 }
 
 /** Existing pre-metadata drafts remain editable, with no invented paid or voucher state. */
@@ -138,5 +143,6 @@ export function restoreContractDraftEditorState(draft: ContractDraft): RestoredC
     // Old drafts have no lock intent. Unlocking protects their saved terms while editing.
     rentUnlocked: editor?.rent_unlocked ?? true,
     depositUnlocked: editor?.deposit_unlocked ?? true,
+    ...(payload.assets ? { assets: payload.assets.map(line => ({ ...line })) } : {}),
   };
 }

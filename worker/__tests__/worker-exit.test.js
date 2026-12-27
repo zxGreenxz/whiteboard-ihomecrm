@@ -1,6 +1,8 @@
 // Boots the real worker/index.js against stubbed collaborators: the exit policy
 // is only worth its tests if the bootstrap actually routes lease loss and
 // signals through it (production hang 12→13/11/2026).
+// Runs with ZALO_WORKER_POLL_ONLY on, so it also holds the rollback switch to the
+// old timers and reads; the wake mode is covered by wake-loop.test.js.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SHUTDOWN_DEADLINE_MS } from '../lib/shutdown-policy.js';
 
@@ -17,17 +19,18 @@ vi.mock('../lib/ctx.js', () => {
   };
   return {
     sb: { from }, log: () => {}, sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
-    POLL_MS: 2000, ORG_FILTER: [], SUPABASE_URL: 'http://fixture.invalid', SUPABASE_SERVICE_ROLE_KEY: 'fixture',
-    sessions: state.sessions, orgCache: new Map(),
+    POLL_MS: 2000, POLL_ONLY: true, ORG_FILTER: [], SUPABASE_URL: 'http://fixture.invalid', SUPABASE_SERVICE_ROLE_KEY: 'fixture',
+    sessions: state.sessions, loggingIn: new Set(), orgCache: new Map(),
   };
 });
 vi.mock('../lib/session-store.js', () => ({ sessionKeyReady: () => true }));
 vi.mock('../lib/lease.js', () => ({
-  INSTANCE_ID: 'fixture-instance', claimLease: async () => true, releaseLease: () => state.release(),
+  INSTANCE_ID: 'fixture-instance', heartbeatWithCheck: vi.fn(), claimLease: async () => true, releaseLease: () => state.release(),
   startLeaseHeartbeat: ({ onLost }) => { state.onLost = onLost; return () => {}; },
 }));
 vi.mock('../lib/login.js', () => ({ startLoginQR: state.startLoginQR, tryRelogin: state.tryRelogin, shouldRelogin: () => true }));
 vi.mock('../lib/watchdog.js', () => ({ watchdogTick: vi.fn(), WATCHDOG_MS: 90_000 }));
+vi.mock('../lib/phone-runner.js', () => ({ pollHistory: vi.fn() }));
 vi.mock('../lib/queue.js', () => ({ processJob: vi.fn(), recoverInterruptedJobs: async () => ({}) }));
 vi.mock('../lib/automation.js', () => ({ tickTuDongHoa: async () => {}, AUTOMATION_MS: 60_000 }));
 vi.mock('../lib/hermes-native-bridge.js', () => ({ startNativeBridge: async () => state.bridge }));
@@ -87,6 +90,25 @@ describe('worker process exit', () => {
     expect(state.release).toHaveBeenCalledOnce();
     expect(exit.mock.calls).toEqual([[0]]);
     expect(process.exitCode).toBe(exitCodeBefore);
+  });
+  // Tin đến đang chờ database: SIGTERM chờ lưu nốt trong 10 giây sẵn có, mất lease thì không chờ.
+  it.each([
+    ['database về sau 3 giây', 'SIGTERM', 3_000, 3_000, 0],
+    ['database không về', 'SIGTERM', Infinity, 10_000, 0],
+    ['mất lease', 'lease', Infinity, 0, 1],
+  ])('holds the exit for unsaved inbound messages: %s', async (_, how, backAfter, exitAfter, code) => {
+    await boot();
+    const { inboundHold } = await import('../lib/inbound-hold.js');
+    const back = Date.now() + backAfter;
+    void inboundHold.save('hội thoại', async () => (Date.now() < back ? { retry: 'thử' } : 'đã lưu'), () => true);
+    await vi.advanceTimersByTimeAsync(0);
+    if (how === 'lease') state.onLost(); else signals.SIGTERM();
+    await vi.advanceTimersByTimeAsync(Math.max(0, exitAfter - 1));
+    expect(exit).toHaveBeenCalledTimes(exitAfter ? 0 : 1);
+    await vi.advanceTimersByTimeAsync(501);
+    expect(exit.mock.calls).toEqual([[code]]);
+    expect(state.release).toHaveBeenCalledOnce();
+    vi.clearAllTimers();
   });
   it('does not ignore SIGTERM while a lease-loss shutdown is still running', async () => {
     state.release = vi.fn(never);

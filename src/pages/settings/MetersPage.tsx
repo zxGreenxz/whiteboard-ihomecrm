@@ -55,11 +55,11 @@ export default function MetersPage() {
         </div>
 
         {/* Filters */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 max-md:grid max-md:grid-cols-2">
           <SearchableSelect
             value={buildingFilter ?? 'ALL'}
             onValueChange={(v) => setBuildingFilter(v === 'ALL' ? null : v)}
-            className="w-[200px]"
+            className="w-full md:w-[200px]"
             placeholder="Chọn tòa nhà"
             options={[
               { value: 'ALL', label: 'Tất cả tòa nhà' },
@@ -70,7 +70,7 @@ export default function MetersPage() {
           <SearchableSelect
             value={meterTypeFilter ?? 'ALL'}
             onValueChange={(v) => setMeterTypeFilter(v === 'ALL' ? null : v)}
-            className="w-[200px]"
+            className="w-full md:w-[200px]"
             placeholder="Loại công tơ"
             options={[
               { value: 'ALL', label: 'Tất cả loại' },

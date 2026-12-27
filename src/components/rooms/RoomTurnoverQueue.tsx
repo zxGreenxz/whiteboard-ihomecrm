@@ -1,3 +1,4 @@
+import { roomDetailLink } from '@/lib/roomNavigation';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CalendarClock } from 'lucide-react';
@@ -43,7 +44,7 @@ export function RoomTurnoverQueue({ buildingIds = [] }: { buildingIds?: string[]
     <ul className="mt-3 divide-y divide-amber-200">
       {data.items.map(item => <li key={item.room_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
         <div>
-          <Link className="font-medium underline" to={`/rooms/${item.room_id}`}>{item.building_name} · {item.room_name}</Link>
+          <Link className="font-medium underline" {...roomDetailLink(item.room_id, 'list')}>{item.building_name} · {item.room_name}</Link>
           <p>{item.expected_ready_on
             ? `${item.expected_ready_on < data.today ? 'Quá ngày dự kiến xong' : 'Đến ngày dự kiến xong'} · ${item.expected_ready_on.split('-').reverse().join('/')}`
             : 'Chưa hẹn ngày xong'}</p>

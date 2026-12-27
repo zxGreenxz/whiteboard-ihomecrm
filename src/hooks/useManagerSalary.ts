@@ -1,20 +1,21 @@
 import { financialReadNumber } from '@/lib/financialReadValidation';
+import { checkSalaryProfitBeforeLock } from '@/lib/salaryPayAndLock';
 import { persistentFinancialWorkflow } from '@/lib/persistentFinancialWorkflow';
 import { useRef } from "react";
 import { FinancialAlreadyRecordedError, FinancialWorkflowError, workflowErrorMessage, type FinancialWorkflowProgress, type PendingReconciliation } from "@/lib/financialWorkflow";
-import { formatPendingTime, payloadFingerprint, type FinancialPendingRecord } from "@/lib/financialPending";
-import { readCreatedVoucherReceipt } from "@/lib/createdVoucherReceipt";
-import { createdVoucherFeedback } from "@/lib/voucherFeedback";
+import { payloadFingerprint, type FinancialPendingRecord } from "@/lib/financialPending";
 import { readSalarySourceParts, salaryBridgeRequired } from '@/lib/rentSupportSalary';
 import { useQuery, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { rpcNullable } from "@/lib/rpcNullable";
 import { supabase } from "@/integrations/supabase/client";
+import { readsBetweenBatches } from "@/lib/moneyBatch";
 import { getSessionUser } from "@/lib/authSession";
-import { fetchAllRows } from "@/lib/supabaseFetchAll";
+import { demTrangDau, fetchAllRows } from "@/lib/supabaseFetchAll";
+import { readSalaryConfigs, readSalaryMonths, readSalarySnapshots, readSalaryStaffNames } from "@/lib/managerSalaryReads";
+import type { FundManager } from "@/lib/salaryFundReport";
 import { invalidateProfitLedgerQueries } from "@/hooks/profit-ledger/useProfitLedgerMutations";
 import { isCanonicalFallbackSignal } from "@/lib/canonicalFallback";
 import { jsonProp } from "@/lib/jsonValue";
-import { nrm } from "@/lib/fixedExpenseCategories";
 import { toast } from "sonner";
 import {
   type SalManager,
@@ -25,7 +26,9 @@ import {
   type CommissionVoucherMeta,
   type CommissionVoucherRow,
   classifyCommissionVouchers,
+  commissionLockBlock,
   isCommissionType,
+  salaryLockVoucherIds,
   salCalc,
   buildBonusAuto,
   mergeV5Bonus,
@@ -33,6 +36,7 @@ import {
   computeStats,
   computeStreak,
   firstName,
+  salaryNameIndex,
   initialsOf,
   shiftYm,
   staffCeilingYm,
@@ -40,16 +44,18 @@ import {
 } from "@/lib/managerSalary";
 // YYYY-MM-01 cho tháng lệch n so với mốc — canonical ở lib/salaryPeriod (10E).
 import { shiftPeriodMonth as shiftMonth, vnYmOf } from "@/lib/salaryPeriod";
+import { readRentMonthOffset } from "@/lib/rentMonthOffset";
 import { withOrgAll } from "@/lib/orgPayload";
 import { applySalaryExtras } from "@/lib/salaryOverrides";
+import { suyTrangThai } from "@/lib/thuChi/hopDong";
 import { EMPTY_SALARY_EXTRAS, fetchSalaryExtras, type SalaryExtras } from "@/hooks/useSalaryExtras";
 import {
-  fetchSalaryProfitInputs, freezeSalaryProfitSettlement, quoteSalaryProfitPayout, salaryFreezeKey, salaryQuoteKey,
+  fetchSalaryProfitInputs, freezeSalaryProfitSettlement, salaryFreezeKey,
 } from "@/lib/profitLedger/salaryProfitApi";
-import type { SalaryFreezeResult, SalaryProfitStaff, SalaryQuoteResult } from "@/lib/profitLedger/salaryReaders";
+import type { SalaryFreezeResult, SalaryProfitStaff } from "@/lib/profitLedger/salaryReaders";
 import {
   SalaryProfitStopError, investmentByFromProfit, salaryFreezePlanFor, salaryFreezeProblem, salaryProfitFailure,
-  salaryQuoteProblem, salaryVoucherTotal, withSalaryProfit, type SalaryProfitQuoteSelection,
+  withSalaryProfit,
 } from "@/lib/salaryProfit";
 
 export interface SalPeriod {
@@ -111,24 +117,95 @@ async function fetchCommissionMeta(ids: string[], periodMonth: string): Promise<
   return out;
 }
 
-export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = "legacy") => {
+/**
+ * Phiếu chi hoa hồng có kỳ phân bổ trong tháng, kèm hỗ trợ tiền phòng và liên kết ô QL. Không phụ thuộc danh sách quản lý
+ * nên bảng lương hỏi NGAY TỪ ĐẦU, cùng lúc với cấu hình; chỉ bước chia cho từng người mới cần danh sách đó.
+ * null = không có loại phiếu hoa hồng nào. Mọi lỗi tải đều NÉM (xem fetchCommissionMeta).
+ */
+async function readCommissionVouchers(periodMonth: string, start: string, end: string): Promise<{
+  vouchers: CommissionVoucherRow[];
+  meta: Map<string, CommissionVoucherMeta>;
+} | null> {
+  const { data: ctRaw, error: typesError } = await (supabase.from("income_expense_types").select("id, name, category") as any);
+  if (typesError) throw typesError;
+  requireSalaryRows(ctRaw);
+  const commTypeIds = ctRaw.filter((t) => isCommissionType(t)).map((t) => t.id);
+  if (!commTypeIds.length) return null;
+  // PAGED: cộng hoa hồng qua cả tháng, không chặn per-entity → phân trang kẻo cap 1000.
+  const ciRaw = await fetchAllRows<any>(
+    (from, to) =>
+      (supabase
+        .from("income_expense_items")
+        .select("id, amount, start_date, income_expenses(id, code, name, payer_name, approval_status, approval_version, posting_status, posting_mode, type, deleted_at)", demTrangDau(from)) as any)
+        .in("income_expense_type_id", commTypeIds)
+        .gte("start_date", start)
+        .lte("start_date", end)
+        .order("id", { ascending: true })
+        .range(from, to),
+    { label: "salary.commissionItems", throwOnError: true },
+  );
+  // FAIL-CLOSED: lỗi tải KHÔNG được biến thành hoa hồng 0 (làm lương sai
+  // âm thầm). null = query lỗi → dừng cả query để hiện lỗi cho user.
+  if (ciRaw === null) {
+    throw new Error("Chưa tải đủ dữ liệu hoa hồng để tính lương. Tải lại bảng lương trước khi tiếp tục.");
+  }
+  const voucherMap = new Map<string, CommissionVoucherRow>();
+  for (const row of ciRaw as any[]) {
+    const ie = (row as any).income_expenses;
+    if (!ie || ie.type !== "EXPENSE" || ie.deleted_at || ie.approval_status === "CANCELLED") continue;
+    const ex = voucherMap.get(ie.id);
+    if (ex) { ex.amount += num(row.amount); ex.itemIds?.push(row.id); }
+    else voucherMap.set(ie.id, { itemIds:[row.id], id: ie.id, name: ie.name || "Hoa hồng", status: ie.approval_status, amount: num(row.amount), payerName: ie.payer_name || "", version: ie.approval_version == null ? undefined : num(ie.approval_version), code: ie.code ?? null, postingStatus: ie.posting_status ?? null, postingMode: ie.posting_mode ?? null });
+  }
+  const ids = [...voucherMap.keys()];
+  const [support, meta] = await Promise.all([readSalarySourceParts(ids, periodMonth), fetchCommissionMeta(ids, periodMonth)]);
+  for (const [id, row] of voucherMap) row.support = support.get(id);
+  return { vouchers: [...voucherMap.values()], meta };
+}
+
+type SalaryEngine = "legacy" | "v5";
+
+/** Bảng lương đầy đủ của một kỳ. */
+export const useManagerSalary = (periodMonth: string, engine: SalaryEngine = "legacy", options?: { refetchInterval?: number }) => {
   return useQuery<ManagerSalaryData>({
+    refetchInterval: options?.refetchInterval,
     queryKey: ["manager-salary", periodMonth, engine],
-    enabled: !!periodMonth,
-    queryFn: async () => {
+    enabled: !!periodMonth && readsBetweenBatches,
+    queryFn: () => readManagerSalary(periodMonth, engine, "full"),
+  });
+};
+
+/**
+ * Kỳ trước trong báo cáo cơ cấu quỹ lương: cùng một phép tính với bảng lương đầy đủ nhưng chỉ đọc nguồn của phần quỹ
+ * (lương cứng, thưởng việc, phụ cấp). Báo cáo không hiện hoa hồng, đồng hành, tạm ứng, tiền phòng của kỳ trước nên
+ * không hỏi, và kiểu trả về không có các ô đó để không ai đọc nhầm số 0.
+ */
+export const useSalaryFundPeriod = (periodMonth: string, engine: SalaryEngine = "legacy") => {
+  return useQuery<FundManager[]>({
+    queryKey: ["manager-salary", periodMonth, engine, "fund"],
+    enabled: !!periodMonth && readsBetweenBatches,
+    queryFn: async () => (await readManagerSalary(periodMonth, engine, "fund")).managers.map((m): FundManager => ({
+      id: m.id, name: m.name, status: m.status, workdays: m.workdays, base: m.base, bonusAuto: m.bonusAuto,
+      adjustments: m.adjustments, frozen: m.frozen, calc: m.status === "LOCKED" ? m.calc : undefined,
+    })),
+  });
+};
+
+async function readManagerSalary(periodMonth: string, engine: SalaryEngine, scope: "full" | "fund"): Promise<ManagerSalaryData> {
+      const wholeSheet = scope === "full";
       const { start, end } = monthRange(periodMonth);
       const [yy, mm] = periodMonth.split("-").map((x) => parseInt(x, 10));
       const period: SalPeriod = { periodMonth, label: `Tháng ${mm}`, year: yy, lockedAt: null };
 
+      // Hoa hồng cần ba lượt hỏi nối nhau mà không lượt nào cần cấu hình: cho chạy trước, nhận ở nhóm nguồn bên dưới.
+      // KHÔNG await gì ở đây: ba kỳ mở cùng lúc phải hỏi cấu hình trong cùng một nhịp mới gộp được (managerSalaryReads).
+      const commissionRead = wholeSheet ? readCommissionVouchers(periodMonth, start, end) : null;
+      // Cấu hình hỏng hoặc trống thì hàm dừng trước khi nhận kết quả này: đừng để lỗi của nó thành lỗi không ai bắt.
+      commissionRead?.catch(() => { /* lỗi này được ném lại ở Promise.all bên dưới; đây chỉ để khỏi báo «unhandled rejection» khi cấu hình hỏng trước */ });
+
       // 1) Cấu hình quản lý hưởng lương (hiệu lực trong tháng)
       // hermes-parity:begin w2c-salary-locked — Hermes chép vùng này (public.salary_locked_month_v1: cấu hình quản lý hiệu lực đầu tháng)
-      const { data: cfgRaw , error: sourceError1 } = await (supabase
-        .from("manager_salary_config")
-        .select("*") as any)
-        .eq("is_active", true)
-        .lte("effective_from", start)
-        .order("created_at", { ascending: true });
-      if (sourceError1) throw sourceError1;
+      const cfgRaw = await readSalaryConfigs({ start });
       requireSalaryRows(cfgRaw);
       const configs = ((cfgRaw || []) as any[]).filter(
         (c) => !c.effective_to || c.effective_to >= start
@@ -138,14 +215,14 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
 
       const staffIds: string[] = configs.map((c) => c.staff_id);
       const ownerId: string = configs[0].user_id;
-      // Tiền phòng khấu trừ theo THÁNG T+1: lương tháng T trả vào tháng kế nên
-      // trừ tiền phòng của tháng kế (vd lương T5 → tiền phòng hoá đơn T6).
-      const rentPeriod = shiftMonth(periodMonth, 1); // 'YYYY-MM-01' tháng kế
-      const billingMonth = rentPeriod.slice(0, 7); // 'YYYY-MM' tháng kế
-      const rentMm = parseInt(rentPeriod.slice(5, 7), 10); // số tháng cho nhãn
+      // Tháng của hoá đơn phòng mà kỳ lương này trừ vào, theo cấu hình từng quản lý.
+      // Mặc định THÁNG T+1: lương tháng T trả vào tháng kế nên trừ tiền phòng của
+      // tháng kế (vd lương T5 → tiền phòng hoá đơn T6).
+      const rentMonthFor = (offset: unknown) => shiftMonth(periodMonth, readRentMonthOffset(offset)).slice(0, 7); // 'YYYY-MM'
+      const roomInvoiceKey = (roomId: string, month: string) => `${roomId}|${month}`;
 
       // Tiền phòng từ hoá đơn phòng nhân viên ở (giá ưu đãi)
-      const roomIds: string[] = configs.map((c) => c.room_id).filter(Boolean);
+      const roomIds: string[] = wholeSheet ? configs.map((c) => c.room_id).filter(Boolean) : [];
       const roomInvoice = new Map<
         string,
         {
@@ -157,15 +234,13 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
           remaining: number;
         }
       >();
-      const roomNameById = new Map<string, string>();
-      if (roomIds.length) {
-        const [rmRes, invRes] = await Promise.all([
-          (supabase.from("rooms").select("id, name") as any).in("id", roomIds),
-          (supabase
+      const readRoomInvoices = async () => {
+        if (!roomIds.length) return;
+        const invRes = await (supabase
             .from("invoices")
-            .select("id, room_id, building_id, contract_id, total_amount, remaining_amount, billing_month, created_at") as any)
+            .select("id, room_id, building_id, contract_id, total_amount, remaining_amount, billing_month, created_at, room:rooms!invoices_room_id_fkey(name)") as any)
             .in("room_id", roomIds)
-            .eq("billing_month", billingMonth)
+            .in("billing_month", [rentMonthFor(0), rentMonthFor(1)])
             // Lương tính trên hoá đơn THÁNG — bỏ hoá đơn thanh lý (kind
             // SETTLEMENT có thể chung tháng từ 20260709100000, tạo sau → sẽ
             // chiếm chỗ "mới nhất" và làm sai cơ sở lương nếu không lọc).
@@ -175,69 +250,106 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
             // HĐ rác mang status CANCELLED (không còn deleted_at) — thiếu dòng
             // này thì bản huỷ mới nhất chiếm chỗ và lương tính trên HĐ đã huỷ.
             .neq("status", "CANCELLED")
-            .order("created_at", { ascending: false }),
-        ]);
-        if (rmRes.error) throw rmRes.error;
+            .order("created_at", { ascending: false });
         if (invRes.error) throw invRes.error;
-        requireSalaryRows(rmRes.data);
         requireSalaryRows(invRes.data);
-        for (const r of (rmRes.data || []) as any[]) roomNameById.set(r.id, r.name);
         for (const iv of (invRes.data || []) as any[]) {
-          if (roomInvoice.has(iv.room_id)) continue; // hoá đơn mới nhất của phòng/tháng
+          const key = roomInvoiceKey(iv.room_id, iv.billing_month);
+          if (roomInvoice.has(key)) continue; // hoá đơn mới nhất của phòng/tháng
           const total = financialReadNumber(iv.total_amount);
-          roomInvoice.set(iv.room_id, {
+          roomInvoice.set(key, {
             amount: total,
-            label: `HĐ phòng ${roomNameById.get(iv.room_id) || ""} · T${rentMm}`,
+            label: `HĐ phòng ${iv.room?.name || ""} · T${parseInt(String(iv.billing_month).slice(5, 7), 10)}`,
             invoiceId: iv.id,
             buildingId: iv.building_id ?? null,
             contractId: iv.contract_id ?? null,
             remaining: financialReadNumber(iv.remaining_amount),
           });
         }
-      }
+      };
 
-      // 2..N) các nguồn dữ liệu song song
+      // 2..N) các nguồn dữ liệu song song. Tên và bảng lương tháng phải phát NGAY sau cấu hình: các kỳ mở cùng lúc
+      // vừa nhận cấu hình trong cùng một nhịp nên hai nguồn này gộp được (xem managerSalaryReads).
+      const readLedger = () => supabase.rpc("salary_work_ledger", { p_period_month: periodMonth, p_staff_id: undefined });
+      const NO_ROWS = { data: [] as unknown, error: null };
+      // Bản đầy đủ lấy luôn 6 tháng cho biểu đồ xu hướng.
+      const monthsRead = readSalaryMonths({ staffIds, from: wholeSheet ? shiftMonth(periodMonth, -5) : periodMonth, to: periodMonth })
+        .then((rows) => {
+          requireSalaryRows(rows);
+          // hermes-parity:begin w2c-salary-locked — Hermes chép vùng này (public.salary_locked_month_v1: đọc salary_monthly của kỳ)
+          const monthlyRows = rows.filter((r) => r.period_month === periodMonth);
+          // hermes-parity:end w2c-salary-locked
+          return {
+            rows,
+            monthlyRows,
+            anyUnlocked: staffIds.some((id) => !monthlyRows.some((r) => r.staff_id === id && r.status === "LOCKED")),
+          };
+        });
+      const readV5 = () => Promise.all([
+        (async () => {
+          const { data: v5BulkRes, error: v5BulkErr } = await supabase.rpc(
+            "v5_month_money_bulk",
+            { p_users: staffIds, p_month: periodMonth },
+          );
+          // `supabase.rpc` không bao giờ ném: lỗi về dưới dạng `{ error }` trên
+          // một promise đã fulfil. Không đọc `error` ở đây thì một lời gọi bị
+          // từ chối biến thành số 0 trên màn lương, im lặng.
+          if (v5BulkErr) throw v5BulkErr;
+          if (!v5BulkRes || typeof v5BulkRes !== "object" || Array.isArray(v5BulkRes)) throw new Error("Chưa tải được số tiền chuyên cần và thưởng chuỗi để tính lương.");
+          return v5BulkRes;
+        })(),
+        wholeSheet ? (supabase.from("salary_streak_state").select("user_id, current_streak, best_streak, milestones_banked") as any)
+          .in("user_id", staffIds).eq("period_month", periodMonth) : NO_ROWS,
+      ]);
       const [
-        profilesRes,
+        profileRows,
+        { rows: monthRows, monthlyRows },
         ledgerRes,
-        monthlyRes,
+        snapRaw,
         profitInputs,
         ieRes,
-        trendRes,
         extras,
+        ,
+        v5,
+        commission,
       ] = await Promise.all([
-        (supabase.from("profiles").select("id, full_name") as any).in("id", staffIds),
-        supabase.rpc("salary_work_ledger", { p_period_month: periodMonth, p_staff_id: undefined }),
-        // hermes-parity:begin w2c-salary-locked — Hermes chép vùng này (public.salary_locked_month_v1: đọc salary_monthly của kỳ)
-        (supabase.from("salary_monthly").select("*") as any).eq("period_month", periodMonth).in("staff_id", staffIds),
+        readSalaryStaffNames({ staffIds }),
+        monthsRead,
+        // Báo cáo quỹ: kỳ đã chốt hết thì dùng bảng kê đóng băng, chỉ kỳ còn người chưa chốt mới cần tính sống.
+        wholeSheet ? readLedger() : monthsRead.then(async (months) => (months.anyUnlocked ? await readLedger() : NO_ROWS)),
+        // snapshot cho tháng ĐÃ CHỐT (đóng băng bảng kê)
+        // hermes-parity:begin w2c-salary-locked — Hermes chép vùng này (public.salary_locked_lines_v1: chỉ người đã chốt lấy bảng kê)
+        monthsRead.then(({ monthlyRows }) => readSalarySnapshots({
+          monthlyIds: monthlyRows.filter((r) => r.status === "LOCKED").map((r) => r.id),
+        })),
         // hermes-parity:end w2c-salary-locked
         // Phần lợi nhuận đầu tư do máy chủ đưa (E12): cổ đông, phân bổ toà đã chốt, mốc "đã trả đủ",
         // tạm ứng cần trừ, phiếu lương đã gắn. Không đọc thẳng bảng cổ đông / lợi nhuận nữa.
-        fetchSalaryProfitInputs(periodMonth, staffIds),
-        (supabase
+        wholeSheet ? fetchSalaryProfitInputs(periodMonth, staffIds) : { staff: [] as SalaryProfitStaff[] },
+        wholeSheet ? (supabase
           .from("income_expenses")
-          .select("id, salary_staff_id, salary_role, name, total_amount, approval_status, voucher_date") as any)
+          .select("id, salary_staff_id, salary_role, name, total_amount, approval_status, posting_status, voucher_date") as any)
           .in("salary_staff_id", staffIds)
           .eq("salary_role", "ADVANCE")
           .is("deleted_at", null)
           .gte("voucher_date", start)
-          .lte("voucher_date", end),
-        (supabase
-          .from("salary_monthly")
-          .select("staff_id, period_month, gross_total, take_home, status, locked_at") as any)
-          .in("staff_id", staffIds)
-          .gte("period_month", shiftMonth(periodMonth, -5))
-          .lte("period_month", periodMonth),
+          .lte("voucher_date", end) : NO_ROWS,
         // Khoản định kỳ + số ghi đè (super admin / chủ công ty). Server đã lọc mốc chốt kỳ.
         fetchSalaryExtras(configs.map((c) => c.organization_id), periodMonth),
+        readRoomInvoices(),
+        // Báo cáo quỹ: kỳ đã chốt hết thì không cần số v5 (mergeV5Bonus chỉ áp cho người chưa chốt).
+        engine !== "v5" ? null : wholeSheet ? readV5() : monthsRead.then(async (months) => (months.anyUnlocked ? await readV5() : null)),
+        commissionRead,
       ]);
-      for (const result of [profilesRes, ledgerRes, monthlyRes, ieRes, trendRes]) {
+      requireSalaryRows(profileRows);
+      requireSalaryRows(snapRaw);
+      for (const result of [ledgerRes, ieRes]) {
         if (result.error) throw result.error;
         requireSalaryRows(result.data);
       }
 
       const nameById = new Map<string, string>(
-        ((profilesRes.data || []) as any[]).map((p) => [p.id, p.full_name])
+        profileRows.map((p) => [p.id, p.full_name])
       );
       // Bộ đọc E12 đã kiểm: đúng mỗi nhân viên được hỏi một dòng, số tiền đọc chặt.
       const profitByStaff = new Map<string, SalaryProfitStaff>(profitInputs.staff.map((s) => [s.staff_id, s]));
@@ -246,57 +358,14 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
       // kỳ phân bổ (item.start_date) trong tháng, của quản lý nào thì xác định bằng ô QL
       // (liên kết server) hoặc khớp tên người nhận. Từ 27/09/2026 (phương án A) tính CẢ
       // phiếu đã duyệt: phiếu ở sổ ảo "Hoa hồng QL chờ trả lương" trả qua lương; phiếu ở
-      // sổ thật là thu nhập nhưng tiền đã/sẽ ra từ sổ đó (không chuyển lần hai). Phiếu đã
+      // sổ thật là thu nhập, chỉ trừ khỏi tiền chuyển khi sổ quỹ ĐÃ GHI CHI. Phiếu đã
       // có dấu "đã tính vào lương" của kỳ/người khác thì gạch. Xem classifyCommissionVouchers.
-      const aliasToStaff = new Map<string, string>();
-      for (const c of configs) {
-        const al = (c.alias || "").trim().toLowerCase();
-        if (al) aliasToStaff.set(al, c.staff_id);
-        const fn = firstName(nameById.get(c.staff_id) || "").trim().toLowerCase();
-        if (fn) aliasToStaff.set(fn, c.staff_id);
-      }
+      const aliasToStaff = salaryNameIndex(configs.map((c) => ({ staffId: c.staff_id, alias: c.alias, fullName: nameById.get(c.staff_id) })));
       const commByStaff = new Map<string, { items: SalCommissionItem[]; flagged: SalCommissionItem[] }>();
-      {
-        const { data: ctRaw , error: sourceError2 } = await (supabase.from("income_expense_types").select("id, name, category") as any);
-        if (sourceError2) throw sourceError2;
-      requireSalaryRows(ctRaw);
-        const commTypeIds = ((ctRaw || []) as any[])
-          .filter((t) => isCommissionType(t))
-          .map((t) => t.id);
-        if (commTypeIds.length) {
-          // PAGED: cộng hoa hồng qua cả tháng, không chặn per-entity → phân trang kẻo cap 1000.
-          const ciRaw = await fetchAllRows<any>(
-            (from, to) =>
-              (supabase
-                .from("income_expense_items")
-                .select("id, amount, start_date, income_expenses(id, name, payer_name, approval_status, approval_version, type, deleted_at)") as any)
-                .in("income_expense_type_id", commTypeIds)
-                .gte("start_date", start)
-                .lte("start_date", end)
-                .order("id", { ascending: true })
-                .range(from, to),
-            { label: "salary.commissionItems", throwOnError: true },
-          );
-          // FAIL-CLOSED: lỗi tải KHÔNG được biến thành hoa hồng 0 (làm lương sai
-          // âm thầm). null = query lỗi → dừng cả query để hiện lỗi cho user.
-          if (ciRaw === null) {
-            throw new Error("Chưa tải đủ dữ liệu hoa hồng để tính lương. Tải lại bảng lương trước khi tiếp tục.");
-          }
-          const voucherMap = new Map<string, CommissionVoucherRow>();
-          for (const row of ciRaw as any[]) {
-            const ie = (row as any).income_expenses;
-            if (!ie || ie.type !== "EXPENSE" || ie.deleted_at || ie.approval_status === "CANCELLED") continue;
-            const ex = voucherMap.get(ie.id);
-            if (ex) { ex.amount += num(row.amount); ex.itemIds?.push(row.id); }
-            else voucherMap.set(ie.id, { itemIds:[row.id], id: ie.id, name: ie.name || "Hoa hồng", status: ie.approval_status, amount: num(row.amount), payerName: ie.payer_name || "", version: ie.approval_version == null ? undefined : num(ie.approval_version) });
-          }
-          const support = await readSalarySourceParts([...voucherMap.keys()],periodMonth);
-          for(const [id,row] of voucherMap) row.support=support.get(id);
-          const meta = await fetchCommissionMeta([...voucherMap.keys()], periodMonth);
-          for (const [staff, entry] of classifyCommissionVouchers(
-            [...voucherMap.values()], meta, aliasToStaff, new Set(staffIds), periodMonth,
-          )) commByStaff.set(staff, entry);
-        }
+      if (commission) {
+        for (const [staff, entry] of classifyCommissionVouchers(
+          commission.vouchers, commission.meta, aliasToStaff, new Set(staffIds), periodMonth,
+        )) commByStaff.set(staff, entry);
       }
 
       const ledgerAll: SalLedgerRow[] = ((ledgerRes.data || []) as any[]).map((r) => ({
@@ -321,49 +390,30 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
       }));
 
       const monthlyByStaff = new Map<string, any>(
-        ((monthlyRes.data || []) as any[]).map((r) => [r.staff_id, r])
+        monthlyRows.map((r) => [r.staff_id, r])
       );
       // hermes-parity:begin w2c-salary-locked — Hermes chép vùng này (public.salary_locked_lines_v1: bảng kê đã chốt + thưởng/trừ tay)
-      const lockedMonthlyIds = ((monthlyRes.data || []) as any[])
-        .filter((r) => r.status === "LOCKED")
-        .map((r) => r.id);
-
-      // snapshot cho tháng ĐÃ CHỐT (đóng băng bảng kê)
-      let snapByStaff = new Map<string, SalLedgerRow[]>();
-      if (lockedMonthlyIds.length) {
-        const { data: snapRaw , error: sourceError4 } = await (supabase
-          .from("salary_work_ledger_snapshot")
-          .select("*") as any)
-          .in("salary_monthly_id", lockedMonthlyIds);
-        if (sourceError4) throw sourceError4;
-      requireSalaryRows(snapRaw);
-        for (const s of (snapRaw || []) as any[]) {
-          const arr = snapByStaff.get(s.staff_id) || [];
-          arr.push({
-            staff_id: s.staff_id, item_type: s.item_type, source_id: s.source_id,
-            occurred_date: s.occurred_date, day_label: s.day_label || "", content: s.content || "",
-            place: s.place || "", job_type_name: s.job_type_name, is_repair: !!s.is_repair,
-            is_contract: !!s.is_contract,
-            base_amount: num(s.base_amount), weekend_amount: num(s.weekend_amount),
-            after_amount: num(s.after_amount), cash_amount: s.cash_amount == null ? null : num(s.cash_amount),
-            has_photo: s.has_photo, bonus_amount: s.bonus_amount == null ? null : num(s.bonus_amount),
-            reason: s.reason || "",
-          });
-          snapByStaff.set(s.staff_id, arr);
-        }
+      const snapByStaff = new Map<string, SalLedgerRow[]>();
+      for (const s of (snapRaw || []) as any[]) {
+        const arr = snapByStaff.get(s.staff_id) || [];
+        arr.push({
+          staff_id: s.staff_id, item_type: s.item_type, source_id: s.source_id,
+          occurred_date: s.occurred_date, day_label: s.day_label || "", content: s.content || "",
+          place: s.place || "", job_type_name: s.job_type_name, is_repair: !!s.is_repair,
+          is_contract: !!s.is_contract,
+          base_amount: num(s.base_amount), weekend_amount: num(s.weekend_amount),
+          after_amount: num(s.after_amount), cash_amount: s.cash_amount == null ? null : num(s.cash_amount),
+          has_photo: s.has_photo, bonus_amount: s.bonus_amount == null ? null : num(s.bonus_amount),
+          reason: s.reason || "",
+        });
+        snapByStaff.set(s.staff_id, arr);
       }
 
-      // adjustments cho các salary_monthly hiện có
-      const monthlyIds = ((monthlyRes.data || []) as any[]).map((r) => r.id);
-      let adjByMonthly = new Map<string, SalAdjustment[]>();
-      if (monthlyIds.length) {
-        const { data: adjRaw , error: sourceError5 } = await (supabase
-          .from("salary_adjustments")
-          .select("*") as any)
-          .in("salary_monthly_id", monthlyIds);
-        if (sourceError5) throw sourceError5;
-      requireSalaryRows(adjRaw);
-        for (const a of (adjRaw || []) as any[]) {
+      // adjustments của từng dòng lương tháng
+      const adjByMonthly = new Map<string, SalAdjustment[]>();
+      for (const row of monthlyRows) {
+        requireSalaryRows(row.salary_adjustments);
+        for (const a of row.salary_adjustments) {
           const arr = adjByMonthly.get(a.salary_monthly_id) || [];
           arr.push({
             id: a.id,
@@ -387,9 +437,8 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
       }
 
       // trend theo staff
-      const trendRows = (trendRes.data || []) as any[];
       const trendByStaffMonth = new Map<string, any>();
-      for (const r of trendRows) trendByStaffMonth.set(`${r.staff_id}|${r.period_month}`, r);
+      for (const r of monthRows) trendByStaffMonth.set(`${r.staff_id}|${r.period_month}`, r);
 
       // CHẾ ĐỘ v5: số liệu lương tháng CHƯA chốt lấy từ engine v5 (chuyên cần + chuỗi).
       // Gọi v5_month_money_bulk(danh sách staff, tháng) + current_streak; tháng đã
@@ -404,23 +453,8 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
       // = không có số v5 cho người đó, và `mergeV5Bonus` phía dưới giữ nguyên số
       // legacy — đúng thứ ta muốn, không phải số 0 giả.
       const v5ByStaff = new Map<string, { attend: number; streak: number; ticked: number; nchuan: number; cur: number; best: number; banked: number[] }>();
-      if (engine === "v5") {
-        const [v5Bulk, sssRes] = await Promise.all([
-          (async () => {
-            const { data: v5BulkRes, error: v5BulkErr } = await supabase.rpc(
-              "v5_month_money_bulk",
-              { p_users: staffIds, p_month: periodMonth },
-            );
-            // `supabase.rpc` không bao giờ ném: lỗi về dưới dạng `{ error }` trên
-            // một promise đã fulfil. Không đọc `error` ở đây thì một lời gọi bị
-            // từ chối biến thành số 0 trên màn lương, im lặng.
-            if (v5BulkErr) throw v5BulkErr;
-            if (!v5BulkRes || typeof v5BulkRes !== "object" || Array.isArray(v5BulkRes)) throw new Error("Chưa tải được số tiền chuyên cần và thưởng chuỗi để tính lương.");
-            return v5BulkRes;
-          })(),
-          (supabase.from("salary_streak_state").select("user_id, current_streak, best_streak, milestones_banked") as any)
-            .in("user_id", staffIds).eq("period_month", periodMonth),
-        ]);
+      if (v5) {
+        const [v5Bulk, sssRes] = v5;
         if (sssRes.error) throw sssRes.error;
         requireSalaryRows(sssRes.data);
         const curByStaff = new Map<string, number>(
@@ -461,13 +495,12 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
         let bonusAuto = buildBonusAuto(ledger);
         const adjustments = mRow ? adjByMonthly.get(mRow.id) || [] : [];
 
-        // đầu tư: phân bổ các toà ĐÃ CHỐT lợi nhuận kỳ này (E12); "chưa chốt" khi công ty của
-        // người này còn toà chưa chốt và chưa có phần nào.
+        // Chưa từng chốt cũng chưa có dòng DRAFT. Một phân bổ đã chốt, kể cả 0 đ, là đủ.
         const staffProfit = profitByStaff.get(staff) ?? null;
         const investmentBy = investmentByFromProfit(staffProfit);
         const investment = investmentBy.reduce((s, a) => s + a.amount, 0);
         const hasSh = staffProfit?.shareholder_id != null;
-        const pending = hasSh && investment === 0 && staffProfit?.profit_draft === true;
+        const pending = hasSh && !staffProfit.settled_by_marker && investmentBy.length === 0;
 
         // HH Sale (commByStaff): cả phiếu đã duyệt lẫn chờ duyệt; phiếu đã tính ở kỳ/người
         // khác nằm ở flagged (gạch, không cộng). Tháng ĐÃ CHỐT: dùng số đã đóng băng.
@@ -479,21 +512,23 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
         // ứng lương
         const ieRows = ieByStaff.get(staff) || [];
         const advanceItems = ieRows
-          .filter((x) => x.salary_role === "ADVANCE" && x.approval_status === "APPROVED")
+          .filter((x) => x.salary_role === "ADVANCE" && suyTrangThai(x) === "DA_CHI")
           .map((x) => ({ date: fmtDM(x.voucher_date), label: x.name || "Ứng lương", amount: num(x.total_amount) }));
         const advance = advanceItems.reduce((s, x) => s + x.amount, 0);
 
         let base = num(c.base_salary);
         // Tiền phòng: ưu tiên hoá đơn phòng nhân viên ở; chưa có HĐ → số cố định
+        // Kỳ đã chốt hoặc đã trả giữ cách trừ lúc đó: đổi cấu hình sau này không được làm khoản cấn nhảy sang hoá đơn khác.
+        const rentMonth = rentMonthFor(locked || num(mRow?.paid) > 0 ? mRow.rent_month_offset : c.rent_month_offset);
+        const rentInvoice = c.room_id ? roomInvoice.get(roomInvoiceKey(c.room_id, rentMonth)) ?? null : null;
         let roomRent: number;
         let roomRentItems: { date: string; label: string; amount: number }[] = [];
         if (locked) {
           roomRent = num(mRow.room_rent);
           if (roomRent > 0) roomRentItems = [{ date: "", label: "Tiền phòng (đã chốt)", amount: roomRent }];
-        } else if (c.room_id && roomInvoice.has(c.room_id)) {
-          const inv = roomInvoice.get(c.room_id)!;
-          roomRent = inv.amount;
-          roomRentItems = [{ date: "", label: inv.label, amount: inv.amount }];
+        } else if (rentInvoice) {
+          roomRent = rentInvoice.amount;
+          roomRentItems = [{ date: "", label: rentInvoice.label, amount: rentInvoice.amount }];
         } else {
           roomRent = num(c.default_room_rent);
           if (roomRent > 0) roomRentItems = [{ date: "", label: c.room_id ? "Cố định (tháng chưa có hoá đơn)" : "Cố định (cấu hình)", amount: roomRent }];
@@ -546,20 +581,17 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
           advance,
           advanceItems,
           roomRentItems,
-          roomRentInvoice:
-            c.room_id && roomInvoice.has(c.room_id)
-              ? (() => {
-                  const inv = roomInvoice.get(c.room_id)!;
-                  return {
-                    invoiceId: inv.invoiceId,
-                    roomId: c.room_id,
-                    buildingId: inv.buildingId,
-                    contractId: inv.contractId,
-                    amount: inv.amount,
-                    remaining: inv.remaining,
-                  };
-                })()
-              : null,
+          rentMonth,
+          roomRentInvoice: rentInvoice
+            ? {
+                invoiceId: rentInvoice.invoiceId,
+                roomId: c.room_id,
+                buildingId: rentInvoice.buildingId,
+                contractId: rentInvoice.contractId,
+                amount: rentInvoice.amount,
+                remaining: rentInvoice.remaining,
+              }
+            : null,
           // hermes-parity:begin w2c-salary-locked — Hermes chép vùng này (public.salary_locked_month_v1: "Đã trả" là cột sống)
           paid: locked ? num(mRow.paid) : num(mRow?.paid),
           // hermes-parity:end w2c-salary-locked
@@ -621,14 +653,13 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
 
       period.lockedAt = lockedAt ? new Date(lockedAt).toLocaleString("vi-VN") : null;
       return { managers, period, ownerId, extras };
-    },
-  });
-};
+}
 
 // Resolve: user hiện tại có phải quản lý hưởng lương? (gate self-view)
-export const useMyManagerConfig = () => {
+export const useMyManagerConfig = (options?: { enabled?: boolean }) => {
   return useQuery({
     queryKey: ["my-manager-config"],
+    enabled: options?.enabled ?? true,
     staleTime: 5 * 60 * 1000,
     queryFn: async () => {
       const user = await getSessionUser();
@@ -926,7 +957,15 @@ export const useLockSalaryMonth = () => {
   const guard = useRef(persistentFinancialWorkflow('salary-lock',{scope:'actor'}));
   return useMutation({
     meta: { handlesFeedback: true },
-    mutationFn: async ({ ownerId, periodMonth, managers }: { ownerId: string; periodMonth: string; managers: SalManager[] }) => {
+    mutationFn: async ({ ownerId, periodMonth, managers, individual = false }: {
+      ownerId: string; periodMonth: string; managers: SalManager[]; individual?: boolean;
+    }) => {
+      if (individual && managers.length !== 1) throw new FinancialWorkflowError('Chọn đúng một người để chốt lương.', 'failure', []);
+      checkSalaryProfitBeforeLock(managers, periodMonth);
+      // Hoa hồng còn ở sổ thật chưa chi: dừng TRƯỚC khi đóng băng phần cổ đông hay gửi gì lên máy chủ
+      // (lock_salary_month_v2 cũng từ chối; nhánh ghi cũ bên dưới thì không tự kiểm).
+      const commissionBlock = commissionLockBlock(managers);
+      if (commissionBlock) throw new FinancialWorkflowError(commissionBlock, 'failure', []);
       // Phiên đọc TRƯỚC khi ghi dấu: hết phiên thì chưa có gì được ghi, không để lại dấu.
       const user = await getSessionUser();
       if (!user) throw {code:"PGRST301",message:"Not authenticated"};
@@ -935,7 +974,8 @@ export const useLockSalaryMonth = () => {
       // (production 25/11/2026), cùng mã cùng nội dung ⇒ trả kết quả cũ. Gửi lại chỉ đi đường có mã, không rơi sang
       // nhánh ghi cũ.
       let resend = false;
-      return guard.current.run(`lock-${ownerId}-${periodMonth}`, `chốt bảng lương tháng ${monthLabel}`, async (progress) => {
+      const businessKey = `lock-${ownerId}-${periodMonth}${individual ? `-${managers[0].id}` : ''}`;
+      return guard.current.run(businessKey, `chốt bảng lương tháng ${monthLabel}`, async (progress) => {
       const nowIso = new Date().toISOString();
 
       // Sổ tổng: đóng băng phần lợi nhuận của cổ đông TRƯỚC cả hai nhánh chốt bên dưới.
@@ -960,9 +1000,7 @@ export const useLockSalaryMonth = () => {
           gross_total: c.gross,
           take_home: c.takehome,
           paid: m.paid,
-          commission_voucher_ids: (m.commissionItems || [])
-            .map((x) => x.voucherId)
-            .filter((id): id is string => !!id),
+          commission_voucher_ids: salaryLockVoucherIds(m),
           support_parts:(m.commissionItems || []).flatMap(x=>x.support?.part ? [{source_id:x.support.part.source_id,item_id:x.support.part.item_id,proof_hash:x.support.part.proof_hash}] : []),
           ledger: m.ledger,
         };
@@ -994,7 +1032,7 @@ export const useLockSalaryMonth = () => {
       // Chốt lương → DUYỆT (đã thanh toán) luôn các phiếu hoa hồng CHƯA DUYỆT đang
       // tính vào HH Sale (commissionItems mang voucherId của phiếu nháp).
       const commVoucherIds = Array.from(new Set(
-        managers.flatMap((m) => (m.commissionItems || []).map((x) => x.voucherId).filter(Boolean) as string[])
+        managers.flatMap(salaryLockVoucherIds)
       ));
       if (commVoucherIds.length) {
         const { data: approvedRows, error: cErr } = await supabase
@@ -1035,7 +1073,6 @@ export const useLockSalaryMonth = () => {
               room_rent: m.roomRent,
               gross_total: c.gross,
               take_home: c.takehome,
-              paid: m.paid,
               locked_at: nowIso,
               locked_by: user.id,
             },
@@ -1110,12 +1147,14 @@ export const useUnlockSalaryMonth = () => {
   const guard = useRef(persistentFinancialWorkflow('salary-unlock',{scope:'actor'}));
   return useMutation({
     meta: { handlesFeedback: true },
-    mutationFn: async ({ periodMonth, staffIds }: { periodMonth: string; staffIds: string[] }) => {
+    mutationFn: async ({ periodMonth, staffIds, individual = false }: { periodMonth: string; staffIds: string[]; individual?: boolean }) => {
+      if (individual && staffIds.length !== 1) throw new FinancialWorkflowError('Chọn đúng một người để mở khoá lương.', 'failure', []);
       // Cách C: lần bấm sau đọc trạng thái tháng của đúng các nhân viên đó. Không còn dòng nào khoá ⇒ đã mở (có thể do lần
       // gửi trước), không gửi; còn dòng khoá ⇒ gửi lại ngay cùng mã: unlock_salary_month_v2 khoá công ty TRƯỚC khi tra mã
       // (production 25/11/2026) và chỉ mở dòng đang LOCKED, nên gửi lại không mở hai lần. Gửi lại không rơi sang nhánh cũ.
       let resend = false;
-      return guard.current.run(`unlock-${periodMonth}`, `mở khóa bảng lương tháng ${periodMonth.slice(5,7)}/${periodMonth.slice(0,4)}`, async (progress) => {
+      const businessKey = `unlock-${periodMonth}${individual ? `-${staffIds[0]}` : ''}`;
+      return guard.current.run(businessKey, `mở khóa bảng lương tháng ${periodMonth.slice(5,7)}/${periodMonth.slice(0,4)}`, async (progress) => {
       // Canonical unlock (atomic + giữ organization_id); fallback legacy. v2 gỡ luôn dấu
       // "đã tính vào lương" của kỳ này để lần chốt sau tính lại được đúng các phiếu đó.
       const canonical = await supabase.rpc("unlock_salary_month_v2", {
@@ -1174,421 +1213,6 @@ export const useUnlockSalaryMonth = () => {
       if (result.alreadyUnlocked) toast.info(`Bảng lương tháng ${input.periodMonth.slice(5,7)}/${input.periodMonth.slice(0,4)} đã ở trạng thái mở khoá (có thể do lần gửi trước). Không gửi lại.`);
       else if (result.count === 0) toast.info(`Không có bảng lương đang khóa cần mở trong tháng ${input.periodMonth.slice(5,7)}/${input.periodMonth.slice(0,4)}.`);
       else toast.success(`Đã mở khóa lương tháng ${input.periodMonth.slice(5,7)}/${input.periodMonth.slice(0,4)} cho ${result.count} nhân viên.`);
-    },
-  });
-};
-
-export interface SalaryPayoutInput {
-  ownerId: string;
-  staffId: string;
-  staffName: string;
-  periodMonth: string;
-  amount: number;
-  account_id: string;
-  voucher_date: string;
-  note?: string | null;
-  // Hoá đơn tiền phòng để gạch nợ (cấn trừ vào lương) khi trả lương. Nếu có &
-  // còn nợ: phiếu chi lương TÁCH 2 dòng (thực nhận + tiền phòng) + tự tạo phiếu
-  // thu gạch nợ (payment CT) vào CÙNG sổ quỹ → hoá đơn phòng thành ĐÃ THU, và sổ
-  // quỹ net = đúng tiền thực nhận (chi gross − thu tiền phòng).
-  rentInvoice?: {
-    invoiceId: string;
-    roomId: string | null;
-    buildingId: string | null;
-    contractId: string | null;
-    amount: number; // tiền phòng khấu trừ (total_amount hoá đơn)
-    /** Nợ còn của hoá đơn lúc tải bảng lương — máy chủ kẹp tiền phòng theo số này. */
-    remaining?: number | null;
-  } | null;
-  /**
-   * Phần lợi nhuận của phiếu (LUỸ KẾ của tháng) khi người nhận là cổ đông — dựng bằng
-   * salaryProfitQuoteFor. Có ⇒ báo giá E15 với ĐÚNG khoá của salary_payout_v1 ngay trước khi lập
-   * phiếu. null/thiếu = nhân viên thường: trả như cũ, không báo giá.
-   */
-  profitQuote?: SalaryProfitQuoteSelection | null;
-}
-
-/**
- * E15 ngay trước MỌI nhánh lập phiếu lương (canonical lẫn lùi legacy), cùng người gọi, khoá trả
- * lương = `progress.requestKey` (đúng p_idempotency_key gửi salary_payout_v1), khoá báo giá MỚI mỗi
- * lần. Lỗi / báo trước "cần xem lại" ⇒ dừng, CHƯA lập phiếu. Báo giá mồ côi vô hại (lần sau huỷ).
- */
-async function quoteShareholderPayout(input: SalaryPayoutInput, selection: SalaryProfitQuoteSelection, progress: FinancialWorkflowProgress): Promise<void> {
-  progress.stage = `ghi trước phần lợi nhuận trong phiếu lương của ${input.staffName}`;
-  let quote: SalaryQuoteResult;
-  try {
-    quote = await quoteSalaryProfitPayout({
-      staffId: input.staffId,
-      periodMonth: input.periodMonth,
-      investmentSelected: selection.investmentSelected,
-      offsetSelected: selection.offsetSelected,
-      expectedVoucherAmount: salaryVoucherTotal(input.amount, input.rentInvoice),
-      payoutKey: progress.requestKey,
-      idempotencyKey: salaryQuoteKey(progress.requestKey),
-    });
-  } catch (error) {
-    throw salaryProfitFailure(error, "salary_quote", input.staffName);
-  }
-  const problem = salaryQuoteProblem(quote, input.staffName);
-  if (problem) throw problem;
-}
-
-function requireSalaryVoucherState(receipt:{approval_status:string|null;posting_status:string|null}):void {
-  if (!['UNAPPROVED','APPROVED','CANCELLED'].includes(receipt.approval_status ?? '') || !['UNPOSTED','POSTED','REVERSED','NOT_APPLICABLE'].includes(receipt.posting_status ?? '')) throw new TypeError("Unconfirmed salary voucher state");
-}
-
-/**
- * Dấu vân tay của lần lập phiếu chi lương (đợt 6). salary_payout_v1 (production 25/11/2026) băm nhân viên, kỳ, thực nhận,
- * công ty, hoá đơn và tiền phòng khấu trừ; KHÔNG băm sổ quỹ, ngày chi và ghi chú. Cùng mã gửi lại với ba trường đó đã đổi
- * thì máy chủ trả phiếu cũ mang giá trị cũ, nên lượt đối chiếu không được đổi chúng.
- */
-const salaryPayoutPrint = (input: SalaryPayoutInput) => ({
-  hashed: payloadFingerprint([input.staffId, input.periodMonth, input.amount, input.rentInvoice?.invoiceId ?? null, input.rentInvoice ? num(input.rentInvoice.amount) : null]),
-  rest: payloadFingerprint([input.account_id, input.voucher_date, input.note ?? null]),
-});
-
-export const useSalaryPayout = (options?: {silent?: boolean}) => {
-  const qc = useQueryClient();
-  const guard = useRef(persistentFinancialWorkflow('salary-payout',{scope:'actor'}));
-  return useMutation({
-    meta: { handlesFeedback: true },
-    mutationFn: async (input: SalaryPayoutInput) => {
-      // Phiên đọc TRƯỚC khi ghi dấu: hết phiên thì chưa có gì được ghi, không để lại dấu.
-      const user = await getSessionUser();
-      if (!user) throw {code:"PGRST301",message:"Not authenticated"};
-      const meta = (user.user_metadata ?? {}) as Record<string, any>;
-      const creatorName: string = meta.full_name || meta.name || user.email || "Người dùng";
-      const print = salaryPayoutPrint(input);
-      // Cách B: gửi lại cùng mã yêu cầu. salary_payout_v1 khoá công ty TRƯỚC khi tra mã (production 25/11/2026): lệnh cũ
-      // còn chạy thì lệnh gửi lại chờ rồi nhận phiếu cũ. Lượt gửi lại chỉ đi đường có mã, không rơi sang nhánh ghi cũ.
-      let resend = false;
-      // Tên thao tác lưu vào dấu và nhật ký hộp cảnh báo: không chứa tên nhân viên.
-      return guard.current.run(`${input.staffId}-${input.periodMonth}`, 'lập phiếu chi lương', async (progress) => {
-
-      // Sổ tổng: cổ đông ⇒ báo giá phần lợi nhuận của phiếu TRƯỚC cả hai nhánh lập phiếu bên dưới.
-      if (input.profitQuote) {
-        try { await quoteShareholderPayout(input, input.profitQuote, progress); }
-        catch (error) {
-          // Lần gửi lại: báo giá hỏng (kể cả bị từ chối) chưa nói được gì về lần gửi trước, có thể đã lập phiếu. Giữ dấu và
-          // đúng mã yêu cầu, không để lỗi "chưa lập phiếu" của báo giá gỡ dấu rồi lần bấm sau lập phiếu thứ hai.
-          if (resend) throw new FinancialWorkflowError('Chưa gửi lại được phần lợi nhuận trong phiếu lương; lần gửi trước có thể đã lập phiếu. Bấm lại để đối chiếu (gửi lại đúng yêu cầu cũ, không lập phiếu thứ hai).', 'unknown', [], error);
-          throw error;
-        }
-      }
-
-      // Canonical salary_payout_v1 (t5_12): ATOMIC toàn chuỗi — phiếu chi (tách
-      // 2 dòng khi gạch nợ) + payment CT + phiếu thu đối ứng + stamp payout_voucher,
-      // đi qua ENGINE DUYỆT (state PENDING_APPROVAL — người duyệt ký mới thành chi
-      // thật; trigger a70 tự gạch paid khi duyệt). Server tự clamp tiền phòng theo
-      // nợ còn lại. Flag OFF → "chưa bật" → fallback legacy cascade bên dưới.
-      const canonical = await supabase.rpc("salary_payout_v1", {
-        p_staff_id: input.staffId,
-        p_period_month: input.periodMonth,
-        p_take_home: input.amount,
-        p_account_id: input.account_id,
-        p_voucher_date: input.voucher_date,
-        p_note: rpcNullable(input.note ?? null),
-        p_idempotency_key: progress.requestKey,
-        p_rent_invoice_id: input.rentInvoice?.invoiceId ?? undefined,
-        p_rent_amount: input.rentInvoice ? num(input.rentInvoice.amount) : undefined,
-      });
-      if (!canonical.error) {
-        const id = jsonProp(canonical.data, "salary_voucher_id");
-        if (typeof id !== "string" || !id) throw new TypeError("Unconfirmed salary payout");
-        const receipt = await readCreatedVoucherReceipt({id});
-        const code = receipt.code ? ` ${receipt.code}` : '';
-        // Máy chủ đã trả mã phiếu nên phiếu đã lập. Đọc lại hỏng (readCreatedVoucherReceipt nuốt lỗi đọc, trả trạng thái
-        // rỗng) ở lần gửi đầu không còn khoá: dấu giữ lại KHÔNG kèm mã, lần bấm sau gửi lại đúng mã này, máy chủ trả lại đúng
-        // phiếu đó rồi đọc lại. Không gỡ dấu ở đây: máy chủ không chặn phiếu lương thứ hai cho cùng kỳ, gỡ dấu thì lần bấm
-        // sau sẽ là lượt mới.
-        if (!resend && receipt.approval_status === null && receipt.posting_status === null) {
-          throw new FinancialWorkflowError(`Đã lập phiếu chi lương${code} (mã ${id}) nhưng chưa đọc lại được trạng thái phiếu. Bấm lại để đối chiếu: hệ thống gửi lại đúng yêu cầu cũ, máy chủ trả lại đúng phiếu này, không lập phiếu thứ hai.`, 'unknown', []);
-        }
-        // Gửi lại mà máy chủ trả phiếu cũ: máy chủ không so sổ quỹ và ngày chi, nên kiểm lại. Dấu bản trước không mang dấu vân
-        // tay để chặn đổi hai trường đó từ trước.
-        if (resend && receipt.approval_status !== null) {
-          const { data: saved, error: savedError } = await supabase.from("income_expenses").select("account_id,voucher_date").eq("id", id).maybeSingle();
-          if (!savedError && saved && (saved.account_id !== input.account_id || String(saved.voucher_date ?? '').slice(0, 10) !== input.voucher_date)) {
-            throw new FinancialAlreadyRecordedError(`Phiếu chi lương${code} đã được lập ở lần gửi trước với sổ quỹ hoặc ngày chi khác lần này. Mở phiếu để kiểm tra trước khi lập thêm.`, [id]);
-          }
-        }
-        // Từ đây phiếu mang mã: trạng thái đọc được mà sai (hoặc đọc lại vẫn hỏng ở lần gửi lại) ⇒ ghi dở dang, dấu giữ mã
-        // phiếu và lần bấm sau không lập phiếu khác (hàng rào biên nhận).
-        progress.completed.push({id,label: 'Đã tạo phiếu chi lương'});
-        requireSalaryVoucherState(receipt);
-        return receipt;
-      }
-      // Gửi lại mà máy chủ báo mã đã dùng với nội dung khác: 23505 ở nhánh thường (canonical_write_operations), PT409
-      // SALARY_REQUEST_CHANGED ở nhánh có phần hỗ trợ tiền phòng (rent_support_salary_payments). Cả hai chỉ có khi lần
-      // trước đã ghi xong trong cùng giao dịch.
-      if (resend && (String(canonical.error.code ?? '') === '23505' || (String(canonical.error.code ?? '') === 'PT409' && /SALARY_REQUEST_CHANGED/.test(String(canonical.error.message ?? ''))))) {
-        throw new FinancialAlreadyRecordedError('Phiếu chi lương của nhân viên này trong kỳ đã được lập ở lần gửi trước (nội dung lúc đó khác nội dung đang gửi). Mở danh sách phiếu chi lương để kiểm tra trước khi lập thêm.');
-      }
-      // Gửi lại không bao giờ rơi sang nhánh ghi cũ: nhánh đó không có mã yêu cầu nên sẽ lập phiếu thứ hai.
-      if (resend || !isCanonicalFallbackSignal(canonical.error)) {
-        throw canonical.error;
-      }
-
-      if(await salaryBridgeRequired([input.staffId],input.periodMonth)) throw canonical.error;
-      // --- Tiền phòng gạch nợ: đọc lại hoá đơn (remaining tươi) để chốt số thu ---
-      let rentCollect = 0;
-      let rentInv: any = null;
-      if (input.rentInvoice?.invoiceId) {
-        const { data: invFresh, error: invoiceError } = await (supabase
-          .from("invoices")
-          .select(
-            "id, user_id, organization_id, invoice_number, building_id, room_id, contract_id, total_amount, remaining_amount, room:rooms!invoices_room_id_fkey(name), building:buildings!invoices_building_id_fkey(name)",
-          )
-          .eq("id", input.rentInvoice.invoiceId)
-          .is("deleted_at", null)
-          // Không gạch nợ lên hoá đơn đã huỷ (nút Xoá đã gôm về Huỷ 09/2026).
-          .neq("status", "CANCELLED")
-          .single() as any);
-        if (invoiceError) throw invoiceError;
-        if (!invFresh || invFresh.id !== input.rentInvoice.invoiceId) throw new TypeError("Chưa đọc được đúng hóa đơn tiền phòng để đối chiếu");
-        const remaining = financialReadNumber(invFresh.remaining_amount);
-        rentCollect = Math.min(num(input.rentInvoice.amount), remaining);
-        if (rentCollect > 0) rentInv = invFresh;
-        else rentCollect = 0;
-      }
-
-      // toà chung hệ thống (toà ảo — hiện là "Kho Văn Phòng Chung")
-      const { data: chung, error: buildingError } = await (supabase
-        .from("buildings").select("id, organization_id") as any)
-        .eq("user_id", input.ownerId)
-        .eq("is_virtual", true).is("deleted_at", null)
-        .order("created_at", { ascending: true }).limit(1).maybeSingle();
-      if (buildingError) throw buildingError;
-      const organizationId = (chung as { organization_id?: string } | null)
-        ?.organization_id;
-      if (!chung?.id || !organizationId) {
-        throw new Error("Không xác định được tổ chức cho phiếu chi lương");
-      }
-
-      // hạng mục "Lương quản lý"
-      const salaryTypeName = "Lương quản lý";
-      const findSalaryType = async (): Promise<string | null> => {
-        const { data: typeRows, error: typeLookupError } = await (supabase
-          .from("income_expense_types")
-          .select("id, name") as any)
-          .eq("organization_id", organizationId)
-          .eq("type", "expense");
-        if (typeLookupError) throw typeLookupError;
-        if(!Array.isArray(typeRows)||typeRows.some(row=>typeof row?.id!=='string'||!row.id||typeof row.name!=='string'))throw new TypeError('Unconfirmed salary category list');
-        return (
-          (typeRows as Array<{ id: string; name: string }>).find(
-            (row) => nrm(row.name) === nrm(salaryTypeName),
-          )?.id ?? null
-        );
-      };
-
-      let typeId = await findSalaryType();
-      if (!typeId) {
-        const { data: created, error } = await supabase
-          .from("income_expense_types")
-          .insert({
-            user_id: input.ownerId,
-            organization_id: organizationId,
-            name: salaryTypeName,
-            type: "expense",
-            category: "Lương",
-            is_default: false,
-            is_deposit: false,
-          })
-          .select("id").single();
-        if (error?.code === "23505") {
-          typeId = await findSalaryType();
-        } else if (error) {
-          throw error;
-        } else {
-          typeId = (created as { id: string }).id;
-        }
-      }
-      if (!typeId) {
-        throw new Error("Không thể xác định hạng mục Lương quản lý trong tổ chức");
-      }
-
-      const name = input.note?.trim() || `Lương: ${input.staffName}`;
-      const { data: voucher, error: vErr } = await supabase
-        .from("income_expenses")
-        .insert({
-          user_id: user.id,
-          creator_name: creatorName,
-          type: "EXPENSE",
-          name,
-          building_id: chung.id,
-          organization_id: organizationId,
-          account_id: input.account_id,
-          salary_staff_id: input.staffId,
-          business_result_accounting: false,
-          attachments: [],
-          repeat_cycle: "NONE",
-          repeat_infinity: false,
-          repeat_count: 0,
-          repeat_remaining: 0,
-          voucher_date: input.voucher_date,
-        })
-        .select("id").single();
-      if (vErr) throw vErr;
-      if (!voucher?.id) throw new TypeError("Unconfirmed salary voucher");
-      progress.completed.push({id:voucher.id,label:`Đã tạo phiếu chi lương cho ${input.staffName}`});
-      progress.stage = "lưu các khoản trong phiếu lương";
-
-      // Phiếu chi lương: nếu gạch nợ tiền phòng → TÁCH 2 dòng (thực nhận + tiền
-      // phòng) ⇒ tổng phiếu chi = gross (thực nhận + tiền phòng). Ngược lại 1 dòng.
-      const salItems: any[] = [
-        {
-          income_expense_id: (voucher as any).id,
-          income_expense_type_id: typeId,
-          organization_id: organizationId,
-          accounting_class: "PNL",
-          description: rentCollect > 0 ? `Tiền thực nhận — ${name}` : (input.note ?? null),
-          quantity: 1,
-          unit_price: input.amount,
-          start_date: input.voucher_date,
-          end_date: input.voucher_date,
-        },
-      ];
-      if (rentCollect > 0) {
-        salItems.push({
-          income_expense_id: (voucher as any).id,
-          income_expense_type_id: typeId,
-          organization_id: organizationId,
-          accounting_class: "PNL",
-          description: `Tiền phòng (khấu trừ) · HĐ ${rentInv.invoice_number ?? ""}`.trim(),
-          quantity: 1,
-          unit_price: rentCollect,
-          start_date: input.voucher_date,
-          end_date: input.voucher_date,
-        });
-      }
-      const { error: itErr } = await supabase
-        .from("income_expense_items")
-        .insert(withOrgAll(salItems, organizationId));
-      if (itErr) throw itErr;
-
-      // --- Phiếu THU gạch nợ tiền phòng (cấn trừ vào lương) vào CÙNG sổ quỹ ---
-      // Mirror useBulkRecordPayment: 1 payment (method CT) đánh dấu hoá đơn ĐÃ THU
-      // (trigger recompute) + 1 phiếu thu INCOME vào sổ quỹ. user_id = chủ hoá đơn
-      // để khớp RLS (giống thu tiền thường).
-      if (rentCollect > 0 && rentInv) {
-        const invOwner = (rentInv as any).user_id as string;
-        const rentOrganizationId = (rentInv as any).organization_id as
-          | string
-          | null;
-        if (!rentOrganizationId) {
-          throw new Error("Không xác định được tổ chức của hóa đơn tiền phòng");
-        }
-
-        // loại thu doanh thu (không phải cọc)
-        const { data: incTypes, error: incomeTypesError } = await (supabase
-          .from("income_expense_types")
-          .select("id, is_default, name, is_deposit") as any)
-          .eq("organization_id", rentOrganizationId)
-          .eq("type", "income").limit(100);
-        if (incomeTypesError) throw incomeTypesError;
-        const revenueTypes = ((incTypes || []) as any[]).filter((x) => !x.is_deposit);
-        const incomeTypeId =
-          revenueTypes.find((x) => x.is_default)?.id ||
-          revenueTypes.find((x) => nrm(x.name) === nrm("Thu tiền hóa đơn"))?.id ||
-          [...revenueTypes].sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""))[0]?.id;
-        if (!incomeTypeId) throw new Error('Chưa có loại thu (không phải cọc) trong "Loại thu/chi".');
-
-        const roomNm = (rentInv as any).room?.name ?? "";
-        const bldNm = (rentInv as any).building?.name ?? "";
-
-        const { data: payRow, error: payErr } = await supabase
-          .from("payments")
-          .insert({
-            user_id: invOwner,
-            organization_id: rentOrganizationId,
-            invoice_id: (rentInv as any).id,
-            amount: rentCollect,
-            payment_method: "CT",
-            payment_date: input.voucher_date,
-            notes: `Khấu trừ vào lương ${input.staffName}`,
-          } as any)
-          .select("id").single();
-        if (payErr) throw payErr;
-        progress.completed.push({id:payRow.id,label:"Đã ghi nhận khoản khấu trừ tiền phòng"});
-        progress.stage = "lập phiếu thu khấu trừ tiền phòng";
-
-        const { data: rentVoucher, error: rvErr } = await supabase
-          .from("income_expenses")
-          .insert({
-            user_id: invOwner,
-            organization_id: rentOrganizationId,
-            type: "INCOME",
-            name: `Thu tiền phòng HĐ ${roomNm}${bldNm ? "/" + bldNm : ""} (khấu trừ lương ${input.staffName})`,
-            building_id: (rentInv as any).building_id,
-            room_id: (rentInv as any).room_id,
-            contract_id: (rentInv as any).contract_id,
-            account_id: input.account_id,
-            invoice_id: (rentInv as any).id,
-            payment_id: (payRow as any).id,
-            voucher_date: input.voucher_date,
-            payer_name: `${input.staffName} (khấu trừ lương)`,
-            notes: `Cấn trừ tiền phòng vào lương ${input.staffName}`,
-            approval_status: "APPROVED",
-            creator_name: creatorName,
-          } as any)
-          .select("id").single();
-        if (rvErr) throw rvErr;
-        progress.completed.push({id:rentVoucher.id,label:"Đã tạo phiếu thu tiền phòng"});
-        progress.stage = "lưu dòng phiếu thu tiền phòng";
-
-        const { error: rItErr } = await supabase.from("income_expense_items").insert({
-          income_expense_id: (rentVoucher as any).id,
-          income_expense_type_id: incomeTypeId,
-          organization_id: rentOrganizationId,
-          accounting_class: "PNL",
-          description: `Thu tiền phòng HĐ ${roomNm}`.trim(),
-          quantity: 1,
-          unit_price: rentCollect,
-          start_date: input.voucher_date,
-          end_date: input.voucher_date,
-        });
-        if (rItErr) throw rItErr;
-      }
-
-      // ghi nhận đã trả vào salary_monthly (paid = tiền thực nhận, KHÔNG gồm tiền phòng)
-      const monthlyId = await ensureMonthly(input.ownerId, input.staffId, input.periodMonth, progress);
-      progress.stage = "cập nhật số đã trả trong bảng lương";
-      const { data: cur, error: paidReadError } = await (supabase.from("salary_monthly").select("paid").eq("id", monthlyId) as any).single();
-      if (paidReadError) throw paidReadError;
-      if (!cur) throw new TypeError("Unconfirmed salary paid amount");
-      const newPaid = financialReadNumber(cur.paid) + input.amount;
-      const {data: paidRow,error: paidUpdateError} = await supabase.from("salary_monthly").update({ paid: newPaid, payout_voucher_id: voucher.id }).eq("id", monthlyId).select("id,paid,payout_voucher_id").maybeSingle();
-      if (paidUpdateError) throw paidUpdateError;
-      if(!paidRow||paidRow.id!==monthlyId||financialReadNumber(paidRow.paid)!==newPaid||paidRow.payout_voucher_id!==voucher.id) throw new TypeError("Unconfirmed salary paid update");
-      const receipt = await readCreatedVoucherReceipt(voucher);
-      requireSalaryVoucherState(receipt);
-      return receipt;
-    }, async pending => {
-      // Dấu mang mã phiếu: lần trước đã nhận phiếu mà trạng thái sai hoặc đọc lại vẫn hỏng (hoặc nhánh ghi cũ dở dang): giữ
-      // dấu, không gửi, không lập phiếu khác; sau 2 phút người dùng tự xem phiếu đó và gỡ qua hộp cảnh báo.
-      if (pending.completedIds.length) return null;
-      resend = true;
-      return { outcome: 'not-written', serverDedupesRequestKey: true };
-    }, undefined, {
-      meta: print,
-      priorMismatch: pending => pending.meta?.hashed === print.hashed && pending.meta?.rest !== print.rest
-        ? `Lần lập phiếu chi lương trước cho nhân viên này (gửi lúc ${formatPendingTime(pending.startedAt)}) chưa rõ kết quả. Máy chủ trả lại đúng phiếu của lần đó mà không xét sổ quỹ, ngày chi và ghi chú, nên chọn lại đúng như lần trước rồi bấm lại để đối chiếu; cần đổi thì kiểm tra danh sách phiếu chi lương trước.`
-        : null,
-    });
-    },
-    onError: (error: unknown) => reloadSalaryOnProfitChange(qc, error),
-    onSuccess: (result, input) => {
-      qc.invalidateQueries({ queryKey: ["manager-salary"] });
-      qc.invalidateQueries({ queryKey: ["salary-pending-payouts"] });
-      qc.invalidateQueries({ queryKey: ["income-expenses"] });
-      qc.invalidateQueries({ queryKey: ["accounts-with-balance"] });
-      qc.invalidateQueries({ queryKey: ["invoices"] });
-      qc.invalidateQueries({ queryKey: ["invoice-statistics"] });
-      qc.invalidateQueries({ queryKey: ["payments"] });
-      // Phiếu lương của cổ đông gắn phần lợi nhuận vào sổ tổng (trigger F3) ⇒ số dư đổi.
-      invalidateProfitLedgerQueries(qc);
-      if (!options?.silent) { const feedback = createdVoucherFeedback(result); toast[feedback.kind](`${feedback.message} Người nhận: ${input.staffName}.`); }
     },
   });
 };

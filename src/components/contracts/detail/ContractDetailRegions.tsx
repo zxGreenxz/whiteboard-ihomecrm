@@ -4,6 +4,8 @@ import type { LoadingVariant } from '@/components/loading/LoadingState';
 
 export interface ContractDetailQueries {
  invoices: RegionQuery;
+ outstanding?: RegionQuery;
+ exitCase?: RegionQuery;
  deposits: RegionQuery;
  pending: RegionQuery;
  termination?: RegionQuery;

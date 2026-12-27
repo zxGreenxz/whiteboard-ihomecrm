@@ -1,12 +1,14 @@
 // useMyDay — data hooks cho màn "Ngày hôm nay của tôi" (/my-day) + phiên kiểm tra nhà.
 // Mọi con số từ server (get_my_day_summary / v5_daily_missions_self) — KHÔNG hardcode.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { actionErrorMessage } from "@/lib/actionFeedback";
 import { batBuoc } from "@/lib/queryGuard";
 import { z } from 'zod';
 import { financialReadRows } from '@/lib/financialReadValidation';
 import { leaveMonths, leaveWorkDays } from '@/lib/leaveDates';
+import { vnTodayISO } from '@/lib/vnDate';
+import { inspectionLocationArgs, startInspectionArgs, type StartCheck, type StartLocation } from '@/lib/inspectionStart';
 
 const dayCount = z.number().int().nonnegative();
 const dayAmount = z.number().finite();
@@ -24,11 +26,14 @@ const daySummaryReceipt = z.object({
   pending_checks:z.array(z.object({building_id:z.string().min(1),building_name:z.string().nullable()})),
   leave:z.object({quota:dayCount,used:dayCount,left:dayCount}),stage:z.string().min(1),
 });
+// Khoá mới (kind, items_*, start_check) đều tuỳ chọn: máy chủ trước migration 20261217163902 không trả.
 const inspectionStartReceipt = z.object({
   session_id:z.string().min(1),type:z.enum(['FULL','QUICK']),status:z.string().min(1),session_date:dayDate,
-  checklist:z.array(z.object({key:z.string().min(1),label:z.string(),required:z.boolean(),done:z.boolean(),floor:z.number().optional(),random:z.boolean().optional()})),
-  reqs:z.object({rooms:dayCount,size_idx:dayCount,photos_min:dayCount,dwell_min_seconds:dayCount}),
+  checklist:z.array(z.object({key:z.string().min(1),label:z.string(),required:z.boolean(),done:z.boolean(),floor:z.number().optional(),random:z.boolean().optional(),kind:z.string().optional()})),
+  reqs:z.object({rooms:dayCount,size_idx:dayCount,photos_min:dayCount,dwell_min_seconds:dayCount,
+    items_required:dayCount.optional(),random_count:dayCount.optional(),items_short:dayCount.optional(),start_gps_required:z.boolean().optional()}),
   photos_count:dayCount,dwell_seconds:dayCount,started_at:dayTime.optional(),slot_counts:z.record(z.string(), dayCount).optional(),
+  start_check:z.object({status:z.string().min(1),distance_m:z.number().nullable(),accuracy_m:z.number().nullable(),enforced:z.boolean()}).nullable().optional(),
 });
 const inspectionPhotoReceipt = z.union([
   z.object({accepted:z.literal(false),reason:z.string().min(1),message:z.string().optional()}),
@@ -36,7 +41,7 @@ const inspectionPhotoReceipt = z.union([
 ]);
 const inspectionCompleteReceipt = z.object({
   status:z.string().min(1),missing:z.array(z.string()).optional(),message:z.string().optional(),
-  tick:z.object({ticked:z.boolean(),day_rate:dayAmount.optional(),streak:z.object({current:dayCount,next:z.object({days_to_go:z.number().int(),delta:dayAmount}).nullable().optional()}).optional()}).nullable().optional(),
+  tick:z.object({ticked:z.boolean(),newly_ticked:z.boolean().optional(),attend_delta:dayAmount.optional(),day_rate:dayAmount.optional(),streak:z.object({current:dayCount,next:z.object({days_to_go:z.number().int(),delta:dayAmount}).nullable().optional()}).optional()}).nullable().optional(),
   spawned_job_id:z.string().min(1).nullable().optional(),
 }).refine(r=>r.status!=='presence'||Array.isArray(r.missing),'Unconfirmed inspection requirements');
 
@@ -111,8 +116,10 @@ export function useMyDaySummary() {
 export function useMyMissions() {
   return useQuery({
     queryKey: ["v5-my-missions"],
-    refetchInterval: 30_000,
+    // Thao tác ở máy này đã làm mới khoá, mở màn và quay lại tab thì đọc ngay. Nhịp này chỉ là lưới an toàn cho thay đổi từ máy khác.
+    refetchInterval: 5 * 60_000,
     refetchOnMount: "always",
+    refetchOnWindowFocus: true,
     queryFn: async (): Promise<Mission[]> => {
       const { data, error } = await rpc("v5_route_candidates_self");
       if (error) throw error;
@@ -314,6 +321,8 @@ export function useApproveLeaveBatch() {
 export interface InspectionChecklistItem {
   key: string; label: string; required: boolean; done: boolean;
   floor?: number; random?: boolean;
+  /** Nhóm do máy chủ ghi: floor (hành lang từng tầng), fixed, random, vacant. Danh sách cũ không có. */
+  kind?: string;
 }
 export interface InspectionSessionState {
   session_id: string;
@@ -321,17 +330,23 @@ export interface InspectionSessionState {
   status: string;
   session_date: string;
   checklist: InspectionChecklistItem[];
-  reqs: { rooms: number; size_idx: number; photos_min: number; dwell_min_seconds: number };
+  reqs: {
+    rooms: number; size_idx: number; photos_min: number; dwell_min_seconds: number;
+    items_required?: number; random_count?: number; items_short?: number; start_gps_required?: boolean;
+  };
   photos_count: number;
   dwell_seconds: number;
-  /** Lúc bấm "Kiểm tra" lần đầu trong ngày — đồng hồ dwell chạy từ đây (server trả). */
+  /** Lúc máy chủ xác nhận vị trí bắt đầu — đồng hồ dwell chạy từ đây (server trả). */
   started_at?: string;
   /** Số ảnh đã chụp theo từng mục (resume phiên dở hiển thị đúng). */
   slot_counts?: Record<string, number>;
+  /** Kết quả máy chủ kiểm vị trí lúc bắt đầu (null với phiên cũ). */
+  start_check?: StartCheck | null;
 }
 
 /** Phiên kiểm tra ĐANG DỞ hôm nay (open/presence) — để mở lại app còn thấy mà làm tiếp. */
 export interface OpenInspectionSession {
+  paused?: boolean;
   id: string;
   building_id: string;
   type: "FULL" | "QUICK";
@@ -348,7 +363,7 @@ export function useMyOpenInspections(today?: string, userId?: string) {
       // Bảng v5 chưa có trong types generated → cast (RLS vẫn chỉ trả phiên của mình)
       const { data, error } = await supabase
         .from("inspection_sessions")
-        .select("id, building_id, type, status, photos_count, buildings(name)")
+        .select("id, building_id, type, status, photos_count, reqs, buildings(name)")
         .eq("user_id", batBuoc(userId, "userId"))
         .eq("session_date", batBuoc(today, "today"))
         .in("status", ["open", "presence"])
@@ -360,6 +375,7 @@ export function useMyOpenInspections(today?: string, userId?: string) {
         type: r.type,
         status: r.status,
         photos_count: r.photos_count,
+        paused: r.reqs?.full_paused === true,
         building_name: r.buildings?.name ?? null,
       }));
     },
@@ -369,12 +385,8 @@ export function useMyOpenInspections(today?: string, userId?: string) {
 export function useStartInspection() {
   return useMutation({
     meta: {handlesFeedback:true},
-    mutationFn: async (args: { buildingId: string; type: "FULL" | "QUICK"; pairedIncomeExpenseId?: string }) => {
-      const { data, error } = await rpc("start_inspection", {
-        p_building: args.buildingId,
-        p_type: args.type,
-        p_paired_income_expense_id: args.pairedIncomeExpenseId ?? null,
-      });
+    mutationFn: async (args: { buildingId: string; type: "FULL" | "QUICK"; pairedIncomeExpenseId?: string; location: StartLocation }) => {
+      const { data, error } = await rpc("start_inspection", startInspectionArgs(args));
       if (error) throw error;
       const result = inspectionStartReceipt.parse(data) as InspectionSessionState;
       if(result.type!==args.type)throw new TypeError("Chưa xác nhận được đúng loại phiên kiểm tra.");
@@ -389,6 +401,8 @@ export function useSubmitInspectionPhoto() {
     mutationFn: async (args: {
       sessionId: string; slot: string; storagePath: string; sha256: string;
       lat: number | null; lng: number | null;
+      /** Giờ bấm chụp (cùng mốc in trên watermark); thiếu thì gửi giờ nộp như trước. */
+      capturedAt?: string | null;
     }) => {
       const { data, error } = await rpc("submit_inspection_photo", {
         p_session: args.sessionId,
@@ -397,7 +411,7 @@ export function useSubmitInspectionPhoto() {
         p_sha256: args.sha256,
         p_lat: args.lat,
         p_lng: args.lng,
-        p_exif_time: new Date().toISOString(),
+        p_exif_time: args.capturedAt ?? new Date().toISOString(),
       });
       if (error) throw error;
       return inspectionPhotoReceipt.parse(data) as {accepted:boolean;reason?:string;message?:string;geofence_status?:'ok'|'out_of_range'|'gps_denied';distance_m?:number|null};
@@ -421,19 +435,51 @@ export async function fetchGeoOkCount(sessionId: string): Promise<number> {
   return count;
 }
 
+/** Máy chủ không trả kèm toà và ngày của phiên: nơi gọi đưa theo, lấy từ lúc mở phiên. */
+type FinishedSession = { sessionId: string; buildingId: string; sessionDate: string };
+
+/**
+ * FULL vừa đạt: phiên rời danh sách đang dở và toà thành «Đã ghé hôm nay» ngay, không chờ lượt hỏi lại. Các ô đổi đúng theo
+ * v5_route_candidates (lần FULL cuối là hôm nay thì nhóm 4, checked_today); lượt hỏi lại vẫn chạy và là số cuối cùng.
+ * Máy này không suy ra được dòng mới thì để lượt hỏi lại lo hết, như trước:
+ * - kiểm tra nhanh (không biết toà còn phải ghé không), mới ghi có mặt, phiên hết hạn;
+ * - phiên của hôm qua hoàn tất sau nửa đêm: không tính là đã ghé hôm nay;
+ * - toà còn nợ kiểm tra sau thu tiền: nợ nằm trong bản ngày công, gỡ phiên trước thì dòng lại hiện «Kiểm nhanh».
+ * Bản ngày công (v5-my-day-summary) chỉ đọc, không sửa. Thứ tự huỷ → sửa → hỏi lại: xem showSavedJob.
+ */
+function showPassedInspection(qc: QueryClient, { sessionId, buildingId, sessionDate }: FinishedSession) {
+  const summary = qc.getQueryData<MyDaySummary>(["v5-my-day-summary"]);
+  if (!summary || sessionDate !== summary.today.date || sessionDate !== vnTodayISO()) return;
+  if (summary.pending_checks.some((check) => check.building_id === buildingId)) return;
+  void qc.cancelQueries({ queryKey: ["v5-open-inspections"] });
+  void qc.cancelQueries({ queryKey: ["v5-my-missions"] });
+  qc.setQueriesData<OpenInspectionSession[]>({ queryKey: ["v5-open-inspections"] }, (rows) =>
+    rows?.filter((row) => row.id !== sessionId));
+  qc.setQueriesData<Mission[]>({ queryKey: ["v5-my-missions"] }, (rows) =>
+    rows?.map((row) => row.building_id !== buildingId ? row : {
+      ...row,
+      last_touch_date: sessionDate, last_full_date: sessionDate, days_since_touch: 0, days_since_full: 0,
+      priority_bucket: 4, priority_label: "checked_today", checked_today: true, color: "green",
+      // Hai ô máy chủ tự soạn. Để trống còn hơn hiện người kiểm tra và số ngày của lần trước.
+      last_full_by_name: null, reason: "",
+    }));
+}
+
 export function useCompleteInspection() {
   const qc = useQueryClient();
   return useMutation({
     meta: {handlesFeedback:true},
-    mutationFn: async (args: { sessionId: string; conditionNote: string }) => {
+    mutationFn: async (args: FinishedSession & { conditionNote: string; location: StartLocation }) => {
       const { data, error } = await rpc("complete_inspection", {
         p_session: args.sessionId,
         p_condition_note: args.conditionNote,
+        ...inspectionLocationArgs(args.location),
       });
       if (error) throw error;
       return inspectionCompleteReceipt.parse(data);
     },
-    onSuccess: () => {
+    onSuccess: (result, args) => {
+      if (result.status === "passed") showPassedInspection(qc, args);
       qc.invalidateQueries({ queryKey: ["v5-my-day-summary"] });
       qc.invalidateQueries({ queryKey: ["v5-my-missions"] });
       qc.invalidateQueries({ queryKey: ["staff-day"] });

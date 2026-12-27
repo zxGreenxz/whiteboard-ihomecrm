@@ -16,6 +16,8 @@ import { invoiceFailureMessage, invoiceLabel, invoiceLifecycleFeedback, confirme
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import type { Json } from '@/integrations/supabase/types';
+import { fetchAllRows } from '@/lib/supabaseFetchAll';
+import { readInvoiceSummaryPages } from '@/lib/invoiceSummaryReads';
 import { getSessionUser } from "@/lib/authSession";
 import { readContractCreditBalance } from '@/lib/contractCreditBalance';
 import { isCanonicalFallbackSignal } from '@/lib/canonicalFallback';
@@ -34,13 +36,12 @@ import {
   getInvoiceEditMode,
   canCancelInvoice,
   roundInvoiceTotal,
-  isFirstMonthInvoice,
 } from '@/lib/invoiceUtils';
 import { invoiceListRpcArgs, invoiceStatisticsRpcArgs, readInvoiceListPayload } from '@/lib/invoiceReadArgs';
+import { firstInvoiceDetailOf, type FirstInvoiceDetail, type FirstInvoiceRow } from '@/lib/invoiceReportRows';
 import { markLocalWrite } from '@/hooks/useRealtimeDataSync';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { withOrg, withOrgAll } from '@/lib/orgPayload';
-import { todayISO } from '@/lib/collect';
 import {
   buildCreditInvoiceCreateRpcArgs,
   capInvoiceCreditApplication,
@@ -61,7 +62,7 @@ import { fetchAdjustmentBuild, type AdjustmentBuildInvoker } from '@/lib/invoice
 // hub realtime nhận event `invoices` và đánh lượt THỨ HAI trên gần đúng tập ấy
 // (descriptor src/hooks/realtime/finance.ts phủ invoices, invoices-legacy,
 // invoice, invoice-statistics, invoice-totals-by-ids, first-invoice-details,
-// invoice-rent-periods, unpaid-invoices, business-performance) rồi prefetch lại
+// profit-report-invoices, unpaid-invoices) rồi prefetch lại
 // cả domain hoá đơn. Giữ lại ở đây đúng bốn TỔNG HỢP mà hub không khai — phần
 // còn lại để hub lo, và markLocalWrite bên dưới ép lượt đó gộp về một.
 //
@@ -162,7 +163,6 @@ export const invoicesListQuery = (
   pagination?: InvoicePaginationParams,
 ) => ({
     queryKey: ['invoices', filters, pagination] as const,
-    gcTime: 15 * 60_000, // ấm lâu cho prefetch (mặc định 5' hay bị GC trước khi bấm)
     queryFn: async (): Promise<PaginatedData<InvoiceWithRelations>> => {
       const user = await getSessionUser();
       if (!user) throw new Error('Not authenticated');
@@ -198,6 +198,12 @@ export const useInvoices = (
   });
 };
 
+// Chi tiết hợp đồng giữ cả lần đảo để tra cứu, không đổi projection dùng chung với Hermes.
+const CONTRACT_HISTORY_SELECT = INVOICE_LIST_SELECT.replace(
+  'collection_id, reversed_at)',
+  'collection_id, reversed_at, receipt_number, reversal:invoice_payment_collections!payments_reversed_by_collection_id_fkey(reversal_date, reversal_reason))',
+);
+
 // Legacy hook for backwards compatibility (returns array directly)
 export const useInvoicesLegacy = (filters?: {
   status?: string;
@@ -211,15 +217,17 @@ export const useInvoicesLegacy = (filters?: {
 
       let query = (supabase
         .from('invoices')
-        .select(INVOICE_LIST_SELECT) as any)
+        .select(filters?.contract_id ? CONTRACT_HISTORY_SELECT : INVOICE_LIST_SELECT))
         .is('deleted_at', null)
         .order('created_at', { ascending: false });
 
       if (filters?.status) {
-        query = query.eq('status', filters.status);
+        query = query.eq('status', filters.status as InvoiceStatus);
       }
       if (filters?.contract_id && filters.contract_id !== 'create') {
-        query = query.eq('contract_id', filters.contract_id);
+        query = query.eq('contract_id', filters.contract_id).order('id');
+        const rows = await fetchAllRows<InvoiceWithRelations>((from, to) => query.range(from, to), { label: 'contracts.invoice-history' });
+        return financialReadRows(rows);
       }
 
       const { data, error } = await query;
@@ -227,7 +235,7 @@ export const useInvoicesLegacy = (filters?: {
         console.error('useInvoicesLegacy error:', error);
         throw error;
       }
-      return financialReadRows(data as InvoiceWithRelations[] | null);
+      return financialReadRows(data as unknown as InvoiceWithRelations[] | null);
     },
   });
 };
@@ -265,7 +273,7 @@ export const useInvoice = (invoiceId?: string) => {
 
 // useInvoiceTotalsByIds — tổng/đã trả/còn lại + tên của nhiều hoá đơn theo id: nay ở module riêng
 // (trang Thu chi dùng mà không kéo cả file này). Giữ đường import cũ cho nơi đang dùng.
-export { useInvoiceTotalsByIds, type InvoiceTotalLite } from '@/hooks/useInvoiceTotalsByIds';
+export { useInvoiceTotalsByIds } from '@/hooks/useInvoiceTotalsByIds';
 
 // =============================================
 // useFirstInvoiceDetails — chi tiết "hoá đơn tháng đầu" (HĐ tự sinh khi ký HĐ).
@@ -280,36 +288,6 @@ export { useInvoiceTotalsByIds, type InvoiceTotalLite } from '@/hooks/useInvoice
 // Invoice KHÔNG phải tháng đầu sẽ không có trong map.
 // =============================================
 
-export interface FirstInvoiceDetail {
-  invoiceId: string;
-  contractId: string | null;
-  rentFrom: string | null;
-  rentTo: string | null;
-  // Tiền phòng + dịch vụ = total hoá đơn TRỪ phần cọc gộp trong hoá đơn (item
-  // OTHER "Tiền cọc" — thiết kế hiện hành GỘP cọc còn thiếu vào HĐ tháng đầu).
-  // Quy ước PHÒNG-TRƯỚC (khớp allocateDepositPortion): tiền thu phủ phần
-  // phòng/DV trước, cọc sau cùng.
-  rentServicePaid: number;
-  rentServiceTotal: number;
-  invoicePaid: number;
-  invoiceTotal: number;
-  depositPaid: number;
-  depositTotal: number;
-  // Phần cọc nằm NGAY TRONG hoá đơn này (item OTHER "Tiền cọc"); 0 với HĐ mới.
-  depositInInvoice: number;
-}
-
-// Item cọc bị nhồi vào hoá đơn (HĐ cũ): luôn là type OTHER mô tả "Tiền cọc".
-function depositAmountInInvoice(items: any[]): number {
-  return (items ?? []).reduce((sum, it) => {
-    if (it?.type !== 'OTHER') return sum;
-    const raw = String(it?.description ?? '').toLowerCase();
-    const norm = raw.normalize('NFD').replace(/[̀-ͯ]/g, '');
-    const isCoc = raw.includes('cọc') || raw.includes('cược') || norm.includes('coc');
-    return isCoc ? sum + financialReadNumber(it.amount) : sum;
-  }, 0);
-}
-
 export const useFirstInvoiceDetails = (ids: string[]) => {
   const sortedIds = Array.from(new Set(ids.filter(Boolean))).sort();
   return useQuery({
@@ -318,118 +296,10 @@ export const useFirstInvoiceDetails = (ids: string[]) => {
     enabled: sortedIds.length > 0,
     queryFn: async (): Promise<Map<string, FirstInvoiceDetail>> => {
       const map = new Map<string, FirstInvoiceDetail>();
-      const CHUNK = 200;
-      for (let i = 0; i < sortedIds.length; i += CHUNK) {
-        const slice = sortedIds.slice(i, i + CHUNK);
-        const { data, error } = await supabase
-          .from('invoices')
-          .select(
-            `id, total_amount, paid_amount, notes,
-             contract:contracts!invoices_contract_id_fkey (id, start_billing_date, total_deposit, deposit_paid),
-             invoice_items (type, description, from_date, to_date, amount)`,
-          )
-          .in('id', slice)
-          .is('deleted_at', null);
-        if (error) throw error;
-        for (const inv of financialReadRows(data as any[] | null)) {
-          const items = financialReadRows(inv.invoice_items as any[] | null);
-          // Item RENT có from_date sớm nhất là dòng tiền phòng tháng đầu.
-          const rent =
-            items
-              .filter((it) => it.type === 'RENT' && it.from_date)
-              .sort((a, b) =>
-                String(a.from_date).localeCompare(String(b.from_date)),
-              )[0] ??
-            items.find((it) => it.type === 'RENT') ??
-            null;
-          const contract = inv.contract ?? null;
-          // Nhận diện dùng CHUNG với tên hoá đơn "TIỀN PHÒNG THÁNG ĐẦU TIÊN"
-          // (isFirstMonthInvoice): notes "tháng đầu"/"đầu tiên" HOẶC kỳ RENT
-          // bắt đầu đúng contracts.start_billing_date.
-          if (!isFirstMonthInvoice(inv)) continue;
-          const invoiceTotal = financialReadNumber(inv.total_amount);
-          const invoicePaid = financialReadNumber(inv.paid_amount);
-          // Bỏ phần cọc gộp trong HĐ → còn tiền phòng + dịch vụ (đã trừ giảm
-          // trừ). Quy ước PHÒNG-TRƯỚC: tiền thu phủ phần phòng/dịch vụ TRƯỚC,
-          // cọc sau — KHỚP với phân bổ hạng mục lúc thu (allocateDepositPortion).
-          const depositInInvoice = depositAmountInInvoice(items);
-          const rentServiceTotal = Math.max(0, invoiceTotal - depositInInvoice);
-          const rentServicePaid = Math.max(0, Math.min(invoicePaid, rentServiceTotal));
-          map.set(inv.id, {
-            invoiceId: inv.id,
-            contractId: contract?.id ?? null,
-            rentFrom: rent?.from_date ?? null,
-            rentTo: rent?.to_date ?? null,
-            rentServicePaid,
-            rentServiceTotal,
-            invoicePaid,
-            invoiceTotal,
-            depositPaid: contract ? financialReadNumber(contract.deposit_paid) : 0,
-            depositTotal: contract ? financialReadNumber(contract.total_deposit) : 0,
-            depositInInvoice,
-          });
-        }
-      }
-      return map;
-    },
-  });
-};
-
-// =============================================
-// useInvoiceRentPeriods — kỳ tiền phòng (from→to) của hạng mục RENT bị PRORATE
-// (hoá đơn KHÔNG đủ ngày: khách vào/rời giữa tháng). Hệ chỉ set from_date/to_date
-// cho item khi prorate → có dòng RENT kèm from_date+to_date ⇒ hoá đơn không đủ
-// ngày. Dùng tô màu + ghi chú kỳ ở cột Thu (Phân bổ lợi nhuận) cho MỌI hoá đơn
-// (không chỉ HĐ tháng đầu như useFirstInvoiceDetails).
-// =============================================
-
-export interface InvoiceRentPeriod {
-  invoiceId: string;
-  rentFrom: string;
-  rentTo: string;
-}
-
-export const useInvoiceRentPeriods = (ids: string[]) => {
-  const sortedIds = Array.from(new Set(ids.filter(Boolean))).sort();
-  return useQuery({
-    queryKey: ['invoice-rent-periods', sortedIds],
-    enabled: sortedIds.length > 0,
-    queryFn: async (): Promise<Map<string, InvoiceRentPeriod>> => {
-      const map = new Map<string, InvoiceRentPeriod>();
-      const CHUNK = 200;
-      for (let i = 0; i < sortedIds.length; i += CHUNK) {
-        const slice = sortedIds.slice(i, i + CHUNK);
-        const { data, error } = await supabase
-          .from('invoices')
-          .select('id, billing_month, invoice_items (type, from_date, to_date)')
-          .in('id', slice)
-          .is('deleted_at', null);
-        if (error) throw error;
-        for (const inv of financialReadRows<any>(data)) {
-          const rent = financialReadRows<any>(inv.invoice_items)
-            .filter((it) => it.type === 'RENT' && it.from_date && it.to_date)
-            .sort((a, b) => String(a.from_date).localeCompare(String(b.from_date)))[0];
-          if (!rent) continue;
-          // Chỉ tính "không đủ ngày" khi kỳ tiền phòng KHÔNG phủ trọn tháng hoá đơn
-          // (loại trường hợp HĐ đủ tháng vẫn lỡ set from/to = 1→cuối tháng).
-          const bm: string | null = inv.billing_month ?? null;
-          let partial = true;
-          if (bm && /^\d{4}-\d{2}$/.test(bm)) {
-            const [y, m] = bm.split('-').map(Number);
-            const monthStart = `${bm}-01`;
-            const lastDay = new Date(y, m, 0).getDate();
-            const monthEnd = `${bm}-${String(lastDay).padStart(2, '0')}`;
-            const from = String(rent.from_date).slice(0, 10);
-            const to = String(rent.to_date).slice(0, 10);
-            partial = from > monthStart || to < monthEnd;
-          }
-          if (partial) {
-            map.set(inv.id, {
-              invoiceId: inv.id,
-              rentFrom: rent.from_date,
-              rentTo: rent.to_date,
-            });
-          }
+      for (const page of await readInvoiceSummaryPages(sortedIds, 'first-month')) {
+        for (const inv of financialReadRows(page as FirstInvoiceRow[] | null)) {
+          const detail = firstInvoiceDetailOf(inv);
+          if (detail) map.set(inv.id, detail);
         }
       }
       return map;
@@ -968,6 +838,7 @@ export const useBulkCancelInvoices = () => {
       queryClient.invalidateQueries({ queryKey: ['excess-amount'] });
 
       const { done, skipped, failed } = result ?? { done: 0, skipped: 0, failed: 0 };
+      const creditBlocks = [...new Set(result?.failures.map(f => f.message).filter(message => message.startsWith('Tiền dư đã')))];
       const extras = [
         skipped > 0 ? `${skipped} hoá đơn không đủ điều kiện (đã thu tiền/đã huỷ) bị bỏ qua` : '',
         failed > 0 ? `${failed} hoá đơn lỗi khi huỷ` : '',
@@ -976,7 +847,7 @@ export const useBulkCancelInvoices = () => {
         variant: failed > 0 ? 'destructive' : undefined,
         title: done>0 ? `Đã huỷ ${done} hoá đơn` : "Chưa có hóa đơn nào được hủy",
         description: extras
-          ? `${extras}.`
+          ? [`${extras}.`, ...creditBlocks].join(' ')
           : 'Các hoá đơn đã chuyển vào mục "Đã huỷ" và có thể phục hồi.',
       });
     },
@@ -1086,6 +957,7 @@ export interface InvoiceStatisticsFilters {
   /** Lọc nhiều toà — RPC nhận p_building_ids (migration 20260610100000). */
   building_ids?: string[];
   room_id?: string;
+  room_ids?: string[];
   status?: InvoiceStatus;
   start_date?: string;
   end_date?: string;
@@ -1120,7 +992,6 @@ export interface InvoiceStatistics {
 export const invoiceStatisticsQuery = (filters?: InvoiceStatisticsFilters) => ({
     queryKey: ['invoice-statistics', filters] as const,
     meta:{errorDisplay:'inline',label:'thống kê hoá đơn'},
-    gcTime: 15 * 60_000, // ấm lâu cho prefetch (mặc định 5')
     queryFn: async (): Promise<InvoiceStatistics> => {
       const user = await getSessionUser();
       if (!user) throw new Error('Not authenticated');
@@ -1162,71 +1033,6 @@ export const invoiceStatisticsQuery = (filters?: InvoiceStatisticsFilters) => ({
 
 export const useInvoiceStatistics = (filters?: InvoiceStatisticsFilters) => {
   return useQuery(invoiceStatisticsQuery(filters));
-};
-
-// =============================================
-// useCheckOverdueInvoices - Auto-update overdue invoices on page load
-// Requirements: 7.7, 11.10
-// Checks invoices with status APPROVED (chưa thu đồng nào) where due_date < today
-// and updates their status to OVERDUE. PARTIAL_PAID KHÔNG bị đụng (H1.5, 15/09/2026).
-// =============================================
-
-export const useCheckOverdueInvoices = () => {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async (): Promise<number> => {
-      const user = await getSessionUser();
-      if (!user) throw new Error('Not authenticated');
-
-      // Canonical sweep server-side (phạm vi toà được phép), trả số lượng.
-      const canonical = await supabase.rpc('mark_overdue_invoices_v1');
-      if (!canonical.error) return (canonical.data as number) ?? 0;
-      if (!isCanonicalFallbackSignal(canonical.error)) throw canonical.error;
-
-      const today = todayISO();
-
-      // Fallback (khi RPC canonical chưa có): CÙNG LUẬT với mark_overdue_invoices_v1
-      // sau 15/09/2026 — chỉ hoá đơn APPROVED chưa thu đồng nào. PARTIAL_PAID
-      // giữ nguyên: recompute_invoice_for_id ưu tiên PARTIAL_PAID trước OVERDUE,
-      // đánh ở đây là hai writer nói hai luật và trạng thái lật qua lật lại.
-      const { data: overdueInvoices, error: fetchError } = await supabase
-        .from('invoices')
-        .select('id')
-        .is('deleted_at', null)
-        .eq('status', 'APPROVED' as any)
-        .eq('paid_amount', 0)
-        .lt('due_date', today);
-
-      if (fetchError) throw fetchError;
-      if (!overdueInvoices || overdueInvoices.length === 0) return 0;
-
-      const overdueIds = overdueInvoices.map((inv) => inv.id);
-
-      // Batch update all overdue invoices
-      const { error: updateError } = await supabase
-        .from('invoices')
-        .update({ status: 'OVERDUE' as any } as any)
-        .in('id', overdueIds)
-        ;
-
-      if (updateError) throw updateError;
-
-      return overdueIds.length;
-    },
-    onSuccess: (count) => {
-      if (count > 0) {
-        // Invalidate invoice queries so the list refreshes with updated statuses
-        queryClient.invalidateQueries({ queryKey: ['invoices'] });
-        queryClient.invalidateQueries({ queryKey: ['invoices-legacy'] });
-        queryClient.invalidateQueries({ queryKey: ['invoice-statistics'] });
-      }
-    },
-    onError: (error: Error) => {
-      // Silently log - this is a background check, don't disrupt the user
-      console.error('Failed to check overdue invoices:', error.message);
-    },
-  });
 };
 
 // =============================================
@@ -1525,6 +1331,16 @@ export const useRestoreInvoice = () => {
   });
 };
 
+function invoiceCancellationError(error: Error) {
+  return {
+    variant: 'destructive' as const,
+    title: 'Có lỗi xảy ra khi huỷ hoá đơn',
+    description: error instanceof FinancialWorkflowError
+      ? workflowErrorMessage(error, "huỷ hoá đơn")
+      : invoiceFailureMessage(error, "huỷ hoá đơn"),
+  };
+}
+
 /**
  * Super admin huỷ hoá đơn sau khi mọi payment đã được hoàn tác. Credit đã áp
  * được unwind bằng bút toán đối ứng; không hard-delete payment hay ledger.
@@ -1566,13 +1382,7 @@ export const useForceCancelInvoice = () => {
 
       toast(invoiceLifecycleFeedback(result,"huỷ"));
     },
-    onError: (error: Error, invoiceId: string) => {
-      toast({
-        variant: 'destructive',
-        title: 'Có lỗi xảy ra khi huỷ hoá đơn',
-        description: error instanceof FinancialWorkflowError ? workflowErrorMessage(error,"huỷ hoá đơn") : invoiceFailureMessage(error,"huỷ hoá đơn"),
-      });
-    },
+    onError: (error: Error) => { toast(invoiceCancellationError(error)); },
   });
 };
 
@@ -1628,12 +1438,6 @@ export const useCancelInvoice = () => {
 
       toast(invoiceLifecycleFeedback(result,"huỷ"));
     },
-    onError: (error: Error, invoiceId: string) => {
-      toast({
-        variant: 'destructive',
-        title: 'Có lỗi xảy ra khi huỷ hoá đơn',
-        description: error instanceof FinancialWorkflowError ? workflowErrorMessage(error,"huỷ hoá đơn") : invoiceFailureMessage(error,"huỷ hoá đơn"),
-      });
-    },
+    onError: (error: Error) => { toast(invoiceCancellationError(error)); },
   });
 };

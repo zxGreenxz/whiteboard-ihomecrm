@@ -1,0 +1,40 @@
+{
+  "file": "supabase/migrations/20261222172435_bao_cao_loi_nhuan_doc_gop.sql",
+  "sha256": "babb7c13476b53711cc6b1401897a4e141907d3c34f323e1f23617a981e9a4d3",
+  "appliedAt": "2026-12-23T01:41:46.654Z",
+  "projectRef": "tryymsxyyckgbrmmvozx",
+  "environment": "prod",
+  "evidenceComplete": true,
+  "lockName": "ihomecrm:forward-migration:v1",
+  "statementTimeout": "120s",
+  "authorization": {
+    "loai": "bien-nhan-backup",
+    "chiTiet": "a605aab983a4ffd8",
+    "backupFile": "C:\\Users\\PINKY HONG\\ihomecrm-backups\\ihomecrm-full-2026-12-23T01-39-02-971Z.dump",
+    "backupSha256": "62b481dcfd84ff6101c6637247607755527fb75f1dc82751c77d1d6ea58f7a3e",
+    "backupCreatedAt": "2026-12-23T01:41:42.588Z",
+    "backupTablesWithData": 808,
+    "backupProjectRef": "tryymsxyyckgbrmmvozx",
+    "backupEnvironment": "prod"
+  },
+  "actor": "unknown",
+  "repoCommit": "cbbbd8e9eeff68289330563e7a126580d8c7aa1c",
+  "reviewedBlob": "ac5810b98e8dbe4aab8f4581c5cd7b352e499a4d",
+  "statementBytes": 27618,
+  "normalizedDigest": "9fe12c757bbf2df05639132a2a8767548bd790e2d73c05a924fddd8a369087ab",
+  "catalog": {
+    "before": "15bf108b16fc6755d39a5312100680f868b15c7631cfd934fb660cd758f0c4d2",
+    "after": "ff03e9616185292af9e5a5ed9f2240d24506e2b8e60ae182e741431dcb85f843",
+    "changed": true,
+    "countsAfter": {
+      "logicalTables": 300,
+      "childPartitions": 92,
+      "views": 12,
+      "functions": 3208,
+      "securityDefinerFunctions": 2322,
+      "enums": 30,
+      "realtimeTables": 28
+    }
+  },
+  "note": "Apply qua forward-only lane. Ledger supabase_migrations KHÔNG bị backfill — nguồn sự thật là manifest provenance + file evidence này."
+}

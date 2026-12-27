@@ -162,7 +162,7 @@ The explicit POST read signatures currently cover:
 
 | Read RPCs | Source reviewed |
 | --- | --- |
-| `get_my_permissions`, `is_super_admin`, `business_performance_organizations_v1`, `list_my_copilot_organizations_v1`, `is_org_owner_self_v1`, `is_company_owner_self_v1`, `get_copilot_action_policy_v1` | Existing reviewed `copilotRoomPassGuard.ts` identity bootstrap |
+| `get_my_permissions`, `is_super_admin`, `list_my_copilot_organizations_v1`, `is_org_owner_self_v1`, `is_company_owner_self_v1`, `get_copilot_action_policy_v1` | Existing reviewed `copilotRoomPassGuard.ts` identity bootstrap |
 | `get_authorization_context_v1`, `get_my_copilot_availability_v1`, `copilot_memory_list_v1` | Existing scoped room-pass reads, exact DEMO argument |
 | `get_dashboard_summary`, `revenue_by_month` | `src/hooks/useDashboard.ts` |
 | `get_contract_stats` | `src/hooks/useContracts.ts:472` |

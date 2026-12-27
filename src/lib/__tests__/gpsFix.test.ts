@@ -84,6 +84,14 @@ describe('gpsFix', () => {
     expect(getCachedGpsFix(120_000, 1_000)?.lng).toBe(106.6498);
   });
 
+  it('maximumAgeMs: 0 → cả hai vòng đều đòi toạ độ đo mới, không nhận toạ độ trình duyệt còn giữ', () => {
+    const geo = fakeGeolocation();
+    acquireGpsFix(() => {}, { geolocation: geo, now: () => 1_000, maxCacheAgeMs: 0, maximumAgeMs: 0 });
+    expect(geo.watches[0].opts).toMatchObject({ enableHighAccuracy: true, maximumAge: 0 });
+    geo.watches[0].fail(TIMEOUT_ERR);
+    expect(geo.watches[1].opts).toMatchObject({ enableHighAccuracy: false, maximumAge: 0 });
+  });
+
   it('bị chặn quyền vị trí → báo denied, KHÔNG thử vòng thô vô ích', () => {
     const geo = fakeGeolocation();
     const updates: Array<[unknown, GpsPhase]> = [];

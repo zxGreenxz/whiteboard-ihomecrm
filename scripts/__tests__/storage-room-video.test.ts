@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import deployment from '../../vercel.json';
+import deployment from '../../web-headers.json';
 import worker, { type Env } from '../../infra/cloudflare-worker/src/index';
 
 const put = vi.fn();

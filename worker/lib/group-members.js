@@ -1,5 +1,5 @@
 // Only sender identity is cached, inside the already org/account-scoped conversation.
-// Read the latest 1,000 senders at startup; live/history events fill later gaps.
+// Read the latest 1,000 senders once a day per group; live/history events fill later gaps.
 const DAY = 86_400_000;
 const uid = value => typeof value === 'string' && /^[1-9]\d*(?:_\d+)?$/.test(value) ? value.split('_')[0] : null;
 const name = value => typeof value === 'string' ? value.trim().slice(0, 160) : '';
@@ -8,17 +8,25 @@ function avatar(value) {
   try { return ['https:', 'http:'].includes(new URL(value).protocol) ? value : undefined; } catch { return undefined; }
 }
 
+// Phần thông tin nhóm được lưu vào hồ sơ. Khác lần lưu trước thì mới phải ghi lại.
+const infoOf = group => ({ isGroup: true, members: group.totalMember || group.memberIds?.length || null, desc: group.desc || null, memberIds: group.memberIds?.slice(0, 500) || null });
+const infoKey = group => { const info = infoOf(group); return JSON.stringify([info.members, info.desc, info.memberIds && [...info.memberIds].sort()]); };
+
 export function createGroupMemberSync({ db, now = Date.now }) {
   // Live listeners, history proxies and reconnects must share the same write lock.
   const cache = new Map();
   return function sync({ api, accountId, orgId, conversationId, senderIds = [], includeHistory = false, group = null }) {
     if (!api || !accountId || !orgId || !conversationId) return Promise.reject(new Error('Missing group member scope'));
     const key = `${orgId}:${accountId}:${conversationId}`;
-    const prior = cache.get(key) || { known: new Set(), at: 0, pending: Promise.resolve() };
+    const prior = cache.get(key) || { known: new Set(), at: 0, scannedAt: 0, info: null, pending: Promise.resolve() };
     const ids = [...new Set(senderIds.map(uid).filter(Boolean))];
-    if (!includeHistory && !group && now() - prior.at < DAY && ids.every(id => prior.known.has(id))) return prior.pending;
+    // Nick nối lại nhiều lần trong ngày: nhóm vừa quét lịch sử thì không quét lại, người gửi mới đi qua senderIds.
+    const needsScan = () => includeHistory && now() - prior.scannedAt >= DAY;
+    const upToDate = () => !needsScan() && now() - prior.at < DAY && (!group || infoKey(group) === prior.info) && ids.every(id => prior.known.has(id));
+    if (upToDate()) return prior.pending;
     const job = prior.pending.catch(() => {}).then(async () => {
-      if (!includeHistory && !group && now() - prior.at < DAY && ids.every(id => prior.known.has(id))) return;
+      if (upToDate()) return;
+      const scan = needsScan();
       // Supabase applies filters after select/update, so build each operation explicitly.
       const { data: conv, error } = await db.from('zalo_conversations').select('profile')
         .eq('id', conversationId).eq('account_id', accountId).eq('organization_id', orgId).eq('thread_type', 'group').maybeSingle();
@@ -27,7 +35,7 @@ export function createGroupMemberSync({ db, now = Date.now }) {
       const current = conv.profile && typeof conv.profile === 'object' ? conv.profile : {};
       const members = { ...(current.memberProfiles || {}) };
       const wanted = new Set(ids);
-      if (includeHistory) {
+      if (scan) {
         const history = await db.from('zalo_messages').select('sender_uid:zalo_raw->>uidFrom')
           .eq('conversation_id', conversationId).eq('account_id', accountId).eq('organization_id', orgId)
           .is('hidden_at', null)
@@ -56,7 +64,7 @@ export function createGroupMemberSync({ db, now = Date.now }) {
         }
       }
       const profile = { ...current,
-        ...(group ? { isGroup: true, members: group.totalMember || group.memberIds?.length || null, desc: group.desc || null, memberIds: group.memberIds?.slice(0, 500) || null } : {}),
+        ...(group ? infoOf(group) : {}),
         memberProfiles: members, memberProfilesUpdatedAt: new Date(now()).toISOString(),
       };
       const written = await db.from('zalo_conversations').update({ profile })
@@ -64,6 +72,8 @@ export function createGroupMemberSync({ db, now = Date.now }) {
       if (written.error || !written.data?.length) throw new Error(`Write group members: ${written.error?.message || 'scope changed'}`);
       prior.known = new Set(Object.keys(members).filter(id => members[id]?.name && members[id]?.avatarUrl));
       prior.at = now();
+      if (scan) prior.scannedAt = prior.at;
+      if (group) prior.info = infoKey(group);
     });
     prior.pending = job;
     cache.set(key, prior);

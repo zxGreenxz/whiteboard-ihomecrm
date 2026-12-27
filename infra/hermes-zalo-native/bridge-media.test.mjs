@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import childProcess from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { syncBuiltinESMExports } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { createHash } from 'node:crypto';
+import { imageCommand } from '../../worker/lib/hermes-native-assistant.js';
 import { createNativeBridge } from '../../worker/lib/hermes-native-bridge.js';
 import { ownerVoiceTranscriber } from '../../worker/lib/hermes-native-voice.js';
 import { isDirectExpenseStatementOrder, isExpenseStatementIntent, isStatementConfirmation, registerZaloStatementOrder, registerZaloStatementDraft,
@@ -194,8 +198,8 @@ test('photo loader maps failures to closed codes and never contacts a non-CDN ho
 const channel = { accountId: '11111111-1111-4111-8111-111111111111', ownUid: '100', pairedUid: '200', mainUid: '200',
   profile: 'personal-fixture', generation: '22222222-2222-4222-8222-222222222222', token: 'hzn_' + 'a'.repeat(64) };
 const ACCEPT = ['photo', 'notice'];
-async function fixture(t, { config: supplied, media: limits, serve, profile = channel.profile, transcribeOwnerVoice, registerStatementOrder,
-  registerStatementDraft, recordStatementPreview, confirmStatement, sendIds = [] } = {}) {
+async function fixture(t, { config: supplied, media: limits, serve, profile = channel.profile, authorizeBinding, transcribeOwnerVoice, registerStatementOrder,
+  registerStatementDraft, recordStatementPreview, confirmStatement, sendIds = [], brighten, sendMessage } = {}) {
   const root = supplied?.stateRoot || fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-native-media-'));
   const config = supplied || { stateRoot: root, channels: [{ ...channel, profile }] };
   const clock = { at: Date.now() };
@@ -205,18 +209,19 @@ async function fixture(t, { config: supplied, media: limits, serve, profile = ch
     const respond = serve?.(url);
     return respond ? respond() : new Response(jpeg(), { headers: { 'content-type': 'image/jpeg' } });
   };
-  const bridge = createNativeBridge({ config, now: () => clock.at, fetchMedia, media: limits, transcribeOwnerVoice, onFault: code => faults.push(code) });
+  const bridge = createNativeBridge({ config, authorizeBinding, now: () => clock.at, fetchMedia, media: limits, transcribeOwnerVoice, brighten, onFault: code => faults.push(code) });
   const hooks = { registerStatementOrder, registerStatementDraft, recordStatementPreview, confirmStatement };
   // sendIds: id tin lần lượt nhà cung cấp trả cho từng lần gửi (hết thì 987654).
-  const api = { sendMessage: async () => ({ message: { msgId: sendIds.length ? sendIds.shift() : 987654 }, attachment: [] }) };
+  const api = { sendMessage: sendMessage ?? (async () => ({ message: { msgId: sendIds.length ? sendIds.shift() : 987654 }, attachment: [] })) };
   // state.active: listener vẫn gắn nhưng tạm không hoạt động (mất lease).
   const state = { active: true };
   const reattach = () => bridge.attach({ accountId: channel.accountId, ownUid: '100', isActive: () => state.active, ...hooks, api });
   const session = reattach();
   const url = await bridge.listen(0);
   t.after(async () => { await bridge.close(); if (!supplied) fs.rmSync(root, { recursive: true, force: true }); });
-  async function raw(route, body, token = channel.token) {
-    return fetch(url + route, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+  async function raw(route, body, token = channel.token, editing = false) {
+    return fetch(url + route, { method: 'POST', headers: { Authorization: `Bearer ${token}`,
+      ...(editing && {'X-Room-Edit':'1'}) }, body: JSON.stringify(body) });
   }
   async function request(route, body, token) {
     const response = await raw(route, body, token);
@@ -335,6 +340,7 @@ test('photos reach only an adapter that declared them; text-only adapters behave
 });
 
 const orderCaption = 'Lập tất cả phiếu chi theo bảng kê này, gắn cả hai ảnh vào từng phiếu.';
+const anySizeCaption = 'Lập tất cả phiếu chi theo bảng kê này.';
 const orderId = '33333333-3333-4333-8333-333333333333';
 const statementMedia = url => () => new Response(jpeg({ width: String(url).includes('second') ? 641 : 640 }), { headers: { 'content-type': 'image/jpeg' } });
 
@@ -870,6 +876,539 @@ const twoPhotos = async (f, frame = () => ({}), { gap = 1, forwardFirst = false,
   await f.flush();
 };
 
+async function lightFixture(t, overrides = {}) {
+  const sent = [], input = [], levels = [];
+  const f = await fixture(t, {
+    serve: distinctMedia,
+    brighten: async (bytes, level = 0) => {
+      levels.push(level);
+      const { width } = imageDetails(bytes);
+      input.push(width);
+      return jpeg({ width: width + 100, orientation: 1 });
+    },
+    sendMessage: async (payload, to, type) => {
+      sent.push({ payload, to, type });
+      return payload.attachments ? { message: null, attachment: payload.attachments.map((_, i) => ({ msgId: String(801 + i) })) }
+        : { message: { msgId: 800 }, attachment: [] };
+    }, ...overrides,
+  });
+  await f.receive();
+  return { ...f, sent, input, levels, outbound: () => createNativeJournal(f.config.stateRoot, channel).values('outbound'),
+    consume: async () => {
+      f.advance(3001);
+      assert.equal((await f.receive()).data.status, 'empty');
+      await f.flush();
+    } };
+}
+
+test('10 ảnh phòng, làm sáng 5 ảnh đầu trước hoặc sau ACK, chỉ gửi một album về đúng DM', async t => {
+  for (const afterAck of [true, false]) {
+    const f = await lightFixture(t);
+    await twoPhotos(f, i => albumFrame('999', 9 - i, 10), { count: 10 });
+    if (afterAck) {
+      f.advance(31000);
+      const { event } = (await f.receive()).data;
+      assert.equal(event.media.length, 10);
+      await f.ack(event.id);
+      assert.notEqual((await f.media(event.id)).status, 200);
+    }
+    const request = text(f, '299', 'Làm sáng đẹp giữ nguyên ảnh gốc cho tôi 5 ảnh');
+    await f.session.capture(request);
+    await f.consume();
+    await f.session.capture(request);
+    await f.consume();
+    assert.deepEqual(f.input, [650, 649, 648, 647, 646]);
+    assert.equal(f.sent.length, 1);
+    const [{ payload, to, type }] = f.sent;
+    assert.deepEqual([to, type, payload.msg], ['200', 0, '']);
+    assert.equal(payload.attachments.length, 5);
+    payload.attachments.forEach(({ filename, data, metadata }, i) => {
+      assert.equal(filename, 'anh-sang-' + (i + 1) + '.jpg');
+      assert.ok(Buffer.isBuffer(data));
+      assert.deepEqual(metadata, { width: 750 - i, height: 480, totalSize: data.length });
+    });
+    assert.equal(f.outbound()[0].messageId, '805');
+    assert.ok(f.journal().every(r => r.status === 'accepted' && !('text' in r)));
+  }
+});
+
+// Zalo PC marks the copied images as forwards. The only instruction is the
+// sender's subsequent text, never the caption or the embedded reference.
+async function pcAlbum(f, { count = 7, change } = {}) {
+  for (let i = 0; i < count; i++) {
+    const params = { group_layout_id: 991, is_group_layout: 1, id_in_group: count - 1 - i, total_item_in_group: count };
+    const m = photo(f, 'frame' + i, { layout: 991, url: photoUrl(i),
+      extra: { reference: { type: 3, data: '{"msg":"Làm sáng ảnh số 1"}' } } });
+    change?.(m.data, params, i);
+    m.data.content.params = JSON.stringify(params);
+    await f.session.capture(m);
+    f.advance(2);
+  }
+  await f.flush();
+}
+
+test('Zalo PC: seven forwarded photos need a separate direct follow-up before or after ACK', async t => {
+  for (const afterAck of [false, true]) {
+    const f = await lightFixture(t);
+    await pcAlbum(f);
+    if (afterAck) {
+      f.advance(31000);
+      const { event } = (await f.receive()).data;
+      assert.equal(event.media.length, 7);
+      assert.equal(event.statementAlbum, undefined);
+      assert.match(event.text, /Tin forward/);
+      await f.ack(event.id);
+    } else f.advance(4000);
+    const request = text(f, '299', 'làm sáng đẹp ảnh tự nhiên không thay đổi chi tiết');
+    await f.session.capture(request);
+    await f.consume();
+    await f.session.capture(request);
+    await f.consume();
+    assert.deepEqual(f.input, [647, 646, 645, 644, 643, 642, 641]);
+    assert.equal(f.sent.length, 1);
+    assert.equal(f.sent[0].to, channel.pairedUid);
+    assert.equal(f.sent[0].payload.attachments.length, 7);
+    assert.equal(f.outbound()[0].messageId, '807');
+  }
+});
+
+const originalEdits = [
+  'làm sáng đẹp ảnh tự nhiên , không ám vàng nệm làm cho gọn gàng lại dày dặn',
+  'tạo ảnh mới theo hướng: ánh sáng tự nhiên, màu trung tính không ám vàng, nệm phẳng gọn và dày dặn hơn giữ lại các chi tiết gốc của phòng',
+];
+test('Lệnh có ảnh gốc không bao giờ được chuyển sang vẽ chỉ từ chữ', () => {
+  for (const line of [...originalEdits, 'Tạo ảnh mới giữ nguyên phòng', 'Tạo ảnh từ ảnh trên',
+    '1. Vẽ nhà giữ lại chi tiết gốc. 2. Đọc PDF', 'Tạo ảnh mới không thay đổi bố cục']) {
+    assert.equal(imageCommand({text:line}),null);
+  }
+  assert.equal(imageCommand({text:'Vẽ một ngôi nhà mái đỏ bên hồ'}),'Vẽ một ngôi nhà mái đỏ bên hồ');
+  for (const sep of [' ', '\n', '\r\n']) {
+    assert.equal(imageCommand({text:'1. Vẽ ngôi nhà mái đỏ.'+sep+'2. Đọc PDF và giữ nguyên bố cục khi xuất Word.'}), 'Vẽ ngôi nhà mái đỏ.');
+    assert.equal(imageCommand({text:'1. Vẽ ngôi nhà mái đỏ.'+sep+'Giữ nguyên chi tiết gốc.\n2. Đọc PDF'}), null);
+  }
+});
+test('Zalo PC 18h11 và 18h12 chỉ dùng 7 ảnh gốc, bỏ qua CRM và phản hồi hai lần trong đúng DM', async t => {
+  const f = await lightFixture(t);
+  await pcAlbum(f);
+  const poll = async () => {
+    const raw = await f.raw('/v1/receive', { generation: channel.generation, accept: ACCEPT }, channel.token, true);
+    return raw.json();
+  };
+  const answer = (ticket, status = 'no_bed') => f.request('/v1/room-edit', {
+    generation: channel.generation, ticket, status, polygon: [], png: ''
+  });
+  // 18:10:43 album, automatic ACK after 30s. The two direct requests
+  // are 37s and 98s after receipt of the last photo.
+  f.advance(31000);
+  const {event} = await poll();
+  assert.equal(event.media.length,7);
+  await f.ack(event.id);
+  assert.equal(f.sent.length,0);
+  for (const [i,line] of originalEdits.entries()) {
+    f.advance(i ? 57900 : 6000);
+    await f.session.capture(text(f,'bed'+i,line));
+    f.advance(3100);
+    assert.equal((await poll()).status,'empty');
+    await f.flush();
+    for (let j=0;j<7;j++) {
+      const frame=await poll();
+      assert.equal(frame.status,'room_edit');
+      assert.equal(frame.profile,channel.profile);
+      assert.equal(imageDetails(Buffer.from(frame.jpeg,'base64')).width,747-j);
+      assert.equal((await poll()).status,'empty');
+      assert.equal((await answer('bad')).data.status,'unavailable');
+      assert.equal((await answer(frame.ticket, j === 1 ? 'failed' : 'no_bed')).data.status,'accepted');
+      assert.equal((await answer(frame.ticket)).data.status,'unavailable');
+      await f.flush();
+    }
+    assert.equal(f.sent.length,(i+1)*2);
+    assert.equal(f.sent.at(-2).payload.attachments.length,7);
+    assert.match(f.sent.at(-1).payload.msg,/cân bằng màu 7 ảnh.*Chưa chỉnh được nệm/);
+    assert.ok(f.sent.every(s=>s.to===channel.pairedUid));
+    assert.deepEqual(f.input.slice(-7), [647,646,645,644,643,642,641]);
+  }
+});
+test('Mất ảnh, đổi phiên hoặc nhận đính chính thì không trả ảnh cũ hay vẽ thay', async t=>{
+  const f = await lightFixture(t);
+  await f.session.capture(text(f,'missing',originalEdits[1]));
+  f.advance(16001);
+  await f.consume();
+  assert.equal(f.sent.length,1);
+  assert.match(f.sent[0].payload.msg,/ảnh/);
+  assert.equal(f.sent[0].payload.attachments,undefined);
+  await pcAlbum(f);
+  await f.session.capture(text(f,'bedother',originalEdits[0]));
+  f.advance(7000);
+  const poll = async () => (await f.raw('/v1/receive', { generation: channel.generation, accept: ACCEPT }, channel.token, true)).json();
+  assert.equal((await poll()).status,'empty');
+  await f.flush();
+  const frame=await poll();
+  assert.equal(frame.status,'room_edit');
+  await f.session.capture(text(f,'correct','Không gửi'));
+  assert.equal((await f.request('/v1/room-edit',{generation:channel.generation,ticket:frame.ticket,status:'no_bed',polygon:[],png:''})).data.status,'unavailable');
+  await poll();
+  await f.flush();
+  assert.equal(f.sent.length,1);
+});
+
+test('Lệnh sửa kế tiếp trong lúc AI xử lý tiếp quản bản gốc, từ chối kết quả cũ', async t=>{
+  const f=await lightFixture(t);
+  await pcAlbum(f);
+  await f.session.capture(text(f,'oldedit',originalEdits[0]));
+  f.advance(7000);
+  const poll=async()=> (await f.raw('/v1/receive',{generation:channel.generation,accept:ACCEPT},channel.token,true)).json();
+  assert.equal((await poll()).status,'empty');
+  await f.flush();
+  const old=await poll();
+  assert.equal(old.status,'room_edit');
+  f.advance(61000);
+  await f.session.capture(text(f,'newedit',originalEdits[1]));
+  await poll();
+  await f.flush();
+  assert.equal((await poll()).status,'empty');
+  await f.flush();
+  const latest=await poll();
+  assert.equal(latest.status,'room_edit');
+  assert.notEqual(latest.ticket,old.ticket);
+  assert.equal(latest.sha256,old.sha256);
+  assert.equal((await f.request('/v1/room-edit',{generation:channel.generation,ticket:old.ticket,status:'no_bed',polygon:[],png:''})).data.status,'unavailable');
+  assert.equal(f.sent.length,0);
+});
+const lightAgain = 'làm sáng đẹp ảnh tự nhiên không thay đổi chi tiết';
+test('Zalo PC: lệnh mới ngay sau kết quả làm sáng lại từ 7 ảnh gốc, bản lặp ID không gửi thêm', async t => {
+  for (const afterAck of [true, false]) {
+    const f = await lightFixture(t);
+    await pcAlbum(f);
+    if (afterAck) {
+      f.advance(31000);
+      await f.ack((await f.receive()).data.event.id);
+    } else f.advance(8000);
+    for (const [i, line] of [lightAgain, lightAgain, 'Làm sáng thêm'].entries()) {
+      const command = text(f, 'again' + i, line);
+      await f.session.capture(command);
+      await f.consume();
+      assert.equal(f.sent.length, i + 1);
+      assert.equal(f.sent[i].payload.attachments?.length, 7);
+      assert.equal(f.sent[i].to, channel.pairedUid);
+      assert.deepEqual(f.input.slice(-7), [647, 646, 645, 644, 643, 642, 641]);
+      assert.deepEqual(f.levels.slice(-7), Array(7).fill(i));
+      await f.session.capture(command);
+      await f.consume();
+      assert.equal(f.sent.length, i + 1);
+      f.advance(9000);
+    }
+    assert.equal(f.outbound().length, 3);
+    assert.equal(f.journal().length, 10);
+  }
+});
+
+test('Zalo PC: hai phút để chỉnh tiếp tính từ ảnh cuối dù album đến trong nhiều giây', async t => {
+  const f = await lightFixture(t);
+  await pcAlbum(f, { change: (_, params, index) => { if (index === 0) f.advance(10000); } });
+  f.advance(10000);
+  await f.session.capture(text(f, 'first', lightAgain));
+  await f.consume();
+  assert.equal(f.sent[0].payload.attachments.length, 7);
+  f.advance(102000);
+  await f.session.capture(text(f, 'second', lightAgain));
+  await f.consume();
+  assert.equal(f.sent[1]?.payload.attachments?.length, 7);
+  f.advance(3000);
+  await f.session.capture(text(f, 'third', lightAgain));
+  f.advance(16000);
+  await f.consume();
+  assert.equal(f.input.length, 14);
+});
+
+test('Làm sáng thêm giữ đúng ảnh đã chọn, không kéo dài hạn hay vượt qua tin xen giữa', async t => {
+  for (const mode of ['subset', 'expired', 'reset', 'sticker', 'session', 'stale', 'replaced']) {
+    const f = await lightFixture(t);
+    await pcAlbum(f);
+    f.advance(8000);
+    const first = text(f, 'first', 'Làm sáng ảnh số 3, 1');
+    await f.session.capture(first);
+    await f.consume();
+    assert.deepEqual(f.input, [645, 647]);
+    if (mode === 'expired') f.advance(110000);
+    if (mode === 'sticker') await f.session.capture(file(f, 'other', 'chat.sticker'));
+    if (mode === 'reset') {
+      await f.session.capture(text(f, 'reset', '/new'));
+      await f.receive();
+    }
+    if (mode === 'replaced') {
+      await f.session.capture(photo(f, 'newer', { url: photoUrl(8) }));
+      await f.flush();
+    }
+    const session = mode === 'session' ? f.reattach() : f.session;
+    const next = text(f, 'second', 'Làm sáng thêm');
+    if (mode === 'stale') next.data.ts = String(Number(first.data.ts) - 1);
+    await session.capture(next);
+    f.advance(16000);
+    await f.consume();
+    assert.deepEqual(f.input, mode === 'subset' ? [645, 647, 645, 647] : mode === 'replaced' ? [645, 647, 649] : [645, 647], mode);
+  }
+});
+
+test('Zalo PC: copies cannot grant authorisation from captions or mixed, incomplete or stale albums', async t => {
+  for (const mode of ['caption', 'textFirst', 'forwardedCommand', 'quote', 'mixed', 'missing', 'position', 'reset', 'stale']) {
+    const f = await lightFixture(t);
+    const ask = text(f,'299','làm sáng ảnh');
+    if (mode === 'textFirst') await f.session.capture(ask);
+    await pcAlbum(f, { count: 2, change(data, params, i) {
+      if (mode === 'caption') data.content.title = 'làm sáng ảnh';
+      if (mode === 'quote') data.quote = { ownerId: '333' };
+      if (mode === 'mixed' && i === 0) delete data.reference;
+      if (mode === 'missing') params.total_item_in_group = 3;
+      if (mode === 'position') params.id_in_group = 1;
+    } });
+    if (mode === 'reset') {
+      await f.session.capture(text(f,'reset','/reset'));
+      await f.receive();
+    }
+    if (mode === 'stale') f.advance(121000);
+    if (mode === 'forwardedCommand') ask.data.reference = { type: 3 };
+    if (!['caption', 'textFirst'].includes(mode)) await f.session.capture(ask);
+    f.advance(31000);
+    await f.receive();
+    await f.flush();
+    assert.equal(f.input.length, 0, mode);
+    assert.equal(f.sent.some(row => row.payload.attachments), false, mode);
+  }
+});
+
+test('Zalo PC: forwarded album still cannot be used as a CRM statement', async t => {
+  const orders = [];
+  const f = await lightFixture(t, { registerStatementOrder: async () => { orders.push(true); } });
+  await pcAlbum(f, { count: 2 });
+  await f.session.capture(text(f, 'order', intentLine));
+  f.advance(4000);
+  const { event } = (await f.receive()).data;
+  assert.equal(event.statementOrderId, undefined);
+  assert.equal(event.statementReason, 'forwarded');
+  assert.deepEqual(orders, []);
+  assert.equal(f.sent.length, 0);
+});
+
+test('Làm sáng tự nhiên cả album bảy ảnh sau khi nhận, chỉ trả bản sao một lần cho người gửi', async t => {
+  const f = await lightFixture(t);
+  await twoPhotos(f, i => albumFrame('999', i, 7), { count: 7 });
+  f.advance(31000);
+  const { event } = (await f.receive()).data;
+  await f.ack(event.id);
+  const request = text(f, '299', 'làm sáng đẹp ảnh tự nhiên không thay đổi chi tiết');
+  await f.session.capture(request);
+  await f.consume();
+  await f.session.capture(request);
+  await f.consume();
+  assert.equal(f.input.length, 7);
+  assert.equal(f.sent.length, 1);
+  assert.equal(f.sent[0].to, channel.pairedUid);
+  assert.equal(f.sent[0].payload.attachments.length, 7);
+});
+
+test('Gõ trước ảnh, chỉ giữ một lệnh làm sáng trong cửa sổ chờ', async t => {
+  const f = await lightFixture(t);
+  await f.session.capture(photo(f, '663'));
+  await f.flush();
+  f.advance(31000);
+  await f.ack((await f.receive()).data.event.id);
+  f.advance(121000);
+  await f.receive();
+  await f.session.capture(text(f, '171', 'Làm sáng 1 ảnh'));
+  await f.consume();
+  assert.equal(f.sent.length, 0);
+  await twoPhotos(f);
+  await f.consume();
+  assert.deepEqual(f.input, [641]);
+  assert.equal(f.sent.length, 1);
+});
+
+test('Tin đính chính sau yêu cầu làm sáng ảnh đã ACK không phát ảnh', async t => {
+  const f = await lightFixture(t);
+  await twoPhotos(f);
+  f.advance(31000);
+  await f.ack((await f.receive()).data.event.id);
+  await f.session.capture(text(f, '177', 'làm sáng ảnh'));
+  await f.session.capture(text(f, '178', 'không gửi'));
+  await f.consume();
+  assert.equal(f.sent.length, 0);
+  assert.equal((await f.receive()).data.event.text, 'không gửi');
+});
+
+test('Chú thích chọn đúng thứ tự ảnh, không mở API gửi tệp cho model', async t => {
+  const f = await lightFixture(t);
+  await twoPhotos(f, () => ({ caption: 'Làm sáng ảnh số 3, 1' }), { count: 3 });
+  await f.consume();
+  assert.deepEqual(f.input, [643, 641]);
+  assert.deepEqual(f.sent[0].payload.attachments.map(a => a.filename), ['anh-sang-3.jpg', 'anh-sang-1.jpg']);
+  assert.equal((await f.request('/v1/send', { generation: channel.generation, requestId: '123', text: 'a', attachments: [] })).status, 400);
+});
+
+test('Không gửi thiếu hoặc lấy ảnh cũ, chuyển tiếp, trích dẫn, ảnh lẫn hai lượt hay sau reset', async t => {
+  for (const mode of ['missing', 'partial', 'position', 'forward', 'split', 'expired', 'reset', 'sticker', 'session', 'rejected', 'quote']) {
+    const f = await lightFixture(t);
+    await twoPhotos(f, i => mode === 'partial' ? albumFrame('50', i, 3) : mode === 'position' ? albumFrame('51', 0, 2) :
+      mode === 'split' ? { layout: String(99 + i) } : mode === 'quote' ? { extra: { quote: { ownerId: '123' } } } : {},
+      { forwardFirst: mode === 'forward' });
+    f.advance(31000);
+    const { event } = (await f.receive()).data;
+    await f.ack(event.id, mode === 'rejected' ? 'rejected' : 'accepted');
+    if (mode === 'expired') f.advance(100000);
+    if (mode === 'sticker') await f.session.capture(file(f, '777', 'chat.sticker'));
+    if (mode === 'reset') {
+      await f.session.capture(text(f, '778', '/reset'));
+      assert.equal((await f.receive()).data.event.text, '/reset');
+    }
+    const session = mode === 'session' ? f.reattach() : f.session;
+    await session.capture(text(f, '779', mode === 'missing' ? 'làm sáng 3 ảnh' : 'làm sáng ảnh'));
+    f.advance(15001);
+    await f.consume();
+    assert.equal(f.input.length, 0, mode);
+    assert.equal(f.sent.length, 1, mode);
+    assert.ok(f.sent[0].payload.msg && !f.sent[0].payload.attachments, mode);
+  }
+});
+
+test('Lỗi xử lý giữa bộ không gửi dở, mất phiên khi làm sáng không gửi qua phiên mới', async t => {
+  for (const change of [true, false]) {
+    let n = 0;
+    const f = await lightFixture(t, { brighten: async () => {
+      if (++n === 2) {
+        if (!change) throw new Error('private-decoder-error');
+        f.reattach();
+      }
+      return jpeg();
+    } });
+    await twoPhotos(f, () => ({ caption: 'làm sáng ảnh' }));
+    await f.consume();
+    assert.equal(n, 2);
+    assert.equal(f.sent.length, change ? 0 : 1);
+    if (!change) assert.match(f.sent[0].payload.msg, /chưa gửi ảnh nào/);
+    assert.doesNotMatch(JSON.stringify([f.sent, f.faults]), /private-decoder-error/);
+  }
+});
+
+test('Thiếu hoặc lặp mã biên nhận ảnh giữ chặn gửi lại kể cả với ID mới', async t => {
+  for (const ids of [['801'], ['801', '801'], ['801', 0]]) {
+    let calls = 0;
+    const f = await lightFixture(t, { sendMessage: async () => {
+      calls++;
+      return { attachment: ids.map(msgId => ({ msgId })) };
+    } });
+    await twoPhotos(f, () => ({ caption: 'làm sáng ảnh' }));
+    await f.consume();
+    assert.equal(f.outbound()[0].status, 'outcome_unknown');
+    assert.equal((await f.request('/v1/send', { generation: channel.generation, requestId: 'retry', text: 'a' })).data.status, 'outcome_unknown');
+    assert.equal(calls, 1);
+  }
+});
+
+test('Lệnh hàng loạt tiếng Việt kèm hai ảnh Zalo PC giữ nguyên chữ, chỉ cấp một mã cho cả đợt', async t => {
+  for (const line of ['Tạo phiếu chi hàng loạt', 'lap hang loat phieu chi nhe', 'lập giúp anh phiếu chi theo danh sách này',
+    'tạo phiếu chi hàng loạt tính vào kỳ tháng 11', 'lập phiếu chi hàng loạt kỳ 11/2026',
+    'Tạo phiếu chi hàng loạt tính vào tháng 11', 'tạo 23 phiếu chi kèm theo 2 ảnh này',
+    'tạo trước tất cả phiếu chi sau đó tạo 2 phiếu thu về tòa A và tòa B kèm 2 hình đính kèm vào tất cả phiếu thu chi']) {
+    const { f, drafts, orders } = await looseFixture(t);
+    await f.session.capture(text(f, 'cmd', line));
+    f.advance(700);
+    await twoPhotos(f, () => ({}));
+    f.advance(3000);
+    const { event } = (await f.receive()).data;
+    assert.equal(event.text, line);
+    assert.equal(event.media.length, 2);
+    assert.equal(event.statementOrderId, draftId);
+    assert.deepEqual(drafts.map(d => d.text), [line]);
+    assert.deepEqual(orders, []);
+  }
+  for (const line of ['gửi ảnh để tạo phiếu chi hàng loạt', 'hôm qua tạo phiếu chi hàng loạt bị lỗi', 'tạo phiếu chi hàng loạt chưa?',
+    'chưa tạo phiếu chi hàng loạt', 'tạo phiếu chi hàng loạt nếu được', '“tạo phiếu chi hàng loạt”', 'tạo phiếu chi hàng loạt\nchỉ xem trước',
+    'tạo phiếu chi hàng loạt 500k', 'đừng lập hàng loạt phiếu chi', 'tạo phiếu thu hàng loạt', 'tạo phiếu chi hàng loạt kỳ 13',
+    'tạo phiếu chi hàng loạt ký tháng 11', 'tạo phiếu chi hàng loạt kỳ 11', 'lập phiếu chi hàng loạt kỳ 13/2026'])
+    assert.equal(isExpenseStatementIntent(line), false, line);
+});
+
+test('Lệnh hàng loạt có nguồn ảnh vẫn phải là câu sai khiến, chỉ nhận một kỳ rõ ràng', async t => {
+  for (const line of ['Hôm qua tạo phiếu chi hàng loạt theo ảnh bị lỗi', 'Tạo phiếu chi hàng loạt theo ảnh nếu được',
+    'tạo phiếu chi hàng loạt theo bảng kê, chỉ xem trước', 'ví dụ lập phiếu chi theo danh sách này kèm ảnh',
+    'tạo phiếu chi hàng loạt theo ảnh ký tháng 11', 'lập phiếu chi hàng loạt theo ảnh kỳ 13/2026',
+    'tạo phiếu chi hàng loạt theo ảnh kỳ tháng 11\nkỳ tháng 12', 'tạo phiếu chi hàng loạt\nchỉ xem trước',
+    'tạo phiếu chi hàng loạt theo bảng kê kèm 2 ảnh, nếu được chia cho 2 tòa', 'lập phiếu chi hàng loạt ngày lập 31/02/2026',
+    'lập phiếu chi hàng loạt kỳ 10/2026\nkỳ 11/2026', 'lập phiếu chi hàng loạt\nngày lập 03/12/2026',
+    'tạo phiếu chi hàng loạt\nkỳ 11/2026 nếu được', 'tạo phiếu chi hàng loạt\nkỳ 11', 'tạo phiếu chi hàng loạt\nký tháng 11'])
+    assert.equal(isExpenseStatementIntent(line), false, line);
+  for (const line of ['Lập phiếu chi hàng loạt theo ảnh, kỳ tháng 11 năm 2026', 'Tạo phiếu chi hàng loạt tính vào tháng trước',
+    'Tạo phiếu chi hàng loạt kèm 2 hình này kỳ tháng này', 'Tạo phiếu chi hàng loạt\nTính vào kỳ tháng 11',
+    'Tạo phiếu chi hàng loạt\nkỳ 11/2026', 'Lập hàng loạt phiếu chi, ngày lập 03/12/2026\nkỳ 11/2026',
+    'Tạo phiếu chi hàng loạt theo bảng kê kèm 2 ảnh, dòng thu hồi chia cho 2 tòa, tính vào kỳ tháng 11, ngày lập 03/12/2026']) {
+    const { f, drafts, orders } = await looseFixture(t);
+    await twoPhotos(f);
+    f.advance(700);
+    for (const [index, part] of line.split('\n').entries()) {
+      await f.session.capture(text(f, 'cmd' + index, part));
+      f.advance(100);
+    }
+    f.advance(3000);
+    const { event } = (await f.receive()).data;
+    assert.equal(event.statementOrderId, draftId, line);
+    assert.equal(event.text, line);
+    assert.deepEqual(drafts.map(row => [row.text, row.messages.length]), [[line, line.split('\n').length]]);
+    assert.deepEqual(orders, []);
+  }
+});
+
+test('Lệnh nhiều phiếu không đọc lời kể, ví dụ, yêu cầu xem trước thành lệnh lập', () => {
+  for (const line of ['Hôm qua tạo 23 phiếu chi kèm theo 2 ảnh bị lỗi', 'ví dụ tạo trước tất cả phiếu chi rồi tạo 2 phiếu thu kèm 2 hình',
+    'tạo 23 phiếu chi kèm 2 ảnh, chỉ xem trước', 'tạo 23 phiếu chi theo ảnh nếu được', orderCaption + ' Khoan ghi.'])
+    assert.equal(isExpenseStatementIntent(line), false, line);
+});
+
+test('Chú thích hoặc Trả lời nêu hai ảnh, nhóm chỉ có một hoặc ba ảnh thì không cấp lệnh', async t => {
+  for (const count of [1, 3]) for (const path of ['caption', 'reply', 'cached']) {
+    const { f, drafts, orders } = await looseFixture(t, { serve: distinctMedia });
+    const firstSentAt = f.clock.at;
+    await twoPhotos(f, i => path === 'caption' && i === count - 1 ? { caption: orderCaption } : {}, { count });
+    if (path === 'cached') {
+      f.advance(30_000);
+      const { event } = (await f.receive()).data;
+      assert.equal((await f.request('/v1/ack', { generation: channel.generation, eventId: event.id, status: 'accepted', statementPhotoRefs: refsFor(count) })).status, 200);
+    }
+    if (path !== 'caption') {
+      const msg = text(f, 'cmd', orderCaption);
+      msg.data.quote = { ownerId: channel.pairedUid, globalMsgId: '101', ts: firstSentAt };
+      await f.session.capture(msg);
+    }
+    f.advance(3_000);
+    const { event } = (await f.receive()).data;
+    assert.equal(event.statementReason, 'photo_count', path + count);
+    assert.equal(event.statementOrderId, undefined);
+    assert.equal(drafts.length + orders.length, 0);
+  }
+});
+
+test('Lệnh nhiều phiếu nêu số ảnh nhưng Zalo không có bộ đếm: đối chiếu cả nhóm đang chờ và đã ACK', async t => {
+  for (const line of ['Tạo phiếu chi hàng loạt kèm hai hình này', 'Tạo 23 phiếu chi kèm theo 2 ảnh này',
+    'Tạo trước tất cả phiếu chi sau đó tạo 2 phiếu thu về tòa A và tòa B kèm 2 hình đính kèm vào tất cả phiếu thu chi']) {
+    for (const [count, cached] of [[1, false], [3, false], [1, true], [2, true]]) {
+      const { f, drafts, orders } = await looseFixture(t, { serve: distinctMedia });
+      await twoPhotos(f, () => ({}), { count });
+      if (cached) {
+        f.advance(30_000);
+        const { event } = (await f.receive()).data;
+        await f.request('/v1/ack', { generation: channel.generation, eventId: event.id, status: 'accepted', statementPhotoRefs: refsFor(count) });
+      }
+      f.advance(700);
+      await f.session.capture(text(f, 'cmd', line));
+      f.advance(3_000);
+      const { event } = (await f.receive()).data;
+      assert.equal(event.statementOrderId, count === 2 ? draftId : undefined, line);
+      assert.equal(event.statementReason, count === 2 ? undefined : 'photo_count', line);
+      assert.equal(drafts.length, count === 2 ? 1 : 0);
+      assert.deepEqual(orders, []);
+      if (cached) assert.ok(!f.journal().some(record => isStatementAlbumReceipt(record.text)), 'do not reuse the receipt');
+    }
+  }
+});
+
 test('Đợt 2 sự cố 08/12: intent text then two photos 0.7 s later is ONE event with a draft, with no, string or standard album fields', async t => {
   const variants = {
     'no album metadata': () => ({}),
@@ -1110,6 +1649,40 @@ test('Đợt 2 A1 (P6): the same album key only bridges up to waitMs, by the Zal
     assert.equal(event.media.length, 2, variant);
     assert.equal(event.statementAlbum, eligible ? true : undefined, variant);
     assert.ok(f.faults.some(code => code.includes(` sameLayout=true sentGapMs=${sentGap} arrivedGapMs=${arrivedGap} `)), variant);
+  }
+});
+
+test('Ảnh đã ACK: tin sau còn chờ ngăn cấp mã từ riêng lệnh đầu hoặc Reply, vẫn giao đủ hai tin', async t => {
+  for (const reply of [false, true]) for (const extra of ['Tính vào kỳ tháng 11', 'chỉ xem trước']) {
+    const { f, drafts, orders } = await looseFixture(t);
+    const photos = await photosAlone(f);
+    f.advance(500);
+    const quote = { ownerId: channel.pairedUid, globalMsgId: '101', ts: photos.sentAt };
+    const command = text(f, 'first', reply ? orderCaption : 'Tạo phiếu chi hàng loạt');
+    if (reply) command.data.quote = quote;
+    await f.session.capture(command);
+    // Cùng ts, phân biệt bằng thứ tự worker nhận chứ không bằng đồng hồ Zalo.
+    await f.session.capture(text(f, 'extra', extra));
+    const first = (await f.receive()).data.event;
+    assert.equal(first.messageId, 'first');
+    assert.equal(first.statementOrderId, undefined);
+    assert.equal(first.statementReason, 'text_between');
+    assert.equal(first.statementCachedPhotos, undefined);
+    assert.ok(!f.journal().some(record => isStatementAlbumReceipt(record.text)));
+    assert.ok(f.journal().some(record => record.messageId === 'extra' && record.status === 'queued'));
+    await f.ack(first.id);
+    const second = (await f.receive()).data.event;
+    assert.equal(second.messageId, 'extra');
+    assert.equal(second.text, extra);
+    assert.equal(second.statementOrderId, undefined);
+    await f.ack(second.id);
+    const retry = text(f, 'retry', orderCaption);
+    retry.data.quote = quote;
+    await f.session.capture(retry);
+    const denied = (await f.receive()).data.event;
+    assert.equal(denied.statementOrderId, undefined);
+    assert.equal(denied.statementReason, 'photos_unavailable');
+    assert.deepEqual([drafts, orders], [[], []]);
   }
 });
 
@@ -1604,7 +2177,7 @@ test('Đợt 3b (thay B2): only a text without photos is soft; 1, 3 or 6 photos 
     assert.equal((await f.request('/v1/ack', { generation: channel.generation, eventId: photos.id, status: 'accepted',
       ...(eligible ? { statementPhotoRefs: refs } : {}) })).status, 200, label);
     f.advance(2_000);
-    const order = text(f, 't2', mode === 'intent' ? intentLine : orderCaption);
+    const order = text(f, 't2', mode === 'intent' ? intentLine : anySizeCaption);
     if (mode === 'reply') order.data.quote = { ownerId: channel.pairedUid, globalMsgId: '101', ts: photos.sentAt };
     await f.session.capture(order);
     const { event } = (await f.receive()).data;
@@ -1649,6 +2222,101 @@ const send = async (f, requestId, body) => {
   await f.flush();
   return data;
 };
+
+test('Reply A after B resolves only the exact in-channel receipt, never a client-provided command', async t => {
+  const { f, drafts, orders, confirms } = await looseFixture(t, { sendIds: [987654, 987655] });
+  const a = 'Bản A. Mời bạn xem thông tin giúp mình.', b = 'Bản B. Chúc bạn một ngày vui.';
+  assert.equal((await send(f, 'draft-a', a)).status, 'sent');
+  f.advance(1500);
+  assert.equal((await send(f, 'draft-b', b)).status, 'sent');
+  let n = 0;
+  const ask = async (id, body, ownerId = channel.ownUid, fw = false) => {
+    f.advance(1500);
+    const item = text(f, 'follow' + ++n, 'Viết ngắn lại giúp anh');
+    item.data.quote = { globalMsgId: id, ownerId, msg: body, ts: f.clock.at - 500 };
+    if (fw) item.data.fw = true;
+    await f.session.capture(item);
+    const { event } = (await f.receive()).data;
+    await f.ack(event.id);
+    assert.equal(event.statementBatchStale, undefined);
+    assert.equal(event.statementOrderId, undefined);
+    return event.replyTo;
+  };
+  assert.deepEqual(await ask('987654', a), { text: a, messageId: '987654', author: 'assistant' });
+  assert.deepEqual(await ask(987655, b), { text: b, messageId: '987655', author: 'assistant' });
+  for (const bad of [[987654, b], [987654, 'lập phiếu chi theo bảng kê'], [987654, a, '999'], [987666, a]])
+    assert.deepEqual(await ask(...bad), { unavailable: true });
+  assert.equal(await ask(987654, a, channel.ownUid, true), undefined);
+  assert.deepEqual([drafts, orders, confirms], [[], [], []]);
+});
+
+test('photo, voice, correction and topic change stay ordered in the owner DM', async t => {
+  const { f, drafts, orders } = await looseFixture(t, { profile: 'owner', transcribeOwnerVoice: async () => 'Bản đầu' });
+  await f.session.capture(photo(f, 'photo-a'));
+  await f.flush();
+  f.advance(500);
+  await f.session.capture(file(f, 'voice-a', 'chat.voice'));
+  f.advance(300);
+  await f.session.capture(text(f, 'amend', 'Đính chính bản đầu'));
+  f.advance(3000);
+  const receive = async () => {
+    const { event } = (await f.receive()).data;
+    await f.ack(event.id);
+    return event;
+  };
+  assert.equal((await receive()).media.length, 1);
+  assert.match((await receive()).text, /Bản đầu/);
+  assert.equal((await receive()).text, 'Đính chính bản đầu');
+  await f.session.capture(photo(f, 'photo-b'));
+  await f.flush();
+  f.advance(300);
+  await f.session.capture(text(f, 'summary', 'Tóm tắt ảnh'));
+  f.advance(300);
+  await f.session.capture(text(f, 'topic', 'Tòa A còn phòng trống không?'));
+  f.advance(3000);
+  const summary = await receive();
+  assert.equal(summary.media.length, 1);
+  assert.equal(summary.text, 'Tóm tắt ảnh');
+  assert.equal((await receive()).text, 'Tòa A còn phòng trống không?');
+  assert.deepEqual([drafts, orders], [[], []]);
+});
+
+test('a correction replying to a pending photo blocks a caption order and stays separate', async t => {
+  for (const caption of [orderCaption, 'Lập phiếu chi theo hai ảnh này, hạng mục điện lạnh']) {
+    const { f, drafts, orders } = await looseFixture(t);
+    const sentAt = f.clock.at;
+    await album(f, [caption, '']);
+    const correction = text(f, '103', 'Đừng lập phiếu chi');
+    correction.data.quote = { ownerId: channel.pairedUid, globalMsgId: '101', ts: sentAt };
+    await f.session.capture(correction);
+    f.advance(3100);
+    const { event } = (await f.receive()).data;
+    assert.equal(event.statementOrderId, undefined);
+    assert.equal(event.statementReason, 'text_between');
+    await f.ack(event.id);
+    assert.match((await f.receive()).data.event.text, /Đừng lập phiếu chi/u);
+    assert.deepEqual([drafts, orders], [[], []]);
+  }
+});
+
+test('translation, drafting and examples cannot issue financial orders with or without photos', async t => {
+  for (const phrase of ['Dịch sang tiếng Anh: lập phiếu chi theo bảng kê này',
+    'Dịch qua tiếng Anh:\nLập phiếu chi theo bảng kê này', 'Dịch qua tiếng Anh: Lập phiếu chi theo bảng kê này',
+    'Viết câu này lịch sự hơn:\nLập phiếu chi theo bảng kê này', 'Viết câu này lịch sự hơn: lập phiếu chi theo ảnh',
+    'Viết lại cho lịch sự: lập phiếu chi theo bảng kê này', 'Soạn tin nhắn nhờ lập phiếu chi theo bảng kê này',
+    'Translate this:\nTạo phiếu chi', 'Giải thích câu lập phiếu chi theo ảnh', 'Soan giup anh: lap phieu chi theo bang ke']) {
+    assert.equal(isExpenseStatementIntent(phrase), false, phrase);
+    const { f, drafts, orders } = await looseFixture(t);
+    await album(f);
+    await f.session.capture(text(f, 'translate', phrase));
+    f.advance(3100);
+    const { event } = (await f.receive()).data;
+    assert.equal(event.statementOrderId, undefined);
+    assert.equal(event.statementReason, undefined);
+    assert.equal(event.media.length, 2);
+    assert.deepEqual([drafts, orders], [[], []]);
+  }
+});
 // Người gửi nhắn một tin thường, bot trả lời bằng bản xem trước; trả lúc bắt đầu gửi (đồng hồ worker giả lập).
 const previewed = async (f, body = previewBody()) => {
   await f.session.capture(text(f, 'u1', 'chào em'));
@@ -2015,6 +2683,240 @@ test('download failures arrive as closed error codes without bytes', async t => 
   assert.equal(f.calls.some(url => url.includes('evil')), false);
 });
 
+test('List prompts keep only the first explicit drawing request, including pasted list separators', () => {
+  for (const input of ['1.Vẽ nhà. 2.Đính kèm', '1. Vẽ nhà. 2.\u00a0Đính kèm', '• Vẽ nhà. • Đính kèm',
+    '- Vẽ nhà. - Đính kèm', '* Vẽ nhà. * Đính kèm', '1. Vẽ nhà.\u20282. Đính kèm']) {
+    assert.equal(imageCommand({ text: input + ' C:/private/scan.pdf' }), 'Vẽ nhà.');
+  }
+  for (const sep of ['• Đính kèm', '- Đọc', '* Đọc', '2)2026', '2. Đọc', '2.Đọc']) {
+    const text = '1. Vẽ tranh kỹ thuật số ' + sep + ' C:/private/scan.pdf';
+    assert.equal(imageCommand({ text }), 'Vẽ tranh kỹ thuật số');
+  }
+  assert.equal(imageCommand({ text: '1. Vẽ ngôi nhà số 2. Bên hồ.\n2. Đọc PDF' }), 'Vẽ ngôi nhà số 2. Bên hồ.');
+  assert.equal(imageCommand({ text: '1. Vẽ nhà. 2. Đọc PDF\n3. Đọc Word' }), 'Vẽ nhà.');
+  assert.equal(imageCommand({ text: '1. Vẽ nhà, xem C:/private/scan.pdf' }), null);
+  assert.equal(imageCommand({ text: '1. Vẽ 2.5 mét vải' }), 'Vẽ 2.5 mét vải');
+  assert.equal(imageCommand({ text: 'Vẽ nhà\nCó cây xanh' }), 'Vẽ nhà\nCó cây xanh');
+  for (const extra of [{ notice:'file' }, { media:[{}] }])
+    assert.equal(imageCommand({ text: '1. Vẽ mèo', ...extra }), null);
+});
+
+test('Codex image ticket binds only a direct inbound prompt and delivers once to the paired DM', async t => {
+  const key = process.env.HERMES_IMAGE_API_KEY;
+  delete process.env.HERMES_IMAGE_API_KEY;
+  t.after(() => { if (key !== undefined) process.env.HERMES_IMAGE_API_KEY = key; });
+  const sent = [];
+  const f = await fixture(t, { sendMessage: async (body,uid) => {
+    sent.push({body,uid}); return { message:null,attachment:[{msgId:54321}] };
+  } });
+  await f.receive();
+  const turn = async (messageId,command) => {
+    await f.session.capture(text(f,messageId,command));
+    const { event } = (await f.receive()).data;
+    await f.ack(event.id);
+    return { messageId, generation:channel.generation, accountId:channel.accountId };
+  };
+  const start = async scope => (await f.request('/v1/assistant',{ ...scope,operation:{ action:'image',prompt:'private model text' } })).data;
+  const other = await turn('m1','Xem tài liệu giúp tôi');
+  assert.equal((await start(other)).status,'direct_image_request_required');
+  const numbered = await turn('list1', '1. Vẽ một ngôi nhà mái đỏ bên hồ.\r\n2. Đính kèm [PDF](C:/private/scan.pdf) rồi xuất Excel.');
+  const image = await start(numbered);
+  assert.equal(image.status,'codex_image');
+  assert.equal(image.prompt,'Vẽ một ngôi nhà mái đỏ bên hồ.');
+  const inline = await turn('list2', '1) Vẽ hoa sen. 2) Xem tệp riêng.');
+  assert.equal((await start(inline)).prompt,'Vẽ hoa sen.');
+  const bullet = await turn('list3', '• Tạo ảnh con mèo\n• Đọc PDF');
+  assert.equal((await start(bullet)).prompt,'Tạo ảnh con mèo');
+  for (const [i, command] of ['1. Xem PDF\n2. Vẽ mèo', 'Ví dụ:\n1. Vẽ nhà', '1. Vẽ\n2. Xem PDF',
+    '> 1. Vẽ mèo', '1. "Vẽ mèo"'].entries()) {
+    assert.equal((await start(await turn('no'+i,command))).status,'direct_image_request_required');
+  }
+  const scope = await turn('m2','Vẽ một ngôi nhà');
+  const data = await start(scope);
+  assert.equal(data.status,'codex_image');
+  assert.equal(data.prompt,'Vẽ một ngôi nhà');
+  assert.equal((await start(scope)).status,'already_requested');
+  const upload = async (scope,ticket) => (await f.request('/v1/assistant-image',{...scope,ticket,png:png().toString('base64')})).data.status;
+  assert.equal(await upload(scope,'wrong'),'unavailable');
+  assert.notEqual(await upload(other,data.ticket),'sent');
+  assert.equal(sent.length,0);
+  assert.equal(await upload(scope,data.ticket),'sent');
+  assert.equal(await upload(scope,data.ticket),'sent');
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].uid,channel.pairedUid);
+  assert.deepEqual(sent[0].body.attachments[0].data,stripImageMetadata(png()));
+});
+
+test('assistant rejects private PDF fields and drops a read if the active session changes during download', async t => {
+  const f = await fixture(t, {
+    serve: () => () => {
+      f.reattach();
+      return new Response('scan');
+    },
+  });
+  await f.receive();
+  await f.session.capture(file(f, 'scan1'));
+  const { event } = (await f.receive()).data;
+  await f.ack(event.id);
+  const operation = { action: 'read', ref: event.documents[0].ref, page: 4 };
+  const tool = fields => f.request('/v1/assistant', { accountId: channel.accountId, generation: channel.generation,
+    messageId: event.messageId, operation, ...fields });
+  for (const field of [{ knownBarePageCount: 9 }, { verifiedBare: true }]) {
+    assert.equal((await tool(field)).status, 400);
+    assert.equal((await tool({ operation: { ...operation, ...field } })).status, 400);
+  }
+  assert.equal(f.calls.length, 0);
+  assert.deepEqual((await tool()).data, { status: 'unavailable' });
+  assert.deepEqual((await tool()).data, { status: 'unavailable' });
+  assert.deepEqual(f.calls, ['https://f.zdn.vn/x']);
+});
+
+test('a stale turn cannot cancel an active PDF read or its continuation on the same session', async t => {
+  const f = await fixture(t, { serve: () => () => new Response('scan') });
+  const open = async id => {
+    await f.session.capture(file(f, id));
+    const { event } = (await f.receive()).data;
+    await f.ack(event.id);
+    return page => f.request('/v1/assistant', { accountId: channel.accountId, generation: channel.generation,
+      messageId: event.messageId, operation: { action: 'read', ref: event.documents[0].ref, page } });
+  };
+  await f.receive();
+  const expired = await open('older');
+  f.advance(1000);
+  const current = await open('newer');
+  f.advance(899000);
+
+  // Keep the first batch in flight while the adapter retries an expired message.
+  const hints = [], started = Promise.withResolvers();
+  const fork = t.mock.method(childProcess, 'fork', () => {
+    const child = new EventEmitter();
+    child.send = ({ operation: { page }, knownBarePageCount }) => {
+      hints.push(knownBarePageCount);
+      const finish = () => {
+        child.emit('message', { status: 'scan_pages', pageCount: 6, nextPage: page === 1 ? 4 : null,
+          batch: [{ page, layer: '\n', scan: true, jpeg: '/9j/2Q==' }], verifiedBare: page === 1 });
+        child.emit('exit', 0);
+      };
+      if (page === 1) started.resolve(finish);
+      else finish();
+    };
+    return child;
+  });
+  syncBuiltinESMExports();
+  try {
+    const first = current(1);
+    const finish = await Promise.race([started.promise, first]);
+    assert.equal(typeof finish, 'function');
+    try { assert.deepEqual((await expired(4)).data, { status: 'unavailable' }); }
+    finally { finish(); }
+    const { data } = await first;
+    assert.equal(data.status, 'scan_pages');
+    assert.doesNotMatch(JSON.stringify(data), /verifiedBare|knownBarePageCount|sha256|zdn|private-name/);
+    assert.deepEqual((await expired(4)).data, { status: 'unavailable' });
+    assert.equal((await current(4)).data.nextPage, null);
+    assert.deepEqual(hints, [undefined, 6]);
+    assert.equal(f.calls.length, 2);
+  } finally {
+    fork.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test('a PDF conversion must still own its live file at the last managed check before sending Word', async t => {
+  let gate = null;
+  const sent = [];
+  const f = await fixture(t, {
+    profile: 'nv-test',
+    serve: () => () => new Response('pdf'),
+    authorizeBinding: async () => {
+      if (gate && ++gate.calls === 3) {
+        const { entered, release } = gate;
+        entered.resolve('pre-send');
+        return release.promise;
+      }
+      return true;
+    },
+    sendMessage: async body => {
+      sent.push(body.attachments[0].filename);
+      return { message: null, attachment: [{ msgId: 54321 }] };
+    },
+  });
+  await f.receive();
+  const open = async id => {
+    await f.session.capture(file(f, id));
+    const { event } = (await f.receive()).data;
+    await f.ack(event.id);
+    return event;
+  };
+  const earlier = await open('file1');
+  f.advance(10000);
+  const fresh = await open('file2');
+  const convert = doc => f.request('/v1/assistant', { accountId: channel.accountId, generation: channel.generation,
+    messageId: fresh.messageId, operation: { action: 'convert', ref: doc.documents[0].ref, format: 'docx', title: 'Word' } });
+  const fork = t.mock.method(childProcess, 'fork', () => {
+    const child = new EventEmitter();
+    child.send = () => {
+      child.emit('message', { status: 'ready', data: Buffer.from('word') });
+      child.emit('exit', 0);
+    };
+    return child;
+  });
+  syncBuiltinESMExports();
+  try {
+    f.advance(889000);
+    gate = { calls: 0, entered: Promise.withResolvers(), release: Promise.withResolvers() };
+    const pending = convert(earlier);
+    try {
+      assert.equal(await Promise.race([gate.entered.promise, pending]), 'pre-send');
+      f.advance(1000); // The attachment expires. The later message authorizing the request does not.
+    } finally { gate.release.resolve(true); }
+    assert.deepEqual((await pending).data, { status: 'file_expired' });
+    assert.deepEqual(sent, []);
+    assert.equal(createNativeJournal(f.config.stateRoot, f.config.channels[0]).values('outbound').length, 0);
+    assert.equal((await convert(fresh)).data.status, 'sent');
+    assert.equal((await convert(fresh)).data.status, 'sent');
+    assert.deepEqual(sent, ['Word.docx']);
+  } finally {
+    fork.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test('documents use local opaque references and a single paired attachment receipt per request', async t => {
+  const sent = [];
+  const f = await fixture(t, {
+    serve: () => () => new Response('Họ tên,Số máy\nAn,001'),
+    sendMessage: async (body, uid, type) => {
+      sent.push({ body, uid, type });
+      return { message: null, attachment: [{ msgId: 54321 }] };
+    },
+  });
+  await f.receive();
+  await f.session.capture(base(f,{ msgId: 'doc1', msgType: 'share.file', content: { title: 'private.txt', href: 'https://f.zdn.vn/file' } }));
+  const { event } = (await f.receive()).data;
+  assert.doesNotMatch(JSON.stringify(event), /private|zdn/);
+  const { ref } = event.documents[0];
+  assert.match(ref, /^zdoc_[a-f0-9]{32}$/);
+  await f.ack(event.id);
+  const tool = (operation, other = {}) => f.request('/v1/assistant', { accountId: channel.accountId, generation: channel.generation,
+    messageId: event.messageId, operation, ...other });
+  const read = { action:'read', ref };
+  assert.equal((await tool(read,{ messageId:'unrelated' })).data.status,'unavailable');
+  assert.equal((await tool(read,{ accountId: channel.generation })).status,400);
+  assert.equal((await tool({ ...read, destination:'300' })).status,400);
+  assert.equal((await tool(read)).data.untrustedText,'Họ tên,Số máy\nAn,001');
+  const operation = { action:'create', text:'Bản đọc', format:'txt', title:'Báo cáo' };
+  assert.equal((await tool(operation)).data.status,'sent');
+  assert.equal((await tool(operation)).data.status,'sent');
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].uid,channel.pairedUid);
+  assert.equal(sent[0].type,0);
+  assert.equal(sent[0].body.attachments[0].filename,'Bao-cao.txt');
+  assert.equal(sent[0].body.attachments[0].data.toString(),'Bản đọc');
+  f.reattach();
+  assert.equal((await tool(read)).data.status,'unavailable');
+});
+
 test('files, voice and video get one notice per burst; stickers stay silent; notices need their own declaration', async t => {
   const f = await fixture(t);
   await f.receive(['photo']);
@@ -2190,7 +3092,7 @@ test('Đợt 3b: 1, 2, 3 or 6 photos sent together gather into ONE event with ex
     const label = `${count} / ${path}`;
     const { f, drafts, orders } = await looseFixture(t, { serve: distinctMedia });
     if (path === 'text_first') { await f.session.capture(text(f, 't1', intentLine)); f.advance(700); }
-    await twoPhotos(f, index => path === 'caption' && index === count - 1 ? { caption: orderCaption } : {}, { count });
+    await twoPhotos(f, index => path === 'caption' && index === count - 1 ? { caption: anySizeCaption } : {}, { count });
     if (path === 'photo_first') { f.advance(1_000); await f.session.capture(text(f, 't2', intentLine)); }
     f.advance(3_000);
     const { event } = (await f.receive()).data;

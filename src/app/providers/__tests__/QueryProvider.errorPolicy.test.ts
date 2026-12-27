@@ -18,7 +18,8 @@ vi.mock("@/components/errors/boundaryReporter", () => ({
   reportBoundaryError: (...a: unknown[]) => reportBoundaryError(...a),
 }));
 
-const { KHOANG_LAP_TOAST_MS, nenBaoLoi, thongDiepLoiDoc, xuLyLoiQuery } = await import("../QueryProvider");
+const { KHOANG_LAP_TOAST_MS, nenBaoLoi, queryClient, thongDiepLoiDoc, xuLyLoiQuery } = await import("../QueryProvider");
+const { QueryCacheTheoTab } = await import("@/lib/realtime/queryCacheTheoTab");
 
 const truyVan = (key: unknown[], meta?: Record<string, unknown>) => ({ queryKey: key, meta });
 
@@ -27,6 +28,10 @@ beforeEach(() => {
   reportBoundaryError.mockClear();
 });
 afterEach(async () => { await vi.dynamicImportSettled(); });
+
+it("queryClient của app dùng cache không tải lại ở tab ẩn", () => {
+  expect(queryClient.getQueryCache()).toBeInstanceOf(QueryCacheTheoTab);
+});
 
 describe("nenBaoLoi — chống lặp theo queryKey", () => {
   it("lần đầu của một key thì báo", () => {

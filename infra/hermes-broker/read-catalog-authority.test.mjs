@@ -29,11 +29,11 @@ function fixture(t, options = {}) {
         membershipId: member, authorizationVersion: snapshot.membership.authorizationVersion }, permissions: grants, companyCeilings: grants,
       scopesByPermission: { 'customers.view': { buildingIds: [building], cashbookIds: [] } } }; } };
   const store = { async readConnection({ tokenDigest }) { return tokenDigest === digest ? structuredClone(snapshot) : null; } };
-  const authority = createDurableAuthority({ connectionStore: store, crypto, auth, clock: () => clock.now });
+  const forgotten = [], authority = { ...createDurableAuthority({ connectionStore: store, crypto, auth, clock: () => clock.now }), forget: value => { forgotten.push(value); } };
   const { factory = createReadCatalogAuthority, ...configuration } = options;
   const cache = factory({ authority, connectionStore: store, clock: () => clock.now, ...configuration });
   const signal = new AbortController().signal;
-  return { snapshot, clock, counts, cache, resolve: () => cache.resolve(token, { signal }), signal };
+  return { snapshot, clock, counts, forgotten, cache, resolve: () => cache.resolve(token, { signal }), signal };
 }
 
 test('read catalog is bounded to five minutes and still reads token/session/settings on every lookup', async t => {
@@ -49,6 +49,13 @@ test('read catalog is bounded to five minutes and still reads token/session/sett
   f.snapshot.connection.expiresAt = f.clock.now;
   await assert.rejects(f.resolve(), { code: 'unauthorized' });
   assert.throws(() => fixture(t, { ttlMs: 300001 }), /invalid_read_catalog_authority/);
+});
+
+test('forget drops the entry and passes on to the authority under it: the very next lookup is real', async t => {
+  const f = fixture(t); await f.resolve(); await f.resolve();
+  assert.deepEqual([f.counts.capabilities, f.forgotten], [1, []]);
+  f.cache.forget(token); await f.resolve();
+  assert.deepEqual([f.counts.capabilities, f.forgotten], [2, [token]]);
 });
 
 test('cached authority cannot cross tokens, actors, organizations, provider sessions or survive revocation/expiry', async t => {

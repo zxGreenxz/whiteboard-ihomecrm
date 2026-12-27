@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Đợt 9 (plan sửa khoá vĩnh viễn sau rớt mạng, luật 5): TẠO tài sản, biên bản bàn giao, di chuyển, bảo trì không giữ dấu
-// «chờ đối chiếu» nữa. Mã do trình duyệt sinh (`createRecordOnce`; production 26/11/2026: bốn bảng có `id uuid default
+// Đợt 9 (plan sửa khoá vĩnh viễn sau rớt mạng, luật 5): TẠO tài sản, di chuyển, bảo trì không giữ dấu
+// «chờ đối chiếu» nữa. Mã do trình duyệt sinh (`createRecordOnce`; production 26/11/2026: ba bảng có `id uuid default
 // gen_random_uuid()`, trigger BEFORE INSERT không đụng `new.id`, duy nhất chỉ khoá chính), lần bấm lại gửi ĐÚNG mã cũ nên
 // khoá chính chặn bản thứ hai. Kết quả chưa rõ báo rõ, không khoá form; dấu bản trước (khoá chung `create`) gỡ sau lần tạo.
 import { renderHook } from '@testing-library/react';
@@ -18,7 +18,7 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.f
 import { FinancialAlreadyRecordedError, RepeatableWriteUnknownError } from '@/lib/financialWorkflow';
 import { recordWriteBlocked } from '@/lib/recordWriteOutcome';
 import { forgetUnconfirmedCreates } from '@/lib/clientRecordCreate';
-import { useCreateAsset, useCreateAssetHandover, useCreateAssetMaintenance, useCreateAssetMovement } from '../useAssets';
+import { useCreateAsset, useCreateAssetMaintenance, useCreateAssetMovement } from '../useAssets';
 
 type Run = (input: unknown) => Promise<unknown>;
 interface Kind { table: string; namespace: string; run: () => Run; input: Row; changed: Row }
@@ -28,12 +28,6 @@ const KINDS: Array<[string, Kind]> = [
     run: () => { const { result } = renderHook(() => useCreateAsset()); return (result.current as unknown as { mutationFn: Run }).mutationFn; },
     input: { name: 'Ghế xoay', code: 'TS-01', category_id: 'cat-1', supplier_id: null, quantity: 2, condition: 'GOOD', purchase_date: null, purchase_price: 500, building_id: null, room_id: null, description: null },
     changed: { quantity: 3 },
-  }],
-  ['biên bản bàn giao', {
-    table: 'asset_handovers', namespace: 'asset-handover-create',
-    run: () => { const { result } = renderHook(() => useCreateAssetHandover()); return (result.current as unknown as { mutationFn: Run }).mutationFn; },
-    input: { contract_id: 'hd-1', type: 'CHECK_IN', handover_date: '2026-11-26', items: '{"items":[]}' },
-    changed: { items: '{"items":["ghế"]}' },
   }],
   ['di chuyển tài sản', {
     table: 'asset_movements', namespace: 'asset-movement-create',

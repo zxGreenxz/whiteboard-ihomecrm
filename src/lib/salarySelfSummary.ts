@@ -2,7 +2,7 @@
 // việc đứng sau từng khoản thưởng và mốc chuỗi v5. Hàm thuần đọc SalManager — cùng
 // công thức với khung thanh toán của tab quản trị (SalaryIncomePay) khi chọn đủ mọi
 // khoản, nên nhân viên và quản trị thấy cùng một con số.
-import { commissionPaidElsewhere, type SalLedgerRow, type SalManager, type SalV5Info } from "@/lib/managerSalary";
+import { commissionPaidElsewhere, commissionUnpaid, type SalLedgerRow, type SalManager, type SalV5Info } from "@/lib/managerSalary";
 import { profitDeductionsOf } from "@/lib/salaryProfit";
 import { fundLinesOf } from "@/lib/salaryFundReport";
 import { effectiveMilestones } from "@/lib/v5Calendar";
@@ -26,8 +26,10 @@ export interface SelfSummary {
   /** Cổ đông: phần đầu tư của tháng đã trả theo mốc "đã trả đủ" — không chuyển lại. */
   markerPaid: number;
   roomRent: number;
-  /** Hoa hồng đã/sẽ chi từ sổ quỹ thật: là thu nhập nhưng không chuyển lại qua lương. */
+  /** Hoa hồng sổ quỹ thật đã ghi chi: là thu nhập nhưng không chuyển lại qua lương. */
   paidOut: number;
+  /** Phần hoa hồng nằm trong "Còn nhận" mà công ty chưa chọn trả qua lương hay chi từ sổ quỹ. */
+  unpaidCommission: number;
   deductTotal: number;
   paid: number;
   net: number;
@@ -68,6 +70,7 @@ export function selfSummaryOf(m: SalManager): SelfSummary {
     other: Math.round(rest) === 0 ? 0 : rest,
     dh, sale, advance, profitOffset, markerPaid, roomRent, paidOut,
     deductTotal: advanceTotal + roomRent + paidOut,
+    unpaidCommission: commissionUnpaid(m),
     paid: m.paid,
     net: Math.max(0, takehome - m.paid),
   };

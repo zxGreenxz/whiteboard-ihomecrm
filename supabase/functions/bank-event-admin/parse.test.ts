@@ -261,3 +261,320 @@ Deno.test('payload rỗng / thiếu khoá / sai kiểu → null, không ném l�
   {event:'email.received',from:7,subject:false,body:12345},null,'sms.received',[]];
  for(const p of bad)assert.equal(summarizeBankPayload(p as Record<string,unknown>),null,JSON.stringify(p));
 });
+
+Deno.test('Bốn số cuối không lấy từ người chuyển, đối tác hoặc lời nhắn trong giao dịch', () => {
+ for(const body of [
+  'Nhận tiền từ TK 1234567891 +250000 VND',
+  'Ghi có +250000 VND từ số tài khoản 1234xxxx7891',
+  'Ghi có +250000 VND. TK nguồn: 1234xxxx7891',
+  'Ghi có +250000 VND. Tài khoản người chuyển: 1234xxxx7891',
+  'Ghi có +250000 VND. ND: Chuyển từ TK 1234567891',
+  'Ghi có +250000 VND. ND: thanh toán hộ xxxx7891',
+  'Ghi nợ -250000 VND đến số tài khoản 1234xxxx7891',
+  'Ghi nợ -250000 VND. TK thụ hưởng: 1234xxxx7891',
+  'Ghi có +250000 VND từ TK VCB 0000xxxx7891',
+  'Ghi nợ -250000 VND. TK thụ hưởng: VCB 0000xxxx7891',
+  'Ghi có +250000 VND từ TK MB Bank 0000xxxx7891',
+  'Ghi có +250000 VND từ VCB TK 0000xxxx7891',
+  'Ghi có +250000 VND. TK chuyển: 0000xxxx7891',
+  'Ghi có +250000 VND. TK người gửi: 0000xxxx7891',
+  'Ghi nợ -250000 VND. TK nhận tiền: 0000xxxx7891',
+ ]) {
+  const result = summarizeBankPayload(sms('ACB',body));
+  assert.equal(result?.amount,250000,body);
+  assert.equal(result?.account,null,body);
+ }
+});
+
+Deno.test('Giữ tài khoản của chủ tin khi có cả hai bên và bỏ trường mâu thuẫn', () => {
+ const ambiguous = summarizeBankPayload(sms('ACB','TK 12345678 và TK 98767891. 250000 VND'));
+ assert.equal(ambiguous?.account,null);
+ assert.equal(ambiguous?.amount,250000);
+ const incoming = 'Nhận tiền từ TK 1234xxxx7891. TK 1234xxxx5678 +250000 VND';
+ const outgoing = 'Chuyển từ TK 1234xxxx5678 đến TK 1234xxxx7891 -250000 VND';
+ for(const body of [incoming, outgoing, 'TK 1234.5678 +250000 VND. ND: TK 1234xxxx7891']) {
+  assert.equal(summarizeBankPayload(sms('ACB',body))?.account,'••5678',body);
+ }
+ assert.equal(summarizeBankPayload(sms('ACB','TK 12345678 +250000 VND. TK 98767891'))?.account,null);
+ assert.equal(summarizeBankPayload(sms('ACB','Biến động số dư xxxx5678 +250000 VND'))?.account,'••5678');
+});
+
+Deno.test('Chọn tài khoản theo chiều của tin, không phụ thuộc thứ tự, dấu tách hoặc ngân hàng', () => {
+ const from = ['TK nguồn: ACB - 1111xxxx1234', 'Từ TK tại VCB 1111xxxx1234', 'TK người chuyển tiền: 1111xxxx1234', 'TK gửi tiền: 1111xxxx1234'];
+ const to = ['TK nhận: VCB 2222xxxx5678', 'Số tài khoản thụ hưởng: MB Bank - 2222xxxx5678', 'đến TK 2222xxxx5678', 'TK đích: 2222xxxx5678'];
+ for (const sender of from) for (const recipient of to) {
+  for (const fields of [sender + '. ' + recipient, recipient + '\n' + sender]) {
+   for (const [prefix, account] of [['Ghi có +', '••5678'], ['Ghi nợ -', '••1234']]) {
+    const body = prefix + '250000 VND. ' + fields;
+    for (const payload of [sms('ACB',body),email('alert@acb.com.vn','Thông báo giao dịch',body),notif('com.vcb','VCB','Giao dịch',body)]) {
+     const summary = summarizeBankPayload(payload);
+     assert.equal(summary?.account,account,body);
+     assert.equal(summary?.amount,250000,body);
+    }
+   }
+  }
+ }
+});
+
+Deno.test('dòng đầu Thay đổi số dư không che số tiền có dấu ở dòng sau',()=>{
+ for(const [sign,direction] of [['+','in'],['-','out']]){
+  const payload=notif('com.mb','MB','Thay đổi số dư',sign+'120.000 VND. SD: 880.000 VND');
+  const event=summarizeBankPayload(payload);
+  assert.equal(event?.amount,120000);
+  assert.equal(event?.direction,direction);
+  assert.equal(event?.balance,880000);
+ }
+});
+
+Deno.test('Không lấy số của đối tác, số tiền, mã tham chiếu hoặc tài khoản chưa rõ vai trò', () => {
+ assert.equal(summarizeBankPayload(sms('ACB','Ghi có vào TK +250000 VND')),null);
+ for (const body of [
+  'Ghi có +250000 VND. TK người chuyển tiền: 1111xxxx1234',
+  'Ghi nợ -250000 VND. Số tài khoản thụ hưởng: VCB - 2222xxxx5678',
+  'Ghi nợ -250000 VND. TK đích: 2222xxxx5678',
+  'Ghi có +250000 VND. TK đối tác: 1111xxxx1234',
+  'Ghi có +250000 VND. TK nguồn số 1111xxxx1234',
+  'Ghi nợ -250000 VND. TK nhận tiền số: 2222xxxx5678',
+  'Ghi nợ -250000 VND. TK thụ hưởng: Ngân hàng VCB - 2222xxxx5678',
+  'Ghi có +250000 VND. TK người chuyển tiền (VND): 1111xxxx1234',
+  'Ghi có +250000 VND. Mã giao dịch: 1111xxxx1234',
+  'TK nhận +250000 VND',
+  'Số tiền 250000 VND. TK nguồn: 1111xxxx1234. TK thụ hưởng: 2222xxxx5678',
+ ]) {
+  const summary = summarizeBankPayload(sms('ACB',body));
+  assert.equal(summary?.amount,250000,body);
+  assert.equal(summary?.account,null,body);
+ }
+});
+
+Deno.test('Nội dung rỗng sau khi bỏ OTP vẫn không cung cấp số tài khoản', () => {
+ for (const label of ['', 'TK 0000xxxx5678. ']) for (const detail of ['Mã OTP 674283. TK 1111xxxx1234', 'TK người nhận 1111xxxx1234. OTP 674283', 'Mã OTP 674283. TK 674283']) {
+  const body = label + '-250000 VND. ND: ' + detail;
+  const summary = summarizeBankPayload(email('alert@acb.com.vn','Xác thực giao dịch',body));
+  assert.equal(summary?.account,label ? '••5678' : null,body);
+  assert.equal(summary?.amount,250000,body);
+  assert.ok(!summary?.description?.includes('674283'));
+ }
+});
+
+Deno.test('Yêu cầu OTP còn chờ xác thực không phải thông báo tiền vào, tiền ra', () => {
+ for (const body of [
+  'OTP 674283 để xác nhận GD -250000 VND.',
+  'OTP 674283 để xác thực CK +250000 VND.',
+  'OTP 674283 cho giao dịch chuyển tiền -250000 VND. Hiệu lực trong 2 phút.',
+  'Mã OTP: 674283. Giao dịch -250000 VND đang chờ duyệt.',
+  'Vui lòng xác nhận giao dịch -250000 VND bằng OTP 674283',
+  'Mã OTP 674283. Chờ xác nhận chuyển tiền. Số tiền -250000 VND.',
+  'Mã xác thực: 674283. Chờ xác nhận. TK 0000xxxx5678 -250000 VND.',
+  'OTP 674283 để xác nhận giao dịch ghi có 250000 VND.',
+  'Mã OTP 674283. Xác nhận chuyển tiền tới TK 1111xxxx1234. Số tiền 250000 VND. Số dư 2000000 VND.',
+ ]) assert.equal(summarizeBankPayload(sms('ACB',body)),null,body);
+ const posted = summarizeBankPayload(sms('ACB','TK 0000xxxx5678 +250000 VND. ND: Chờ xác nhận giao dịch. OTP 674283'));
+ assert.equal(posted?.account,'••5678');
+ assert.equal(posted?.amount,250000);
+});
+
+Deno.test('Giữ tin đã hoàn tất hoặc kèm cảnh báo, bỏ mã ở dòng sau và trước nhãn', () => {
+ for (const body of [
+  'TK 0000xxxx5678 +250000 VND. Mã xác nhận giao dịch 123456. Liên hệ ngân hàng để xác nhận thông tin.',
+  'Không cần nhập OTP để nhận tiền. TK 12345678 +250000 VND. Số dư 2000000 VND.',
+  'TK 0000xxxx5678 +250000 VND. ND: Mua hàng. | Không chia sẻ OTP để nhận tiền. SD: 12345678',
+  'TK 0000xxxx5678 ghi nợ -250000 VND thành công. Số dư 2000000 VND. Xác nhận chuyển tiền thành công bằng OTP 674283.',
+  'TK 0000xxxx5678 -250000 VND. OTP của bạn là\n674283',
+  'TK 0000xxxx5678 -250000 VND. ND: 674283. Mã OTP của bạn.',
+  'TK 0000xxxx5678 -250000 VND. ND: 674283, mã xác nhận giao dịch.',
+  'TK 0000xxxx5678 -250000 VND. ND: 674283. Đây là mã OTP của bạn.',
+ ]) {
+  const summary = summarizeBankPayload(sms('ACB',body));
+  assert.equal(summary?.amount,250000,body);
+  assert.equal(summary?.account,'••5678',body);
+  assert.ok(!summary?.description?.includes('674283'),body);
+ }
+});
+
+Deno.test('Tin có mã xác thực không lấy mã xuống dòng hay tách cụm làm mô tả', () => {
+ for (const label of ['Mã OTP giao dịch của bạn là', 'Mã xác thực', 'Mã bảo mật', 'Mã kích hoạt', 'Verification code', 'One-time code', 'PIN']) {
+  for (const digits of ['674283', '674 283', '674-283']) {
+   for (const detail of [label + '\n' + digits, 'ND: ' + digits + '. ' + label, 'ND: ' + digits + '\n' + label]) {
+    const body = 'TK 0000xxxx5678 -250000 VND. ' + detail;
+    const summary = summarizeBankPayload(sms('ACB',body));
+    assert.equal(summary?.amount,250000,body);
+    assert.equal(summary?.account,'••5678',body);
+    assert.equal(summary?.description,null,body);
+   }
+  }
+ }
+});
+
+Deno.test('Nhãn số dư tài khoản có đơn vị tiền không tạo tài khoản giả hoặc giao dịch mới', () => {
+ const app = (body: string) => notif('com.mbmobile','MB Bank','Thông báo biến động số dư',body);
+ for (const label of ['Số dư tài khoản', 'Số dư TK', 'SD TK']) {
+  for (const value of ['12.345.678 VND', '12,345,678VND', '12345678 đ', '12345678 đồng', '12345678 ₫']) {
+   const balance = label + ': ' + value;
+   assert.equal(summarizeBankPayload(app(balance)), null, balance);
+   for (const account of ['', 'TK 0xxx5847|']) {
+    const body = account + 'GD: +120,000VND 09/10/26 12:30|' + balance + '|ND: PHONG 101';
+    const s = summarizeBankPayload(app(body));
+    assert.equal(s?.account, account ? '••5847' : null, body);
+    assert.equal(s?.amount, 120000, body);
+    assert.equal(s?.balance, 12345678, body);
+    assert.equal(s?.direction, 'in', body);
+   }
+  }
+ }
+});
+
+Deno.test('Phân biệt số tài khoản đứng trước dấu hai chấm và tiền nằm sau nó', () => {
+ for (const account of ['12345', '001122334455', '0xxx5847']) {
+  const balance = 'Số dư TK ' + account + ': 880.000 VND';
+  assert.equal(summarizeBankPayload(sms('MBBANK',balance)),null,balance);
+  const s = summarizeBankPayload(sms('MBBANK','GD: -120,000 VND | ' + balance));
+  assert.equal(s?.account,'••' + account.slice(-4),balance);
+  assert.equal(s?.balance,880000,balance);
+  assert.equal(s?.amount,120000,balance);
+  assert.equal(s?.direction,'out',balance);
+ }
+ for (const label of ['Số dư TK: 12345678','Số dư tài khoản: 12.345.678','SD TK: VND 12345678']) {
+  const s = summarizeBankPayload(sms('VCB','GD: +120,000VND | ' + label));
+  assert.equal(s?.account,null,label);
+  assert.equal(s?.amount,120000,label);
+ }
+ const original = summarizeBankPayload(sms('VCB','Số dư TK 001122334455 +120,000VND. SD: 880,000VND'));
+ assert.equal(original?.amount,120000);
+ assert.equal(original?.account,'••4455');
+ assert.equal(original?.balance,880000);
+});
+
+Deno.test('Giữ tiền biến động có dấu sau tài khoản khi có số dư riêng phía sau', () => {
+ for (const [body,direction,account] of [
+  ['Số dư TK 0xxx5847: +120.000 VND SD: 880.000 VND','in','••5847'],
+  ['Số dư TK 0xxx5847:+120.000 VND SD TK: 880.000 VND','in','••5847'],
+  ['Số dư TK 0011223344: -120.000 VND. Số dư sau GD: 880.000 VND','out','••3344'],
+ ] as const) {
+  const s = summarizeBankPayload(sms('VCB',body));
+  assert.equal(s?.direction,direction,body);
+  assert.equal(s?.amount,120000,body);
+  assert.equal(s?.balance,880000,body);
+  assert.equal(s?.account,account,body);
+ }
+ assert.equal(summarizeBankPayload(sms('VCB','Số dư TK 0011223344: -120.000 VND')),null);
+});
+
+Deno.test('Số dư sau nội dung, thiếu dấu hai chấm hoặc xuống dòng không lộ tài khoản hay số tiền', () => {
+ const nested = summarizeBankPayload(sms('VCB','GD: +120.000 VND|Ref REF1 Ref REF2 ND: PHONG 101. Số dư TK: 880.000 VND'));
+ assert.equal(nested?.description,'PHONG 101');
+ for (const [label,account] of [
+  ['Số dư tài khoản 12.345.678 VND',null],
+  ['SD TK:\n12.345.678 VND',null],
+  ['Số dư tài khoản 0011223344: 12.345.678 VND','••3344'],
+  ['SD TK 0xxx5847: 12.345.678 VND','••5847'],
+ ] as const) {
+  for (const description of ['','ND: PHONG 101. ']) {
+   const body = 'GD: +120.000 VND|' + description + label;
+   const s = summarizeBankPayload(sms('VCB',body));
+   assert.equal(s?.amount,120000,body);
+   assert.equal(s?.balance,12345678,body);
+   assert.equal(s?.account,account,body);
+   assert.equal(s?.description,description ? 'PHONG 101' : null,body);
+  }
+ }
+});
+
+Deno.test('Không cộng giao dịch lỗi, đang chờ hay nạp thuê bao. Giữ tin thật kể cả ngân hàng lạ và ND trùng từ khóa', () => {
+ for (const state of ['thất bại','không thành công','đang xử lý','đang chờ duyệt','đã hủy','pending','failed']) {
+  const body = 'Giao dịch ' + state + '. Ghi nợ 2.500.000 VND. TK 0xxx5847. Số dư TK: 880.000 VND';
+  assert.equal(summarizeBankPayload(sms('MBBANK',body)),null,body);
+ }
+ assert.equal(summarizeBankPayload(sms('MBBANK','GD: thất bại | Ghi nợ 2.500.000 VND | Số dư TK: 880.000 VND')),null);
+ assert.equal(summarizeBankPayload(sms('TELCO','Nạp tiền +50.000đ. Số dư thuê bao 100.000đ')),null);
+ for (const [amount,direction] of [['+120.000','in'],['-120.000','out']] as const) {
+  const body = 'TK 0xxx5847 ' + amount + ' VND. SD: 880.000 VND. ND: Nạp tiền số dư thuê bao, giao dịch thất bại đang xử lý';
+  const s = summarizeBankPayload(sms('NganHangMoi',body));
+  assert.equal(s?.direction,direction,body);
+  assert.equal(s?.amount,120000,body);
+  assert.equal(s?.bank,null,body);
+  assert.equal(s?.description,'Nạp tiền số dư thuê bao, giao dịch thất bại đang xử lý',body);
+ }
+});
+
+Deno.test('Không dùng số dư trần làm số TK, giữ TK đứng trước biến động có dấu', () => {
+ for (const field of ['Số dư TK 12.345.678','SD TK 12345678','Số dư tài khoản 12,345,678 | ND: PHONG 101','Số dư TK 12.345.678\nND: PHONG 101']) {
+  const body = 'GD +500.000 VND | ' + field;
+  const s = summarizeBankPayload(sms('VCB',body));
+  assert.equal(s?.amount,500000,body);
+  assert.equal(s?.account,null,body);
+  assert.equal(s?.balance,null,body);
+ }
+ for (const direction of ['+','-']) {
+  const body = 'SD TK 1234567890 ' + direction + '120.000 VND. SD: 880.000 VND';
+  const s = summarizeBankPayload(sms('VCB',body));
+  assert.equal(s?.account,'••7890',body);
+  assert.equal(s?.amount,120000,body);
+  assert.equal(s?.direction,direction === '+' ? 'in' : 'out',body);
+  assert.equal(s?.balance,880000,body);
+ }
+});
+
+Deno.test('Trạng thái từ chối của ngân hàng khác với lời nhắn trong giao dịch thật', () => {
+ const info = summarizeBankPayload(sms('VCB','GD: +500.000 VND. Liên hệ ngân hàng để từ chối nhận tin.'));
+ assert.equal(info?.amount,500000);
+ for (const state of [
+  'Trạng thái: từ chối','Tình trạng: bị từ chối','Giao dịch đã bị từ chối','GD: từ chối',
+  'Trạng thái GD: bị từ chối','Giao dịch chưa thành công','GD không được chấp nhận','Giao dịch bị hủy',
+ ]) {
+  const body = 'GD: +500.000 VND. ' + state;
+  assert.equal(summarizeBankPayload(sms('VCB',body)),null,body);
+  const posted = summarizeBankPayload(sms('VCB','GD: +500.000 VND | ND: Hoàn tiền. ' + state));
+  assert.equal(posted?.amount,500000,state);
+  assert.equal(posted?.direction,'in',state);
+  assert.equal(posted?.description,'Hoàn tiền. ' + state,state);
+ }
+});
+
+Deno.test('Bỏ thông báo cộng tiền điện thoại, giữ giao dịch trả cước thật và tiền vào ngân hàng', () => {
+ for (const body of [
+  'Quý khách được cộng +50000đ vào tài khoản di động',
+  'Bạn vừa được cộng 50.000 VNĐ vào TK điện thoại',
+  'Quý khách đã được cộng +50,000 VND vào tài khoản thuê bao',
+  'Bạn được cộng: + 50.000 ₫ vào tài khoản di động',
+ ]) assert.equal(summarizeBankPayload(sms('Viettel',body)),null,body);
+ for (const body of [
+  'Ghi nợ 50.000 VND. TK 0xxx5847. ND: Trả cước tài khoản di động Viettel',
+  'Ghi nợ 50.000 VND để nạp tiền vào tài khoản di động. TK 0xxx5847',
+  'TK 0xxx5847 -50.000 VND. ND: Quý khách được cộng +50000đ vào tài khoản di động',
+ ]) {
+  const posted = summarizeBankPayload(sms('VCB',body));
+  assert.equal(posted?.amount,50000,body);
+  assert.equal(posted?.direction,'out',body);
+ }
+ const credit = summarizeBankPayload(sms('VCB','Quý khách được cộng +50000đ vào tài khoản ngân hàng'));
+ assert.equal(credit?.direction,'in');
+ assert.equal(credit?.amount,50000);
+});
+
+Deno.test('tiêu đề báo số dư chung không biến quảng cáo thành tiền vào',()=>{
+ for(const title of ['Biến động số dư','Thay đổi số dư','Thông báo biến động số dư']){
+  for(const text of ['Khuyến mãi +50.000 đ','Ưu đãi +50.000 VND khi giới thiệu bạn','Giảm giá +50.000 VND']){
+   assert.equal(summarizeBankPayload(notif('com.mb','MB',title,text)),null,title+' '+text);
+   assert.equal(summarizeBankPayload(email('MB',title,text)),null,title+' '+text);
+  }
+  for(const text of ['TK 0xxx5847 +120.000 VND. ND: Ưu đãi phòng 33',
+    'Ghi có +120.000 VND. Khuyến mãi khách mới', '+120.000 VND. SD: 880.000 VND. Ưu đãi tháng 10',
+    '+120.000 VND. ND: Thanh toan voucher', 'Hoàn tiền +120.000 VND']){
+   const posted=summarizeBankPayload(notif('com.mb','MB',title,text));
+   assert.equal(posted?.direction,'in',title+' '+text);assert.equal(posted?.amount,120000,text);
+  }
+ }
+});
+
+Deno.test('biến động trên tài khoản ghi ở tiêu đề và tiền ở dòng sau',()=>{
+ for(const title of ['Biến động số dư TK 1234567890','Thay đổi số dư tài khoản 1234567890']){
+  for(const body of ['GD: +500.000 VND. SD: 880.000 VND','Ghi có +500.000 VND. SD: 880.000 VND']){
+   const posted=summarizeBankPayload(notif('com.mb','MB',title,body));
+   assert.equal(posted?.account,'••7890');
+   assert.equal(posted?.direction,'in');
+   assert.equal(posted?.amount,500000);
+   assert.equal(posted?.balance,880000);
+  }
+ }
+});

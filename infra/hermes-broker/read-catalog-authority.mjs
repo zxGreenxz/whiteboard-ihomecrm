@@ -36,6 +36,8 @@ export function createReadCatalogAuthority({ authority, connectionStore, clock =
   };
   return Object.freeze({
     identifyConnection: (token, options) => authority.identifyConnection(token, options),
+    // A result that does not fit this identity (bound-user-operation.mjs) drops both this entry and the CRM read under it.
+    forget(token) { cache.delete(hash(token)); authority.forget?.(token); },
     async resolve(token, { signal } = {}) {
       const { tokenDigest, snapshot, key } = await joined(token, signal), entry = cache.get(tokenDigest);
       if (entry?.key === key && entry.until > clock()) return entry.identity;
@@ -49,7 +51,8 @@ export function createReadCatalogAuthority({ authority, connectionStore, clock =
       return identity;
     },
     // Required by the broker dependency contract; new read invocations explicitly
-    // skip it. Calling this through any other path retains fresh authority.
+    // skip it. Any other path gets the check of the authority given here (server.mjs
+    // gives one that may reuse the remembered CRM permissions).
     checkUnchanged: (token, receipt, options) => authority.checkUnchanged(token, receipt, options),
   });
 }

@@ -1,3 +1,5 @@
+import type { QueryData } from '@supabase/supabase-js';
+import { previousDebtSourceTotal } from '@/lib/previousDebtSourceTotal';
 import {reconcileResidenceMembers} from '@/lib/customerResidenceHistory';
 import {matchesContractMoneyReceipt} from '@/lib/contractMoneyReceipt';
 import {persistentFinancialWorkflow} from '@/lib/persistentFinancialWorkflow';
@@ -92,7 +94,7 @@ const CONTRACT_SELECT = `
   contract_services (
     id, contract_id, service_id, unit_price, initial_reading, created_at, updated_at,
     service:services (
-      id, name, unit, type, pricing_type
+      id, name, unit, type, pricing_type, fee_type
     )
   )
 `;
@@ -103,16 +105,14 @@ const CONTRACT_SELECT = `
 // Requirements: 2.11, 2.13, 3.1
 //
 // opts.statuses (optional, backward-compatible): lọc status server-side bằng
-// .in('status', ...) — các dialog chỉ cần HĐ ACTIVE (GenerateInvoiceDialog,
-// AssetHandoverDialog) nên truyền { statuses: ['ACTIVE'] } để không kéo cả
-// bảng. Không truyền → giữ nguyên hành vi cũ (fetch tất cả).
+// .in('status', ...) — hộp chỉ cần HĐ ACTIVE (GenerateInvoiceDialog)
+// nên truyền { statuses: ['ACTIVE'] } để không kéo cả bảng. Không truyền → giữ nguyên hành vi cũ (fetch tất cả).
 // =============================================
 
-// Select rút gọn cho 2 dialog consumer duy nhất (GenerateInvoiceDialog +
-// AssetHandoverDialog): đúng cột dialog đọc, bỏ full-PII khách (CMND/STK/
+// Select rút gọn cho GenerateInvoiceDialog: đúng cột hộp đọc, bỏ full-PII khách (CMND/STK/
 // địa chỉ…) của CONTRACT_SELECT. Cần thêm cột → dùng useContract(id) (select đủ).
 const CONTRACT_DIALOG_SELECT = `
-  id, status, room_id, rent_price, contract_number, discounts,
+  id, status, room_id, rent_price, contract_number, discounts, start_date, start_billing_date,
   room:rooms!contracts_room_id_fkey ( id, name, building_id ),
   contract_customers!contract_customers_contract_id_fkey (
     id, is_representative,
@@ -120,9 +120,12 @@ const CONTRACT_DIALOG_SELECT = `
   ),
   contract_services (
     id, service_id, unit_price,
-    service:services ( id, name, pricing_type )
+    service:services ( id, name, pricing_type, fee_type )
   )
 `;
+
+const dialogContracts = () => supabase.from("contracts").select(CONTRACT_DIALOG_SELECT);
+export type ContractDialogRow = QueryData<ReturnType<typeof dialogContracts>>[number];
 
 export const useContracts = (opts?: {
   statuses?: ContractStatus[];
@@ -135,17 +138,15 @@ export const useContracts = (opts?: {
     queryKey: opts?.statuses?.length
       ? ["contracts", { statuses: opts.statuses }]
       : ["contracts"],
-    queryFn: async (): Promise<ContractWithRelations[]> => {
+    queryFn: async (): Promise<ContractDialogRow[]> => {
       const user = await getSessionUser();
       if (!user) throw new Error("Not authenticated");
 
       // PAGED: org thật tiến sát trần 1000 HĐ ACTIVE — không phân trang là
       // GenerateInvoiceDialog sinh THIẾU hoá đơn âm thầm (bug cap-1000).
-      const data = await fetchAllRows<ContractWithRelations>(
+      const data = await fetchAllRows<ContractDialogRow>(
         (from, to) => {
-          let query = supabase
-            .from("contracts")
-            .select(CONTRACT_DIALOG_SELECT)
+          let query = dialogContracts()
             .is("deleted_at", null);
 
           if (opts?.statuses?.length) {
@@ -293,7 +294,6 @@ export const contractsPagedQuery = (
   pagination?: ContractPagedParams,
 ) => ({
   queryKey: ["contracts", "paged", filters ?? null, pagination ?? null] as const,
-  gcTime: 15 * 60_000, // ấm lâu cho prefetch (mặc định 5' hay bị GC trước khi bấm)
   queryFn: async (): Promise<ContractListPage> => {
     const range = pagination
       ? {
@@ -363,7 +363,6 @@ const contractHeadCountBase = (buildingIds?: string[]) => {
 
 export const contractStatsQuery = (buildingIds?: string[]) => ({
     queryKey: ["contracts", "stats", buildingIds ?? []] as const,
-    gcTime: 15 * 60_000, // ấm lâu cho prefetch (mặc định 5')
     queryFn: async (): Promise<ContractStatsOfDay> => {
       const user = await getSessionUser();
       if (!user) throw new Error("Not authenticated");
@@ -495,9 +494,7 @@ export const useContract = (id?: string) => {
         throw error;
       }
 
-      // Xem ghi chú ở useContractsPaged: khẳng định hẹp sau khi select đã được
-      // kiểm kiểu, không phải ép mù cả câu lệnh.
-      return data as unknown as ContractWithRelations;
+      return data;
     },
     enabled: !!id,
   });
@@ -578,9 +575,7 @@ export const useCreateContract = () => {
     //
     // Giữ các khoá cần đổi ngay trên màn tạo hợp đồng:
     //   - ["contracts"]: màn đang đứng, phải đổi ngay chứ không đợi debounce.
-    //   - ["rooms"]: descriptor `rooms` của hub CỐ Ý chỉ mang
-    //     ["business-performance"] (xem src/hooks/realtime/operations.ts), nên
-    //     không ai invalidate hộ khoá này. Bỏ nó là kho phòng kẹt trạng thái cũ.
+    //   - ["rooms"]: phòng vừa thuê phải đổi trạng thái ngay, không đợi hub.
     // Bảy khoá còn lại đã nằm trong descriptor `invoices` / `income_expenses`.
     onSuccess: async (contract, request) => {
       queryClient.invalidateQueries({ queryKey: ["contracts"] });
@@ -590,6 +585,10 @@ export const useCreateContract = () => {
       // Hợp đồng mới đầu tiên của phòng có thể vừa tự nối với hồ sơ trả phòng trước hạn (trigger máy chủ).
       queryClient.invalidateQueries({ queryKey: ["contract-exit-early-terms"] });
       queryClient.invalidateQueries({ queryKey: ["sale-room-inventory"] });
+      // Hợp đồng kèm tài sản thì máy chủ ghi luôn biên bản và có thể thêm, sửa món trong kho của phòng.
+      if (request?.payload?.assets !== undefined) {
+        for (const key of ["asset-handovers", "assets", "room-detail-assets"]) queryClient.invalidateQueries({ queryKey: [key] });
+      }
       markLocalWrite([
         "contracts",
         "rooms",
@@ -664,7 +663,7 @@ export const useUpdateContract = () => {
       if (error?.code === "PGRST116") throw { code: "PT409", message: "Hợp đồng đã thay đổi hoặc không còn hiển thị. Đóng và mở lại trước khi lưu." };
       if (error) throw error;
       if(!data||data.id!==id||!sameContractFields(data as unknown as Record<string,unknown>,updates))throw new TypeError('Chưa xác nhận được đúng hợp đồng và thông tin vừa cập nhật.');
-      return data as unknown as Contract;
+      return data;
     },
     onSuccess: (data, vars) => {
       queryClient.invalidateQueries({ queryKey: ["contracts"] });
@@ -1030,7 +1029,18 @@ export const useContractsLegacy = (
 // từ trang chi tiết HĐ thành no-op âm thầm. Dùng RenewDialog/TerminateDialog (RPC
 // renew_contract / terminate_contract_*) trong src/hooks/useContractOperations.ts.
 
-/** @deprecated */
+type OpenInvoiceRow = Database["public"]["Tables"]["invoices"]["Row"];
+type EffectiveRow = Database["public"]["Functions"]["invoice_effective_outstanding_v1"]["Returns"][number];
+
+export type ContractDebtRow = OpenInvoiceRow & {
+  total_amount: number;
+  paid_amount: number;
+  remaining_amount: number;
+  effective_outstanding: number;
+  amount_due: number;
+};
+
+/** Giữ từng hóa đơn trong lịch sử, chỉ cộng một lần khoản kéo qua nhiều kỳ. */
 export const useUnpaidInvoices = (contractId?: string) => {
   return useQuery({
     queryKey: ["unpaid-invoices", contractId],
@@ -1039,7 +1049,7 @@ export const useUnpaidInvoices = (contractId?: string) => {
       const user = await getSessionUser();
       if (!user) throw new Error("Not authenticated");
 
-      const data = await fetchAllRows((from, to) => supabase
+      const data = await fetchAllRows<OpenInvoiceRow>((from, to) => supabase
         .from("invoices")
         .select("*")
         .eq("contract_id", contractId)
@@ -1047,9 +1057,44 @@ export const useUnpaidInvoices = (contractId?: string) => {
         .is("deleted_at", null)
         .order("id", { ascending: true })
         .range(from, to), { label: "contracts.unpaid-invoices" });
-      return financialReadRows(data).map(invoice=>({...invoice,
-        total_amount:financialReadNumber(invoice.total_amount),paid_amount:financialReadNumber(invoice.paid_amount),remaining_amount:financialReadNumber(invoice.remaining_amount),
+      const invoices = financialReadRows(data).map(invoice => ({
+        ...invoice,
+        total_amount: financialReadNumber(invoice.total_amount),
+        paid_amount: financialReadNumber(invoice.paid_amount),
+        remaining_amount: financialReadNumber(invoice.remaining_amount),
       }));
+      const open = invoices.filter(row => row.total_amount > row.paid_amount);
+      for (const row of open) {
+        const sources = row.previous_debt_sources ?? [];
+        const total = Array.isArray(sources) ? previousDebtSourceTotal(sources) : null;
+        if (total === null || Math.abs(total - financialReadNumber(row.previous_debt ?? 0)) >= 0.01) {
+          throw new Error("Công nợ chuyển kỳ thiếu hoặc lệch nguồn. Hãy đối chiếu trước khi quyết toán.");
+        }
+      }
+      const hasTransfer = open.some(row => Array.isArray(row.previous_debt_sources) &&
+        row.previous_debt_sources.some(src => src && typeof src === "object" && !Array.isArray(src) && src.type === "invoice"));
+      const owed = new Map<string, number>();
+      if (hasTransfer) {
+        // Gửi cả tập cho mỗi trang. Chia nhỏ đầu vào sẽ cắt liên kết nợ ở ranh giới trang.
+        const ids = open.map(row => row.id);
+        const rows = await fetchAllRows<EffectiveRow>((from, to) => supabase
+          .rpc("invoice_effective_outstanding_v1", { p_invoice_ids: ids })
+          .order("invoice_id").range(from, to), { label: "contracts.effective-debt" });
+        const index = new Map(open.map(row => [row.id, row]));
+        const mismatch = new Error("Công nợ đã thay đổi hoặc thiếu hóa đơn. Hãy tải lại trước khi quyết toán.");
+        if (!rows || index.size !== ids.length || rows.length !== ids.length) throw mismatch;
+        for (const row of rows) {
+          const invoice = index.get(row.invoice_id);
+          const amount = financialReadNumber(row.effective_outstanding);
+          if (!invoice || owed.has(row.invoice_id) || amount < 0 ||
+              financialReadNumber(row.remaining_amount) !== invoice.remaining_amount) throw mismatch;
+          owed.set(row.invoice_id, amount);
+        }
+      }
+      return invoices.map((invoice): ContractDebtRow => {
+        const amount = owed.get(invoice.id) ?? Math.max(0, invoice.total_amount - invoice.paid_amount);
+        return { ...invoice, effective_outstanding: amount, amount_due: amount };
+      });
     },
     enabled: !!contractId,
   });

@@ -67,15 +67,45 @@ const cameraPayloadSchema = z.object({
   }).strict()).max(200),
 }).strict();
 
-function cameraIngestArgs(body: JsonObject): Record<string, unknown> {
-  const parsed = cameraPayloadSchema.safeParse(body.payload);
+function cameraPayload(value: unknown): JsonObject {
+  const parsed = cameraPayloadSchema.safeParse(value);
   if (!parsed.success) throw new RequestValidationError("payload contains an invalid camera field");
   const payload = parsed.data;
   if (new Set(payload.channels.map((item) => item.channel)).size !== payload.channels.length ||
       new Set(payload.storage.map((item) => item.slot)).size !== payload.storage.length) {
     throw new RequestValidationError("payload contains duplicate camera channels or storage slots");
   }
-  return { p_payload: payload };
+  return payload;
+}
+
+function cameraIngestArgs(body: JsonObject): Record<string, unknown> {
+  return { p_payload: cameraPayload(body.payload) };
+}
+
+/** The database function refuses more than this many items; so does this route, before any RPC. */
+const CAMERA_BATCH_LIMIT = 50;
+
+/**
+ * Many recorders in one call. Every item meets the same rules as `camera-ingest`, but an invalid one must not cost the
+ * others their delivery: it is replaced, in place, by a marker the database always refuses (22023). Nothing of the
+ * invalid item is forwarded except its recorder id, which keeps later items of that recorder waiting behind it.
+ */
+function cameraIngestBatchArgs(body: JsonObject): Record<string, unknown> {
+  const items = asArray(body.items, "items", CAMERA_BATCH_LIMIT);
+  if (items.length === 0) throw new RequestValidationError("items must not be empty");
+  return {
+    p_items: items.map((item) => {
+      try {
+        return cameraPayload(item);
+      } catch (error) {
+        if (!(error instanceof RequestValidationError)) throw error;
+        const recorderId = item !== null && typeof item === "object" ? (item as JsonObject).recorderId : undefined;
+        return typeof recorderId === "string" && UUID_PATTERN.test(recorderId)
+          ? { recorderId, malformed: true }
+          : { malformed: true };
+      }
+    }),
+  };
 }
 const CLAIM_LIMIT = 3;
 const UUID_PATTERN =
@@ -656,6 +686,13 @@ const ROUTES: ReadonlyMap<string, RouteDefinition> = new Map<
     rpcName: "network_center_worker_camera_ingest_v1",
     bodySchema: strictBodySchema(["payload"]),
     toRpcArgs: cameraIngestArgs,
+  }],
+  // Workers released before the batch keep using camera-ingest; both routes stay.
+  ["camera-ingest-batch", {
+    maxBodyBytes: 600_000,
+    rpcName: "network_center_worker_camera_ingest_batch_v1",
+    bodySchema: strictBodySchema(["items"]),
+    toRpcArgs: cameraIngestBatchArgs,
   }],
   ["inventory", {
     maxBodyBytes: 600_000,

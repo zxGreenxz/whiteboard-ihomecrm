@@ -1,9 +1,12 @@
+import { representativeName } from '@/lib/invoiceRepresentative';
 import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { useAdjustInvoice, useInvoice, useInvoiceAdjustmentBuild } from '@/hooks/useInvoices';
+import { useBuildingServices } from '@/hooks/useBuildingServices';
+import { resolveBuildingDefaults } from '@/lib/buildingPriceDefaults';
 import {
   buildAdjustmentRequest,
   createAdjustmentRetryKey,
@@ -17,6 +20,7 @@ import {
   decomposeInvoice,
   findDepositIndex,
   firstEntryError,
+  formatVnd,
   invoiceEntrySchema,
   type InvoiceEntryValues,
 } from '@/lib/invoiceEntry';
@@ -37,12 +41,6 @@ const adjustmentEntrySchema = invoiceEntrySchema.extend({
   reason: issuedInvoiceSchema.shape.reason,
 });
 type AdjustmentEntryValues = InvoiceEntryValues & { reason: string };
-
-function representativeName(invoice: InvoiceWithRelations): string {
-  const ccs = invoice.contract?.contract_customers ?? [];
-  const rep = ccs.find((c) => c.is_representative) ?? ccs[0];
-  return rep?.customer?.full_name ?? invoice.tenant?.full_name ?? '';
-}
 
 /** Ảnh chụp lúc mở: tài liệu + token đồng thời + bản tách về form, đi cùng nhau. */
 function openSnapshot(invoice: InvoiceWithRelations) {
@@ -73,7 +71,14 @@ export default function IssuedInvoiceEditor({ invoice, onOpenChange }: Props) {
     defaultValues: { ...entry.values, reason: '' },
   });
   const { handleSubmit, reset, watch, setValue, formState: { errors } } = form;
-  const pricing = useMemo(() => pricingFromInvoice(entry), [entry]);
+  const { data: buildingServices } = useBuildingServices(opened.invoice.building_id);
+  const pricing = useMemo(() => {
+    const defaults = resolveBuildingDefaults(buildingServices);
+    return {
+      ...pricingFromInvoice(entry),
+      serviceFeePriceLabel: defaults.pdvServiceId ? `PDV theo toà: ${formatVnd(defaults.pdv)}đ/phòng` : null,
+    };
+  }, [entry, buildingServices]);
   const ctl = useInvoiceEntry(form, { baseline: entry.values, baselineAmounts: entry.baseline, pricing });
   const reasonValue = watch('reason') ?? '';
 

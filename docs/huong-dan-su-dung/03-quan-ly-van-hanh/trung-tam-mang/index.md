@@ -29,19 +29,23 @@ Trên bản đang chạy, các nút **Kiểm tra và thực thi**, **Tạo bảo
 
 ## Hướng dẫn từng bước
 
-**Bước 1**: Tại menu bên trái, mục **QUẢN LÝ & VẬN HÀNH**, ấn chọn **Trung tâm mạng** (trên điện thoại: ô **Trung tâm mạng** ở màn hình chính). Trang mở **Bảng điều hành mạng** toàn hệ thống: sáu thẻ đếm **Hoạt động tốt**, **Suy giảm**, **Mất kết nối**, **Sự cố đang mở**, **Backup quá hạn**, **Đang bảo trì**; thanh lọc; bảng **Danh sách toà nhà** và cột **Ưu tiên — Cần xử lý** bên phải.
+**Bước 1**: Tại menu bên trái, mục **QUẢN LÝ & VẬN HÀNH**, ấn chọn **Trung tâm mạng** (trên điện thoại: ô **Trung tâm mạng** ở màn hình chính). Trang mở **Bảng điều hành mạng** toàn hệ thống: sáu ô đếm **Hoạt động tốt**, **Suy giảm**, **Mất kết nối**, **Sự cố đang mở**, **Backup quá hạn**, **Đang bảo trì**; thanh lọc; bảng **Danh sách toà nhà** và khung **Cần xử lý** (bên phải trên màn hình rộng, phía trên bảng trên màn hình hẹp).
+
+::: info Ảnh chụp trước khi đổi giao diện
+Ba ảnh trên trang này chụp ngày 07/10/2026, trước khi giao diện được thiết kế lại. Vị trí nút và màu sắc hiện nay có khác; phần chữ mô tả giao diện mới.
+:::
 
 ![Bảng điều hành mạng DEMO ngày 07/10/2026: 4 toà, 4 mất kết nối, 1 sự cố đang mở, 4 backup quá hạn; bảng Danh sách toà nhà và cột Cần xử lý](./images/buoc-01-bang-dieu-hanh.webp)
 
-Thanh trên cùng có nhãn **Dữ liệu trực tiếp**, nút **Làm mới** (nạp lại số liệu ngay — router chỉ được hỏi thăm định kỳ), nhãn chế độ (**Theo từng tòa**, **Chỉ đọc**…) và ô **Chuyển toà nhà**.
+Thanh trên cùng có nhãn **Dữ liệu trực tiếp**, nút **Làm mới** (nạp lại số liệu ngay — router chỉ được hỏi thăm định kỳ), nhãn chế độ (**Theo từng toà**, **Chỉ đọc**…) và ô **Chuyển toà nhà**.
 
-**Bước 2**: Lọc danh sách bằng ô **Tìm theo tên toà nhà** và các ô **Mọi sức khoẻ** (Hoạt động tốt / Suy giảm / Mất kết nối), **Mọi mức sự cố** (Nghiêm trọng / Trung bình / Thấp…), **Mọi trạng thái backup** (Backup mới / Backup cũ), **Mọi firmware** (Sai lệch firmware); **Đặt lại** để bỏ lọc. Bảng ghi cho từng toà: **Sức khoẻ**, **WAN**, **CPU / RAM**, **Client**, **Aruba**, **Sự cố**, **Backup**, **Firmware**.
+**Bước 2**: Ấn một ô đếm, ví dụ **Mất kết nối**, để chỉ xem các toà đó; ấn lại để bỏ lọc. Lọc thêm bằng ô **Tìm theo tên toà nhà** và các ô **Mọi mức sự cố** (Nghiêm trọng / Trung bình / Thấp…), **Mọi backup** (Backup mới / Backup cũ), **Mọi firmware** (Sai lệch firmware); **Đặt lại** để bỏ lọc. Bảng ghi cho từng toà: **Sức khoẻ**, **Cổng / WAN** (dải đèn cho biết cổng nào đang có kết nối), **CPU / RAM**, **Client**, **Aruba**, **Sự cố**, **Backup**, **Firmware**.
 
-**Bước 3**: Ấn tên một toà (ví dụ **DEMO Toà A**) để mở **không gian toà nhà**. Đầu trang ghi tên toà, router, phiên bản RouterOS và các nhãn trạng thái (chế độ, kết nối, backup); liên kết **Danh sách mạng** quay về bảng toàn hệ thống. Tab **Tổng quan** có các ô **WAN**, **CPU / RAM**, **Client**, **Aruba**, **Sự cố**, **Backup**, khung **Sơ đồ nhanh**, khung **Thao tác an toàn** và **Hoạt động gần đây**.
+**Bước 3**: Ấn vào dòng của một toà (ví dụ **DEMO Toà A**) để mở **không gian toà nhà**. Đầu trang ghi tên toà, router, phiên bản RouterOS và các nhãn trạng thái (chế độ, kết nối, backup); liên kết **Danh sách mạng** quay về bảng toàn hệ thống. Khi router đã báo danh sách cổng, bên dưới có hình mặt router ghi cổng nào đang có kết nối; ấn **Xem từng cổng** để xem chi tiết. Tab **Tổng quan** có các ô **WAN**, **CPU / RAM**, **Client**, **Aruba**, **Sự cố**, **Backup**, khung **Sơ đồ nhanh**, khung **Thao tác an toàn** và **Hoạt động gần đây**.
 
 ![Không gian DEMO Toà A: nhãn Chỉ đọc, Mất kết nối, Backup chưa có; hàng tab Tổng quan đến Cài đặt; ô WAN DOWN, CPU/RAM 0/0%, Sự cố 1; khung Thao tác an toàn ghi Tòa nhà đang ở chế độ chỉ đọc](./images/buoc-02-tong-quan-toa.webp)
 
-**Bước 4**: Chuyển giữa các tab theo việc cần xem:
+**Bước 4**: Chuyển giữa các tab theo việc cần xem. Trên màn hình rộng, các tab nằm thành cột bên trái; trên màn hình hẹp, chúng là thanh ngang vuốt được:
 
 | Tab | Xem gì |
 |---|---|
@@ -49,6 +53,7 @@ Thanh trên cùng có nhãn **Dữ liệu trực tiếp**, nút **Làm mới** (
 | **Cổng giao tiếp** | Trạng thái và lưu lượng từng cổng MikroTik; cổng WAN/uplink bị khoá khỏi thao tác ghi. |
 | **Thiết bị kết nối** | Mẫu thiết bị đang kết nối (tối đa 100 thiết bị mới nhất), kiểu thiết bị, gợi ý khu, cảnh báo MAC ngẫu nhiên. |
 | **Aruba & sơ đồ** | MikroTik → uplink → AP; Aruba và H196A **chỉ theo dõi**, không có thao tác cấu hình/khởi động lại. |
+| **Camera** | Camera của toà: xem trực tiếp, xem lại, tải đoạn ghi, chia sẻ cho khách, sự cố và lịch sử sự kiện camera (tuỳ đầu ghi và quyền của bạn). |
 | **Sự cố & SLA** | **SLA 30 ngày**, **MTTR** (thời gian phục hồi), trạng thái **Bảo trì**, dòng thời gian sự cố. |
 | **Cấu hình** | Cấu hình an toàn mong muốn và danh mục thao tác được phép. |
 | **Sao lưu & so sánh** | Các bản cấu hình đã làm sạch (lịch tự động / thủ công / trước thao tác), nút **Chụp cấu hình**. |
@@ -75,8 +80,8 @@ Nút **Tạo bảo trì** mở **Tạo cửa sổ bảo trì** (**Thời lượn
 |---|---|
 | **Làm mới** | Nạp lại toàn bộ số liệu ngay; số liệu cũng tự cập nhật theo thời gian thực. |
 | **Chuyển toà nhà** | Nhảy sang toà khác, giữ nguyên tab đang xem. |
-| Cột **Ưu tiên — Cần xử lý** | Các sự cố đang mở toàn hệ thống; nút **Xác nhận** ghi nhận đã tiếp nhận sự cố (ghi nhật ký, không xoá lịch sử SLA). |
-| **Về iHomeCRM** | Quay về trang chủ CRM. |
+| Khung **Cần xử lý** | Các sự cố đang mở toàn hệ thống; nút **Xác nhận** ghi nhận đã tiếp nhận sự cố (ghi nhật ký, không xoá lịch sử SLA). |
+| **Về CRM** | Quay về trang chủ CRM. |
 
 ## Tình huống & lỗi thường gặp
 
@@ -93,7 +98,7 @@ Nút **Tạo bảo trì** mở **Tạo cửa sổ bảo trì** (**Thời lượn
 
 <SandboxTry account="demo.chunha" app-path="/network-center" app-label="Mở Trung tâm mạng" view-only>
 
-1. Xem sáu thẻ đếm và bảng **Danh sách toà nhà** của 4 toà DEMO (router DEMO không nối thật nên đều **Mất kết nối**).
+1. Xem sáu ô đếm và bảng **Danh sách toà nhà** của 4 toà DEMO (router DEMO không nối thật nên đều **Mất kết nối**).
 2. Ấn **DEMO Toà A**, chuyển qua các tab **Sự cố & SLA**, **Sao lưu & so sánh**, **Nhật ký & Bảo mật**.
 3. Không bấm **Thao tác MikroTik**, **Tạo bảo trì**, **Chụp cấu hình**, **Lưu cài đặt** hay **Xác nhận**.
 

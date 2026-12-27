@@ -4,7 +4,7 @@ import { supabase } from '@/integrations/supabase/client';
 /** baseURL proxy — client OpenAI-compat sẽ gọi {base}/chat/completions. */
 export const LLM_PROXY_BASE = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/llm-proxy`;
 
-/** Hàm riêng của trang Báo chi nhanh (/chi-tieu): chép giọng (OpenRouter) + AI đọc (9router). */
+/** Hàm riêng của ô ghi nhanh trong Ví cá nhân: chép giọng (OpenRouter) + AI đọc (9router). */
 export const QUICK_ENTRY_BASE = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/quick-entry`;
 
 /**
@@ -63,7 +63,7 @@ export function parseProviderModel(raw: string): { provider: string; modelId: st
  * `organization_required` thì người dùng đọc được một câu nói đúng chuyện.
  */
 export function makeCopilotFetch(
-  // 'quick_entry': trang Báo chi nhanh (/chi-tieu) — cổng AI riêng, không cần quyền Copilot.
+  // 'quick_entry': ô ghi nhanh trong Ví cá nhân — cổng AI riêng, không cần quyền Copilot.
   feature: 'chat' | 'ui_control' | 'quick_entry',
   taskId: string,
   organizationId: string | null,

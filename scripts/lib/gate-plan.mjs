@@ -291,6 +291,21 @@ function parseChanges(raw) {
   }
   return changes;
 }
+/** Đọc nhiều file bằng một lệnh Git: trên Windows mỗi lần gọi `git show` tốn khoảng 80 ms. Tên lấy từ chính Git, nên thiếu là lỗi. */
+function readFiles(root, names) {
+  if (!names.length) return [];
+  const out = execFileSync("git", ["cat-file", "--batch", "-z"], { cwd: root, input: names.join("\0") + "\0", maxBuffer: 1024 ** 3 });
+  let at = 0;
+  const files = names.map((name) => {
+    const end = out.indexOf(10, at); const header = out.toString("utf8", at, end); const start = end + 1;
+    const blob = /^[0-9a-f]+ blob (\d+)$/.exec(header);
+    if (!blob) throw new Error(`Cannot read ${name} from Git: ${header}`);
+    at = start + Number(blob[1]) + 1;
+    return out.toString("utf8", start, at - 1);
+  });
+  if (at !== out.length) throw new Error("Unexpected trailing output from git cat-file");
+  return files;
+}
 /** Index only locally; explicit event before/after for commit scope. */
 export function planFromGit({ root, mode = "staged", base, head = "HEAD", full = false, environment = "local", localEvidence = true, localFeedback = false } = {}) {
   if (!root || !["staged", "commit"].includes(mode)) throw new Error("root and a valid snapshot mode are required");
@@ -305,7 +320,9 @@ export function planFromGit({ root, mode = "staged", base, head = "HEAD", full =
   const read = (ref, path) => git("show", `${ref}:${path}`);
   const optionalRead = (ref, path) => { try { return read(ref, path); } catch { return null; } };
   const changes = from ? parseChanges(git("diff", "--name-status", "-z", "--find-renames", from, mode === "staged" ? tree : target, "--")) : [];
-  for (const c of changes) { c.before = c.status === "A" ? "" : optionalRead(from, c.oldPath ?? c.path); c.after = c.status === "D" ? "" : optionalRead(tree, c.path); }
+  const contents = readFiles(root, changes.flatMap((c) => [
+    ...(c.status === "A" ? [] : [`${from}:${c.oldPath ?? c.path}`]), ...(c.status === "D" ? [] : [`${tree}:${c.path}`])]));
+  for (const c of changes) { c.before = c.status === "A" ? "" : contents.shift(); c.after = c.status === "D" ? "" : contents.shift(); }
   const riskText = optionalRead(tree, "tooling/risk-map.json"); const matrixText = optionalRead(tree, "tooling/test-matrix.json");
   if (!riskText || !matrixText) throw new Error("Scope policy missing from the selected Git snapshot");
   const riskMap = JSON.parse(riskText); const testMatrix = JSON.parse(matrixText);
@@ -315,9 +332,9 @@ export function planFromGit({ root, mode = "staged", base, head = "HEAD", full =
   // Local fleet E2E receipts come from the planned snapshot itself and are checked
   // against this repository's history; no receipt field is trusted on its own.
   if (localEvidence && p.unavailable.some((u) => u?.kind === LIVE_BROWSER_OBLIGATION)) {
-    const receipts = entries.filter((e) => e.path.startsWith(`${LOCAL_E2E_EVIDENCE_DIR}/`) && e.path.endsWith(".json")).map((e) => {
-      try { return { path: e.path, receipt: JSON.parse(read(tree, e.path)) }; } catch { return { path: e.path, receipt: null }; }
-    });
+    const paths = entries.map((e) => e.path).filter((path) => path.startsWith(`${LOCAL_E2E_EVIDENCE_DIR}/`) && path.endsWith(".json"));
+    const texts = readFiles(root, paths.map((path) => `${tree}:${path}`));
+    const receipts = paths.map((path, i) => { try { return { path, receipt: JSON.parse(texts[i]) }; } catch { return { path, receipt: null }; } });
     const { fleetTreeOf, resolveCommit, isAncestorCommit } = gitFleetResolver(git, target, tree);
     p = applyLocalE2eEvidence(p, { receipts, planFleetTree: fleetTreeOf(tree), resolveCommit, isAncestorCommit });
   }

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 
 const root=process.cwd(), dist=resolve(root,'dist');
-const config=JSON.parse(await readFile(resolve(root,'vercel.json'),'utf8'));
+const config=JSON.parse(await readFile(resolve(root,'web-headers.json'),'utf8'));
 const csp=config.headers.flatMap(item=>item.headers).find(item=>item.key==='Content-Security-Policy').value;
 const workerName=(await readdir(resolve(dist,'assets'))).find(name=>/^qr\.worker-.*\.js$/.test(name));
 const adapterName=(await readdir(resolve(dist,'assets'))).find(name=>/^wechatAdapter-.*\.js$/.test(name));

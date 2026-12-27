@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -239,7 +240,7 @@ test('artifact redactor and guard cover dynamic credentials across arbitrary chu
     FLEET_PASS_CHUNHA: 'synthetic-demo-password-123',
     FLEET_PASS_KETOAN: 'MậtKhẩu-Điện-987',
     COPILOT_E2E_PIN: '24682468',
-    VERCEL_AUTOMATION_BYPASS_SECRET: 'synthetic-bypass-secret-456',
+    PREVIEW_AUTOMATION_KEY: randomUUID(),
   };
   const authorizationValues = [
     'Basic c3ludGhldGljOnBhc3N3b3Jk',
@@ -259,7 +260,7 @@ test('artifact redactor and guard cover dynamic credentials across arbitrary chu
     `password=${env.FLEET_PASS_CHUNHA}`,
     `trước=${env.FLEET_PASS_KETOAN}=sau`,
     `pin=${env.COPILOT_E2E_PIN}`,
-    `bypass=${env.VERCEL_AUTOMATION_BYPASS_SECRET}`,
+    `bypass=${env.PREVIEW_AUTOMATION_KEY}`,
   ].join('\n');
   const redacted = await runRedactor(createCopilotE2ERedactor, raw, env);
   for (const secret of [syntheticJwt, ...authorizationValues, ...Object.values(env)]) {

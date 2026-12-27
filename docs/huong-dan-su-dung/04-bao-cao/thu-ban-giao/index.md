@@ -52,7 +52,7 @@ Hoá đơn nháp, chờ duyệt hoặc đã huỷ không được tính.
 ## Không dùng chênh lệch làm tồn quỹ chính xác
 
 ::: warning “Đã thu − Đã bàn giao” chỉ là chỉ báo chu kỳ
-Hai số khác cơ sở: **Đã thu** gồm tiền mọi người thu cho các toà (cả chuyển khoản), còn **Bàn giao** là tiền mặt ròng quản lý đem nộp. Chênh lệch vì vậy không bằng tiền người thu đang giữ. **Đã thu** ở đây cũng chưa khẳng định tiền đã ghi sổ (**Đã Thu**). Muốn biết số dư chính xác của sổ, dùng [Sổ quỹ theo ngày](/04-bao-cao/so-quy-ngay/).
+Hai số khác cơ sở: **Đã thu** gồm tiền mọi người thu cho các toà (cả chuyển khoản), còn **Bàn giao** là tiền mặt ròng quản lý đem nộp. Chênh lệch vì vậy không bằng tiền người thu đang giữ. **Đã thu** ở đây cũng chưa khẳng định tiền đã ghi sổ (**Đã Thu**). Muốn biết số dư chính xác của sổ, xem **Tồn quỹ** ở màn [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/).
 :::
 
 Tương tự, **Chưa thu tại mốc** là ảnh chụp công nợ hoá đơn tại ngày bàn giao, không phải tiền di chuyển trong riêng đoạn đó.
@@ -62,7 +62,7 @@ Tương tự, **Chưa thu tại mốc** là ảnh chụp công nợ hoá đơn t
 1. Chọn đúng quản lý và khoảng ngày.
 2. Kiểm tra các mốc bàn giao và số thu trong từng đoạn.
 3. Mở [Bàn giao & đối soát](/03-quan-ly-van-hanh/ban-giao-doi-soat/) để xem phiên bàn giao nguồn.
-4. Mở [Sổ quỹ theo ngày](/04-bao-cao/so-quy-ngay/) để xác nhận số dư sổ.
+4. Mở [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/) để xác nhận số dư sổ.
 5. Mở danh sách hoá đơn hoặc màn Thu tiền để truy các khoản còn nợ.
 
 ## Tình huống & lỗi thường gặp
@@ -77,5 +77,5 @@ Tương tự, **Chưa thu tại mốc** là ảnh chụp công nợ hoá đơn t
 
 - [Thu tiền tại phòng](/03-quan-ly-van-hanh/thu-tien-mobile/)
 - [Bàn giao tiền & đối soát](/03-quan-ly-van-hanh/ban-giao-doi-soat/)
-- [Sổ quỹ theo ngày](/04-bao-cao/so-quy-ngay/)
+- [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/)
 - [Hoá đơn](/03-quan-ly-van-hanh/hoa-don/)

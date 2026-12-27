@@ -71,7 +71,7 @@ import {
  * CHẠY:
  *   cd .e2e-fleet && FLEET_BASE_URL=<preview của commit đang review> \
  *     EXPECTED_SOURCE_SHA=<sha 40 hex của bản đó> \
- *     VERCEL_AUTOMATION_BYPASS_SECRET=... \
+ *     PREVIEW_AUTOMATION_KEY=... \
  *     FLEET_PASS_CHUNHA=... FLEET_PASS_KETOAN=... FLEET_PASS_QUANLY=... \
  *     FLEET_PASS_QUANLY2=... FLEET_PASS_SYSADMIN=... \
  *     npx playwright test specs/copilot-action-matrix.spec.ts

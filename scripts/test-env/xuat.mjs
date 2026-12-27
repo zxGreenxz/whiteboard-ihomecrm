@@ -103,7 +103,7 @@ export async function xuatProduction({ prod, thuMuc }) {
 
     // Đo trong cùng snapshot, song song với pg_dump.
     const t0 = Date.now();
-    const vanTay = await phien.json(sqlVanTay());
+    const vanTay = await phien.json(sqlVanTay({ doiChieuKhoiPhuc: true }));
     const bangs = await phien.json(sqlDanhSachBang());
     const bam = {};
     for (let i = 0; i < bangs.length; i += 40) {

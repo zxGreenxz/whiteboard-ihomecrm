@@ -1,5 +1,6 @@
 import { QueryRegion } from '@/components/errors/QueryRegion';
-import { useCallback, useMemo, useState, lazy, Suspense } from "react";
+import { useCallback, useState, lazy, Suspense } from "react";
+import { lazyPhonePage } from "@/lib/lazyWithRetry";
 import { useSearchParams } from "react-router-dom";
 import { usePhoneViewport } from "@/hooks/use-mobile";
 import MainLayout from "@/components/layout/MainLayout";
@@ -16,9 +17,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Plus, Search, Wallet } from "lucide-react";
+import { ArrowLeftRight, Plus, Search, Wallet } from "lucide-react";
 import {
-  useAccounts,
+  useCashbookClosingLabel,
   useAccountsWithBalance,
   useDeleteAccount,
   type AccountWithBalance,
@@ -33,6 +34,7 @@ import CloseCashbookDialog from "@/components/cashbooks/CloseCashbookDialog";
 import ReopenCashbookDialog from "@/components/cashbooks/ReopenCashbookDialog";
 import ConfirmCashbookClosingDialog from "@/components/cashbooks/ConfirmCashbookClosingDialog";
 import CashbookClosingInbox from "@/components/cashbooks/CashbookClosingInbox";
+import CashbookYearEndClosing from "@/components/cashbooks/CashbookYearEndClosing";
 import {
   useCashbookCloseConfirmers,
   useCashbookClosingDeepLink,
@@ -40,6 +42,9 @@ import {
 import CashbookDetailDialog from "@/components/cashbooks/CashbookDetailDialog";
 import ReceivingCashbookSettings from "@/components/cashbooks/ReceivingCashbookSettings";
 import { useCanManageReceivingCashbooks } from "@/hooks/useCanManageReceivingCashbooks";
+import { deferDialog } from "@/lib/deferDialog";
+
+const ChuyenTienDialog = deferDialog(() => import("@/components/cashbooks/ChuyenTienDialog"));
 
 // Tab "Sổ nhận tiền" (đợt 1 sửa phiếu) điều khiển bằng `?tab=` như Cài đặt chung,
 // để câu báo "nhờ chủ công ty cài ở Sổ nhận tiền" trỏ thẳng vào được.
@@ -64,6 +69,7 @@ const CashbooksDesktop = () => {
   const deleteMut = useDeleteAccount();
 
   const [formOpen, setFormOpen] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
   const [editing, setEditing] = useState<AccountWithBalance | null>(null);
   // Đợt 6 — nghi thức chốt & bàn giao thay cho khoá/mở khoá tay.
   const [closeOpen, setCloseOpen] = useState(false);
@@ -88,17 +94,12 @@ const CashbooksDesktop = () => {
 
   // ── PA4 deep-link từ thông báo ──────────────────────────────────────
   // `?close=<id>` (E6a "đã bàn giao xong — chốt sổ?") và `?confirm=<id>` (E6b).
-  //
-  // Sổ cần chốt có thể KHÔNG nằm trong `rows` (trang này phân trang 10 dòng),
-  // nên tra tên từ `useAccounts()` — danh sách đầy đủ, cùng cache `["accounts"]`
-  // mà nhiều màn khác đã nạp. Dialog chỉ cần `id` để chạy; tên/ngân hàng là để
-  // hiển thị, thiếu cũng không sai nghiệp vụ.
-  const { data: allAccounts } = useAccounts();
   const [deepLinkBookId, setDeepLinkBookId] = useState<string | null>(null);
   const [confirmRequestId, setConfirmRequestId] = useState<string | null>(null);
 
   useCashbookClosingDeepLink({
     onClose: useCallback((id: string) => {
+      setCloseTarget(null);
       setDeepLinkBookId(id);
       setCloseOpen(true);
     }, []),
@@ -106,12 +107,9 @@ const CashbooksDesktop = () => {
   });
 
   const closeBookId = closeTarget?.id ?? deepLinkBookId;
-  const closeBookMeta = useMemo(() => {
-    if (closeTarget) return { name: closeTarget.name, bankName: closeTarget.bank_name ?? null };
-    if (!deepLinkBookId) return { name: null, bankName: null };
-    const found = (allAccounts ?? []).find((a) => a.id === deepLinkBookId);
-    return { name: found?.name ?? null, bankName: found?.bank_name ?? null };
-  }, [closeTarget, deepLinkBookId, allAccounts]);
+  const closeBook = closeTarget ?? rows.find((row) => row.id === deepLinkBookId);
+  const { data: label } = useCashbookClosingLabel(!closeBook && !isLoading ? deepLinkBookId : null);
+  const closeBookMeta = closeBook ?? label;
 
   const { data: confirmers } = useCashbookCloseConfirmers(closeBookId ?? null);
 
@@ -149,15 +147,20 @@ const CashbooksDesktop = () => {
 
   const danhSachSoQuy = (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button onClick={handleAdd}>
           <Plus className="h-4 w-4 mr-2" />
           Thêm sổ quỹ
         </Button>
+        <Button variant="outline" onClick={() => setTransferOpen(true)}>
+          <ArrowLeftRight className="h-4 w-4 mr-2" />
+          Chuyển tiền nội bộ
+        </Button>
+        <CashbookYearEndClosing />
 
         <form
           onSubmit={handleSearchSubmit}
-          className="relative flex-1 max-w-sm ml-auto"
+          className="relative min-w-48 flex-1 max-w-sm ml-auto"
         >
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
@@ -210,7 +213,8 @@ const CashbooksDesktop = () => {
             </div>
           </form>
 
-          <div className="px-3 pt-3">
+          <div className="px-3 pt-3 space-y-3">
+            <CashbookYearEndClosing className="w-full" />
             <CashbookClosingInbox autoOpenRequestId={confirmRequestId} />
           </div>
 
@@ -286,6 +290,7 @@ const CashbooksDesktop = () => {
         cashbookName={reopenTarget?.name}
       />
 
+      <ChuyenTienDialog open={transferOpen} onOpenChange={setTransferOpen} />
       <CashbookForm
         open={formOpen}
         onOpenChange={(o) => {
@@ -305,8 +310,8 @@ const CashbooksDesktop = () => {
           }
         }}
         cashbookId={closeBookId ?? null}
-        cashbookName={closeBookMeta.name}
-        bankName={closeBookMeta.bankName}
+        cashbookName={closeBookMeta?.name ?? null}
+        bankName={closeBookMeta?.bank_name ?? null}
         candidates={confirmers ?? []}
       />
 
@@ -340,10 +345,15 @@ const CashbooksDesktop = () => {
   );
 };
 
-const CashbooksMobilePage = lazy(() => import("./CashbooksMobilePage"));
+const BankCashbooks = lazy(() => import("./BankCashbooks"));
+const CashbooksMobilePage = lazyPhonePage(() => import("./CashbooksMobilePage"));
 
 export default function CashbooksPage() {
   const isPhone = usePhoneViewport();
+  const [params] = useSearchParams();
+  if (params.get("tab") === "ngan-hang") {
+    return <Suspense fallback={<div role="status">Đang tải sổ ngân hàng…</div>}><BankCashbooks /></Suspense>;
+  }
   if (isPhone)
     return (
       <Suspense fallback={null}>

@@ -97,6 +97,8 @@ export function HermesOrgPolicySettings({ userId, organizationId, currentScope, 
   const actionChoices = new Set<string>(snapshot?.choices.action ?? []);
   const pageActions = new Set([...actionChoices].filter(key => pagePermissions.has(key) && !key.startsWith('assistant.')));
   const hermesActions = [...actionChoices].filter(key => !pagePermissions.has(key) && !key.startsWith('assistant.'));
+  // Khoá đọc không còn trang nào trên web (vd leads.view): bảng theo trang không vẽ được, phải có ô riêng mới bỏ chọn được.
+  const hermesReads = (snapshot?.choices.read ?? []).filter(key => !pagePermissions.has(key) && !key.startsWith('assistant.'));
   const choices = new Set<string>(snapshot?.choices.read ?? []), scopeIds = new Set(snapshot?.choices.scopes.map(item => item.scopeId) ?? []);
   const toggleRead = (keys: string[], enabled: boolean) => {
     if (!draft || disabled) return;
@@ -132,6 +134,8 @@ export function HermesOrgPolicySettings({ userId, organizationId, currentScope, 
             onChange={event => toggleRead(['assistant.memory.read'], event.target.checked)} />Xem ghi nhớ công việc CRM được phép</label>}
           {choices.has('assistant.memory.supervise') && <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={draft.read.includes('assistant.memory.supervise')} disabled={disabled}
             onChange={event => toggleRead(['assistant.memory.supervise'], event.target.checked)} />{hermesCapabilityLabel('assistant.memory.supervise')}</label>}
+          {hermesReads.map(key => <label key={key} className="flex items-start gap-2 text-sm"><input type="checkbox" checked={draft.read.includes(key)} disabled={disabled}
+            onChange={event => toggleRead([key], event.target.checked)} />{hermesCapabilityLabel(key)}</label>)}
           {[...choices].some(key => !key.startsWith('assistant.')) && <PermissionPicker value={new Set(draft.read)} availableKeys={new Set([...choices].filter(key => !key.startsWith('assistant.')))} visibleKeys={new Set([...choices].filter(key => !key.startsWith('assistant.')))}
             onToggle={(key, enabled) => toggleRead([key], enabled)} onToggleMany={toggleRead} disabled={disabled} renderTrailing={hint} height="h-[240px]" />}
           {draft.read.filter(key => !choices.has(key)).map(key => <label key={key} className="flex items-start gap-2 text-sm">

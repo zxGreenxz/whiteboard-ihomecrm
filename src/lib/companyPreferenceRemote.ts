@@ -1,15 +1,22 @@
 import { supabase } from '@/integrations/supabase/client';
 import { COMPANY_PREFERENCE_KEY, readLocalCompany, writeLocalCompany } from '@/lib/companyPreference';
+import { openingProfile } from '@/lib/openingReads';
 
-export async function readServerCompany(userId: string): Promise<string | null> {
+async function readOwnProfile(userId: string) {
   const token = await companySessionToken(userId);
-  const { data, error } = await supabase.from('profiles').select('ui_preferences').eq('id', userId).single().setHeader('Authorization', `Bearer ${token}`);
+  const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).single().setHeader('Authorization', `Bearer ${token}`);
   if (error) throw error;
   if (!data) throw new Error('Chưa đọc được lựa chọn công ty.');
+  return data;
+}
+
+export async function readServerCompany(userId: string): Promise<string | null> {
+  // useUiPreferences và useProfile hỏi cùng dòng hồ sơ này lúc mở app: ba nơi dùng chung một lệnh.
+  const data = await openingProfile.share(userId, 'company', () => readOwnProfile(userId));
   const preferences = data.ui_preferences;
   if (preferences === null) return null;
   if (!preferences || typeof preferences !== 'object' || Array.isArray(preferences)) throw new Error('Chưa đọc được lựa chọn công ty.');
-  const id = preferences[COMPANY_PREFERENCE_KEY];
+  const id = (preferences as Record<string, unknown>)[COMPANY_PREFERENCE_KEY];
   if (id === undefined || id === null) return null;
   if (typeof id !== 'string') throw new Error('Chưa đọc được lựa chọn công ty.');
   return id;

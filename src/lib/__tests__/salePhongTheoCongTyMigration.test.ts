@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { latestMigrationFunction } from '@/test/latestMigrationFunction';
 
 // Mỗi ca dựng CSDL PGlite riêng mất 10–20 giây trên máy chậm.
 vi.setConfig({ testTimeout: 120_000 });
@@ -613,20 +614,25 @@ describe('tiền kiểm và hậu kiểm md5 của file migration', () => {
 // 20261125165113_coc_thu_chi_chan_0d_va_khoi_da_coc_tren_dot_giu_cho.sql: thân production (thân của file đợt 2 này + vá
 // has_deposit_hold của #499) thêm một khoá deposit_hold. Chạy lại các khẳng định công ty / quyền ở trên trên đúng hai thân
 // đó (bảng room_next_claims tối thiểu cho has_deposit_hold, khối deposit_hold giả có dấu để thấy khoá đi đâu).
+const LIVE_FILE = 'supabase/migrations/20261125165113_coc_thu_chi_chan_0d_va_khoi_da_coc_tren_dot_giu_cho.sql';
+const liveSql = readFileSync(LIVE_FILE, 'utf8').replace(/\r\n/g, '\n');
+const liveReaders = /-- 3\. Bảng nội bộ[\s\S]*?(?=-- 5\. Hậu kiểm)/.exec(liveSql)![0];
+
+async function prepareLiveReaders(live: PGlite, readers = liveReaders) {
+  await live.exec(behaviourSql);
+  await live.exec(`
+    CREATE TABLE public.room_next_claims(organization_id uuid, room_id uuid, status text);
+    CREATE FUNCTION app_private.room_deposit_hold_json_v1(p_organization_id uuid, p_room_id uuid, p_detail boolean) RETURNS jsonb LANGUAGE sql STABLE AS $$
+      SELECT jsonb_build_object('marker', 'khoi-coc', 'room', p_room_id, 'detail', p_detail) $$;
+    INSERT INTO public.room_next_claims VALUES ('${ORG}', '${P_THUE}', 'LIVE');`);
+  await live.exec(readers);
+}
+
 describe('định nghĩa sống của hai reader (Sale đợt 3, 20261125165113) giữ nguyên ranh giới công ty / quyền của đợt 2', () => {
-  const LIVE_FILE = 'supabase/migrations/20261125165113_coc_thu_chi_chan_0d_va_khoi_da_coc_tren_dot_giu_cho.sql';
-  const liveSql = readFileSync(LIVE_FILE, 'utf8').replace(/\r\n/g, '\n');
-  const liveReaders = /-- 3\. Bảng nội bộ[\s\S]*?(?=-- 5\. Hậu kiểm)/.exec(liveSql)![0];
   let live: PGlite;
   beforeAll(async () => {
     live = await freshDb();
-    await live.exec(behaviourSql);
-    await live.exec(`
-      CREATE TABLE public.room_next_claims(organization_id uuid, room_id uuid, status text);
-      CREATE FUNCTION app_private.room_deposit_hold_json_v1(p_organization_id uuid, p_room_id uuid, p_detail boolean) RETURNS jsonb LANGUAGE sql STABLE AS $$
-        SELECT jsonb_build_object('marker', 'khoi-coc', 'room', p_room_id, 'detail', p_detail) $$;
-      INSERT INTO public.room_next_claims VALUES ('${ORG}', '${P_THUE}', 'LIVE');`);
-    await live.exec(liveReaders);
+    await prepareLiveReaders(live);
   }, 60_000);
   afterAll(async () => { await live?.close(); });
 
@@ -657,4 +663,76 @@ describe('định nghĩa sống của hai reader (Sale đợt 3, 20261125165113)
     expect(q.rooms.find(r => r.id === P_TRONG)).toMatchObject({ has_deposit_hold: false, deposit_hold: null });
     expect(JSON.stringify(await page(live, 'demo'))).not.toContain('deposit_hold');
   });
+});
+
+describe('Thông tin in ảnh phòng trống theo đúng phạm vi trang Sale', () => {
+  it('đọc cùng dữ liệu qua link, CRM và Zalo, chỉ lấy dịch vụ đang bật và các trường đã duyệt', async () => {
+    const local = await freshDb();
+    try {
+      // Sau đợt 3, bản đối chiếu phiếu cọc còn thay một điều kiện của get_my_available_rooms.
+      const reconcile = readFileSync('supabase/migrations/20261126030341_coc_doi_chieu_theo_dot.sql', 'utf8').replace(/\r\n/g, '\n');
+      const patch = /'public\.get_my_available_rooms\(uuid\)'::regprocedure,\s*\$a\$([\s\S]*?)\$a\$,\s*\$b\$([\s\S]*?)\$b\$/.exec(reconcile)!;
+      await prepareLiveReaders(local, liveReaders.replace(patch[1], patch[2]));
+      await local.exec(`
+        ALTER TABLE public.buildings ADD COLUMN has_elevator boolean DEFAULT true,
+          ADD COLUMN commission_tiers jsonb DEFAULT '[{"min_months":6,"max_months":9,"rate_percent":47,"private":"ẩn"}]';
+        ALTER TABLE public.services ADD COLUMN organization_id uuid, ADD COLUMN fee_type text;
+        ALTER TABLE public.building_services ADD COLUMN organization_id uuid;
+        INSERT INTO public.services(id,organization_id,unit,unit_price,fee_type) VALUES
+          ('${id(991)}','${ORG}','Người',101,'TIEN_NUOC'), ('${id(992)}','${ORG}','Phòng',202,'TIEN_PHI_DICH_VU'),
+          ('${id(993)}','${ORG_B}','Người',303,'TIEN_NUOC'), ('${id(994)}','${ORG}','Người',404,'TIEN_NUOC'),
+          ('${id(995)}','${ORG_B}','kWh',1,'TIEN_DIEN'), ('${id(996)}','${ORG}','kWh',2,'TIEN_DIEN'),
+          ('${id(997)}','${ORG}','kWh',505,'TIEN_DIEN');
+        INSERT INTO public.building_services(building_id,service_id,organization_id,is_active,unit_price_override) VALUES
+          ('${TOA_A1}','${id(991)}','${ORG}',true,111), ('${TOA_A1}','${id(992)}','${ORG}',true,null),
+          ('${TOA_A1}','${id(993)}','${ORG}',true,null), ('${TOA_A1}','${id(994)}','${ORG}',false,null),
+          ('${TOA_A1}','${id(995)}','${ORG}',true,null), ('${TOA_A1}','${id(996)}','${ORG_B}',true,null),
+          ('${TOA_A1}','${id(997)}','${ORG}',true,555);
+      `);
+      const migration=readFileSync('supabase/migrations/20261221022531_anh_phong_trong_phi_hoa_hong.sql','utf8').replace(/\r\n/g,'\n');
+      await local.exec(migration);
+      await local.exec(migration);
+      // Đối chiếu cả ba thân đã triển khai, kể cả hai hàm nằm sau chốt đầu tiên khi chạy lại file cũ.
+      const hashes = await local.query<{ name: string; digest: string }>(`
+        SELECT proname AS name, md5(replace(prosrc, chr(13), '')) AS digest FROM pg_catalog.pg_proc
+        WHERE oid IN ('public.get_public_available_rooms(text)'::regprocedure,
+          'public.get_my_available_rooms(uuid)'::regprocedure,
+          'public.get_sale_room_inventory_v1(uuid,uuid,uuid)'::regprocedure)`);
+      expect(Object.fromEntries(hashes.rows.map(r => [r.name, r.digest]))).toEqual({
+        get_public_available_rooms: '82cc6bfe7e952c6b1fb53f362e466179',
+        get_my_available_rooms: '7cf629e423d28409edfbbfa180301922',
+        get_sale_room_inventory_v1: '4d50730aa9d8a5eaaf6f96fe5bd3b9b0',
+      });
+      const preflight = /DO \$truoc\$[\s\S]*?\$truoc\$;/.exec(sql)![0];
+      await expect(local.exec(preflight)).rejects.toMatchObject({
+        code: '55000',
+        message: 'public.get_public_available_rooms(text) KHÁC thân đã rà (md5 82cc6bfe7e952c6b1fb53f362e466179) — DỪNG, đối chiếu thân đang chạy',
+      });
+      const bangSale = async () => (await asUser<{ p: Page & { server_now?: string } }>(local, QUANLY, 'SELECT public.get_sale_room_inventory_v1($1) p', [ORG])).rows[0].p;
+      const truocMotLuot = await bangSale();
+      // Bản tính một lượt là thân ĐANG CHẠY: áp cả tệp hai lượt (tiền kiểm đòi đúng md5 ở trên), bảng Sale phải y hệt.
+      await local.exec(latestMigrationFunction('app_private.sale_room_fact_key_v1'));
+      const truocCoKhoa = await bangSale();
+      await local.exec(`CREATE TABLE public.income_expenses(id uuid, organization_id uuid, room_id uuid, contract_id uuid, type text, approval_status text,
+        deleted_at timestamptz)`);
+      const motLuot = readFileSync('supabase/migrations/20261223024731_phong_trong_tinh_mot_luot.sql', 'utf8').replace(/\r\n/g, '\n');
+      await local.exec(motLuot);
+      await local.exec(motLuot);
+      const sale = await bangSale();
+      expect({ ...sale, server_now: null }).toEqual({ ...truocCoKhoa, server_now: null });
+      expect(sale.rooms.length).toBe(truocMotLuot.rooms.length);
+      expect(sale.rooms.length).toBeGreaterThan(2);
+      for (const result of [await page(local,'demo'), await myRooms(local,QUANLY,ORG), sale, await bot(local)]) {
+        expect(result?.buildings.find(b=>b.id===TOA_A1)?.elec_rate).toBe(555);
+        expect(result?.buildings.find(b=>b.id===TOA_A1)?.image_terms).toEqual({
+          elevator:true,water:111,service:202,tiers:[{min_months:6,max_months:9,rate_percent:47}],
+        });
+        expect(result?.buildings.some(b=>b.id===TOA_B1)).toBe(false);
+      }
+      expect((await bot(local,ORG_B)).buildings.find(b=>b.id===TOA_B1)?.image_terms).toBeNull();
+      expect(await page(local,'unknown-token')).toBeNull();
+      await local.exec("UPDATE public.public_room_share_tokens SET revoked=true WHERE token='demo'");
+      expect(await page(local,'demo')).toBeNull();
+    } finally {await local.close();}
+  },60000);
 });

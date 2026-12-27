@@ -1,4 +1,4 @@
-import { parsePublicInvoice, type PublicPayload } from '@/lib/publicInvoicePayload';
+import { parsePublicInvoice, publicInvoiceOverdue, publicInvoiceTicket, type PublicPayload } from '@/lib/publicInvoicePayload';
 import { PublicRequestError, publicFailure } from '@/lib/publicFeedback';
 import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -13,8 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { LoadingState, SkeletonBar } from '@/components/loading/LoadingState';
 import { Receipt, AlertCircle, CheckCircle, Building2, WifiOff } from 'lucide-react';
-import { format } from 'date-fns';
-import { vi } from 'date-fns/locale';
+import { formatISODateVN } from '@/lib/vnDate';
 
 const formatCurrency = (n: number | null | undefined) =>
   new Intl.NumberFormat('vi-VN', {
@@ -27,9 +26,6 @@ const formatBillingMonth = (bm: string | null | undefined) => {
   const [y, m] = bm.split('-');
   return m && y ? `${parseInt(m, 10)}/${y}` : bm;
 };
-
-const formatDate = (d: string | null | undefined) =>
-  d ? format(new Date(d), 'dd/MM/yyyy', { locale: vi }) : '';
 
 /** Tách phần "(...)" cuối description thành note để hiển thị xuống dòng dưới
  *  (vd "Tiền điện (8794 → 9200)" → title "Tiền điện", note "8794 → 9200"). */
@@ -67,31 +63,39 @@ class RateLimitedError extends Error {
   }
 }
 
-async function fetchPublicInvoice(code: string): Promise<PublicPayload | null> {
+async function callInvoiceRpc(codeOrTicket: string, signal: AbortSignal): Promise<unknown> {
   const url = `${import.meta.env.VITE_SUPABASE_URL}/rest/v1/rpc/get_public_latest_invoice_by_code`;
   const apikey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Content-Profile': 'public',
+      apikey,
+      Authorization: `Bearer ${apikey}`,
+    },
+    body: JSON.stringify({ p_code: codeOrTicket }),
+    signal,
+  });
+  // 429 = bị giới hạn tốc độ (20260808130000/140000: quá 60 mã SAI trong 10
+  // phút từ cùng một IP). Phải phân biệt với lỗi mạng: thử lại KHÔNG giúp gì,
+  // và màn "mất kết nối" báo sai chuyện đang xảy ra. Nhiều khách chung một
+  // NAT/4G có thể dính chung hạn mức nên thông điệp phải nói rõ "thử lại sau".
+  if (res.status === 429) throw new RateLimitedError();
+  if (!res.ok) throw new PublicRequestError(res.status);
+  return res.json();
+}
+
+/** Hai lượt gọi có chủ đích: gửi mã lấy vé, rồi gửi vé lấy hoá đơn. Trả thẳng kết quả ở lượt đầu thì người dò mã
+ *  huỷ được bản ghi lần sai mà vẫn đọc được câu trả lời. */
+async function fetchPublicInvoice(code: string): Promise<PublicPayload | null> {
   // AbortSignal.timeout chưa có trên iOS cũ → tự dựng bằng AbortController.
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15_000);
   try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Content-Profile': 'public',
-        apikey,
-        Authorization: `Bearer ${apikey}`,
-      },
-      body: JSON.stringify({ p_code: code }),
-      signal: controller.signal,
-    });
-    // 429 = bị giới hạn tốc độ (20260808130000/140000: quá 60 mã SAI trong 10
-    // phút từ cùng một IP). Phải phân biệt với lỗi mạng: thử lại KHÔNG giúp gì,
-    // và màn "mất kết nối" báo sai chuyện đang xảy ra. Nhiều khách chung một
-    // NAT/4G có thể dính chung hạn mức nên thông điệp phải nói rõ "thử lại sau".
-    if (res.status === 429) throw new RateLimitedError();
-    if (!res.ok) throw new PublicRequestError(res.status);
-    return parsePublicInvoice(await res.json());
+    const first = await callInvoiceRpc(code, controller.signal);
+    const ticket = publicInvoiceTicket(first);
+    return parsePublicInvoice(ticket ? await callInvoiceRpc(ticket, controller.signal) : first);
   } finally {
     clearTimeout(timer);
   }
@@ -217,11 +221,10 @@ export default function PublicContractInvoicePage() {
   }
 
   const billingLabel = formatBillingMonth(invoice.billing_month);
-  const stat = statusLabel(invoice.status);
-  const isOverdue =
-    invoice.status !== 'PAID' &&
-    invoice.due_date &&
-    new Date(invoice.due_date) < new Date();
+  const isOverdue = publicInvoiceOverdue(invoice);
+  // Không hiện hai thông tin trái ngược khi đợt quét quá hạn chưa chạy hoặc hạn vừa thay đổi.
+  const stat = statusLabel(invoice.status === 'PARTIAL_PAID' ? invoice.status : isOverdue
+    ? 'OVERDUE' : invoice.status === 'OVERDUE' ? 'APPROVED' : invoice.status);
   const outstanding =
     (invoice.total_amount || 0) - (invoice.paid_amount || 0);
 
@@ -267,6 +270,10 @@ export default function PublicContractInvoicePage() {
                 <div className="text-blue-600 text-xs">Kỳ thanh toán</div>
                 <div className="font-medium">{billingLabel || 'N/A'}</div>
               </div>
+              {invoice.due_date && <div>
+                <div className="text-gray-500 text-xs">Hạn thanh toán</div>
+                <div className="font-medium">{formatISODateVN(invoice.due_date)}</div>
+              </div>}
             </div>
           </CardContent>
         </Card>

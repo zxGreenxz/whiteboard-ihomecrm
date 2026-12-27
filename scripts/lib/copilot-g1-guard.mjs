@@ -4,7 +4,7 @@ const keysOnly = (row, keys) => row && !Array.isArray(row) && typeof row === 'ob
 // Reviewed read RPC signatures. Never infer safety from get/list/copilot names.
 // Sources and intentionally unsupported route reads are documented in the runbook.
 export const G1_READ_RPCS = {
-  get_my_permissions: [], is_super_admin: [], business_performance_organizations_v1: [],
+  get_my_permissions: [], is_super_admin: [],
   list_my_copilot_organizations_v1: [], is_org_owner_self_v1: [], is_company_owner_self_v1: [], get_copilot_action_policy_v1: [],
   get_my_context: [], get_my_assignments: [], is_admin: [], my_org_ids: [],
   get_authorization_context_v1: ['p_organization_id'], get_my_copilot_availability_v1: ['p_organization_id'], copilot_memory_list_v1: ['p_organization_id'],
@@ -45,7 +45,7 @@ export function safeG1RequestEndpoint(request) {
 export function initializeG1Browser({ actorId, organizationId }) {
   localStorage.setItem('ihomecrm.selectedOrganizationId', organizationId);
   localStorage.setItem(`schedNotif:lastRun:${actorId}`, String(Date.now()));
-  sessionStorage.setItem('invoices:overdue-checked-at', String(Date.now()));
+  sessionStorage.setItem(`invoices:overdue-checked-at:${actorId}:${organizationId}`, String(Date.now()));
 }
 const NET_FAILURE_CODES = new Set(['net::ERR_ABORTED', 'net::ERR_FAILED', 'net::ERR_TIMED_OUT',
   'net::ERR_CONNECTION_CLOSED', 'net::ERR_CONNECTION_RESET', 'net::ERR_CONNECTION_REFUSED',

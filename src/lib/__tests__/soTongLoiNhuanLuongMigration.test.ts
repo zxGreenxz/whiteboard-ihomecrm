@@ -70,11 +70,11 @@ function thanHam(cau: string): string {
   const mo = the.index + the[0].length;
   return cau.slice(mo, cau.indexOf(the[1], mo)).replace(/\r/g, "");
 }
-/** Định nghĩa SỐNG: câu CREATE cuối cùng trong thư mục migration; không có thì lấy từ baseline. */
-function dinhNghiaSong(ten: string): string {
+/** Định nghĩa SỐNG: câu CREATE cuối cùng trong thư mục migration (trước mốc `truoc` nếu có); không có thì lấy từ baseline. */
+function dinhNghiaSong(ten: string, truoc = "9"): string {
   const re = new RegExp(`CREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+${ten.replace(".", "\\.")}\\s*\\(`, "i");
   let hit: string | null = null;
-  for (const f of readdirSync(DIR).filter((x) => x.endsWith(".sql")).sort()) {
+  for (const f of readdirSync(DIR).filter((x) => x.endsWith(".sql") && x < truoc).sort()) {
     const sql = readFileSync(`${DIR}/${f}`, "utf8");
     if (re.test(sql)) hit = sql;
   }
@@ -86,7 +86,8 @@ const md5 = (s: string) => createHash("md5").update(s).digest("hex");
 const THAN_GOC_TRA_LUONG = cauLenhTaoHam(BASELINE, "public.salary_payout_v1")
   .replace(/^CREATE\s+FUNCTION\s+public\.salary_payout_v1\(/i, "CREATE FUNCTION app_private.rent_support_salary_payout_before_v1(");
 const VO_TRA_LUONG = dinhNghiaSong("public.salary_payout_v1");
-const ACCRUE = dinhNghiaSong("app_private.accrue_salary_paid_on_approve");
+// 25/12/2026 thân này đổi sang «cộng khi vào sổ» (luongDaTraThuongTruMigration.test.ts); bài này chạy trên thân lúc áp M3.
+const ACCRUE = dinhNghiaSong("app_private.accrue_salary_paid_on_approve", "20261225");
 
 const NEN = `
   CREATE ROLE authenticated; CREATE ROLE anon; CREATE ROLE service_role;

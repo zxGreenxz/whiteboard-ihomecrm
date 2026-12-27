@@ -20,7 +20,7 @@
 //     gọi onResync() một lần. Điều kiện là `needResync`, không phải "đã từng
 //     SUBSCRIBED" (RT-CLIENT-4: bản cũ bỏ sót mọi thay đổi từ lúc query HTTP tải
 //     tới lúc join lại thành công, trong khi dải cảnh báo đã hiện rồi tự ẩn).
-//   - Tab ẩn ≥ hiddenThresholdMs rồi hiện lại, hoặc window 'online': onResync().
+//   - Tab ẩn ≥ hiddenThresholdMs rồi hiện lại, hoặc window 'online', mà kênh còn sống: onResync().
 //     (Trình duyệt hãm timer heartbeat ở tab nền; iOS treo hẳn JS.)
 //   - Các nguồn trên hay bắn cùng lúc ⇒ giãn cách GIAN_CACH_BAT_KIP_MS chống dồn.
 //     Lượt bắt kịp SAU GIÁN ĐOẠN bị giãn cách chặn thì HOÃN tới
@@ -28,10 +28,7 @@
 //     (RT-CLIENT-3). Ca điển hình: tab hiện lại ⇒ visibility bắt kịp lúc T1 (HTTP
 //     đọc DB lúc T1), phoenix join lại kênh lúc T1+1,5 s — thay đổi commit trong
 //     [T1, T1+1,5 s] không có trong lượt fetch và cũng không được realtime giao.
-//     Chọn trailing thay vì "đang gián đoạn thì visibility/online nhường cho
-//     SUBSCRIBED" vì: (a) hai lần rớt cách nhau < 10 s là ca SUBSCRIBED↔SUBSCRIBED,
-//     cách nhường không chữa được; (b) WebSocket bị chặn mà HTTP vẫn chạy thì
-//     visibility/online vẫn phải làm tươi được bằng HTTP.
+//     Hai lần rớt cách nhau < 10 s là ca SUBSCRIBED↔SUBSCRIBED, chỉ trailing mới chữa.
 //   - Server báo lỗi postgres_changes qua `system` (status 'error', extension
 //     'postgres_changes'): coi như gián đoạn (RT-CLIENT-1). Đây là lỗi IM LẶNG:
 //     thiếu MỘT bảng trong publication thì server rollback subscription của CẢ
@@ -51,14 +48,27 @@
 //   - Nút "Tải lại dữ liệu" (requestResyncAll) gọi onResync() ngay, không giãn.
 //   - Teardown chủ động: không cảnh báo, không dựng lại, rời store sức khoẻ, huỷ
 //     mọi timer (dựng lại, trailing, ổn định).
+//   - TAB ẨN (23/12/2026, luật chung ở tabNghi.ts): không gọi onResync() khi không ai
+//     nhìn. Nối lại hay có mạng lại lúc ẩn chỉ đặt cờ `hoanBatKip`, hiện lại mới chạy.
+//   - HIỆN LẠI, HOẶC CÓ MẠNG LẠI, KHI KÊNH CHƯA SẴN SÀNG (rớt lúc ẩn, vừa nghỉ xong, rớt
+//     mạng lúc đang xem): đợi kênh nhận được sự kiện rồi bắt kịp MỘT lượt. Bản 22/10 tải
+//     ngay rồi tải lần nữa khi nối xong. Quá CHO_SAN_SANG_MS thì tải bằng HTTP
+//     trước (WebSocket bị chặn vẫn thấy số mới); kênh sẵn sàng sau đó thì bù thêm một
+//     lượt. "Sẵn sàng" là `system` 'ok' của postgres_changes chứ không phải SUBSCRIBED:
+//     khi mọi client vừa rời đi, Realtime phải mở lại kết nối database, và giữa hai mốc
+//     đó sự kiện không được giao.
+//   - NGHỈ (ẩn đủ 10 phút): `ngu()` rời kênh và rời store sức khoẻ, nên dải cảnh báo
+//     không coi đây là mất kết nối.
 //
 // Callback của kênh CŨ (đã bị thay khi dựng lại) bị bỏ qua: CLOSED do chính ta
 // removeChannel không được kích hoạt thêm một vòng dựng lại nữa.
 // =============================================================
 
 import type { RealtimeChannel } from "@supabase/supabase-js";
+import { onlineManager } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { forgetChannel, onResyncAll, reportChannelState } from "@/lib/realtime/channelHealth";
+import { CHO_SAN_SANG_MS, ghiDanhKenh, tabDangAn, xetViecCho, type KenhTheoTab } from "@/lib/realtime/tabNghi";
 
 /** Tab ẩn lâu hơn ngưỡng này thì coi như có thể đã lỡ event. */
 export const AN_TAB_TOI_THIEU_MS = 60_000;
@@ -105,11 +115,22 @@ export function subscribeResilient(options: ResilientChannelOptions): () => void
   /** Server đã báo postgres_changes của kênh hiện tại lỗi và chưa báo 'ok' lại. */
   let postgresChangesError = false;
   let lastResyncAt = Number.NEGATIVE_INFINITY;
-  let hiddenAt: number | null = null;
   let rebuildAttempt = 0;
   let rebuildTimer: ReturnType<typeof setTimeout> | null = null;
   let trailingTimer: ReturnType<typeof setTimeout> | null = null;
   let stableTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Đang đợi kênh sẵn sàng để bắt kịp sau khi tab hiện lại hoặc có mạng lại. */
+  let readyTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Lượt đợi này do có mạng lại lúc tab đang xem, không phải do tab vừa hiện. */
+  let doiLucDangXem = false;
+  /** Mốc bắt đầu đợi. `online` lặp lại được tính giờ lại, nhưng tổng không quá hai lần CHO_SAN_SANG_MS. */
+  let doiTu = 0;
+  /** Đã bắt kịp bằng HTTP trước khi kênh nhận được sự kiện: kênh sẵn sàng thì bù thêm. */
+  let choTinHieuDb = false;
+  /** Có lượt bắt kịp bị giữ lại vì tab ẩn. */
+  let hoanBatKip = false;
+  /** Đổi mỗi lần kênh bị cho nghỉ, để vòng dựng lại đang chạy dở biết mà dừng. */
+  let luotSong = 0;
 
   const clearTrailing = () => {
     if (trailingTimer === null) return;
@@ -121,6 +142,16 @@ export function subscribeResilient(options: ResilientChannelOptions): () => void
     clearTimeout(stableTimer);
     stableTimer = null;
   };
+  const clearRebuild = () => {
+    if (rebuildTimer === null) return;
+    clearTimeout(rebuildTimer);
+    rebuildTimer = null;
+  };
+  const clearReady = () => {
+    if (readyTimer === null) return;
+    clearTimeout(readyTimer);
+    readyTimer = null;
+  };
 
   /**
    * `trailing`: lượt này bù cho một gián đoạn thật — bị giãn cách chặn thì hẹn
@@ -129,6 +160,10 @@ export function subscribeResilient(options: ResilientChannelOptions): () => void
    */
   const resync = (force: boolean, trailing = false) => {
     if (disposed) return;
+    if (tabDangAn()) {
+      hoanBatKip = true;
+      return;
+    }
     const now = Date.now();
     const waitMs = lastResyncAt + GIAN_CACH_BAT_KIP_MS - now;
     if (!force && waitMs > 0) {
@@ -143,6 +178,7 @@ export function subscribeResilient(options: ResilientChannelOptions): () => void
     }
     // Lượt nào chạy cũng phủ luôn việc trailing đang chờ (nó đọc DB muộn hơn).
     clearTrailing();
+    hoanBatKip = false;
     lastResyncAt = now;
     try {
       options.onResync();
@@ -153,6 +189,7 @@ export function subscribeResilient(options: ResilientChannelOptions): () => void
 
   const scheduleRebuild = () => {
     if (rebuildTimer !== null || disposed) return;
+    const luot = luotSong;
     const delay = BACKOFF_DUNG_LAI_MS[Math.min(rebuildAttempt, BACKOFF_DUNG_LAI_MS.length - 1)];
     rebuildAttempt += 1;
     rebuildTimer = setTimeout(async () => {
@@ -161,15 +198,62 @@ export function subscribeResilient(options: ResilientChannelOptions): () => void
       const old = current;
       current = null;
       if (old) await goKenh(old, label);
-      if (disposed) return;
+      if (disposed || luot !== luotSong) return;
       generation += 1;
       open();
     }, delay);
   };
 
+  /** Đợi xong. Tab vừa hiện thì tải ngay; tab đang xem thì giữ giãn cách, để mạng chập chờn không thành tải liên tục. */
+  const batKipSauDoi = () => {
+    resync(!doiLucDangXem, true);
+    xetViecCho();
+  };
+
+  /** Bắt đầu đợi kênh sẵn sàng; hết hạn thì tải bằng HTTP rồi vẫn chờ kênh để bù. */
+  const doiSanSang = (dangXem: boolean) => {
+    const now = Date.now();
+    if (readyTimer === null) doiTu = now;
+    doiLucDangXem = dangXem && (readyTimer === null || doiLucDangXem);
+    clearReady();
+    clearTrailing();
+    // Tab đang xem thì dải cảnh báo (nếu đã hiện) giữ nguyên tới khi kênh nối lại thật.
+    if (!doiLucDangXem) reportChannelState(options.id, "connecting");
+    readyTimer = setTimeout(() => {
+      readyTimer = null;
+      // Kênh vẫn chưa nối được: từ đây mới tính là mất kết nối.
+      if (needResync) reportChannelState(options.id, "interrupted");
+      // Máy còn chưa có mạng (vừa mở nắp laptop): tải cũng không đi được, `coMang` sẽ đợi lại.
+      if (needResync && !onlineManager.isOnline()) {
+        xetViecCho();
+        return;
+      }
+      choTinHieuDb = true;
+      batKipSauDoi();
+    }, Math.min(CHO_SAN_SANG_MS, doiTu + 2 * CHO_SAN_SANG_MS - now));
+  };
+
+  /** Server xác nhận kênh đã nhận được thay đổi của database. */
+  const daSanSang = () => {
+    const daTaiTruoc = choTinHieuDb;
+    choTinHieuDb = false;
+    if (readyTimer !== null) {
+      clearReady();
+      needResync = false;
+      batKipSauDoi();
+    } else if (daTaiTruoc) {
+      resync(false, true);
+    }
+  };
+
   /** Kênh nhận được event trở lại: về 'connected' và bắt kịp nếu đã có gián đoạn. */
   const markHealthy = () => {
     reportChannelState(options.id, "connected");
+    // Đang đợi: lượt bắt kịp chạy ở `system` 'ok' (daSanSang), không chạy ở SUBSCRIBED.
+    if (readyTimer !== null || choTinHieuDb) {
+      needResync = false;
+      return;
+    }
     const missed = needResync;
     needResync = false;
     if (missed) resync(false, true);
@@ -193,6 +277,9 @@ export function subscribeResilient(options: ResilientChannelOptions): () => void
     }
     clearStable();
     reportChannelState(options.id, "interrupted");
+    // Rớt đúng lúc ẩn thì hiện lại phải bắt kịp dù ẩn chưa đủ ngưỡng. Kênh vốn đã rớt từ
+    // trước (WebSocket bị chặn) thì không tính, nếu không mỗi lần đổi tab lại tải một lượt.
+    if (!needResync && tabDangAn()) hoanBatKip = true;
     needResync = true;
     if (status === "CLOSED") {
       console.warn(`[realtime] ${label} CLOSED ngoài ý muốn — dựng lại kênh`);
@@ -217,10 +304,12 @@ export function subscribeResilient(options: ResilientChannelOptions): () => void
       reportChannelState(options.id, "interrupted");
       return;
     }
-    if (payload.status === "ok" && postgresChangesError) {
+    if (payload.status !== "ok") return;
+    if (postgresChangesError) {
       postgresChangesError = false;
       markHealthy();
     }
+    daSanSang();
   };
 
   function open() {
@@ -237,39 +326,57 @@ export function subscribeResilient(options: ResilientChannelOptions): () => void
     channel.subscribe((status, err) => handleStatus(channel, status as ChannelStatus, err));
   }
 
-  const onVisibility = () => {
-    if (document.visibilityState === "hidden") {
-      hiddenAt = Date.now();
-      return;
-    }
-    if (hiddenAt === null) return;
-    const hiddenFor = Date.now() - hiddenAt;
-    hiddenAt = null;
-    if (everSubscribed && hiddenFor >= hiddenThresholdMs) resync(false);
+  const kenh: KenhTheoTab = {
+    hienLai(anMs) {
+      if (!hoanBatKip && anMs < hiddenThresholdMs) return;
+      // Rớt lúc ẩn (phoenix không tự nối lại ở tab ẩn): đợi nối xong rồi tải một lượt.
+      // postgres_changes bị server từ chối thì chờ cũng không có tín hiệu: tải luôn.
+      if (needResync && !postgresChangesError) doiSanSang(false);
+      else if (everSubscribed) resync(false, hoanBatKip);
+    },
+    coMang() {
+      if (needResync && !postgresChangesError && !tabDangAn()) doiSanSang(true);
+      // Đang đợi `system` 'ok' thì lượt bắt kịp sắp chạy đã phủ việc này.
+      else if (everSubscribed && readyTimer === null) resync(false);
+    },
+    ngu() {
+      luotSong += 1;
+      clearRebuild();
+      clearTrailing();
+      clearStable();
+      clearReady();
+      rebuildAttempt = 0;
+      hoanBatKip = false;
+      choTinHieuDb = false;
+      postgresChangesError = false;
+      needResync = true;
+      forgetChannel(options.id);
+      const channel = current;
+      current = null;
+      return channel;
+    },
+    choKenh: () => doiSanSang(false),
+    mo() {
+      generation += 1;
+      open();
+    },
+    dangCho: () => readyTimer !== null,
   };
-  const onOnline = () => {
-    if (everSubscribed) resync(false);
-  };
-
-  // Kiểm cả hàm chứ không chỉ đối tượng: môi trường test (và vài webview) có
-  // `document`/`window` dạng rút gọn không có addEventListener — thiếu nghe
-  // visibility/online thì chỉ mất hai nguồn bắt kịp phụ, không được làm vỡ kênh.
-  const hasDocument = typeof document !== "undefined" && typeof document.addEventListener === "function";
-  const hasWindow = typeof window !== "undefined" && typeof window.addEventListener === "function";
-  if (hasDocument) document.addEventListener("visibilitychange", onVisibility);
-  if (hasWindow) window.addEventListener("online", onOnline);
   const stopManual = onResyncAll(() => resync(true));
 
-  open();
+  const { nghi, roi } = ghiDanhKenh(kenh);
+  // Tab đang nghỉ (đổi tài khoản, mở màn khác từ tab bên): không nối, đợi hiện lại.
+  if (nghi) needResync = true;
+  else open();
 
   return () => {
     if (disposed) return;
     disposed = true;
-    if (rebuildTimer !== null) clearTimeout(rebuildTimer);
+    clearRebuild();
     clearTrailing();
     clearStable();
-    if (hasDocument) document.removeEventListener("visibilitychange", onVisibility);
-    if (hasWindow) window.removeEventListener("online", onOnline);
+    clearReady();
+    roi();
     stopManual();
     forgetChannel(options.id);
     const channel = current;

@@ -109,6 +109,9 @@ export function CreateCustomerDialog({ open, onOpenChange, onCreated }: CreateCu
   const createCustomer = useCreateCustomer();
   // Chặn bấm đúp trước khi isPending kịp đổi (đợt 4: tạo khách không còn khoá bằng dấu bền).
   const busy = useRef(false);
+  // Mặt trước và mặt sau có thể đang tải đồng thời.
+  const [pendingImages, setPendingImages] = useState(0);
+  const trackImage = (active: boolean) => setPendingImages(n => n + (active ? 1 : -1));
   const [customerType, setCustomerType] = useState<"INDIVIDUAL" | "ORGANIZATION">("INDIVIDUAL");
   const scanContextRef = useRef({ open, customerType, generation: 0 });
   if (
@@ -186,6 +189,7 @@ export function CreateCustomerDialog({ open, onOpenChange, onCreated }: CreateCu
   };
 
   const onSubmit = async (data: CustomerFormValues) => {
+    if (pendingImages > 0) return;
     if (busy.current) return;
     busy.current = true;
     try {
@@ -301,6 +305,7 @@ export function CreateCustomerDialog({ open, onOpenChange, onCreated }: CreateCu
                   name="avatar_url"
                   render={({ field }) => (
                     <ImageUploadZone
+                      onUploadingChange={trackImage}
                       label="Ảnh đại diện"
                       value={field.value}
                       onChange={field.onChange}
@@ -309,6 +314,7 @@ export function CreateCustomerDialog({ open, onOpenChange, onCreated }: CreateCu
                   )}
                 />
                 <ImageUploadZone
+                  onUploadingChange={trackImage}
                   label="CCCD mặt trước"
                   value={form.watch("id_images")?.front}
                   onChange={(url) => {
@@ -319,6 +325,7 @@ export function CreateCustomerDialog({ open, onOpenChange, onCreated }: CreateCu
                   imagePolicy="identity-original"
                 />
                 <ImageUploadZone
+                  onUploadingChange={trackImage}
                   label="CCCD mặt sau"
                   value={form.watch("id_images")?.back}
                   onChange={(url) => {
@@ -329,6 +336,7 @@ export function CreateCustomerDialog({ open, onOpenChange, onCreated }: CreateCu
                   imagePolicy="identity-original"
                 />
                 <ImageUploadZone
+                  onUploadingChange={trackImage}
                   label="Hộ chiếu"
                   value={form.watch("id_images")?.passport}
                   onChange={(url) => {
@@ -764,7 +772,7 @@ export function CreateCustomerDialog({ open, onOpenChange, onCreated }: CreateCu
                 >
                   Hủy
                 </Button>
-                <Button type="submit" disabled={createCustomer.isPending} className="bg-green-600 hover:bg-green-700">
+                <Button type="submit" disabled={createCustomer.isPending || pendingImages > 0} className="bg-green-600 hover:bg-green-700">
                   {createCustomer.isPending ? "Đang tạo..." : "Lưu"}
                 </Button>
               </div>

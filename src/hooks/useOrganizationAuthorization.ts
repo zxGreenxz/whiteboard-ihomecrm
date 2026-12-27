@@ -204,18 +204,17 @@ async function callRpc<T>(
 
 /* ────────────────────────────────  Đọc  ─────────────────────────────────── */
 
+export const fetchOrganizationMembers = () => callRpc<{ organizationId: string; members: OrganizationMember[] }>(
+  () => supabase.rpc('list_organization_members_v1'), readOrganizationMembers,
+);
+
 export const useOrganizationMembers = (enabled = true) =>
   useQuery({
     meta: {label:"thông tin phân quyền tổ chức",errorDisplay:"inline"},
     queryKey: authzKeys.members,
     enabled,
     staleTime: 30_000,
-    queryFn: async () => {
-      const d = await callRpc<{ organizationId: string; members: OrganizationMember[] }>(
-        () => supabase.rpc('list_organization_members_v1'),readOrganizationMembers,
-      );
-      return d;
-    },
+    queryFn: fetchOrganizationMembers,
   });
 
 export const useMemberAuthorization = (membershipId: string | null) =>

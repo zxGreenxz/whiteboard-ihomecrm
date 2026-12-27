@@ -1,7 +1,7 @@
 // Ba lệnh phần LƯƠNG của sổ tổng cho bảng lương (bước 2 nối vào useManagerSalary / chốt / trả lương):
 //   E12 salary_profit_inputs_v1            — đọc phần lợi nhuận của bảng lương (thay đọc thẳng bảng)
 //   E13 salary_profit_settlement_freeze_v1 — NGAY TRƯỚC lock_salary_month_v2, từng nhân viên là cổ đông
-//   E15 salary_profit_payout_quote_v1      — NGAY TRƯỚC salary_payout_v1, cùng người gọi, < 30 phút
+//   E15 salary_profit_payout_quote_v1      — NGAY TRƯỚC thu_chi_tra_luong_v1, cùng người gọi, < 30 phút
 // Hàm ném NGUYÊN lỗi PostgREST (để lớp gọi rẽ theo mã bằng profitLedgerErrorMessage) hoặc
 // ProfitLedgerPayloadError khi biên nhận lệch hợp đồng.
 
@@ -42,7 +42,7 @@ export function salaryFreezeKey(requestKey: string, staffId: string): string {
 
 /**
  * Khoá E15: MỚI cho mỗi lần báo giá (báo giá sống 30 phút; thử lại trả lương sau đó phải báo giá
- * lại với khoá mới), trong khi `payoutKey` — khoá của salary_payout_v1 — GIỮ NGUYÊN qua các lần thử.
+ * lại với khoá mới), trong khi `payoutKey` — mã yêu cầu của lần trả lương — GIỮ NGUYÊN qua các lần thử.
  */
 export function salaryQuoteKey(payoutKey: string): string {
   return `${payoutKey}:q:${crypto.randomUUID().slice(0, 8)}`;
@@ -84,7 +84,7 @@ export interface SalaryQuoteInput {
   offsetSelected: number;
   /** TỔNG phiếu lương sẽ lập (= thực nhận + tiền phòng khấu trừ thật). */
   expectedVoucherAmount: number;
-  /** ĐÚNG `p_idempotency_key` sẽ gửi salary_payout_v1. */
+  /** ĐÚNG `idempotencyKey` sẽ gửi thu_chi_tra_luong_v1. */
   payoutKey: string;
   /** Khoá của chính lần báo giá (salaryQuoteKey). */
   idempotencyKey: string;

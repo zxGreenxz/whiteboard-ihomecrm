@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { useDepositIncomeHold } from '../useDepositIncomeHold';
 
 const data = vi.hoisted(() => ({ hold: undefined as {id: string} | null | undefined }));
-vi.mock('@tanstack/react-query', () => ({ useQuery: () => ({ isSuccess: data.hold !== undefined, data: data.hold }) }));
+vi.mock('@tanstack/react-query', () => ({ useQuery: () => ({ isSuccess: data.hold !== undefined, data: {hold:data.hold} }) }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org' }) }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 afterEach(cleanup);

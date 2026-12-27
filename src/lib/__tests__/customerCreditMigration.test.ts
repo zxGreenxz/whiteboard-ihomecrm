@@ -9,6 +9,17 @@ const migrationPath = resolve(
 );
 const sql = readFileSync(migrationPath, "utf8");
 
+it("trả dư đi qua cổng số dư, giữ đúng thứ tự khoá và không cho web ghi bảng nối", () => {
+  const refund = readFileSync("supabase/migrations/20261226132618_tra_tien_du_cho_khach.sql", "utf8");
+  const body = refund.slice(refund.indexOf("FUNCTION public.refund_customer_credit_v1("));
+  expect(body.indexOf("PERFORM app_private.lock_org_for_decision_v1")).toBeLessThan(body.indexOf("FOR UPDATE OF c"));
+  expect(body.indexOf("credit_lot_id IS NULL")).toBeLessThan(body.indexOf("contract_customer_credit_balance_v1"));
+  expect(body).toContain("v_actor, p_contract_id, v_amount, NULL, 'MANUAL'");
+  expect(refund).toContain("customer_credit_refund_applications ENABLE ROW LEVEL SECURITY");
+  expect(refund).toContain("REVOKE ALL ON TABLE app_private.customer_credit_refund_applications FROM PUBLIC, anon, authenticated");
+  expect(body).toContain("GRANT EXECUTE ON FUNCTION public.refund_customer_credit_v1(uuid, numeric, text) TO authenticated");
+});
+
 function functionBody(name: string): string {
   const start = sql.indexOf(`FUNCTION ${name}(`);
   const next = sql.indexOf("CREATE OR REPLACE FUNCTION", start + 1);

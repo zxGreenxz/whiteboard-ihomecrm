@@ -156,6 +156,21 @@ for(const spec of [
   sourcePath:'supabase/migrations/20261105025453_hermes_learning_action_v1.sql',
   statementSha256:'82f10a2289d6b92dfdbde89e6286aef65228d64d0405b9fa886794afae200c7a',
  },
+ {
+  name:'public.hermes_web_action_v1',
+  sourcePath:'supabase/migrations/20261219153054_hermes_web_actions_v1.sql',
+  statementSha256:'ff7ac37ddb2d981c35aa5bf5c4b98881c3d4a53b9e909e2e0dadc527a37ecd40',
+ },
+ {
+  name:'public.hermes_web_read_v1',
+  sourcePath:'supabase/migrations/20261219153054_hermes_web_actions_v1.sql',
+  statementSha256:'abd8b4eff7566c3e4eb8e009cff3c1e5c8ea06b5f665562b4ba163d7a9bc5cb8',
+ },
+ {
+  name:'public.hermes_my_day_v1',
+  sourcePath:'supabase/migrations/20261220051031_hermes_my_day_v1.sql',
+  statementSha256:'d90f24b19262854995801f5cae5d3a65e9d9403b0e93f7bd3f71391acb891e74',
+ },
 ])addExternal(spec);
 const sqlStandard=new Map([...standard,...externalStandard]);
 function withoutLeadingComments(text){

@@ -5,8 +5,10 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from './useAuth';
 import { toast } from 'sonner';
 import { useOrganization } from '@/contexts/OrganizationContext';
+import { importInBackground } from '@/lib/chunkReload';
 import { subscribeResilient } from '@/lib/realtime/subscribeResilient';
 import { useRealtimeHealth, type RealtimeLinkState } from '@/lib/realtime/channelHealth';
+import { khiDuocXem } from '@/lib/realtime/tabNghi';
 import { suKienCanLamMoi, taoBoGomThongBao, type NotificationChangePayload } from '@/lib/notifications/realtimeSignal';
 
 // Mọi dòng notifications đều mang organization_id (trigger autofill_org_strict
@@ -97,7 +99,7 @@ export interface CreateNotificationInput {
  */
 export function dongThongBaoHeDieuHanh(notificationIds: readonly string[]): void {
   if (notificationIds.length === 0) return;
-  void import('@/lib/push/osNotifications')
+  void importInBackground(() => import('@/lib/push/osNotifications'))
     .then((os) => os.dongThongBaoDaDoc(notificationIds))
     .catch((error: unknown) => console.warn('[push] chưa đóng được thông báo hệ điều hành đã đọc', error));
 }
@@ -207,35 +209,36 @@ export function useRecentNotifications(limit: number = 5) {
   });
 }
 
+/** Mỗi lượt gửi ngần này mã: danh sách mã nằm trên địa chỉ của lệnh, dài quá thì máy chủ từ chối. */
+const READ_BATCH = 100;
+
 /**
- * Hook to mark a notification as read
+ * Hook to mark one notification, or a list of them, as read
  */
 export function useMarkAsRead() {
   const queryClient = useQueryClient();
   const { data: user } = useAuth();
 
   return useMutation({
-    mutationFn: async (notificationId: string) => {
+    mutationFn: async (notificationIds: string | readonly string[]) => {
       if (!user?.id) throw new Error('User not authenticated');
+      const ids = typeof notificationIds === 'string' ? [notificationIds] : notificationIds;
 
-      // .maybeSingle() thay .single(): dòng không thuộc mình (hoặc đã bị xoá) trả null
-      // thay vì ném PGRST116 — trước đây lỗi này bị nuốt câm vì không có onError.
-      const { data, error } = await supabase
-        .from('notifications')
-        .update({ status: 'READ' })
-        .eq('id', notificationId)
-        .eq('user_id', user.id)
-        .select()
-        .maybeSingle();
-
-      if (error) throw error;
-      return data;
+      // Dòng không thuộc mình, hoặc đã bị xoá, thì đơn giản là không có dòng nào đổi.
+      for (let start = 0; start < ids.length; start += READ_BATCH) {
+        const { error } = await supabase
+          .from('notifications')
+          .update({ status: 'READ' })
+          .in('id', ids.slice(start, start + READ_BATCH))
+          .eq('user_id', user.id);
+        if (error) throw error;
+      }
     },
-    onSuccess: (_data, notificationId) => {
+    onSuccess: (_data, notificationIds) => {
       // Invalidate all notification queries to refresh
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
       // Đã đọc trong app ⇒ thông báo cùng dòng trên màn khoá máy này hết ý nghĩa.
-      dongThongBaoHeDieuHanh([notificationId]);
+      dongThongBaoHeDieuHanh(typeof notificationIds === 'string' ? [notificationIds] : notificationIds);
     },
     onError: (error) => {
       notifyActionError(error, 'Chưa xác nhận được kết quả đánh dấu thông báo đã đọc');
@@ -411,6 +414,10 @@ export function useDeleteAllRead() {
  * invalidate — xem realtimeSignal.ts vì sao không gom thì markAll là bão refetch.
  * DELETE tới được qua filter user_id vì bảng để REPLICA IDENTITY FULL (gói B2).
  *
+ * Tab ẩn (23/12/2026) chỉ giữ một lượt làm tươi, hiện lại mới chạy. Kênh này KHÔNG phải
+ * đường báo ra màn hình khoá: thông báo hệ thống do Web Push + service worker hiện, kể
+ * cả khi tab đã ngắt kênh (tabNghi.ts), nên không cần giữ riêng kênh cho tab ẩn.
+ *
  * Vòng đời kênh (bắt kịp sau rớt/ngủ máy, dựng lại khi server đóng, trạng thái cho
  * dải cảnh báo) do `subscribeResilient` lo — id 'notif' trong store channelHealth.
  */
@@ -435,7 +442,19 @@ export function useNotificationsRealtime() {
     const lamMoi = () => {
       void queryClient.invalidateQueries({ queryKey: ['notifications'] });
     };
-    const boGom = taoBoGomThongBao(lamMoi);
+    /** Lượt làm tươi đang bị giữ vì tab chưa được xem; gọi để huỷ. */
+    let boGiu: (() => void) | null = null;
+    const boGom = taoBoGomThongBao(() => {
+      boGiu ??= khiDuocXem(() => {
+        boGiu = null;
+        lamMoi();
+      });
+    });
+    const boViecCho = () => {
+      boGom.huy();
+      boGiu?.();
+      boGiu = null;
+    };
 
     const stop = subscribeResilient({
       id: NOTIF_CHANNEL_ID,
@@ -454,11 +473,14 @@ export function useNotificationsRealtime() {
           },
         ),
       // Sau gián đoạn/ngủ máy: làm tươi NGAY, không chờ gom — đây là lần bù duy nhất.
-      onResync: lamMoi,
+      onResync: () => {
+        boViecCho();
+        lamMoi();
+      },
     });
 
     return () => {
-      boGom.huy();
+      boViecCho();
       stop();
     };
   }, [uid, queryClient]);

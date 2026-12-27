@@ -18,7 +18,7 @@
     },
     {
       "function": "public.get_public_latest_invoice_by_code",
-      "reason": "Trang tra hoá đơn bằng MÃ HỢP ĐỒNG cho khách thuê chưa có tài khoản. Hàng rào là mã bí mật cộng chặn tần suất theo IP (app_private.public_code_probe, 60 mã sai mỗi 10 phút rồi RAISE rate_limited — migration 20260808130000/20260808140000). Cùng lý do với dòng trên: đây là đường cố ý mở."
+      "reason": "Trang tra hoá đơn bằng MÃ HỢP ĐỒNG cho khách thuê chưa có tài khoản. Hàng rào là mã bí mật cộng chặn tần suất theo IP (app_private.public_code_probe, 60 mã sai mỗi 10 phút rồi RAISE rate_limited — migration 20260808130000/20260808140000). Từ migration 20261222231543, gọi bằng mã chỉ trả một vé ngẫu nhiên giống nhau cho mã đúng và mã sai; hoá đơn chỉ ra khi đổi vé đã commit, nên lượt bị rollback không đọc được gì. Cùng lý do với dòng trên: đây là đường cố ý mở."
     },
     {
       "function": "public.reverse_posted_income_expense_v2",
@@ -27,6 +27,22 @@
     {
       "function": "public.camera_shares_v1",
       "reason": "Danh sách lượt chia sẻ camera của MỘT toà (migration 20261110070438_network_center_camera_share_v1). Quyền được kiểm trước mọi SELECT qua hàm phụ app_private.camera_share_actor_can_v1(org, toà): auth.uid() khác NULL, can_access_building, can_do_on_building('network_center','view') và luật ẩn org sandbox với super admin; không qua thì RAISE 42501. Bộ kiểm chỉ đọc thân hàm này nên không thấy các lời gọi nằm trong hàm phụ. Bảng profiles chỉ được đọc tên/email NGƯỜI TẠO của các lượt thuộc đúng toà đó. Proof scripts/__tests__/network-center-camera-share.test.mjs có ca người không quyền, toà khác và org khác đều bị từ chối."
+    },
+    {
+      "function": "public.crew_work_v1",
+      "reason": "Cổng vệ sinh theo link, cùng phạm vi cho anon và người đăng nhập. Hàm lấy công ty và đội từ mã băm còn hạn khi đội hoạt động và cổng bật. Truy vấn contracts chỉ lấy ngày trả dự kiến trong 7 ngày theo toà được phân công, hoặc loại phòng đang có khách. Không trả khách, tiền hoặc số điện thoại. Chỉ service_role được cấp đường ảnh. Khi ghi, khoá nguồn, việc và phân công rồi kiểm work_crew_job_v1 và ảnh đúng mã, đội, việc, công ty. TEST ROLLBACK trong scripts/tests/test-hom-nay-46.sql kiểm sai phòng, sai vai, thu hồi và gọi lại."
+    },
+    {
+      "function": "public.cancel_unposted_income_expense_v2",
+      "reason": "Vỏ của cửa Huỷ chung. Câu lệnh đầu tiên gọi app_private.thu_chi_phai_thay_v1: phiếu phải thuộc công ty của người gọi (my_org_ids) và người gọi phải xem được phiếu (ie_supplement_can_read_v1), không thì báo như phiếu không có. Việc huỷ nằm trọn trong app_private.thu_chi_huy_loi_v1, nơi khoá công ty rồi kiểm người lập, người giữ sổ, quyền income_expenses.cancel hoặc chủ công ty. scripts/__tests__/mot-duong-thu-chi-sql.test.mjs kiểm người công ty khác không thấy phiếu và không bấm được gì."
+    },
+    {
+      "function": "app_private.toa_thay_phieu_chua_chi_v1",
+      "reason": "Vế phụ của luật RLS đọc phiếu Chưa chi (migration 20261225070946). Không nhận tham số nên người gọi không chọn được phạm vi: hàm chỉ trả toà của chính người gọi, là giao của app_private.my_custodian_cashbook_ids_v1() (sổ người gọi đang giữ, theo auth.uid()) với app_private.buildings_for_v3('income_expenses.view') (toà người gọi có quyền xem Thu chi). Trả về mã toà, không trả tiền hay thông tin người. Bộ kiểm chỉ đọc thân hàm này nên không thấy hai hàm phụ đó."
+    },
+    {
+      "function": "public.moc_coc_chi_tiet_v1",
+      "reason": "Chi tiết cọc đang giữ của một toà (migration 20261225064138). Câu lệnh đầu tiên là app_private.moc_coc_nguoi_dung_v1(p_organization_id): auth.uid() khác NULL và là chủ công ty hoặc quản trị của đúng công ty, không qua thì RAISE 42501. Mọi truy vấn sau đó lọc theo p_organization_id và p_building_id. Bài kiểm scripts/__tests__/moc-coc-va-canh-bao-sql.test.mjs có ca nhân viên và công ty khác bị từ chối."
     }
   ],
   "chuaVa": [

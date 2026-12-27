@@ -25,8 +25,8 @@
     "sampling": "Với bucket catalog-proven: duyệt quy tắc một lần + random sample n≈30."
   },
   "knownLimits": [
-    "59/84 file unknown là file CHỈ ALTER/DML — không CREATE object nào nên không thể chứng minh tự động. Sự tồn tại của bảng bị ALTER KHÔNG chứng minh file này đã chạy (file khác có thể đã tạo ra nó).",
-    "25 file unknown còn lại thì NGƯỢC LẠI: chúng CÓ CREATE object, nhưng object đó KHÔNG có trong catalog production. Đây không phải 'thiếu bằng chứng' mà là bằng chứng NGƯỢC, và nó có đúng hai cách đọc — (a) file đã chạy rồi object bị migration SAU thay thế/đổi tên (ví dụ án lệ: policy 'users can manage own templates' của 016_* bị đợt tổng rà RLS thay bằng bộ '<bảng>_select_rbac'), hoặc (b) file CHƯA TỪNG CHẠY, tức production đang thiếu thứ repo tưởng đã có. Phân biệt hai cách đọc này phải làm THỦ CÔNG cho từng file: tìm migration sau đó DROP/RENAME object; không tìm ra thì phải kiểm code sản xuất xem có ai gọi object vắng mặt không.",
+    "59/91 file unknown là file CHỈ ALTER/DML — không CREATE object nào nên không thể chứng minh tự động. Sự tồn tại của bảng bị ALTER KHÔNG chứng minh file này đã chạy (file khác có thể đã tạo ra nó).",
+    "32 file unknown còn lại thì NGƯỢC LẠI: chúng CÓ CREATE object, nhưng object đó KHÔNG có trong catalog production. Đây không phải 'thiếu bằng chứng' mà là bằng chứng NGƯỢC, và nó có đúng hai cách đọc — (a) file đã chạy rồi object bị migration SAU thay thế/đổi tên (ví dụ án lệ: policy 'users can manage own templates' của 016_* bị đợt tổng rà RLS thay bằng bộ '<bảng>_select_rbac'), hoặc (b) file CHƯA TỪNG CHẠY, tức production đang thiếu thứ repo tưởng đã có. Phân biệt hai cách đọc này phải làm THỦ CÔNG cho từng file: tìm migration sau đó DROP/RENAME object; không tìm ra thì phải kiểm code sản xuất xem có ai gọi object vắng mặt không.",
     "catalog-proven yếu hơn ledger-applied: nó chứng minh object TỒN TẠI, không chứng minh CHÍNH FILE NÀY tạo ra nó. Một file khác cùng tạo object trùng tên sẽ cho kết quả giống hệt.",
     "42 version bị trùng (94 file) — vì vậy khoá định danh là (version, name, sha256), không phải version.",
     "Ledger dừng ở 20260727095000 trong khi production có thay đổi muộn hơn. Đừng dùng max(version) của ledger làm trạng thái schema."
@@ -319,16 +319,16 @@
       "file": "20261022075102_hermes_expense_edit_cancel_v1.sql",
       "sha256": "e42ed628bb109d71ded4957066c67387a022894a25e0eba1f25b1992c7a46d91",
       "expectedSqlState": "P0001",
-      "expectedMessage": "hermes_expense_edit_cancel_body_drift: app_private.hermes_expense_resolve_core_v1(uuid,uuid[],text,jsonb)",
+      "expectedMessage": "hermes_expense_edit_cancel_body_drift: app_private.hermes_expense_create_run_v1(uuid,jsonb,jsonb,text)",
       "appliedEvidencePath": "docs/generated/schema-change-evidence/20261022075102_hermes_expense_edit_cancel_v1.json",
       "supersededBy": {
-        "file": "20261023013109_hermes_expense_approve_v1.sql",
-        "sha256": "286e212c69439cef05e6faaaa4460f6823c46221465f96caaf13c3b10d06377f",
-        "appliedEvidencePath": "docs/generated/schema-change-evidence/20261023013109_hermes_expense_approve_v1.json"
+        "file": "20261224204939_hermes_theo_mot_duong.sql",
+        "sha256": "7b8bd81de296a589b9f2caef9b3f6e57eeab09278d6f6a3e40909e52962fbc07",
+        "appliedEvidencePath": "docs/generated/schema-change-evidence/20261224204939_hermes_theo_mot_duong.json"
       },
-      "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/pull/298",
+      "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/actions/runs/51739933961/job/159948598443",
       "lop": "phép đo replay đơn lẻ gặp thân hàm đã được migration sau thay (ghim md5 chéo)",
-      "why": "File 075102 (Thu chi Mốc 4, B1) ghim md5 thân resolve_core cũ; 013109 (Mốc 5, B2) thay thân resolve_core. Chạy lại file gốc trên trạng thái production gặp thân/dòng mới nên khối kiểm ném đúng thiết kế (không ghi đè thân mới bằng thân cũ). Đo trên TEST (ROLLBACK, phiên B2) và production 23/10.",
+      "why": "File 075102 (Thu chi Mốc 4, B1) ghim md5 thân resolve_core cũ; 013109 (Mốc 5, B2) thay thân resolve_core. Chạy lại file gốc trên trạng thái production gặp thân/dòng mới nên khối kiểm ném đúng thiết kế (không ghi đè thân mới bằng thân cũ). Đo trên TEST (ROLLBACK, phiên B2) và production 23/10. Cập nhật 25/12: 20261224204939 (bot theo một đường thu chi) thay thân create_run, hàm đứng trước resolve_core trong vòng kiểm ⇒ câu lỗi đổi sang create_run, supersededBy = 20261224204939.",
       "heQua": "Mục này ghim file gốc và migration thay thế đã áp production (biên nhận backup 23/10); lỗi khác, digest khác hoặc evidence khác đều tiếp tục làm gate đỏ.",
       "exitCondition": "Gỡ khi phép đo replay đúng thứ tự trên database dùng một lần; không dùng ngoại lệ để bỏ qua thay đổi hàm ngoài chuỗi đã ghim."
     },
@@ -830,18 +830,18 @@
       "file": "20261125034429_sale_phong_theo_cong_ty.sql",
       "sha256": "216eecfdbc7e89df8e358a64cfa715c8efc572049107331111cb5c3d7a05b2e0",
       "expectedSqlState": "55000",
-      "expectedMessage": "public.get_sale_room_inventory_v1(uuid,uuid,uuid) KHÁC thân đã rà (md5 956083b0b2d245b923c6255ad31acd3f) — DỪNG, đối chiếu thân đang chạy",
+      "expectedMessage": "public.get_public_available_rooms(text) KHÁC thân đã rà (md5 82cc6bfe7e952c6b1fb53f362e466179) — DỪNG, đối chiếu thân đang chạy",
       "appliedEvidencePath": "docs/generated/schema-change-evidence/20261125034429_sale_phong_theo_cong_ty.json",
       "supersededBy": {
-        "file": "20261125165113_coc_thu_chi_chan_0d_va_khoi_da_coc_tren_dot_giu_cho.sql",
-        "sha256": "aa8a0e414362ac56c5b34fac57220f5bb2da7e72955c39f5664215157a9abdcd",
-        "appliedEvidencePath": "docs/generated/schema-change-evidence/20261125165113_coc_thu_chi_chan_0d_va_khoi_da_coc_tren_dot_giu_cho.json"
+        "file": "20261221022531_anh_phong_trong_phi_hoa_hong.sql",
+        "sha256": "153b2973ee96d7a6055c6735dda42ad0726ef683fa61ab0d61e673d1a1ed9ca7",
+        "appliedEvidencePath": "docs/generated/schema-change-evidence/20261221022531_anh_phong_trong_phi_hoa_hong.json"
       },
-      "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/pull/502",
+      "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/actions/runs/50718210285/job/156504382263",
       "lop": "phép đo replay đơn lẻ gặp thân hàm đã được migration sau thay (ghim md5 chéo)",
-      "why": "File 034429 (Sale phòng đợt 2, #494, áp production 25/11 15:51Z) thay thân get_sale_room_inventory_v1 và get_my_available_rooms(uuid) và ghim md5 thân production trước nó (hoặc thân của chính file) trong khối tiền kiểm. Sau nó hai migration đã áp production vá tiếp chính hai thân đó: 133852 (#499 «Thống nhất nhận cọc qua Thu chi», 25/11) nối has_deposit_hold vào thân bằng khối DO tự nhận biết đã vá, rồi 165113 (Sale phòng đợt 3, #502, áp 25/11 19:24Z, biên nhận backup 5cd5a53dc9a5a366) dựng lại hai thân từ thân production sau 133852, thêm phạm vi deposits.view và khoá deposit_hold. Chạy lại file gốc trên trạng thái production gặp thân của 165113 nên tiền kiểm ném 55000 đúng thiết kế (không ghi đè thân mới bằng thân cũ). Đo thật 25/11 bằng check-forward-migration-idempotent.mjs --file sau khi áp 165113; 133852 và 165113 replay đơn lẻ đều sạch.",
-      "heQua": "Mục này ghim file gốc, câu lỗi có md5 thân của 165113 và migration thay thế cuối chuỗi (165113) đã áp production có biên nhận backup; lỗi khác, digest khác hoặc evidence khác đều tiếp tục làm gate đỏ. Migration sau này thay lại hai reader thì câu lỗi đổi md5 ⇒ phải sửa mục này cùng lúc áp migration đó (và khai mục tương tự cho 165113, vì tiền kiểm của nó cũng ghim md5 hai reader và room_has_holding_deposit).",
-      "exitCondition": "Gỡ khi phép đo replay đúng thứ tự (034429 → 133852 → 165113) trên database dùng một lần; không dùng ngoại lệ để bỏ qua thay đổi hàm ngoài chuỗi đã ghim."
+      "why": "Sau các đợt bổ sung cọc (#499, #502), kiểm tra khi chạy lại dừng ở get_sale_room_inventory_v1. Bản ảnh phòng trống #675 cập nhật cả ba hàm đọc. Trong vòng lặp tiền kiểm của file 034429, get_public_available_rooms đứng trước bảng Sale nên nay dừng tại đây. Đã đối chiếu thân ba hàm sau hai lần chạy trên fixture với production và ghim đúng SQLSTATE cùng thông báo, giữ nguyên file lịch sử.",
+      "heQua": "Ghim file gốc, SQLSTATE, thông báo chứa md5 của get_public_available_rooms và biên nhận backup của bản 20261221022531. Kiểm thử đối chiếu cả ba thân hàm. Khi thay đổi tiếp, phải xác minh lại chốt đầu tiên và các hàm liên quan.",
+      "exitCondition": "Gỡ khi phép đo chạy lại đúng thứ tự trên database dùng một lần phủ cả chuỗi 20261125034429 → 20261125133852 → 20261125165113 → 20261126030341 → 20261221022531. Mọi thay đổi ngoài chuỗi vẫn phải được rà soát."
     },
     {
       "file": "20261024120207_ie_quick_entry_shared_rules_v3.sql",
@@ -1073,7 +1073,7 @@
         "removedFunctions": 30,
         "removedTriggers": 3,
         "retainedTriggers": 2,
-        "forwardSuccessions": 8
+        "forwardSuccessions": 12
       },
       "witness": {
         "functions": [
@@ -1685,6 +1685,124 @@
                 "md5": "951c24f3d555907cfeec88cfcf79df7a",
                 "owner": "postgres",
                 "acl": "{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}"
+              }
+            }
+          ]
+        },
+        {
+          "file": "20261217163218_ghi_vi_tri_thu_tien_qua_cua_hep.sql",
+          "sha256": "6f97c0a173a7f0d1019afe7c6280935bf9252276031121fe0334f790fdd16c94",
+          "appliedEvidencePath": "docs/generated/schema-change-evidence/20261217163218_ghi_vi_tri_thu_tien_qua_cua_hep.json",
+          "expectedCounts": {
+            "functions": 1
+          },
+          "functions": [
+            {
+              "signature": "app_private.guard_income_expense_owned_payload()",
+              "before": {
+                "md5": "fb01ae8c9de7b283d19ade8195eba726",
+                "owner": "postgres",
+                "acl": "{postgres=X/postgres}"
+              },
+              "after": {
+                "md5": "645ec1709fd65d4a982af0eddba87c89",
+                "owner": "postgres",
+                "acl": "{postgres=X/postgres}"
+              }
+            }
+          ]
+        },
+        {
+          "file": "20261222054737_hoa_hong_da_duyet_chua_chi_chuyen_sang_tra_qua_luong.sql",
+          "sha256": "32ba04cddbc6bee0485c8a38c1cfe2f4928ff9db89f037591fa9319f8993227c",
+          "appliedEvidencePath": "docs/generated/schema-change-evidence/20261222054737_hoa_hong_da_duyet_chua_chi_chuyen_sang_tra_qua_luong.json",
+          "expectedCounts": {
+            "functions": 1
+          },
+          "functions": [
+            {
+              "signature": "app_private.guard_income_expense_owned_payload()",
+              "before": {
+                "md5": "645ec1709fd65d4a982af0eddba87c89",
+                "owner": "postgres",
+                "acl": "{postgres=X/postgres}"
+              },
+              "after": {
+                "md5": "976ed749111a5a436f8fa71786edc19f",
+                "owner": "postgres",
+                "acl": "{postgres=X/postgres}"
+              }
+            }
+          ]
+        },
+        {
+          "file": "20261224204938_mot_duong_thu_chi.sql",
+          "sha256": "f8e4789740db81b542ef9ef256dd60eaa3e3df4c5f57b2248bfe6813a4d5f1e4",
+          "appliedEvidencePath": "docs/generated/schema-change-evidence/20261224204938_mot_duong_thu_chi.json",
+          "expectedCounts": {
+            "functions": 3
+          },
+          "functions": [
+            {
+              "signature": "app_private.guard_income_expense_owned_payload()",
+              "before": {
+                "md5": "976ed749111a5a436f8fa71786edc19f",
+                "owner": "postgres",
+                "acl": "{postgres=X/postgres}"
+              },
+              "after": {
+                "md5": "b6042c75bf4e69a0e3798c9dcde4ff8b",
+                "owner": "postgres",
+                "acl": "{postgres=X/postgres}"
+              }
+            },
+            {
+              "signature": "public.reverse_posted_income_expense_v2(uuid,uuid,date,text,text)",
+              "before": {
+                "md5": "172864298949f72dd8272728072a0bec",
+                "owner": "postgres",
+                "acl": "{postgres=X/postgres,authenticated=X/postgres}"
+              },
+              "after": {
+                "md5": "5d25825dd03e20d3224a3617ead8d5dc",
+                "owner": "postgres",
+                "acl": "{postgres=X/postgres,authenticated=X/postgres}"
+              }
+            },
+            {
+              "signature": "app_private.finance_v2_post_manual_voucher(income_expenses,uuid,uuid,uuid,date,uuid[],text)",
+              "before": {
+                "md5": "c2d88ccaae0d8c8a0d425ac4d6cd7f7f",
+                "owner": "postgres",
+                "acl": "{postgres=X/postgres}"
+              },
+              "after": {
+                "md5": "9be77f44a22fc60c7ba2d896f24aee2b",
+                "owner": "postgres",
+                "acl": "{postgres=X/postgres}"
+              }
+            }
+          ]
+        },
+        {
+          "file": "20261225064701_ngung_dung_so_quy.sql",
+          "sha256": "5696e694e80d30b0108fb61525236e4948bbdb2a5ede970ff783ba74643c0e14",
+          "appliedEvidencePath": "docs/generated/schema-change-evidence/20261225064701_ngung_dung_so_quy.json",
+          "expectedCounts": {
+            "functions": 1
+          },
+          "functions": [
+            {
+              "signature": "public.list_cashbooks_for_expense_v2()",
+              "before": {
+                "md5": "d3e69a10cf4e1cb6c99698df62d0602a",
+                "owner": "postgres",
+                "acl": "{postgres=X/postgres,authenticated=X/postgres}"
+              },
+              "after": {
+                "md5": "45b2464c3c1c53b9c376f23a76e572b2",
+                "owner": "postgres",
+                "acl": "{postgres=X/postgres,authenticated=X/postgres}"
               }
             }
           ]

@@ -6,6 +6,7 @@ import {
   isChunkLoadError,
   reloadOnceForStaleChunk,
   hasAutoReloadBudget,
+  importInBackground,
   isReloadPending,
   reloadBustingChunkCache,
 } from "@/lib/chunkReload";
@@ -73,7 +74,7 @@ class ErrorBoundary extends Component<Props, State> {
   private resolvePageName = () => {
     if ((this.props.pageName !== undefined && this.props.pageName !== null) || this.props.fallback) return;
     const path = typeof window === 'undefined' ? '' : window.location.pathname;
-    void import('@/lib/errorPageNames')
+    void importInBackground(() => import('@/lib/errorPageNames'))
       .then(({ errorPageName }) => { this.setState({ resolvedPageName: errorPageName(path) }); })
       .catch(() => { this.setState({ resolvedPageName: 'đang mở' }); });
   };

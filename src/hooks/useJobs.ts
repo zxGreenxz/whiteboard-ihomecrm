@@ -5,6 +5,8 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { getSessionUser } from "@/lib/authSession";
 import { fetchAllRows } from "@/lib/supabaseFetchAll";
+import { JOB_SOURCE_SELECT, missingJobSourceColumns } from "@/lib/autoInspectionJob";
+import { showSavedJob } from "@/lib/savedJobPatch";
 import { toast } from "sonner";
 import { TaskFilters, JobWithRelations, OPEN_JOB_STATUSES } from "@/types/jobs";
 import type { Database } from "@/integrations/supabase/types";
@@ -41,8 +43,8 @@ const daysAgoISO = (n: number): string => {
 
 // CHỈ select cột UI thật sự đọc (TaskTable/TasksMobilePage/TaskDetail/
 // TaskComplete/MyDay). Các cột audit chỉ-để-GHI (user_id, visible_to_customer,
-// completion_attachments, completion_lat/lng/…, started_at, updated_at) không
-// kéo về theo list. buildings cần latitude/longitude cho geo-fence khi hoàn
+// completion_attachments, completion_lat/lng/…, started_at) không
+// kéo về theo list; `updated_at` đi cùng JOB_SOURCE_SELECT. buildings cần latitude/longitude cho geo-fence khi hoàn
 // thành (JobCaptureCamera); địa chỉ watermark lấy từ reverse-geocode nên không
 // cần cột địa chỉ. Đổi cột ở đây nhớ sửa Job/JobBuildingRef trong types/jobs.ts.
 export const JOB_LIST_SELECT = `
@@ -59,7 +61,6 @@ export const JOB_LIST_SELECT = `
 // — queryKey/queryFn 1 nguồn duy nhất, prefetch lệch key là vô dụng.
 export const jobsQuery = (filters?: TaskFilters) => ({
     queryKey: ["jobs", filters] as const,
-    gcTime: 15 * 60_000, // ấm lâu cho prefetch (mặc định 5')
     queryFn: async () => {
       // Trục ngày: mặc định "ngày tạo" (giữ hành vi cũ), đổi được sang "ngày
       // hoàn thành" để đối chiếu với bảng lương — lương bucket theo
@@ -77,8 +78,8 @@ export const jobsQuery = (filters?: TaskFilters) => ({
       // trang (qua nửa đêm) sẽ làm lệch tập kết quả khi phân trang.
       const windowFrom = `${daysAgoISO(DEFAULT_WINDOW_DAYS)}T00:00:00+07:00`;
 
-      const build = (from: number, to: number) => {
-        let query = supabase.from("jobs").select(JOB_LIST_SELECT);
+      const build = (select: string) => (from: number, to: number) => {
+        let query = supabase.from("jobs").select(select);
 
         if (filters?.building_id) {
           query = query.eq("building_id", filters.building_id);
@@ -130,7 +131,15 @@ export const jobsQuery = (filters?: TaskFilters) => ({
       // fetchAllRows phân trang tới hết: trong cửa sổ có >1000 job vẫn đủ, và
       // nhánh "Toàn bộ lịch sử" không dính cap 1000 của PostgREST (trước đây
       // vượt cap là job cũ BIẾN MẤT ÂM THẦM khỏi trang Quản lý công việc).
-      const rows = await fetchAllRows<any>(build, { label: "jobs.list" });
+      // Kèm cột sổ nguồn việc (20261218092556) để trang việc nhận ra việc kiểm tra nhà máy sinh; máy chủ chưa có
+      // cột / quan hệ thì đọc như cũ.
+      let rows: unknown[] | null;
+      try {
+        rows = await fetchAllRows<unknown>(build(`${JOB_LIST_SELECT}, ${JOB_SOURCE_SELECT}`), { label: "jobs.list" });
+      } catch (error) {
+        if (!missingJobSourceColumns(error)) throw error;
+        rows = await fetchAllRows<unknown>(build(JOB_LIST_SELECT), { label: "jobs.list" });
+      }
 
       if (rows === null) {
         // KHÔNG nuốt lỗi: throw để vào isError + retry (trước trả [] làm hiện
@@ -207,6 +216,7 @@ export const useUpdateJobStatus = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["v5-my-missions"] });
       toast.success("Trạng thái đã được cập nhật thành công");
     },
     onError: (error) => {
@@ -233,8 +243,10 @@ export const useUpdateJob = () => {
 
       return requireAccountWriteReceipt(data, { ...patch, id });
     },
-    onSuccess: () => {
+    onSuccess: (job) => {
+      showSavedJob(queryClient, job);
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["v5-my-missions"] });
       toast.success("Đã cập nhật công việc.");
     },
     onError: (error) => {
@@ -288,7 +300,8 @@ export const useCompleteJob = (options: { silent?: boolean } = {}) => {
 
       return requireAccountWriteReceipt(data, { id: input.id, status: 'COMPLETED', completion_attachments: input.completion_attachments });
     },
-    onSuccess: () => {
+    onSuccess: (job) => {
+      showSavedJob(queryClient, job);
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
       if (!options.silent) toast.success("Đã ghi nhận công việc hoàn thành.");
     },
@@ -318,6 +331,7 @@ export const useDeleteJob = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["v5-my-missions"] });
       toast.success("Đã xóa công việc.");
     },
     onError: (error) => {

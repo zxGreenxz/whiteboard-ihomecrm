@@ -60,6 +60,9 @@ export function laBatTat(p: string): boolean {
 }
 
 function khopRoute(href: string, duongRoute: string[]): boolean {
+  // Router khớp pathname, tab là tham số do trang đích xử lý.
+  href = href.split(/[?#]/, 1)[0] ?? "";
+  if (!href.startsWith("/") || href.startsWith("//")) return false;
   if (duongRoute.includes(href)) return true;
   // LOẠI route bắt-tất TRẦN (`*` — trang 404) khỏi phép so khớp.
   //
@@ -117,6 +120,13 @@ describe("nav và launcher không trỏ route không tồn tại", () => {
 });
 
 describe("khopRoute — luật so khớp", () => {
+  it("kiểm cả đường dẫn trước tham số tab, không nhận route bịa hay URL ngoài", () => {
+    const routes = ["/settings/hermes", "*"];
+    expect(khopRoute("/settings/hermes?tab=bai-hoc", routes)).toBe(true);
+    expect(khopRoute("/khong-co?tab=/settings/hermes", routes)).toBe(false);
+    expect(khopRoute("//example.invalid/settings/hermes?tab=bai-hoc", routes)).toBe(false);
+  });
+
   it("trùng khít thì khớp", () => {
     expect(khopRoute("/my-day", ["/my-day"])).toBe(true);
   });

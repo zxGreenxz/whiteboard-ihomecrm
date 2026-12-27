@@ -5,13 +5,13 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NetworkCenterApiClient } from "../src/apiClient.js";
 import { DahuaClient } from "../src/camera/dahuaClient.js";
-import type { CameraClientErrorCode } from "../src/camera/errors.js";
+import { CameraClientError, type CameraClientErrorCode } from "../src/camera/errors.js";
 import { HikvisionClient } from "../src/camera/hikvisionClient.js";
 import type { CameraSnapshot } from "../src/camera/types.js";
 import { CameraOutbox } from "../src/cameraOutbox.js";
 import { boundCameraCredential, cameraCollector, cameraPayload, cameraBatchQuarantineReason, CameraRuntime } from "../src/cameraRuntime.js";
 import { loadCameraConfig, validateCameraOrigin, type CameraCredential } from "../src/cameraConfig.js";
-import { cameraConnectionSchema, type CameraConnection, type CameraIngest } from "../src/cameraApiTypes.js";
+import { cameraConnectionSchema, type CameraConnection, type CameraIngest, type CameraIngestResult } from "../src/cameraApiTypes.js";
 
 const connection: CameraConnection = {
   recorderId: "dddd7000-0000-4000-8000-000000000001", connectionId: "dddd7000-0000-4000-8000-000000000002",
@@ -54,31 +54,40 @@ describe("durable camera outbox", () => {
   const folders: string[] = [];
   afterEach(async () => { for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true }); });
   const folder = async () => { const path = await mkdtemp(join(tmpdir(), "camera-outbox-test-")); folders.push(path); return path; };
+  const keepAll = { reason: () => null, recorded: () => undefined };
+  const payloads = async (queue: CameraOutbox) => (await queue.pending(20, keepAll)).map((entry) => entry.payload);
 
-  it("replays the identical event after an ambiguous acknowledgement and process restart", async () => {
+  it("replays the identical event until it is acknowledged, across a process restart", async () => {
     const path = await folder();
     await new CameraOutbox(path).enqueue(batch());
-    const received: CameraIngest[] = [];
-    await expect(new CameraOutbox(path).drain(async (payload) => { received.push(payload); throw new Error("lost response"); })).rejects.toThrow();
-    expect(await new CameraOutbox(path).drain(async (payload) => { received.push(payload); })).toBe(1);
-    expect(received).toEqual([batch(), batch()]);
+    expect(await payloads(new CameraOutbox(path))).toEqual([batch()]);
+    const restarted = new CameraOutbox(path);
+    const [entry] = await restarted.pending(20, keepAll);
+    expect(entry).toMatchObject({ payload: batch(), bytes: Buffer.byteLength(JSON.stringify(batch())) });
+    await restarted.acknowledge(entry!.name);
     expect(await readdir(path)).toEqual([]);
+  });
+  it("delivers what precedes a damaged entry, then reports the damage", async () => {
+    const path = await folder();
+    const queue = new CameraOutbox(path);
+    await queue.enqueue(batch());
+    await writeFile(join(path, `9999999999999999-${connection.recorderId}.json`), "{");
+    const [entry, ...rest] = await queue.pending(20, keepAll);
+    expect([entry?.payload, rest]).toEqual([batch(), []]);
+    await queue.acknowledge(entry!.name);
+    await expect(queue.pending(20, keepAll)).rejects.toThrow("CAMERA_OUTBOX_CORRUPT");
   });
   it("retains old evidence when the capacity limit is reached", async () => {
     const path = await folder();
     const queue = new CameraOutbox(path, Buffer.byteLength(JSON.stringify(batch())) + 1);
     await queue.enqueue(batch());
     await expect(queue.enqueue(batch())).rejects.toThrow("CAMERA_OUTBOX_FULL");
-    const received: CameraIngest[] = [];
-    await queue.drain(async (payload) => { received.push(payload); });
-    expect(received).toEqual([batch()]);
+    expect(await payloads(queue)).toEqual([batch()]);
   });
   it("keeps poll transitions in insertion order", async () => {
     const queue = new CameraOutbox(await folder());
     await Promise.all([queue.enqueue(batch()), queue.enqueue({ ...batch(), status: "OFFLINE" }), queue.enqueue(batch())]);
-    const states: string[] = [];
-    await queue.drain(async (payload) => { states.push(payload.status); });
-    expect(states).toEqual(["ONLINE", "OFFLINE", "ONLINE"]);
+    expect((await payloads(queue)).map((payload) => payload.status)).toEqual(["ONLINE", "OFFLINE", "ONLINE"]);
   });
 
   it("preserves obsolete binding evidence and continues delivering the current binding", async () => {
@@ -86,16 +95,16 @@ describe("durable camera outbox", () => {
     const queue = new CameraOutbox(path);
     await queue.enqueue({ ...batch(), connectionId: "retired-connection" });
     await queue.enqueue(batch());
-    const received: CameraIngest[] = [];
     const reasons: string[] = [];
-    await queue.drain(async (payload) => { received.push(payload); }, 20, {
+    const current = await queue.pending(20, {
       reason: (payload) => payload.connectionId !== connection.connectionId ? "BINDING_CHANGED" : null,
       recorded: (reason) => { reasons.push(reason); },
     });
-    expect(received).toEqual([batch()]);
+    expect(current.map((entry) => entry.payload)).toEqual([batch()]);
     expect(reasons).toEqual(["BINDING_CHANGED"]);
     expect(await readdir(join(path, "quarantine", "BINDING_CHANGED"))).toHaveLength(1);
-    expect(await new CameraOutbox(path).drain(async () => { throw new Error("Must not resend quarantine"); })).toBe(0);
+    await queue.acknowledge(current[0]!.name);
+    expect(await payloads(new CameraOutbox(path))).toEqual([]);
   });
 });
 
@@ -132,15 +141,16 @@ describe("camera vendor selection", () => {
     expect(collector.client).toBeInstanceOf(HikvisionClient);
     expect(collector.openEventStream).toBeUndefined();
     expect(collector.authDeniedDelayMs).toBe(1_800_000);
-    expect(collector.holdAuthDeniedAcrossRebuild).toBe(true);
+    expect(cameraCollector({ ...hikvision, pollIntervalSeconds: 3600 }, hikvisionCredential).authDeniedDelayMs).toBe(3_600_000);
   });
 
   it.each(["KBVISION", "DAHUA", undefined])("keeps the Dahua client, its event stream and its 300 s wait for vendor %s", (vendor) => {
-    const collector = cameraCollector(vendor === undefined ? connection : { ...connection, vendor }, dahuaCredential);
+    const target = vendor === undefined ? connection : { ...connection, vendor };
+    const collector = cameraCollector(target, dahuaCredential);
     expect(collector.client).toBeInstanceOf(DahuaClient);
     expect(collector.openEventStream).toBeTypeOf("function");
     expect(collector.authDeniedDelayMs).toBe(300_000);
-    expect(collector.holdAuthDeniedAcrossRebuild).toBe(false);
+    expect(cameraCollector({ ...target, pollIntervalSeconds: 1800 }, dahuaCredential).authDeniedDelayMs).toBe(1_800_000);
   });
 
   it.each(["UNIVIEW", "hikvision", "HIKVISION ", "Dahua"])("refuses vendor %j instead of guessing a protocol", (vendor) => {
@@ -224,7 +234,8 @@ describe("camera runtime per vendor", { timeout: 30_000 }, () => {
 
   /** Time moves only when a test says so; every wait a loop asks for is recorded. */
   function manualClock() {
-    let now = 1_000_000_000;
+    // A shared poll time for both recorders (30 s and 45 s, 20 s before a multiple), so the first wait is one full interval.
+    let now = 999_880_000;
     const waiting: Array<{ at: number; wake: () => void }> = [];
     const requested: number[] = [];
     return {
@@ -253,6 +264,8 @@ describe("camera runtime per vendor", { timeout: 30_000 }, () => {
     snapshot?: () => CameraSnapshot;
     lastFailure?: () => CameraClientErrorCode | null;
     productionCollector?: boolean;
+    refuseStream?: boolean;
+    answer?: (payload: CameraIngest) => CameraIngestResult;
   }) {
     const clock = manualClock();
     const polls: string[] = [];
@@ -262,7 +275,10 @@ describe("camera runtime per vendor", { timeout: 30_000 }, () => {
     folders.push(stateDirectory);
     const controller = new AbortController();
     const runtime = new CameraRuntime({
-      api: { listCameraConnections: input.list, ingestCamera: async (payload) => { ingested.push(payload); return { accepted: true }; } },
+      api: { listCameraConnections: input.list, ingestCameraBatch: async (items) => {
+        ingested.push(...items);
+        return items.map(input.answer ?? (() => ({ accepted: true })));
+      } },
       credentials, stateDirectory, sleep: clock.sleep, now: clock.now,
       logger: { info: () => undefined, warn: () => undefined, error: (message, context) => { errors.push({ message, context }); } },
       ...(input.productionCollector ? {} : { collector: (target: CameraConnection, credential: CameraCredential) => {
@@ -273,6 +289,7 @@ describe("camera runtime per vendor", { timeout: 30_000 }, () => {
         if (!selected.openEventStream) return { ...selected, client, ...lastFailure };
         // A stream that stays silent until shutdown: connected in name, never healthy.
         const openEventStream = async function* (signal: AbortSignal) {
+          if (input.refuseStream) throw new CameraClientError("AUTH_DENIED");
           await new Promise<void>((resolve) => { signal.addEventListener("abort", () => resolve(), { once: true }); });
         };
         return { ...selected, client, openEventStream, ...lastFailure };
@@ -289,7 +306,8 @@ describe("camera runtime per vendor", { timeout: 30_000 }, () => {
     const run = await start({ list: async () => [{ ...connection, vendor: "UNIVIEW" }], productionCollector: true });
     const refusal = { message: "Camera vendor unsupported; recorder not collected", context: { recorderId: connection.recorderId } };
     await eventually(() => expect(run.errors).toEqual([refusal]));
-    await eventually(() => expect(run.clock.requested).toEqual([30_000]));
+    // Only the delivery loop (2 s) and the supervision of the assignment list (30 s) are waiting.
+    await eventually(() => expect(new Set(run.clock.requested)).toEqual(new Set([2000, 30_000])));
     await run.clock.advance(30_000);
     await eventually(() => expect(run.errors).toEqual([refusal, refusal]));
     expect(connect).not.toHaveBeenCalled();
@@ -340,22 +358,59 @@ describe("camera runtime per vendor", { timeout: 30_000 }, () => {
     expect(run.clock.requested).not.toContain(1_800_000);
   });
 
-  it("holds the Hikvision wait when the collector is rebuilt after an assignment outage", async () => {
+  it("respects a stream login refusal even when a shared polling time arrives earlier", async () => {
+    const run = await start({ list: async () => [{ ...connection, pollIntervalSeconds: 1800 }], refuseStream: true });
+    await eventually(() => expect(run.clock.requested).toContain(900_000));
+    await run.clock.advance(5000);
+    await eventually(() => expect(run.errors).toContainEqual({
+      message: "Camera event stream interrupted", context: { recorderId: connection.recorderId, code: "AUTH_DENIED" },
+    }));
+    await run.clock.advance(895_000);
+    expect(run.polls).toHaveLength(1);
+    await run.clock.advance(904_999);
+    expect(run.polls).toHaveLength(1);
+    await run.clock.advance(1);
+    await eventually(() => expect(run.polls).toHaveLength(2));
+    await eventually(() => expect(run.clock.requested).toContain(895_000));
+    expect(run.polls).toHaveLength(2);
+  });
+
+  it("extends a login hold from the original refusal if a refreshed assignment slows polling", async () => {
+    let interval = 60;
+    const run = await start({
+      list: async () => [{ ...connection, pollIntervalSeconds: interval }],
+      snapshot: denied, answer: () => ({ accepted: false, code: "42501" }),
+    });
+    await eventually(async () => expect(await run.saved(connection.recorderId)).toHaveLength(1));
+    await run.clock.advance(2000);
+    await eventually(() => expect(run.errors).toContainEqual({
+      message: "Camera telemetry delivery failed; saved batches retained", context: { recorderId: connection.recorderId, code: "42501" },
+    }));
+    interval = 1800;
+    await run.clock.advance(28_000);
+    await eventually(() => expect(run.clock.requested).toContain(1_770_000));
+    await run.clock.advance(270_000);
+    expect(run.polls).toHaveLength(1);
+  });
+
+  it.each([
+    ["Hikvision", hikvision], ["Dahua", { ...connection, vendor: "DAHUA", pollIntervalSeconds: 1800 }],
+  ] as const)("holds the %s wait when the collector is rebuilt after an assignment outage", async (_name, target) => {
     let outage = false;
-    const run = await start({ list: async () => { if (outage) throw new Error("edge unavailable"); return [hikvision]; }, snapshot: denied });
+    const run = await start({ list: async () => { if (outage) throw new Error("edge unavailable"); return [target]; }, snapshot: denied });
     await eventually(() => expect(run.clock.requested).toContain(1_800_000));
     const refreshes = () => run.clock.requested.filter((ms) => ms === 30_000).length;
     await eventually(() => expect(refreshes()).toBe(1));
     outage = true;
-    await run.clock.advance(30_000);
+    await run.clock.advance(300_000);
     await eventually(() => expect(run.errors.map((entry) => entry.message)).toContain("Camera assignments unavailable; collection suspended"));
     await eventually(() => expect(refreshes()).toBe(2));
     outage = false;
     await run.clock.advance(30_000);
-    // Rebuilt 60 s after the refusal: the new loop owes the remaining 1740 s before it may log in again.
-    await eventually(() => expect(run.clock.requested).toContain(1_740_000));
+    // Rebuilt 330 s after the refusal: the new loop owes the remaining 1470 s before it may log in again.
+    await eventually(() => expect(run.clock.requested).toContain(1_470_000));
     expect(run.polls).toHaveLength(1);
-    await run.clock.advance(1_739_999);
+    await run.clock.advance(1_469_999);
     expect(run.polls).toHaveLength(1);
     await run.clock.advance(1);
     await eventually(() => expect(run.polls).toHaveLength(2));
@@ -377,5 +432,46 @@ describe("camera runtime per vendor", { timeout: 30_000 }, () => {
     failure = "TLS_PIN_MISMATCH";
     await run.clock.advance(hikvision.pollIntervalSeconds * 1000);
     await eventually(() => expect(run.errors).toEqual([named, named]));
+  });
+
+  it("polls every recorder at the same clock times, whenever its collector started", async () => {
+    const run = await start({ list: async () => [hikvision] });
+    await eventually(() => expect(run.clock.requested).toContain(45_000));
+    // 17 s late (a slow poll, a restart): the next wait is shorter, not another full interval.
+    await run.clock.advance(45_000 + 17_000);
+    await eventually(() => expect(run.clock.requested).toContain(28_000));
+    // A timer that fires just before the shared time must not poll twice.
+    await run.clock.advance(28_000 - 3);
+    expect(run.polls).toHaveLength(2);
+    await run.clock.advance(3);
+    await eventually(() => expect(run.polls).toHaveLength(3));
+  });
+
+  it("asks for the assignment list every five minutes and still retires a recorder that left it", async () => {
+    let lists = 0;
+    let assigned = [hikvision];
+    const run = await start({ list: async () => { lists += 1; return assigned; } });
+    await eventually(() => expect(run.polls).toHaveLength(1));
+    assigned = [];
+    for (let elapsed = 30_000; elapsed < 300_000; elapsed += 30_000) await run.clock.advance(30_000);
+    expect(lists).toBe(1);
+    await run.clock.advance(30_000);
+    await eventually(() => expect(lists).toBe(2));
+    const polled = run.polls.length;
+    await run.clock.advance(45_000);
+    await run.clock.advance(45_000);
+    expect(run.polls).toHaveLength(polled);
+  });
+
+  it("asks for the list again within 30 s when the server refuses a recorder's target", async () => {
+    let lists = 0;
+    const run = await start({ list: async () => { lists += 1; return lists === 1 ? [hikvision] : []; }, answer: () => ({ accepted: false, code: "42501" }) });
+    await eventually(async () => expect(await run.saved(hikvision.recorderId)).toHaveLength(1));
+    await run.clock.advance(2000);
+    await eventually(() => expect(run.errors).toEqual([{ message: "Camera telemetry delivery failed; saved batches retained", context: { recorderId: hikvision.recorderId, code: "42501" } }]));
+    await run.clock.advance(28_000);
+    await eventually(() => expect(lists).toBe(2));
+    // Refused evidence is not lost: it stays on this host.
+    expect(await run.saved(hikvision.recorderId)).toHaveLength(1);
   });
 });

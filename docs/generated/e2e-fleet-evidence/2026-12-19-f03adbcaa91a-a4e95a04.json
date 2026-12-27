@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "f03adbcaa91aa3d0df3e4a7e8a2dbd9d2ffd47fc",
+  "fleetTree": "62e520b2a68475d5bae6dc65dac19b134c2fb2d8",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "f03adbcaa91aa3d0df3e4a7e8a2dbd9d2ffd47fc",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "fdd96bdfed78af74e10773d4daf0832742dae1a3ec3943f0c5bd0599e0e1f642",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "a4e95a04-f060-4d7f-90bd-46ab07fc95d8",
+  "startedAt": "2026-12-19T06:54:53.007Z",
+  "completedAt": "2026-12-19T06:56:13.823Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/cleaning-image-upload.spec.ts",
+      "tests": 2,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/inspection-gps-evidence.spec.ts",
+      "tests": 7,
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

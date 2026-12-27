@@ -6,15 +6,16 @@ import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
 // external-group-mount nạp broker.mjs ngược lại: nạp trước (như expense-actions.test.mjs).
 import './external-group-mount.mjs';
-import { createBroker, EXPENSE_CREATE_PHOTO_FAILURE_TEXTS, rejectedDetail } from './broker.mjs';
+import { createBroker, EXPENSE_CREATE_PHOTO_FAILURE_TEXTS, EXPENSE_PAY_PHOTO_FAILURE_TEXTS, rejectedDetail } from './broker.mjs';
 import { ACTION_REASONS } from './action-reasons.mjs';
 import { Readable } from 'node:stream';
 import { createDependencyScope } from './dependency-scope.mjs';
+import { createActionCatalog } from './action-catalog.mjs';
 import { createActionRuntime } from './action-runtime.mjs';
 import { createActionReads, EXPENSE_CREATE_PHOTOS_RPC } from './action-adapter.mjs';
 import { createVoucherPhotos } from './voucher-photo.mjs';
 import { CONFIRM_TTL_MS } from './confirm-guard.mjs';
-import { EXPENSE_CREATE_KEY, EXPENSE_CREATE_MAX_PHOTOS, EXPENSE_RPC, expenseCatalog } from './expense-actions-contract.mjs';
+import { EXPENSE_APPROVE, EXPENSE_CREATE_KEY, EXPENSE_CREATE_MAX_PHOTOS, EXPENSE_RPC, expenseCatalog } from './expense-actions-contract.mjs';
 
 // Bot Zalo lập phiếu chi Đợt 4: expense.create kèm 1–6 ảnh Zalo. Phía connector: khuôn tham số (trần 6), khoá gắn ảnh, token gắn cả ảnh
 // (lượt xác nhận chỉ token ⇒ ghi đúng ảnh đã xem), params lệch kèm token ⇒ bản xem trước mới theo ảnh mới, ảnh của bản xem trước được giữ tới
@@ -221,6 +222,95 @@ test('adapter: kèm ảnh ⇒ RPC riêng; xem trước giữ ảnh tới hết h
       disabled: [], plain: [], missing: [hold, hold], 'missing-apply': [0, 0], lost: [0, 0], 'upload-failed': [0, 0], 'sql-upload': [0, 0], 'cleanup-failed': [0, 0] }[mode], mode);
     // Review #611 N3: kết cục xác định của lượt ghi ⇒ nhả ảnh đã dùng; mất phản hồi sau khi gửi ⇒ giữ tới hạn; xem trước không nhả.
     assert.deepEqual(released, ['apply', 'rejected', 'missing-apply', 'upload-failed', 'sql-upload', 'cleanup-failed'].includes(mode) ? ['1', '2'] : [], mode);
+  }
+});
+
+// Một đường thu chi (25/12/2026): expense.approve là CHI và nhận ảnh tin nhắn qua đúng đường ảnh của expense.create. Khuôn trả lời chép từ
+// 20261224204939_hermes_theo_mot_duong.sql.
+const PAY_KEY = 'income_expenses.approve_vouchers';
+const PAID = { items: [{ code: 'PC2612001', outcome: 'paid', statusText: 'Đã chi từ sổ Sổ thử A' }], cashbook: 'Sổ thử A', totalPosted: 220_000, totalPostedText: '220.000đ' };
+const PAY_RESOLVED = { vouchers: [{ voucherId: id('6'), voucherCode: 'PC2612001', plan: 'pay' }], cashbookId: id('3'), cashbookName: 'Sổ thử A' };
+const PAY_PREVIEW = { kind: 'preview', preview: { summary: 'CHI 1 phiếu từ sổ Sổ thử A, tổng 220.000đ; kèm 1 ảnh.', cashbook: 'Sổ thử A', photoCount: 1,
+  note: 'Kèm 1 ảnh Zalo: ảnh gắn vào từng phiếu làm chứng từ chi; không gắn được ảnh thì không chi.', items: [] }, basis: 'c'.repeat(32), resolved: PAY_RESOLVED, confirm: 'required' };
+
+test('một đường thu chi — chi kèm ảnh: nhiều phiếu chung ảnh được, cần khoá gắn ảnh, hỏi lại trước khi gửi khi ảnh trùng / post=false, không lộ uploadId', async t => {
+  const params = { voucherCodes: ['PC2612001', 'PC2612002'], cashbook: 'Sổ thử A', photos: [photo('1'), photo('2')] };
+  const respond = request => request.op === 'status' ? { kind: 'status', outcome: 'applied', action: 'expense.approve', result: { ...PAID, photoCount: 2, uploadId: id('9') } }
+    : request.phase === 'apply' ? { kind: 'applied', result: { ...PAID, photoCount: 2, uploadId: id('9') }, link: '/income-expense' } : PAY_PREVIEW;
+  const env = setup(t, { action: [PAY_KEY, PHOTO_KEY], respond });
+  // Hỏi lại trước mọi I/O.
+  const same = await env.call({ action: 'expense.approve', params: { ...params, photos: [photo('1'), { ...photo('1'), photoRef: photo('2').photoRef }] } });
+  assert.deepEqual([same.outcome, same.reason], ['needs_input', 'invalid_params']); assert.match(same.detail, /^Hai ảnh trong photos có cùng nội dung/);
+  const unsure = await env.call({ action: 'expense.approve', params: { ...params, post: false } });
+  assert.deepEqual([unsure.outcome, unsure.reason], ['needs_input', 'invalid_params']); assert.match(unsure.detail, /^Có ảnh kèm thì expense\.approve là chi phiếu, không đi cùng post=false; chưa gửi gì\./);
+  assert.notEqual(unsure.huongDan, same.huongDan);
+  assert.equal(env.requests.length, 0);
+  const seven = await env.call({ action: 'expense.approve', params: { ...params, photos: Array.from({ length: EXPENSE_CREATE_MAX_PHOTOS + 1 }, (_, i) => photo(String(i + 1))) } });
+  assert.equal(seven.outcome, 'needs_input'); assert.equal(env.requests.length, 0);
+  const first = await env.call({ action: 'expense.approve', params });
+  assert.deepEqual([first.outcome, first.preview.photoCount], ['confirmation_required', 1]);
+  assert.deepEqual(env.requests[0], { op: 'run', action: 'expense.approve', phase: 'preview', requestId: id('1'), params });
+  const done = await env.call({ action: 'expense.approve', confirmToken: first.confirmToken });
+  assert.deepEqual([done.outcome, done.result], ['applied', { ...PAID, photoCount: 2 }]);
+  assert.deepEqual(env.requests[1].params, params, 'ghi đúng ảnh đã xem trước');
+  assert.deepEqual((await env.call({ requestId: first.requestId }, 'crm_action_status')).result, { ...PAID, photoCount: 2 });
+  // Thiếu khoá gắn ảnh ⇒ nói rõ, không chi mà bỏ ảnh; không kèm ảnh thì khoá đó không cần.
+  const noPhotoKey = setup(t, { action: [PAY_KEY], respond });
+  await assert.rejects(noPhotoKey.broker.callTool(TOKEN, 'crm_action_run', { action: 'expense.approve', params }), { code: 'action_rejected', reason: 'action_disabled' });
+  assert.equal(noPhotoKey.requests.length, 0);
+  assert.equal((await noPhotoKey.call({ action: 'expense.approve', params: { voucherCodes: ['PC2612001'] } })).outcome, 'confirmation_required');
+});
+
+test('một đường thu chi — chi kèm ảnh, hỏng tải / dọn ảnh ⇒ "chưa chi phiếu nào" và chỉ đúng expense.approve', async t => {
+  for (const reason of ['photo_upload_failed', 'photo_cleanup_failed']) {
+    const env = setup(t, { action: [PAY_KEY, PHOTO_KEY], respond: request => request.phase === 'apply' ? { kind: 'rejected', reason, facts: { stage: 'pay' } } : PAY_PREVIEW });
+    const first = await env.call({ action: 'expense.approve', params: { voucherCodes: ['PC2612001'], photos: [photo('1')] } });
+    await assert.rejects(env.broker.callTool(TOKEN, 'crm_action_run', { action: 'expense.approve', confirmToken: first.confirmToken }), error => {
+      assert.deepEqual([error.code, error.reason, error.detail], ['action_rejected', reason, EXPENSE_PAY_PHOTO_FAILURE_TEXTS[reason]]);
+      return true;
+    });
+    const text = EXPENSE_PAY_PHOTO_FAILURE_TEXTS[reason];
+    assert.match(text, /chưa chi phiếu nào|^Chưa chi phiếu nào/, reason); assert.match(text, /chưa gắn ảnh nào.*gọi expense\.approve kèm photos/, reason);
+    assert.doesNotMatch(text, /lập phiếu|expense\.create/, reason);
+    assert.equal(text.split(';').length, 2, 'khuôn Đợt 5: một dấu chấm phẩy'); assert.doesNotMatch(text, /\.(\s|$)/, 'không dấu chấm câu');
+  }
+  assert.equal(rejectedDetail('photo_upload_failed', undefined, { stage: 'create' }), EXPENSE_CREATE_PHOTO_FAILURE_TEXTS.photo_upload_failed);
+});
+
+test('một đường thu chi — adapter: chi kèm ảnh đi RPC ảnh, xem trước không tải, ghi tải rồi một lời gọi SQL; không ảnh ⇒ RPC cũ; máy chủ chưa nhận ⇒ invalid_params để hỏi lại', async () => {
+  const hooks = () => ({ signal: AbortSignal.timeout(4000), onDispatch() {}, onRejected() {} });
+  const plainParams = { voucherCodes: ['PC2612001'] }, params = { ...plainParams, photos: [photo('1'), photo('2')] };
+  const payOnly = createActionCatalog([EXPENSE_APPROVE]);
+  for (const mode of ['preview', 'apply', 'plain', 'old', 'off', 'old-create', 'upload-failed']) {
+    const calls = [], released = [], holds = [];
+    const reads = createActionReads({ ...storageConfig, catalog: mode === 'old-create' ? expenseCatalog() : payOnly, dependencyScope: { track: fn => fn() },
+      voucherPhotos: { resolve(_actor, image, options) { holds.push(options?.holdMs ?? 0); return staged(image.sha256[0]); },
+        release(_actor, used) { released.push(...used.map(image => image.meta.sha256[0])); } },
+      fetch: async (url, options) => {
+        if (options.method === 'DELETE') { calls.push('delete'); return Response.json(JSON.parse(options.body).prefixes.map(name => ({ name }))); }
+        if (!url.includes('/rpc/')) { calls.push('upload'); return new Response(null, { status: mode === 'upload-failed' ? 503 : 200 }); }
+        const args = JSON.parse(options.body);
+        calls.push(`${url.split('/rpc/')[1]}:${args.p_action}:${args.p_phase}${args.p_upload_id ? ':upload' : ''}`);
+        // SQL bản trước 25/12/2026 chỉ nhận expense.create có đúng một khoản ⇒ RAISE 22023.
+        if (mode.startsWith('old')) return Response.json({ code: '22023', message: 'fixture', details: null, hint: null }, { status: 400 });
+        if (mode === 'off') return Response.json({ kind: 'rejected', reason: 'invalid_params' });
+        return Response.json(args.p_phase === 'preview' ? PAY_PREVIEW : { kind: 'applied', result: { ...PAID, photoCount: 2, uploadId: args.p_upload_id } });
+      } });
+    const action = mode === 'old-create' ? 'expense.create' : 'expense.approve', apply = ['apply', 'upload-failed'].includes(mode);
+    const input = { op: 'run', action, requestId: id('7'), phase: apply ? 'apply' : 'preview',
+      params: mode === 'plain' ? plainParams : mode === 'old-create' ? { items: [ITEM], photos: params.photos } : params,
+      ...(apply ? { resolved: PAY_RESOLVED, basis: 'c'.repeat(32) } : {}) };
+    const operation = reads.execute('run', { binding, accessToken, input }, hooks());
+    if (mode === 'old-create') await assert.rejects(operation, { code: 'invalid_request' });
+    else if (mode === 'upload-failed') await assert.rejects(operation, { code: 'action_rejected', reason: 'photo_upload_failed', facts: { stage: 'pay' },
+      detail: EXPENSE_PAY_PHOTO_FAILURE_TEXTS.photo_upload_failed });
+    else assert.deepEqual(await operation, { preview: PAY_PREVIEW, plain: PAY_PREVIEW, apply: { kind: 'applied', result: { ...PAID, photoCount: 2 } },
+      old: { kind: 'rejected', reason: 'invalid_params' }, off: { kind: 'rejected', reason: 'invalid_params' } }[mode], mode);
+    const photosRpc = `${EXPENSE_CREATE_PHOTOS_RPC}:${action}:`;
+    assert.deepEqual(calls, { preview: [`${photosRpc}preview`], apply: ['upload', 'upload', `${photosRpc}apply:upload`], plain: [`${EXPENSE_RPC}:expense.approve:preview`],
+      old: [`${photosRpc}preview`], off: [`${photosRpc}preview`], 'old-create': [`${photosRpc}preview`], 'upload-failed': ['upload', 'delete'] }[mode], mode);
+    assert.deepEqual(released, apply ? ['1', '2'] : [], mode);
+    assert.deepEqual(holds, mode === 'plain' ? [] : Array(2).fill(apply ? 0 : CONFIRM_TTL_MS + 60_000), mode);
   }
 });
 

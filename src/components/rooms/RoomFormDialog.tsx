@@ -53,6 +53,7 @@ interface RoomFormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   room?: RoomWithRelations;
+  activityLabel?: string | null;
   preselectedBuildingId?: string;
 }
 
@@ -63,6 +64,7 @@ export default function RoomFormDialog({
   open,
   onOpenChange,
   room,
+  activityLabel = 'Chỉ xem',
   preselectedBuildingId,
 }: RoomFormDialogProps) {
   const isEditMode = !!room;
@@ -70,6 +72,7 @@ export default function RoomFormDialog({
   const [blocked, setBlocked] = useState(false);
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
+  const original = useRef(room);
   const draftKey = useRef<string | null>(null);
 
   // Quick-create dialog states
@@ -127,6 +130,7 @@ export default function RoomFormDialog({
       const key = room?.id ?? 'create';
       if (draftKey.current === key && (form.formState.isDirty || failure)) return;
       draftKey.current = key;
+      original.current = room;
       setFailure(undefined); setBlocked(false);
       if (room) {
         form.reset({
@@ -173,6 +177,7 @@ export default function RoomFormDialog({
       if (isEditMode && room) {
         await updateRoom.mutateAsync({
           id: room.id,
+          expected: original.current,
           updates: {
             building_id: data.building_id,
             floor: data.floor,
@@ -181,7 +186,7 @@ export default function RoomFormDialog({
             deposit_amount: data.deposit_amount,
             area: data.area ?? null,
             max_occupants: data.max_occupants ?? null,
-            status: data.status,
+            ...(data.status !== original.current?.status ? { status: data.status } : {}),
             invoice_template_id: data.invoice_template_id ?? null,
             lease_template_id: data.lease_template_id ?? null,
           } as any,
@@ -454,12 +459,14 @@ export default function RoomFormDialog({
                     <FormItem>
                       <div className="flex items-center gap-3">
                         <Label>Hoạt động</Label>
-                        <Switch
-                          checked={field.value === 'AVAILABLE'}
-                          onCheckedChange={(checked) =>
-                            field.onChange(checked ? 'AVAILABLE' : 'UNAVAILABLE')
-                          }
-                        />
+                        {room && activityLabel ? <span className="text-sm text-muted-foreground">{activityLabel}</span> : (
+                          <Switch
+                            aria-label="Hoạt động"
+                            disabled={saving}
+                            checked={field.value === 'AVAILABLE'}
+                            onCheckedChange={(checked) => field.onChange(checked ? 'AVAILABLE' : 'UNAVAILABLE')}
+                          />
+                        )}
                       </div>
                       <FormMessage />
                     </FormItem>

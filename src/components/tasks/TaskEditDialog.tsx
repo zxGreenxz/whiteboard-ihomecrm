@@ -24,10 +24,15 @@ import {
 import { useBuildings } from "@/hooks/useBuildings";
 import { useRooms } from "@/hooks/useRooms";
 import { useJobTypes } from "@/hooks/useJobTypes";
+import { selectableJobTypes } from "@/lib/jobTypeValidation";
 import { useProfiles, useUpdateJob } from "@/hooks/useJobs";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useAuth } from "@/hooks/useAuth";
 import AttachmentUpload from "@/components/income-expenses/AttachmentUpload";
+import { PostponeSheet } from "@/components/my-day/PostponeSheet";
+import OwnerDeadlineForm from "@/components/tasks/OwnerDeadlineForm";
+import { useJobFacts, useWorkSwitches } from "@/hooks/staff-day/useJobRules";
+import { useStaffViewer } from "@/hooks/staff-day/useStaffViewer";
 import { JOB_PRIORITIES, PRIORITY_LABELS, type JobWithRelations, type JobPriority } from "@/types/jobs";
 
 const DANH_MUC_LABEL = "Danh mục tòa nhà, phòng, loại việc và người nhận";
@@ -58,7 +63,9 @@ export default function TaskEditDialog({
   const buildingsQuery = useBuildings({ includeVirtual: true });
   const {data: buildings = []} = buildingsQuery;
   const jobTypesQuery = useJobTypes();
-  const {data: jobTypes = []} = jobTypesQuery;
+  const {data: allJobTypes = []} = jobTypesQuery;
+  // Loại máy sinh chưa bật không vào ô chọn tay; việc đang sửa mang loại đó thì vẫn giữ để ô hiện đúng tên.
+  const jobTypes = selectableJobTypes(allJobTypes, job?.job_type_id);
   const profilesQuery = useProfiles();
   const {data: profiles = []} = profilesQuery;
   const updateJob = useUpdateJob();
@@ -78,6 +85,15 @@ export default function TaskEditDialog({
   const [isUploading, setIsUploading] = useState(false);
   const [failedUpload,setFailedUpload]=useState(false);
   const isBusy = isUploading || updateJob.isPending;
+  // Đợt 2a (công tắc bật): hạn chỉ đổi bằng nút Dời (người nhận) hoặc Đổi hạn có lý do (chủ công ty); ô hạn chỉ đọc.
+  const switches = useWorkSwitches();
+  const viewer = useStaffViewer();
+  const deadlineLocked = switches.postpone;
+  const facts = useJobFacts(job?.id, open && switches.postpone);
+  const assignmentLocked = switches.postpone && (!facts?.data || ["OWNER", "SYSTEM"].includes(facts.data.source_kind ?? ""));
+  const typeLocked = assignmentLocked || (switches.postpone && !!facts?.data?.job_type?.steps?.length);
+  const [postponeOpen, setPostponeOpen] = useState(false);
+  const [ownerDeadlineOpen, setOwnerDeadlineOpen] = useState(false);
 
   const roomsForBuildingQuery = useRooms(buildingId ?? undefined);
   const {data: roomsForBuilding = []} = roomsForBuildingQuery;
@@ -126,10 +142,10 @@ export default function TaskEditDialog({
           description: description.trim() || null,
           building_id: buildingId,
           room_id: roomId,
-          job_type_id: jobTypeId,
-          priority,
+          ...(typeLocked ? {} : { job_type_id: jobTypeId }),
+          ...(assignmentLocked ? {} : { priority }),
           assignee_id: assigneeId,
-          deadline: deadlineLocal ? new Date(deadlineLocal).toISOString() : null,
+          ...(deadlineLocked || deadlineLocal === toDatetimeLocal(job.deadline) ? {} : { deadline: deadlineLocal ? new Date(deadlineLocal).toISOString() : null }),
           ...(attachmentsChanged
             ? { attachments: attachments.length ? attachments : null }
             : {}),
@@ -206,6 +222,7 @@ export default function TaskEditDialog({
         <div className="space-y-1">
           <label className="text-[13px] font-medium block">Loại công việc</label>
           <Select
+            disabled={typeLocked}
             value={jobTypeId ?? "__none__"}
             onValueChange={(v) => setJobTypeId(v === "__none__" ? null : v)}
           >
@@ -226,6 +243,7 @@ export default function TaskEditDialog({
         <div className="space-y-1">
           <label className="text-[13px] font-medium block">Mức độ ưu tiên</label>
           <Select
+            disabled={assignmentLocked}
             value={priority}
             onValueChange={(v) => setPriority(v as JobPriority)}
           >
@@ -265,18 +283,60 @@ export default function TaskEditDialog({
         </div>
 
         <div className="space-y-1">
-          <label className="text-[13px] font-medium block">Hạn hoàn thành</label>
-          <Input
-            type="datetime-local"
-            value={deadlineLocal}
-            onChange={(e) => setDeadlineLocal(e.target.value)}
-          />
+          <label className="text-[13px] font-medium block" htmlFor={"han-" + job.id}>Hạn hoàn thành</label>
+          {deadlineLocked ? (
+            <>
+              <div className="flex items-center gap-2">
+                <output
+                  id={"han-" + job.id}
+                  className="flex min-h-11 min-w-0 flex-1 items-center rounded-md border bg-muted/40 px-3 text-sm"
+                >
+                  {job.deadline
+                    ? new Date(job.deadline).toLocaleString("vi-VN", {
+                        timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric",
+                      })
+                    : "Chưa có hạn"}
+                </output>
+                {job.status === "IN_PROGRESS" && authUser?.id && job.assignee_id === authUser.id && (
+                  <Button type="button" variant="outline" className="h-11 shrink-0" onClick={() => setPostponeOpen(true)}>
+                    Dời
+                  </Button>
+                )}
+                {job.status === "IN_PROGRESS" && viewer.isOwner && (
+                  <Button type="button" variant="outline" className="h-11 shrink-0" onClick={() => setOwnerDeadlineOpen(true)}>
+                    Đổi hạn
+                  </Button>
+                )}
+              </div>
+              <p className="text-[11px] text-muted-foreground">Hạn việc chỉ đổi bằng nút Dời, kèm lý do.</p>
+              {ownerDeadlineOpen && (
+                <OwnerDeadlineForm
+                  jobId={job.id}
+                  deadline={job.deadline}
+                  onCancel={() => setOwnerDeadlineOpen(false)}
+                  onSaved={() => {
+                    setOwnerDeadlineOpen(false);
+                    onOpenChange(false);
+                    onSuccess();
+                  }}
+                />
+              )}
+            </>
+          ) : (
+            <Input
+              id={"han-" + job.id}
+              type="datetime-local"
+              value={deadlineLocal}
+              onChange={(e) => setDeadlineLocal(e.target.value)}
+            />
+          )}
         </div>
       </div>
 
       <div className="space-y-2">
         <h3 className="text-[13px] font-medium">Ảnh đính kèm</h3>
         <AttachmentUpload
+          jobPhotos={isMobile}
           onFailuresChange={setFailedUpload}
           key={job.id}
           attachments={attachments}
@@ -295,6 +355,7 @@ export default function TaskEditDialog({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
+        aria-describedby={undefined}
         className={
           isMobile
             ? "max-w-full w-full h-[100dvh] !top-auto !bottom-0 !left-0 !translate-x-0 !translate-y-0 rounded-t-2xl rounded-b-none flex flex-col p-0 gap-0 data-[state=open]:!slide-in-from-bottom data-[state=closed]:!slide-out-to-bottom"
@@ -367,6 +428,18 @@ export default function TaskEditDialog({
             </DialogFooter>
             </QueryRegion>
           </>
+        )}
+        {deadlineLocked && postponeOpen && (
+          <PostponeSheet
+            jobId={job.id}
+            title={job.title}
+            open
+            onClose={() => setPostponeOpen(false)}
+            onChanged={() => {
+              onOpenChange(false);
+              onSuccess();
+            }}
+          />
         )}
       </DialogContent>
     </Dialog>

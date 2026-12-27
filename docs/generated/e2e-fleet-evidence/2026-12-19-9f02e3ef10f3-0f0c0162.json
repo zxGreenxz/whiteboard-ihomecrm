@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "9f02e3ef10f3ae18faf4060eb40c4422adc8bcee",
+  "fleetTree": "6c4916d258565b07ba4138136f4acd08d737649e",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "9f02e3ef10f3ae18faf4060eb40c4422adc8bcee",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "2fb760680c035be13ea95d3b9172502412ce8ac63806a302b22bda87cbbc3744",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "0f0c0162-ba75-43e6-a0e3-03ca2c5fc281",
+  "startedAt": "2026-12-19T12:18:30.641Z",
+  "completedAt": "2026-12-19T12:24:48.638Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/sidebar-auto-hide.spec.ts",
+      "tests": 5,
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/thanh-toan-page.spec.ts",
+      "tests": 10,
+      "passed": 10,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

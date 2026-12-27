@@ -1,3 +1,4 @@
+import { fitsAuthorization } from './authorization-size.mjs';
 import { createHash } from 'node:crypto';
 import { BrokerError } from './broker.mjs';
 import { DurableConnectionStoreError } from './durable-connection-store.mjs';
@@ -51,7 +52,7 @@ function identity(value, now) {
   const stable = { row: { id: value.row.id, assistantId: value.row.assistantId, userId: value.row.userId,
     organizationId: value.row.organizationId, state: 'active', epoch: value.row.epoch, restrictions }, effective,
   policyEpoch: value.policyEpoch, isSuperadmin: value.isSuperadmin, assistantScopeIds: list(value.assistantScopeIds, id), scopesByPermission };
-  if (Buffer.byteLength(JSON.stringify(stable)) > 131072) fail('backend_unavailable');
+  if (!fitsAuthorization(stable)) fail('backend_unavailable');
   return { stable, expiresAt: value.row.expiresAt, contextVersion: value.contextVersion };
 }
 function joined(value, initial, tokenDigest, now) {

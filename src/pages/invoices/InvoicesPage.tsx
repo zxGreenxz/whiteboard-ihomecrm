@@ -1,20 +1,21 @@
-import { useState, useMemo, useCallback, useEffect, useRef, lazy, Suspense } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef, Suspense } from 'react';
+import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import MainLayout from '@/components/layout/MainLayout';
 import { LoadingState } from '@/components/loading/LoadingState';
 import { usePagination, calculatePaginationInfo } from '@/hooks/usePagination';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { useOpenedOnce } from '@/lib/openedWith';
 import { DataTablePagination } from '@/components/ui/data-table-pagination';
 import { Receipt, AlertTriangle } from 'lucide-react';
 import EmptyState from '@/components/ui/EmptyState';
 import { Button } from '@/components/ui/button';
 import { usePhoneViewport } from '@/hooks/use-mobile';
 
-const InvoicesMobilePage = lazy(() => import('./InvoicesMobilePage'));
+const InvoicesMobilePage = lazyPhonePage(() => import('./InvoicesMobilePage'));
 import {
   useInvoices,
   useCancelInvoice,
   useBulkCancelInvoices,
-  useCheckOverdueInvoices,
   useRestoreInvoice,
   useForceCancelInvoice,
 } from '@/hooks/useInvoices';
@@ -23,7 +24,10 @@ import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
 import { useRoomIdsByCode } from '@/hooks/useRoomIdsByCode';
 import { isRoomCodeQuery, resolveSearch } from '@/lib/roomCodeSearch';
+import { invoiceStatisticsScope } from '@/lib/invoiceReadArgs';
 import { getInvoiceTitle } from '@/lib/invoiceUtils';
+import { coTheConHoan } from '@/lib/invoiceRefundable';
+import { useInvoiceRefundable } from '@/hooks/useInvoiceRefundable';
 import type { InvoiceWithRelations, InvoiceFilters } from '@/types/invoice';
 
 import InvoiceStatsSummary, { type StatMethodKey } from '@/components/invoices/InvoiceStatsSummary';
@@ -31,21 +35,25 @@ import InvoiceListFilters from '@/components/invoices/InvoiceListFilters';
 import InvoiceListToolbar from '@/components/invoices/InvoiceListToolbar';
 import InvoiceListTable from '@/components/invoices/InvoiceListTable';
 import { useInvoiceColumnVisibility } from '@/components/invoices/invoiceListColumns';
-import GenerateInvoiceDialog from '@/components/invoices/GenerateInvoiceDialog';
-import RecordPaymentDialog from '@/components/invoices/RecordPaymentDialog';
-import RecordRefundDialog from '@/components/invoices/RecordRefundDialog';
-import EditInvoiceDialog from '@/components/invoices/EditInvoiceDialog';
-import ExcelInvoiceDialog from '@/components/invoices/ExcelInvoiceDialog';
-import BulkRecordPaymentDialog from '@/components/invoices/BulkRecordPaymentDialog';
-import PaymentsSummaryDialog from '@/components/invoices/PaymentsSummaryDialog';
-import InvoiceHistoryDialog from '@/components/invoices/InvoiceHistoryDialog';
-import SuperAdminForceDeleteDialog from '@/components/invoices/SuperAdminForceDeleteDialog';
-import InvoiceDetailModal from '@/components/invoices/InvoiceDetailModal';
-import ChangeBreakdownDialog from '@/components/invoices/ChangeBreakdownDialog';
-import DepositBreakdownDialog from '@/components/invoices/DepositBreakdownDialog';
+import { deferDialog } from "@/lib/deferDialog";
+const GenerateInvoiceDialog = deferDialog(() => import("@/components/invoices/GenerateInvoiceDialog"));
+const RecordPaymentDialog = deferDialog(() => import("@/components/invoices/RecordPaymentDialog"));
+const RecordRefundDialog = deferDialog(() => import("@/components/invoices/RecordRefundDialog"));
+const EditInvoiceDialog = deferDialog(() => import("@/components/invoices/EditInvoiceDialog"));
+const ExcelInvoiceDialog = deferDialog(() => import("@/components/invoices/ExcelInvoiceDialog"));
+const BulkRecordPaymentDialog = deferDialog(() => import("@/components/invoices/BulkRecordPaymentDialog"));
+const PaymentsSummaryDialog = deferDialog(() => import("@/components/invoices/PaymentsSummaryDialog"));
+const InvoiceHistoryDialog = deferDialog(() => import("@/components/invoices/InvoiceHistoryDialog"));
+const SuperAdminForceDeleteDialog = deferDialog(() => import("@/components/invoices/SuperAdminForceDeleteDialog"));
+const InvoiceDetailModal = deferDialog(() => import("@/components/invoices/InvoiceDetailModal"));
+const ChangeBreakdownDialog = deferDialog(() => import("@/components/invoices/ChangeBreakdownDialog"));
+const DepositBreakdownDialog = deferDialog(() => import("@/components/invoices/DepositBreakdownDialog"));
 import InvoiceRoundingReportButton from '@/components/invoices/InvoiceRoundingReportButton';
+import { InvoiceLossReportButton } from '@/components/invoices/InvoiceLoss';
+import { useInvoiceLosses } from '@/hooks/useInvoiceLosses';
 
 const InvoicesDesktopPage = () => {
+  const losses = useInvoiceLosses();
   // Filters — giữ qua F5 trong cùng tab (sessionStorage)
   const [filters, setFilters] = usePersistedState<InvoiceFilters>('flt:invoices:filters', {});
 
@@ -100,10 +108,14 @@ const InvoicesDesktopPage = () => {
     useInvoiceColumnVisibility();
 
   // Dialog states
-  const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  // Bảng chính mở trang này từ một phòng chưa có hoá đơn thì mở luôn hộp lập, chọn sẵn phòng và tháng.
+  const start = useOpenedOnce('flt:invoices:new');
+  const [createDialogOpen, setCreateDialogOpen] = useState(start !== null);
   const [excelModeDialogOpen, setExcelModeDialogOpen] = useState(false);
   const [bulkPayDialogOpen, setBulkPayDialogOpen] = useState(false);
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
+  // Chốt lúc bấm nút: lập xong phiếu hoàn thì số còn hoàn về 0, hộp đang mở không được đổi sang thu tiền.
+  const [hopHoan, setHopHoan] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [paymentsSummaryOpen, setPaymentsSummaryOpen] = useState(false);
   const [historyDialogOpen, setHistoryDialogOpen] = useState(false);
@@ -126,8 +138,8 @@ const InvoicesDesktopPage = () => {
     : filters.building_id
       ? [filters.building_id]
       : undefined;
-  const { data: roomLookup } = useRoomIdsByCode(roomCode, lookupBuildingIds);
-  const resolvedSearch = resolveSearch(debouncedSearch, roomLookup);
+  const roomLookup = useRoomIdsByCode(roomCode, lookupBuildingIds);
+  const resolvedSearch = resolveSearch(debouncedSearch, roomLookup.data);
 
   // Merge search into filters
   const effectiveFilters: InvoiceFilters = {
@@ -149,6 +161,12 @@ const InvoicesDesktopPage = () => {
   const isLoading = isLoadingRaw || resolvedSearch.pending;
   const invoices = invoicesData?.data ?? [];
   const totalCount = invoicesData?.count ?? 0;
+  const { data: phanHoan } = useInvoiceRefundable(useMemo(
+    () => (canRecordPayment ? (invoicesData?.data ?? []).filter(coTheConHoan).map((invoice) => invoice.id) : []),
+    [canRecordPayment, invoicesData]));
+  const refundableIds = useMemo(
+    () => new Set(Object.entries(phanHoan ?? {}).filter(([, phan]) => phan.refundable > 0).map(([invoiceId]) => invoiceId)),
+    [phanHoan]);
 
   // Mutations
   const cancelMutation = useCancelInvoice();
@@ -156,59 +174,13 @@ const InvoicesDesktopPage = () => {
   const restoreMutation = useRestoreInvoice();
   const forceCancelMutation = useForceCancelInvoice();
 
-  // Check and update overdue invoices on mount — throttle 10 phút/phiên:
-  // đi qua đi lại giữa màn chính (đã prefetch) và trang này không bắn lại
-  // 2 request check mỗi lần mount; OVERDUE vốn chỉ đổi theo NGÀY.
-  const checkOverdueMutation = useCheckOverdueInvoices();
-  const overdueCheckedRef = useRef(false);
-  useEffect(() => {
-    if (overdueCheckedRef.current) return;
-    overdueCheckedRef.current = true;
-    const OVERDUE_CHECK_TTL_MS = 10 * 60_000;
-    try {
-      const last = Number(sessionStorage.getItem('invoices:overdue-checked-at') || 0);
-      if (Date.now() - last < OVERDUE_CHECK_TTL_MS) return;
-      sessionStorage.setItem('invoices:overdue-checked-at', String(Date.now()));
-    } catch {
-      // storage bị chặn → cứ check như cũ
-    }
-    checkOverdueMutation.mutate();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
   // Pagination info
   const paginationInfo = useMemo(
     () => calculatePaginationInfo(page, pageSize, totalCount),
     [page, pageSize, totalCount],
   );
 
-  // Statistics filters (derived from invoice filters) — phải truyền đủ
-  // để stats cập nhật cùng với bảng khi user đổi bộ lọc.
-  const statsFilters = useMemo(
-    () => ({
-      building_id: filters.building_id,
-      building_ids: filters.building_ids,
-      room_id:
-        filters.room_ids?.length === 1
-          ? filters.room_ids[0]
-          : filters.room_ids?.length
-            ? undefined
-            : filters.room_id,
-      // [A1] invoice_statistics_v3 (như v2) loại hoá đơn CANCELLED khỏi mọi tổng,
-      // TRỪ khi được hỏi đích danh. Bảng dưới lọc theo view_status, nên phải
-      // dịch view "Đã huỷ" thành p_status=CANCELLED — nếu không, chọn tab đó
-      // sẽ ra bảng đầy hoá đơn nhưng thẻ thống kê toàn số 0.
-      status:
-        filters.status ??
-        (filters.view_status === 'cancelled'
-          ? ('CANCELLED' as InvoiceWithRelations['status'])
-          : undefined),
-      start_date: filters.date_range?.start,
-      end_date: filters.date_range?.end,
-      billing_month: filters.billing_month,
-      payment_status: filters.payment_status,
-    }),
-    [filters],
-  );
+  const { statsFilters, searchExcluded, reviewExcluded } = invoiceStatisticsScope(effectiveFilters);
 
   // Handlers
   const handleFiltersChange = useCallback(
@@ -249,7 +221,7 @@ const InvoicesDesktopPage = () => {
 
   const handleToggleSelectAll = useCallback(() => {
     const selectableIds = invoices
-      .filter((inv) => (inv.paid_amount ?? 0) === 0)
+      .filter((inv) => inv.status !== 'CANCELLED' && (inv.paid_amount ?? 0) === 0)
       .map((inv) => inv.id);
     setSelectedIds((prev) => (prev.length === selectableIds.length ? [] : selectableIds));
   }, [invoices]);
@@ -270,8 +242,9 @@ const InvoicesDesktopPage = () => {
 
   const handleRecordPayment = useCallback((invoice: InvoiceWithRelations) => {
     setSelectedInvoice(invoice);
+    setHopHoan(refundableIds.has(invoice.id));
     setPaymentDialogOpen(true);
-  }, []);
+  }, [refundableIds]);
 
   const handleViewDetail = useCallback((invoice: InvoiceWithRelations) => {
     setDetailInvoice(invoice);
@@ -336,7 +309,10 @@ const InvoicesDesktopPage = () => {
       <>
           {/* Statistics — bấm thẻ phương thức để lọc bảng theo TM/TK/TT/Cấn trừ */}
           <InvoiceStatsSummary
+            roomLookup={roomCode ? roomLookup : undefined}
             filters={statsFilters}
+            searchExcluded={searchExcluded}
+            reviewExcluded={reviewExcluded}
             activeMethod={filters.payment_method ?? null}
             onMethodClick={handleMethodCardClick}
             onShowChange={() => setChangeModalOpen(true)}
@@ -345,7 +321,8 @@ const InvoicesDesktopPage = () => {
 
           {/* Filters */}
           <InvoiceListFilters filters={filters} onFiltersChange={handleFiltersChange} />
-          <div className="mb-3 flex justify-end">
+          <div className="mb-3 flex flex-wrap justify-end gap-2">
+            <InvoiceLossReportButton />
             <InvoiceRoundingReportButton billingMonth={filters.billing_month} buildingId={filters.building_id || (filters.building_ids?.length === 1 ? filters.building_ids[0] : undefined)} />
           </div>
 
@@ -391,6 +368,7 @@ const InvoicesDesktopPage = () => {
             ) : (
               <>
                 <InvoiceListTable
+                  losses={losses.data?.latest}
                   invoices={invoices}
                   selectedIds={selectedIds}
                   onToggleSelect={handleToggleSelect}
@@ -403,13 +381,14 @@ const InvoicesDesktopPage = () => {
                   onViewHistory={handleViewHistory}
                   // Phục hồi mở cho ai có quyền huỷ (RPC chỉ đòi invoices.edit)
                   // — bài học vụ Joey 31/08: tự bấm nhầm phải tự cứu được.
-                  onRestore={ctx?.isSuper || canCancel ? handleRestore : undefined}
+                  onRestore={losses.isSuccess && (ctx?.isSuper || canCancel) ? handleRestore : undefined}
                   onForceCancel={ctx?.isSuper ? handleForceCancel : undefined}
                   isSuper={!!ctx?.isSuper}
                   columnVisibility={columnVisibility}
                   canEdit={canEdit}
                   canCancel={canCancel}
                   canRecordPayment={canRecordPayment}
+                  refundableIds={refundableIds}
                 />
                 <DataTablePagination
                   paginationInfo={paginationInfo}
@@ -425,14 +404,15 @@ const InvoicesDesktopPage = () => {
 
       {/* Dialogs */}
       <GenerateInvoiceDialog
-        open={createDialogOpen}
+        start={start}
+        open={createDialogOpen && canCreate}
         onOpenChange={setCreateDialogOpen}
       />
 
       {selectedInvoice && (() => {
         const total = selectedInvoice.total_amount || 0;
         const paid = selectedInvoice.paid_amount || 0;
-        const isRefund = total < 0 || paid > total;
+        const isRefund = total < 0 || paid > total || hopHoan;
         return isRefund ? (
           <RecordRefundDialog
             open={paymentDialogOpen}

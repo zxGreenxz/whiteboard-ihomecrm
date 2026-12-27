@@ -9,7 +9,7 @@ import {
 } from '@/hooks/useCustomers';
 import { useVehicles } from '@/hooks/useVehicles';
 import type { CustomerFormData } from '@/types/customer';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { LoadingState } from '@/components/loading/LoadingState';
@@ -25,6 +25,7 @@ export default function CustomerFormPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const isEdit = !!id;
+  const formShownFor = useRef<string>();
 
   // Load existing data in edit mode
   const customerQuery = useCustomer(id || '');
@@ -109,8 +110,13 @@ export default function CustomerFormPage() {
 
   // CustomerForm chỉ đọc defaultValues lúc mount ⇒ phải chờ cả xe về, kẻo
   // form mount với danh sách xe rỗng rồi lưu đè thành "xoá hết xe".
+  // Máy còn giữ bản cũ thì cũng chờ lượt làm tươi đầu tiên: dựng form trên bản cũ rồi Lưu là đè lên số điện thoại người
+  // khác vừa sửa và gỡ xe người khác vừa thêm. Form đã dựng rồi thì thôi, kẻo lượt làm tươi sau đó xoá chữ đang gõ.
+  // Mất mạng thì lượt làm tươi bị treo (`paused`, không phải `isFetching`): cũng phải chờ.
   // Lúc chờ: khung trang + khối xám dạng form (chủ chốt 02/10/2026), vẫn không mount form.
-  if (isEdit && (isLoading || isLoadingVehicles)) {
+  const waitingForLatest = formShownFor.current !== id
+    && [customerQuery, vehiclesQuery].some((query) => query.fetchStatus !== 'idle' && !query.isFetchedAfterMount);
+  if (isEdit && (isLoading || isLoadingVehicles || waitingForLatest)) {
     return (
       <MainLayout title="Chỉnh sửa khách hàng" subtitle="Cập nhật thông tin khách hàng" icon={Pencil}>
         <LoadingState
@@ -123,10 +129,12 @@ export default function CustomerFormPage() {
     );
   }
 
-  if (isEdit && (customerQuery.isError || vehiclesQuery.isError)) {
+  // Form đã dựng rồi mà lượt làm tươi ở nền hỏng thì giữ form: gỡ ra là mất chữ đang gõ.
+  if (isEdit && formShownFor.current !== id && (customerQuery.isError || vehiclesQuery.isError)) {
     return <MainLayout title="Chỉnh sửa khách hàng" icon={Pencil}><div role="alert" className="rounded border border-destructive p-4 text-sm">Chưa tải được khách hàng hoặc phương tiện. Giữ dữ liệu hiện có và tải lại trước khi sửa.<Button variant="outline" onClick={() => {void customerQuery.refetch();void vehiclesQuery.refetch();}}>Tải lại dữ liệu</Button></div></MainLayout>;
   }
   if (isEdit && !customer) return <MainLayout title="Chỉnh sửa khách hàng" icon={Pencil}><p>Không tìm thấy khách hàng trong phạm vi bạn được phép xem.</p></MainLayout>;
+  formShownFor.current = id;
   return (
     <MainLayout
       title={isEdit ? 'Chỉnh sửa khách hàng' : 'Thêm khách hàng'}

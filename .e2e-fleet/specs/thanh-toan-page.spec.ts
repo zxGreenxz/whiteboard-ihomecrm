@@ -102,6 +102,35 @@ test('scrim bị bỏ trên page: bấm mép ngoài sheet không văng khỏi /t
   await expect(page).toHaveURL(/\/thanh-toan$/);
 });
 
+test('trên điện thoại, nút sinh phiếu không che kỳ và nút đóng Thanh toán', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 797 });
+  await login(page, 'chunha');
+  await page.goto('/thanh-toan');
+
+  const batch = page.getByRole('button', { name: 'Sinh phiếu hàng loạt', exact: true });
+  const header = page.locator('.tt-phone-col .ptt-m-head');
+  const month = header.locator('input[type="month"]');
+  const close = header.getByTitle('Đóng', { exact: true });
+  await expect(batch).toBeVisible();
+
+  for (const [width, height] of [[375, 667], [390, 797], [393, 852], [430, 932]]) {
+    await page.setViewportSize({ width, height });
+    for (const control of [batch, month, close]) {
+      await expect(control).toBeInViewport({ ratio: 1 });
+      // fill() thay đổi được giá trị ngay cả khi có nút khác nằm đè lên.
+      await control.click({ trial: true });
+    }
+    const bar = await batch.boundingBox();
+    for (const control of [month, close]) {
+      const rect = await control.boundingBox();
+      expect(bar!.y + bar!.height, `vùng bấm ở ${width}px`).toBeLessThanOrEqual(rect!.y);
+    }
+  }
+
+  await close.click();
+  await expect(page).toHaveURL(/\/thu-tien$/);
+});
+
 test('ô chọn kỳ trong header sheet đổi được tháng (mobile không bị kẹt 1 kỳ)', async ({ page }) => {
   await login(page, 'chunha');
   await page.goto('/thanh-toan');

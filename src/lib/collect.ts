@@ -139,6 +139,20 @@ export const repCustomer = (
   return { name: rep?.customer?.full_name ?? '', phone: rep?.customer?.phone ?? null };
 };
 
+/** Tên và số chứng từ của chính hoá đơn, kể cả khi phòng đã có khách mới. */
+export function collectionCaption(inv: InvoiceWithRelations): string {
+  const name = inv.contract?.id === inv.contract_id ? repCustomer(inv).name : '';
+  return [name || 'Chưa rõ khách', inv.kind === 'SETTLEMENT' ? 'Quyết toán' : null,
+    inv.invoice_number || `#${inv.id.slice(0, 8)}`].filter(Boolean).join(' · ');
+}
+
+/** Phần cấn trừ đã nằm trong số ghi nhận, chỉ tách để chú thích khi hiển thị. */
+export function collectionOffsets(invoices: readonly InvoiceWithRelations[], start = '', end = '') {
+  return invoices.reduce((total, invoice) => total + (invoice.payments ?? []).reduce((sum, payment) =>
+    payment.payment_method === 'CT' && !payment.reversed_at && (!start || payment.payment_date >= start)
+      && (!end || payment.payment_date <= end) ? sum + payment.amount : sum, 0), 0);
+}
+
 /** SĐT VN → link Zalo (0xxx → 84xxx). */
 export const zaloUrl = (phone: string): string => {
   const digits = (phone || '').replace(/\D/g, '');

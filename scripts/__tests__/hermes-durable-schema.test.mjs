@@ -21,6 +21,8 @@ const clean = sql => sql.replace(/--[^\n]*/g, '').replace(/\s+/g, ' ').trim();
 const INCIDENTAL_HERMES_MENTIONS = new Set([
   // Pipeline thông báo (đã áp production 22/10): chú thích nhắc hermes_task_follow_notify_v1 + nhánh 'HERMES_TASK' → E4.
   '20261021171249_notify_pipeline_v2.sql',
+  // Gộp tin sáng: notify_push_family_v1 đọc khoá dữ liệu 'hermes_schedule' trong metadata; không khai, vá hay cấp quyền hàm Hermes.
+  '20261226134133_gop_tin_sang.sql',
 ]);
 // Chọn theo MÃ (đã bỏ chú thích `--`), không theo văn bản thô: một migration chỉ NHẮC
 // "hermes_" trong chú thích thì không định nghĩa/cấp quyền gì cho Hermes, nên không thuộc
@@ -95,6 +97,16 @@ const STORE = ['activate', 'read_connection', 'restrict_connection', 'renew_conn
   'dispatch_refresh', 'stage_refresh', 'publish_refresh', 'reconnect_session', 'revoke_session', 'release_refresh',
   'claim_private_command', 'dispatch_private_command', 'finish_private_command', 'fail_private_command', 'prune_private_commands',
   'prune_work_memories', 'connection_settings'];
+// The notification migration patches Hermes schedule delivery. Only the listed CRM
+// endpoints are callable by an authenticated user. Delivery helpers stay private.
+const NOTIFICATION_MEMBER_CALLER = [
+  'public.set_notification_batch_v1(uuid,jsonb)',
+  'public.send_member_test_notification_v1(uuid,uuid)',
+  'public.notification_member_history_v1(uuid,uuid,text,jsonb)',
+  'public.list_notification_members_v1(uuid)',
+  'public.set_member_notification_preferences_v1(uuid,uuid,jsonb,jsonb)',
+];
+
 // Học có kiểm duyệt (20261031041523): job nạp đề xuất trên host dùng vai NOLOGIN riêng hermes_learning_ingest (không phải kho
 // bền connector); vai này chỉ được USAGE app_private và EXECUTE đúng một hàm nạp.
 const LEARNING_INGEST = ['app_private.hermes_store_learning_ingest_v1(jsonb)'];
@@ -269,6 +281,7 @@ function statementObjectContract(statements, registry) {
 const TYPE = /^(?:[a-z_][a-z0-9_]*\.)?[a-z_][a-z0-9_]*(?:\[\])?$/;
 const REVIEWED_DEFAULTS = new Map([
   ...FORWARD_DEFAULTS,
+  ['public.notification_member_history_v1', [["p_filter text DEFAULT 'all'", 'p_filter text']]],
   // The deposit migration retires the Hermes customer-assignment operation and preserves this existing default.
   ['app_private.assert_room_reservation_legacy_sources_v1', [["p_allowed_vouchers uuid[] DEFAULT '{}'::uuid[]", 'p_allowed_vouchers uuid[]']]],
   ['public.hermes_room_schedule_due_v1', [["p_organization_ids uuid[] DEFAULT '{}'", 'p_organization_ids uuid[]']]],
@@ -986,7 +999,7 @@ function securityContract(sql = all, registry = functions) {
     ['anon', new Set([guestPage])],
     ['authenticated', new Set([...PUBLIC.map(name => `public.${name}`), ...TASK_FUNCTIONS.filter(spec => spec.authenticated).map(spec => spec.signature),
       ...CUSTOMER_ACTION_ACL.targets.filter(([, role]) => role === 'authenticated').map(([target]) => target), ...TASK_FOLLOW_STEPS,
-      ...ZALO_ONESHOT_CALLER, ...W2_CALLER, ...INHERITED_CRM_ACL.map(spec => spec.signature),
+      ...ZALO_ONESHOT_CALLER, ...W2_CALLER, ...NOTIFICATION_MEMBER_CALLER, ...INHERITED_CRM_ACL.map(spec => spec.signature),
       // CRM-only reconciliation in the migration that retires Hermes customer assignment.
       'public.reconcile_deposit_income_hold_v1(uuid,uuid,uuid,bigint,numeric,numeric)',
       ...FORWARD_ACL_BLOCKS.find(block => block.name === 'shared-read').targets.map(([target]) => target),
@@ -995,6 +1008,11 @@ function securityContract(sql = all, registry = functions) {
       // R2d (20261021063452): the fast reader's DEFINER count, reachable only through its bound OID (no app_private USAGE).
       'app_private.hermes_customers_without_contract_v1(uuid,uuid[],uuid[])',
       // Shared write foundation: SQL-standard INVOKER wrappers bind these app_private OIDs at creation (no app_private USAGE).
+      'app_private.hermes_day_access_v1(jsonb,uuid,jsonb,text)', 'app_private.hermes_day_rows_v1(uuid,text,jsonb)',
+      'public.hermes_my_day_v1(jsonb,text,jsonb)',
+      'app_private.hermes_web_action_step_v1(jsonb,text,text,uuid,jsonb,jsonb,text)',
+      'public.hermes_web_action_v1(jsonb,text,text,uuid,jsonb,jsonb,text)',
+      'app_private.hermes_forms_read_v1(jsonb,text,text)', 'public.hermes_web_read_v1(jsonb,text,text)', 'public.hermes_web_capabilities_v1(uuid)', 'public.hermes_connection_context_v11(uuid)', 'public.hermes_connection_options_v11(uuid)', 'public.hermes_org_policy_options_v11(uuid)',
       ...WRITE_FOUNDATION_CALLER, ...CONTRACT_ACTION_CALLER, ...TASK_ACTION_CALLER, ...LEARNING_ACTION_CALLER, guestPage, readyRoomWriter, ...saleCompanyCaller])],
     ['hermes_store_executor', new Set([...STORE.map(name => `app_private.hermes_store_${name}_v1(jsonb)`),
       ...['hermes_zalo_provisioning_v1', 'hermes_zalo_provisioning_work_v1', 'hermes_zalo_provisioning_ack_v1'].map(name => `app_private.${name}(jsonb)`)])],
@@ -1174,6 +1192,15 @@ function revokeContract(registry = functions) {
 
 test('private owner, capability role, table RLS and exact execute grants stay closed', () => securityContract());
 
+test('notification settings require authenticated callers and keep membership checks private', () => {
+  assert.throws(() => signature('public.notification_member_history_v1', "p_filter text DEFAULT 'other'", true), /reviewed argument grammar/);
+  for (const target of NOTIFICATION_MEMBER_CALLER) {
+    assert.throws(() => securityContract(all + '; GRANT EXECUTE ON FUNCTION ' + target + ' TO service_role'), /cannot execute/);
+    assert.throws(() => securityContract(all + '; REVOKE EXECUTE ON FUNCTION ' + target + ' FROM authenticated'), /effective execute ACL/);
+  }
+  assert.throws(() => securityContract(all + '; GRANT EXECUTE ON FUNCTION app_private.notification_members_v1(uuid) TO authenticated'), /cannot execute/);
+});
+
 test('statement surfaces reject altered role, owner, RLS, overload and function body', () => {
   const table = STATEMENT_TABLES[0];
   const binding = 'app_private.hermes_store_bind_expense_statement_v1(jsonb)';
@@ -1282,9 +1309,11 @@ test('all reviewed forward migrations and their latest definitions remain covere
   // ai, 4 RPC DEFINER chỉ authenticated; bước trang Bài học dựng lại, thân 20261111015658 thành ghim superseded; lõi quyết định dựng lại,
   // thân 20261031041523 thành ghim superseded). File bật 20261205164035 chỉ có khối DO dữ liệu, không khai hàm nào.
   // Bot Zalo Đợt 4 (09/12): phiếu chi lẻ kèm ảnh 20261209145315 (+1 file, +2 tên mới: bước DEFINER + vỏ INVOKER, không thay thân nào).
-  assert.equal(paths.length, 79);
-  assert.equal(FORWARD_FUNCTIONS.length, 173);
-  assert.equal(FORWARD_BY_NAME.size, 173, 'one live definition per reviewed name');
+  // Hôm nay (20/12) adds the bound access check, row projection and private chat entry point.
+  // 20261220164107 binds six Hermes readers and guards to the web building scope.
+  assert.equal(paths.length, 82);
+  assert.equal(FORWARD_FUNCTIONS.length, 201);
+  assert.equal(FORWARD_BY_NAME.size, 201, 'one live definition per reviewed name');
   const version = path => path.slice('supabase/migrations/'.length, 'supabase/migrations/'.length + 14);
   for (const item of FORWARD_SUPERSEDED) {
     const live = FORWARD_BY_NAME.get(item.name);
@@ -2024,7 +2053,7 @@ test('wave-2 INVOKER entry and package reads stay INVOKER, keep pg_catalog,publi
 test('incidental Hermes mentions stay incidental: no Hermes declaration, patch, grant or table change', () => {
   for (const name of INCIDENTAL_HERMES_MENTIONS) {
     // Chú thích bị bỏ; khoá sự kiện viết hoa ('HERMES_TASK') là dữ liệu, không phải định danh SQL.
-    const body = clean(readFileSync(join(directory, name), 'utf8'));
+    const body = clean(readFileSync(join(directory, name), 'utf8')).replaceAll("WHEN 'hermes_schedule' THEN", '');
     assert.doesNotMatch(body, /\bhermes_[a-z0-9_]/, `${name}: định danh hermes_* ngoài chú thích ⇒ phải vào phép quét`);
     assert.doesNotMatch(body, /\b(?:public|app_private)\.hermes/i, `${name}: tham chiếu đối tượng Hermes`);
   }

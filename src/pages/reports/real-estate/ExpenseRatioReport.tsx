@@ -104,7 +104,7 @@ export default function ExpenseRatioReport() {
         title="Tổng doanh thu"
         value={formatCurrency(data.summary.totalRevenue)}
         icon={TrendingUp}
-        description="Doanh thu ghi nhận trên hóa đơn đã duyệt"
+        description="Cùng số với Báo cáo lợi nhuận"
       />
       <ReportCard
         title="Tỉ lệ TB"
@@ -140,7 +140,7 @@ export default function ExpenseRatioReport() {
     }) ?? [];
 
   const filters = (
-    <div className="flex flex-wrap gap-4">
+    <div className="crm-filters flex flex-wrap gap-4">
       <div className="w-[200px]">
         <SearchableSelect
           value={buildingId || "all"}
@@ -173,7 +173,7 @@ export default function ExpenseRatioReport() {
         queries={[reportQuery]}
         filterQueries={[buildingsQuery, categoriesListQuery]}
         title="Tỉ lệ chi phí / Doanh thu"
-        description="Thống kê tỉ lệ chi phí theo nhóm hạng mục, phân theo tháng"
+        description="Chi phí theo nhóm hạng mục so với doanh thu, theo tháng phát sinh như Báo cáo lợi nhuận"
         icon={<Percent className="h-8 w-8" />}
         actions={<ExportButtons data={exportData} filename="ti-le-chi-phi-doanh-thu" />}
         stats={stats}
@@ -296,7 +296,7 @@ export default function ExpenseRatioReport() {
               </CardHeader>
               <CardContent>
                 <div className="rounded-md border overflow-x-auto">
-                  <Table>
+                  <Table phoneCards>
                     <TableHeader>
                       <TableRow>
                         <TableHead>Tháng</TableHead>

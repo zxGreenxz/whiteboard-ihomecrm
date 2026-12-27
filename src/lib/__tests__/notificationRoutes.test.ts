@@ -142,6 +142,14 @@ describe("mọi url thông báo do SQL/edge phát ra phải resolve được (NO
   });
 });
 
+describe("Thông báo khung giờ Hôm nay", () => {
+  it("mở sổ cá nhân và bỏ tham số người khác", () => {
+    expect(resolveNotificationUrl("/my-day/so-ngay", NONE)).toBe("/my-day/so-ngay");
+    expect(resolveNotificationUrl("/my-day/so-ngay?person=x", ALL)).toBe("/my-day/so-ngay");
+    expect(resolveNotificationUrl("/my-day/so-ngay/x", ALL)).toBeNull();
+  });
+});
+
 describe("resolveNotificationUrl — cảnh báo Zalo mất kết nối", () => {
   it("/chat-zalo đi qua, bỏ param lạ; thiếu quyền chat_zalo thì về đích dự phòng", () => {
     expect(resolveNotificationUrl("/chat-zalo", ALL)).toBe("/chat-zalo");
@@ -166,6 +174,9 @@ describe("resolveNotificationUrl — cảnh báo camera", () => {
     expect(resolveNotificationUrl("/network-center/buildings/not-a-uuid?tab=cameras", ALL)).toBeNull();
     expect(resolveNotificationUrl(`/network-center/buildings/${REQ}/../../x`, ALL)).toBeNull();
     expect(resolveNotificationUrl("/network-center/buildings", ALL)).toBeNull();
+    // Tin «Giám sát mạng / camera đã ngừng» không thuộc riêng toà nào nên mở trang chính.
+    expect(resolveNotificationUrl("/network-center", ALL)).toBe("/network-center");
+    expect(resolveNotificationUrl("/network-center", NONE)).toBe(NOTIFICATION_FALLBACK_URL);
   });
 });
 
@@ -189,5 +200,22 @@ describe("notificationRawUrl — loại nơi phát không gắn metadata.url", (
     expect(notificationRawUrl(null)).toBeUndefined();
     expect(notificationRawUrl("leave_request")).toBeUndefined();
     expect(notificationRawUrl({ v5: "leave_request", url: "" })).toBe("/my-day");
+  });
+});
+
+describe("Thông báo Sổ ngày", () => {
+  it("giữ ngày và người, kiểm tra ngày thật và bỏ tham số ngoài danh sách", () => {
+    const path = `/my-day/so-ngay?tab=timeline&day=2027-03-01&person=${BOOK}&org=${REQ}`;
+    expect(resolveNotificationUrl(path + "&admin=true", NONE)).toBe(path);
+    expect(resolveNotificationUrl("/my-day/so-ngay?tab=scores&day=2027-02-29&person=abc", NONE))
+      .toBe("/my-day/so-ngay?tab=scores");
+  });
+  it("mở đúng người khi rà nhân viên và đúng ngày thu tối với thông báo cũ", () => {
+    const old = { event: "WORK_DAY", url: "/my-day/so-ngay", work_day: "2027-03-01" };
+    const dest = "/my-day/so-ngay?tab=timeline&day=2027-03-01";
+    expect(resolveNotificationUrl(notificationRawUrl({ ...old, topic: "review:" + BOOK }), NONE)).toBe(dest + "&person=" + BOOK);
+    for (const topic of ["evening", "gap:540"]) {
+      expect(resolveNotificationUrl(notificationRawUrl({ ...old, topic }), NONE)).toBe(dest);
+    }
   });
 });

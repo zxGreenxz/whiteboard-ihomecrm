@@ -10,7 +10,7 @@ export function ConfigurationTab({ site, controller }: { site: NetworkBuilding; 
     <div className="nc-tab-stack">
       <section className="nc-panel">
         <div className="nc-panel-heading">
-          <div><p className="nc-eyebrow">Trạng thái mong muốn</p><h3>Cấu hình an toàn</h3></div>
+          <h3>Cấu hình an toàn</h3>
           <NetworkActionDialog site={site} canExecute={controller.canExecute} disabledReason={controller.executeDisabledMessage} isDemo={controller.isDemo} persistedIntent={controller.activeActionIntent} onExecute={(request) => controller.executeAction(site.buildingId, request)} />
         </div>
         <p className="nc-footnote">{controller.isDemo
@@ -28,7 +28,7 @@ export function ConfigurationTab({ site, controller }: { site: NetworkBuilding; 
       <section className="nc-action-catalog" aria-label="Danh mục thao tác được phép">
         {NETWORK_ACTION_DEFINITIONS.map((action) => (
           <article key={action.type}>
-            <span><ShieldCheck /> Được phép · {action.risk}</span>
+            <span><ShieldCheck /> Rủi ro · {action.risk}</span>
             <h4>{action.label}</h4><p>{action.description}</p>
             <dl><div><dt>Xem trước</dt><dd>{action.preview}</dd></div><div><dt>Kiểm tra sau</dt><dd>{action.postCheck}</dd></div></dl>
           </article>

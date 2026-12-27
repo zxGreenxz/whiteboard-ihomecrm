@@ -76,10 +76,8 @@ export function pendingOperationName(pending: Pick<FinancialPendingRecord, 'oper
 export function pendingBlockMessage(pending: FinancialPendingRecord, settled: boolean): string {
   const name = pendingOperationName(pending);
   const head = `${name ? `Yêu cầu ${name}` : 'Một yêu cầu trước đó'} gửi lúc ${formatPendingTime(pending.startedAt)}`;
-  // Namespace `silent` không mở hộp cảnh báo, nên câu báo của nó không nhắc tới hộp.
-  const valveHint = pendingStrategyOf(pending.namespace)?.silent ? '' : ' hộp cảnh báo cho phép làm tiếp sau khi đã kiểm tra.';
   return settled
-    ? `${head} chưa xác nhận xong. Kiểm tra bản ghi liên quan để đối chiếu trước khi thực hiện tiếp${valveHint ? ';' + valveHint : '.'} Tải lại trang không hủy yêu cầu đã gửi.`
+    ? `${head} chưa xác nhận xong. Kiểm tra bản ghi liên quan để đối chiếu trước khi thực hiện tiếp; hộp cảnh báo cho phép làm tiếp sau khi đã kiểm tra. Tải lại trang không hủy yêu cầu đã gửi.`
     : `${head} đang chờ kết quả nên chưa đối chiếu được. Thử lại sau ít phút.`;
 }
 
@@ -124,7 +122,6 @@ export function createPendingValve(options: {
 
     /** Lõi gọi khi một lần ghi bị chặn bởi dấu của lần gửi trước mà chưa kết luận được. */
     report(input: { pending: FinancialPendingRecord; blockedOperation?: string | null; store: PendingValveStore }): void {
-      if (pendingStrategyOf(input.pending.namespace)?.silent) return;
       const notice: PendingValveNotice = {
         kind: pendingHasSettled(input.pending, now()) ? 'stale' : 'waiting',
         pending: input.pending, blockedOperation: input.blockedOperation ?? null, store: input.store,

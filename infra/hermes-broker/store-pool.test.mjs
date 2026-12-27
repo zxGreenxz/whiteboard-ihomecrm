@@ -62,6 +62,33 @@ test('additional CA never disables peer verification; idle errors expose only a 
   await new Promise(resolve => setImmediate(resolve));
 });
 
+test('losing the database while a client is checked out does not crash the process, and that client is discarded', async t => {
+  // Real pg-pool, fake wire: the server ends the connection between two queries (57P01).
+  const made = [];
+  class FakeClient extends EventEmitter {
+    constructor() { super(); this._queryable = true; this._ending = false; made.push(this); }
+    connect(done) { setImmediate(() => done(null)); }
+    query() { return this._queryable ? Promise.resolve({ rows: [] }) : Promise.reject(new Error('not queryable')); }
+    end(done) { this._ending = true; if (done) setImmediate(done); return Promise.resolve(); }
+    ref() {} unref() {}
+    lose() { this._queryable = false; this.emit('error', Object.assign(new Error('terminating connection'), { code: '57P01' }));
+      this.emit('error', new Error('Connection terminated unexpectedly')); }
+  }
+  class RealPool extends pg.Pool { constructor(config) { super({ ...config, Client: FakeClient }); } }
+  const pool = createStorePool(input(), { Pool: RealPool });
+  t.after(() => pool.end());
+  const client = await pool.connect();
+  await client.query('BEGIN');
+  assert.doesNotThrow(() => client.lose());
+  await assert.rejects(client.query('SELECT 1'));
+  client.release();
+  const next = await pool.connect();
+  assert.notEqual(next, client);
+  await next.query('SELECT 1');
+  next.release();
+  assert.equal(made.length, 2);
+});
+
 test('actual pg startup cannot inherit ambient PGOPTIONS that disable query limits', t => {
   const previous = process.env.PGOPTIONS;
   t.after(() => { if (previous === undefined) delete process.env.PGOPTIONS; else process.env.PGOPTIONS = previous; });

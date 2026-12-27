@@ -62,14 +62,23 @@ describe("Mục hay dùng — chọn ô hiện trên dải", () => {
     expect(DEFAULT_FAVORITE_IDS.length).toBeGreaterThanOrEqual(HOME_FAVORITES_MAX);
   });
 
+  it("không mở lại Bảng tin từ mục đã lưu và giữ đúng thứ tự các ô khác", () => {
+    const catalog = LAUNCHER_SECTIONS.flatMap((section) => section.items);
+    const saved = readSavedFavoriteIds(["rooms", "dashboard", "bang-chinh"]);
+    expect(idsOf(resolveFavoriteTiles(saved, catalog))).toEqual(["rooms", "bang-chinh"]);
+    expect(catalog.some((tile) => tile.href === "/dashboard")).toBe(false);
+  });
+
   it("id ô đã là dữ liệu người dùng lưu: đổi tên hay gỡ một id là mất mục người ta đã chọn", () => {
     // Thêm ô mới KHÔNG cần sửa danh sách này. Muốn đổi/gỡ một id bên dưới thì
     // chuyển `home_favorites` đã lưu sang id mới trước, rồi mới sửa danh sách.
     // Không có `network-center`: ô đó bật/tắt theo cờ phát hành.
+    // `chi-tieu` gỡ 22/12/2026 cùng trang Báo chi nhanh: lúc gỡ không ai có mục này trong lựa chọn đã lưu.
+    // `leads` gỡ cùng ngày với trang Khách hẹn: không có ô thay thế; id còn lưu thì dải bỏ qua.
     const daPhatHanh = [
-      "my-day", "personal-tasks", "dashboard", "map", "buildings", "rooms", "leads", "tasks",
+      "my-day", "personal-tasks", "bang-chinh", "map", "buildings", "rooms", "tasks",
       "door-access", "sale-phong", "customers", "deposits", "contracts", "vehicles", "thu-tien",
-      "chi-tieu", "thanh-toan", "invoices", "meters", "cashbook", "funds", "salary", "reports",
+      "thanh-toan", "invoices", "meters", "cashbook", "funds", "salary", "reports",
       "profit-report", "personal-wallet", "bank-events", "settings", "account",
     ];
     const catalog = new Set(LAUNCHER_SECTIONS.flatMap((s) => s.items.map((t) => t.id)));

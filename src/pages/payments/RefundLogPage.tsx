@@ -1,3 +1,4 @@
+import { fetchAllRows } from "@/lib/supabaseFetchAll";
 // Trang "Sổ ghi nhận tiền thối" — view riêng cho các sổ X Thối (Hiển Thối / Hiệp Thối).
 // Khác trang Thu chi thông thường: stat = SUM(change_amount) + số phiếu; list hiển thị
 // CỘT TIỀN THỐI (change_amount) thay vì total_amount; filter theo tháng / custom date.
@@ -87,8 +88,8 @@ function useRefundLog(accountId: string | null, start: string, end: string) {
         mode === "rounding" ? "rounding_account_id" : "change_account_id";
       const amountColumn = mode === "rounding" ? "rounding_amount" : "change_amount";
 
-      const { data, error } = await supabase
-        .from("income_expenses" as any)
+      const data = await fetchAllRows((from, to) => supabase
+        .from("income_expenses")
         .select(
           `id, voucher_date, code, invoice_id, payer_name, change_amount, rounding_amount, total_amount, notes,
            building:buildings!income_expenses_building_id_fkey ( name ),
@@ -100,12 +101,9 @@ function useRefundLog(accountId: string | null, start: string, end: string) {
         .is("deleted_at", null)
         .gte("voucher_date", start)
         .lte("voucher_date", end)
-        .order("voucher_date", { ascending: false });
-
-      if (error) {
-        console.error("useRefundLog error:", error);
-        throw error;
-      }
+        .order("voucher_date", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to), { label: "payments.refund-log" });
 
       const rows: RefundRow[] = (financialReadRows(data) as Array<Record<string, any>>).map((v) => ({
         id: v.id,

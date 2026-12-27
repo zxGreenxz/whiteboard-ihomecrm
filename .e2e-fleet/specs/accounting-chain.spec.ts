@@ -27,9 +27,8 @@ interface CollectionRpcBody {
   tenders?: unknown[];
 }
 
-interface ReversalRpcBody {
-  collection_id?: unknown;
-  status?: unknown;
+interface CancelRpcBody {
+  changed?: unknown;
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -488,28 +487,21 @@ test('contract -> first invoice -> multi-tender collection -> profit -> reversal
     ).toBeVisible();
     // Chip "V5 khóa sổ" đã bỏ (đợt 1 sửa phiếu); mỗi dòng thu hiện sổ nhận thay cho nó.
 
-    await paymentsDialog.locator('button[title^="Hoàn tác toàn bộ lần thu V5"]').first().click();
-    const confirmDialog = page.getByRole('alertdialog').filter({
-      has: page.getByRole('heading', { name: 'Hoàn tác lần thu tiền?' }),
-    });
-    await expect(confirmDialog).toContainText('2 dòng TM/TK/TT');
+    await paymentsDialog.getByRole('button', { name: 'Huỷ lần thu', exact: true }).first().click();
+    const confirmDialog = page.getByRole('alertdialog', { name: 'Huỷ phiếu' });
+    await expect(confirmDialog).toContainText('Lần thu này gồm 2 phiếu, huỷ cùng nhau.');
 
     const reversePromise = page.waitForResponse(
       (response) =>
         response.request().method() === 'POST' &&
-        RPC('reverse_invoice_collection_v5').test(response.url()),
+        RPC('thu_chi_huy_v1').test(response.url()),
       { timeout: 45_000 },
     );
-    // Đợt 1 sửa phiếu (25/09/2026): hoàn tác khoản thu phải gõ lý do thật (≥ 8 ký tự).
-    await confirmDialog.getByLabel('Lý do hoàn tác *').fill('E2E hoàn tác lần thu V5 để kiểm');
-    await confirmDialog.getByRole('button', { name: 'Hoàn tác' }).click();
-    const reverseResponse = await reversePromise;
-    const reverseBody = await rpcBody<ReversalRpcBody>(
-      reverseResponse,
-      'reverse_invoice_collection_v5',
-    );
-    expect(requiredUuid(reverseBody?.collection_id, 'reversal.collection_id')).toBe(collectionId);
-    expect(reverseBody?.status).toBe('REVERSED');
+    // Lý do phải là lý do thật (≥ 8 ký tự).
+    await confirmDialog.getByRole('textbox').fill('E2E huỷ lần thu để kiểm');
+    await confirmDialog.getByRole('button', { name: 'Huỷ phiếu', exact: true }).click();
+    const reverseBody = await rpcBody<CancelRpcBody>(await reversePromise, 'thu_chi_huy_v1');
+    expect(reverseBody?.changed).toBe(true);
     await expect(confirmDialog).toBeHidden();
     await expect(
       paymentsDialog.getByText('Chưa có phiếu thanh toán nào.', { exact: true }),

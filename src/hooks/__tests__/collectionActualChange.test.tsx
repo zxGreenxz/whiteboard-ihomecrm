@@ -39,6 +39,28 @@ const params: BulkPaymentParams = { payment_date: '2026-09-08', items: [{ invoic
   amount_tm: 5_000_000, amount_tk: 0, amount_tt: 0, change_amount: 200_000,
   account_id: 'cash', change_account_id: 'change', rounding_amount: 5_000, rounding_account_id: 'rounding' }] };
 
+it('thu nhiều hoá đơn chỉ báo sổ đã chốt cho dòng lỗi, mở sổ xong thu lại đúng dòng và ngày cũ', async () => {
+  const { result } = renderHook(() => useBulkRecordPayment());
+  const mutation = result.current as unknown as { mutationFn: (input: BulkPaymentParams) => Promise<BulkPaymentResult> };
+  const items = ['a', 'b', 'c'].map(invoice_id => ({ ...params.items[0], invoice_id }));
+  const attempts: string[] = [];
+  mock.rpc.mockImplementation(async (_, args) => {
+    attempts.push(args.p_invoice_id);
+    if (attempts.length === 2) return { data: null, error: {
+      code: 'P0001', message: '[CASHBOOK_CLOSED] Sổ quỹ "Sổ A" đã chốt tới hết ngày 31/12/2026. Chọn ngày sau ngày chốt.',
+    } };
+    return { data: { collection_id: 'ok-' + args.p_invoice_id, invoice_id: args.p_invoice_id, tenders: [] }, error: null };
+  });
+  const payment_date = '2026-12-31';
+  const first = await mutation.mutationFn({ payment_date, items });
+  expect(first.ok).toEqual(['a', 'c']);
+  expect(first.failures).toMatchObject([{ invoice_id: 'b', outcomeUnknown: false, message: expect.stringMatching(/Sổ A.*31\/12\/2026.*nhờ chủ công ty mở sổ/) }]);
+  expect(localStorage.length).toBe(0);
+  expect(await mutation.mutationFn({ payment_date, items: [items[1]] })).toMatchObject({ ok: ['b'], failures: [] });
+  expect(attempts).toEqual(['a', 'b', 'c', 'b']);
+  expect(mock.rpc.mock.lastCall?.[1].p_collection_date).toBe(payment_date);
+});
+
 // Đợt 2 (24/11/2026): trước đây lookup chưa thấy thì khoá mãi; nay gửi lại ĐÚNG khoá cũ (máy chủ chống trùng theo khoá).
 it('Thu tiền / bulk giữ dấu qua remount sau timeout; lookup chưa thấy thì gửi lại đúng khoá cũ, không khoá mới',async()=>{
  const first=renderHook(()=>useBulkRecordPayment());

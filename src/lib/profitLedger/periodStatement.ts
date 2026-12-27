@@ -105,8 +105,7 @@ export function periodStatement(ledger: MyProfitLedger, position: MyShareholderP
     const cutoff = cutoffs.find(end => end >= row.period);
     if (row.settlements.length) {
       const cash = row.settlements.reduce((sum, s) => sum + s.cash_amount, 0);
-      row.status = cash === 0 ? 'Lần chốt đã cấn hết' : row.cash >= cash ? 'Lần chốt đã chi' :
-        row.settlements.some(s => s.cash_voucher_status === 'UNAPPROVED') ? 'Chờ duyệt chi' : 'Chờ ghi chi';
+      row.status = cash === 0 ? 'Lần chốt đã cấn hết' : row.cash >= cash ? 'Lần chốt đã chi' : 'Lần chốt chưa chi';
     } else if (row.excluded) row.status = row.historical || row.vouchers.some(p => p.is_advance) ? 'Đã đối chiếu ứng tháng' : 'Đã đối chiếu theo mốc';
     else if (cutoff && row.allocation !== null) row.status = 'Chốt gộp đến ' + periodLabel(cutoff);
     else if (row.allocation !== null) row.status = 'Chưa chốt chi';

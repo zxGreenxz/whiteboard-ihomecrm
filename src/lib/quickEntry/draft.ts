@@ -115,7 +115,8 @@ export function validateDraft(d: QuickDraft): DraftValidation {
   if (d.mode === "company") {
     if (d.entrySource === 'personal_wallet' && !d.companyWalletId) add('companyWalletId', 'Chọn ví Công ty đã cài đặt.');
     if (!d.buildingId) add("buildingId", "Chọn toà nhà cho khoản chi.");
-    if (!d.accountId) add("accountId", "Chọn sổ quỹ chi tiền.");
+    // Phiếu chi để trống sổ được: lưu ở Chưa chi, chọn sổ lúc bấm Chi. Phiếu thu vào sổ ngay nên phải có sổ.
+    if (!d.accountId && d.transactionType === 'INCOME') add("accountId", "Chọn sổ quỹ nhận tiền.");
     if (d.attachmentUrls.length > MAX_ATTACHMENTS) add("attachmentUrls", `Tối đa ${MAX_ATTACHMENTS} ảnh chứng từ.`);
     d.attachmentUrls.forEach((u, i) => {
       if (!/^https:\/\//.test(u)) add(`attachmentUrls.${i}`, "Ảnh chứng từ chưa tải xong.");

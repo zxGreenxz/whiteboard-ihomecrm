@@ -1,3 +1,4 @@
+import { toggleSetItem } from '@/lib/toggleSetItem';
 import { useState, useEffect, useMemo } from 'react';
 import {
   Dialog,
@@ -100,17 +101,7 @@ const IncomeExpenseItemSelector = ({
     }
   }, [open, selectedTypeIds]);
 
-  const handleToggle = (id: string) => {
-    setCheckedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-  };
+  const handleToggle = (id: string) => setCheckedIds((prev) => toggleSetItem(prev, id));
 
   const handleConfirm = () => {
     const selected = types.filter((t) => checkedIds.has(t.id));

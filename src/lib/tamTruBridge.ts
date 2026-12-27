@@ -16,8 +16,10 @@ export const TAM_TRU_EXT_ATTR = 'data-ihome-tamtru-ext';
 export const TAM_TRU_EXT_ID_ATTR = 'data-ihome-tamtru-id';
 /** Id cố định của extension (sinh từ "key" trong extensions/tam-tru/manifest.json). */
 export const TAM_TRU_EXT_ID = 'kaleeijefebjdhcmkfdbbffmielfjjgf';
-/** Thư mục extension trong repo, hiện trong hướng dẫn cài. */
-export const TAM_TRU_EXT_FOLDER = 'extensions/tam-tru';
+/** Gói cài tải thẳng từ web, đóng bằng scripts/extension/dong-goi-tam-tru.mjs. */
+export const TAM_TRU_EXT_GOI_CAI = '/downloads/ihome-tam-tru.zip';
+/** Phiên bản trong gói cài đó; phải trùng extensions/tam-tru/manifest.json. */
+export const TAM_TRU_EXT_BAN = '1.1.1';
 /** Bản extension đầu tiên biết điền thủ tục Xóa đăng ký tạm trú (gói version 2). */
 export const TAM_TRU_EXT_XOA_TU_BAN = '1.1.0';
 

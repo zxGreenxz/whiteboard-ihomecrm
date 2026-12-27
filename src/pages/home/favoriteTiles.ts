@@ -29,13 +29,11 @@ export const DEFAULT_FAVORITE_IDS: readonly string[] = [
   'contracts',
   'rooms',
   'customers',
-  'chi-tieu',
   'cashbook',
   'sale-phong',
   'personal-tasks',
   'deposits',
   'map',
-  'dashboard',
 ];
 
 /**

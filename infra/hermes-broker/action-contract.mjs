@@ -1,9 +1,12 @@
+import { webReadKey, webSearch } from './web-read.mjs';
 // Mặt tool của thao tác ghi dùng chung (Đợt 1 nền chung, docs/plans/hermes-crm/NEN-CHUNG-THAO-TAC-GHI.md mục 4).
 // D1 = A (chủ chọn 21/10): ba tool chung crm_action_list / crm_action_run / crm_action_status (đo 1 830 B tools/list).
 // Khuôn B (một tool cho mỗi trang, operation enum) sinh từ CÙNG danh mục: đổi ACTION_TOOL_SHAPE là đủ, lõi chạy,
 // rào xác nhận, lý do và SQL không đổi. Câu đầu mỗi mô tả ≤ 60 ký tự có từ khoá ASCII: tool_search của Hermes xếp
 // hạng BM25 trên token ASCII và chỉ hiện ~60 ký tự đầu (memory hermes-tool-search-bm25-ascii).
 import { ACTION_ID } from './action-catalog.mjs';
+import { WEB_ACTION_PAGES } from './web-action-spec.mjs';
+import { WEB_PAGES } from './web-pages.mjs';
 import { ACTION_INPUT_REASONS, ACTION_REASONS } from './action-reasons.mjs';
 
 export const ACTION_TOOL_SHAPES = Object.freeze(['shared', 'page']);
@@ -15,6 +18,7 @@ export const isExpenseBatchCreate = action => action === 'expense.create' || act
 // chuẩn ihome-crm-bai-hoc / job cron, không cần lọc).
 const LISTED_PAGES = Object.freeze(['expense', 'invoice', 'contract', 'task', 'learning']);
 const ADVERTISED_PAGES = Object.freeze(LISTED_PAGES.filter(page => page !== 'learning'));
+const WEB_GUIDES = new Set(['web', ...WEB_PAGES.map(([id]) => 'web:' + id)]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const freeze = value => {
   if (value && typeof value === 'object') { for (const item of Object.values(value)) freeze(item); Object.freeze(value); }
@@ -44,6 +48,16 @@ export const ACTION_LIST_TOOL = freeze({
   inputSchema: { type: 'object', additionalProperties: false, properties: { page: { enum: [null, ...ADVERTISED_PAGES] } } },
   annotations: annotations(false),
 });
+// The original tool shape remains byte-for-byte stable for hosts that have
+// not loaded the web domain. Validation always uses the closed list below.
+const WEB_LIST_TOOL = freeze({
+  ...ACTION_LIST_TOOL,
+  description: 'CRM write actions. page=web: tra trang, quyền, báo cáo, cách ghi. ' +
+    'Tạo/giao/huỷ việc (tao giao huy viec), giữ/khoá phòng (giu khoa phong), gia hạn/báo trả HĐ (gia han bao tra hop dong), ' +
+    'phiếu chi (phieu chi), thu tiền hoá đơn (thu tien hoa don).',
+  inputSchema: { type: 'object', additionalProperties: false, properties: { page: { type: ['string', 'null'] }, search: { type: 'string', maxLength: 100 } } },
+});
+const listTool = catalog => catalog.pages.some(page => WEB_ACTION_PAGES.includes(page)) ? WEB_LIST_TOOL : ACTION_LIST_TOOL;
 export const ACTION_RUN_TOOL = freeze({
   name: 'crm_action_run',
   description: 'Run CRM write action (expense/invoice/contract/task). ' +
@@ -62,6 +76,7 @@ export const ACTION_STATUS_TOOL = freeze({
 });
 // Câu đầu (≤ 60 ký tự, ASCII) của tool trang ở khuôn B.
 const PAGE_LABELS = Object.freeze({
+  ...Object.fromEntries(WEB_ACTION_PAGES.map(page => [page, 'CRM web action ' + page])),
   expense: 'Expense voucher action: create, edit, cancel, approve',
   invoice: 'Invoice payment action: adjust, cancel, meter reading',
   contract: 'Contract lease action: renew, notice, move-out, room lock',
@@ -85,22 +100,22 @@ export function pageActionTool(page, operations) {
 /** Mọi định nghĩa tool của họ thao tác cho một danh mục + khuôn (để broker biết tên; liệt kê còn tuỳ quyền). */
 export function actionTools(catalog, shape = ACTION_TOOL_SHAPE) {
   if (!ACTION_TOOL_SHAPES.includes(shape)) throw new TypeError('invalid_action_tool_shape');
-  if (shape === 'shared') return [ACTION_LIST_TOOL, ACTION_RUN_TOOL, ACTION_STATUS_TOOL];
+  if (shape === 'shared') return [listTool(catalog), ACTION_RUN_TOOL, ACTION_STATUS_TOOL];
   const pages = catalog.pages.map(page => pageActionTool(page, catalog.ids.filter(id => catalog.actions[id].page === page).map(id => id.split('.')[1])));
-  return [ACTION_LIST_TOOL, ...pages, ACTION_STATUS_TOOL];
+  return [listTool(catalog), ...pages, ACTION_STATUS_TOOL];
 }
 /** Tên tool → {op, page?}; undefined nếu không phải tool của họ thao tác ở khuôn này. */
 export function actionToolRoute(name, catalog, shape = ACTION_TOOL_SHAPE) {
   if (name === ACTION_LIST_TOOL.name) return { op: 'list' };
   if (name === ACTION_STATUS_TOOL.name) return { op: 'status' };
   if (shape === 'shared') return name === ACTION_RUN_TOOL.name ? { op: 'run' } : undefined;
-  const match = typeof name === 'string' ? /^crm_([a-z]+)_action$/.exec(name) : null;
+  const match = typeof name === 'string' ? /^crm_([a-z_]+)_action$/.exec(name) : null;
   return match && catalog.pages.includes(match[1]) ? { op: 'run', page: match[1] } : undefined;
 }
 /** Tool nào của họ thao tác hiện với kết nối này: không có thao tác nào được cấp ⇒ không hiện gì. */
 export function listedActionTools(catalog, effective, shape = ACTION_TOOL_SHAPE) {
   if (catalog.empty || !catalog.any(effective)) return [];
-  if (shape === 'shared') return [ACTION_LIST_TOOL, ACTION_RUN_TOOL, ACTION_STATUS_TOOL];
+  if (shape === 'shared') return [listTool(catalog), ACTION_RUN_TOOL, ACTION_STATUS_TOOL];
   const pages = catalog.pages.filter(page => catalog.ids.some(id => catalog.actions[id].page === page && catalog.granted(effective, id)));
   return actionTools(catalog, shape).filter(tool => [ACTION_LIST_TOOL.name, ACTION_STATUS_TOOL.name].includes(tool.name) ||
     pages.some(page => tool.name === `crm_${page}_action`));
@@ -131,7 +146,13 @@ export const isRequestIdShapeDetail = text => {
  * phong bì (requestIdMalformed), vì requestId của lượt xác nhận lấy theo bản ghi của token. */
 export function actionEnvelope(route, args, { confirming = false } = {}) {
   if (route?.op === 'list') {
-    if (!onlyKeys(args, ['page']) || !(args.page === undefined || args.page === null || LISTED_PAGES.includes(args.page) || args.page === 'probe')) throw new TypeError('invalid_action_envelope');
+    if (plain(args) && Object.hasOwn(args, 'search')) {
+      const op = webReadKey(args.page);
+      if (!onlyKeys(args, ['page', 'search']) || !webSearch(op, args.search)) throw new TypeError('invalid_action_envelope');
+      return { op, page: args.page, search: args.search };
+    }
+    if (!onlyKeys(args, ['page']) || !(args.page === undefined || args.page === null || LISTED_PAGES.includes(args.page) ||
+        WEB_GUIDES.has(args.page) || WEB_ACTION_PAGES.includes(args.page) || args.page === 'probe')) throw new TypeError('invalid_action_envelope');
     return { page: args.page ?? null };
   }
   if (route?.op === 'status') {

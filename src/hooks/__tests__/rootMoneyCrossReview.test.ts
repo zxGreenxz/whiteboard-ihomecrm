@@ -10,11 +10,11 @@ vi.mock('@/integrations/supabase/client',()=>({supabase:{rpc:h.rpc,from:(table:s
  builder.then=(resolve:(result:unknown)=>void)=>Promise.resolve(h.responses.shift()??{data:null,error:null}).then(resolve);return builder;
 }}}));
 import {useSetPersonalCashBook} from '../useReceivingCashbooks';
-import {useSalaryPayout} from '../useManagerSalary';
+import {useThuChiTraLuong} from '../thu-chi/useThuChiTraLuong';
 import {FinancialWorkflowError,RepeatableWriteUnknownError} from '@/lib/financialWorkflow';
 import {financialPending} from '@/lib/financialPending';
 const mutation=(options:unknown)=>(options as {mutationFn:(input:unknown)=>Promise<unknown>}).mutationFn;
-const payout={ownerId:'owner',staffId:'staff',staffName:'An',periodMonth:'2026-09-01',amount:100,account_id:'account',voucher_date:'2026-09-30'};
+const traLuong={staffId:'staff',staffName:'An',periodMonth:'2026-09-01',takeHome:100,cashbookId:'account',paidOn:'2026-09-30',evidenceIds:['anh']};
 beforeEach(()=>{localStorage.clear();h.rpc.mockReset();h.responses=[];h.writes=[];});
 // Đợt 8 (luật 5): đặt sổ tiền mặt riêng là đặt giá trị dưới khoá công ty (set_personal_cash_book_v1), chạy lại cho cùng
 // kết quả: biên nhận hỏng dạng vẫn KHÔNG phải thành công (chưa rõ), nhưng không còn giữ dấu chặn lần lưu sau.
@@ -23,23 +23,20 @@ it.each([{}, {id:undefined}, {id:null}, false, 0, ''])('cross-review: a malforme
  await expect(mutation(useSetPersonalCashBook())({membershipId:'member',accountId:null})).rejects.toBeInstanceOf(RepeatableWriteUnknownError);
  expect(financialPending.read({namespace:'receiving-personal',userId:'actor',organizationId:'actor-scope',businessKey:'member'})).toBeNull();
 });
-it.each([null,undefined,'','not-a-number'])('cross-review: unreadable remaining amount %j cannot silently remove the rent offset',async remaining_amount=>{
- h.rpc.mockResolvedValue({data:null,error:{code:'55000',message:'Writer chưa bật'}});
- h.responses=[{data:{id:'invoice',organization_id:'org',user_id:'owner',remaining_amount,total_amount:100},error:null},{data:{id:'building',organization_id:'org'},error:null},{data:[{id:'type',name:'Lương quản lý'}],error:null},{data:null,error:null}];
- await expect(mutation(useSalaryPayout())({...payout,rentInvoice:{invoiceId:'invoice',amount:50}})).rejects.toBeInstanceOf(FinancialWorkflowError);
- expect(h.writes).toEqual([]);
-});
-it('cross-review: blank paid amount cannot become zero before incrementing the salary payment',async()=>{
- h.rpc.mockResolvedValue({data:null,error:{code:'55000',message:'Writer chưa bật'}});
- h.responses=[{data:{id:'building',organization_id:'org'},error:null},{data:[{id:'type',name:'Lương quản lý'}],error:null},{data:{id:'voucher'},error:null},{data:null,error:null},{data:{id:'monthly'},error:null},{data:{paid:''},error:null},{data:{id:'monthly',paid:100,payout_voucher_id:'voucher'},error:null},{data:{code:'PC1',approval_status:'APPROVED',posting_status:'POSTED'},error:null}];
- await expect(mutation(useSalaryPayout())(payout)).rejects.toBeInstanceOf(FinancialWorkflowError);
- expect(h.writes).not.toContain('salary_monthly:update');
+// Trả lương: tiền phòng trừ vào lương, phiếu và số đã trả đều do máy chủ ghi trong một giao dịch. Web gửi nguyên tiền phòng
+// của dòng lương, không tự bỏ phần đó khi không đọc được nợ còn.
+it.each([null,undefined])('cross-review: unreadable remaining amount %j cannot silently remove the rent offset',async rentRemaining=>{
+ h.rpc.mockResolvedValue({data:{voucherId:'voucher',postingId:'p',rentOffset:50},error:null});
+ await expect(mutation(useThuChiTraLuong())({...traLuong,rentInvoiceId:'invoice',rentAmount:50,rentRemaining})).resolves.toMatchObject({voucherId:'voucher',rentOffset:50});
+ expect(h.rpc.mock.calls).toEqual([['thu_chi_tra_luong_v1',{input:expect.objectContaining({takeHome:100,rentInvoiceId:'invoice',rentAmount:50})}]]);expect(h.writes).toEqual([]);
 });
 
-it.each([{approval_status:'not-a-state',posting_status:'UNPOSTED'},{approval_status:'APPROVED',posting_status:'not-a-state'}])('cross-review: malformed created salary state %j keeps the voucher identity and blocks another payout',async state=>{
- h.rpc.mockResolvedValue({data:{salary_voucher_id:'voucher'},error:null});h.responses=[{data:{code:'PC1',...state},error:null}];
- await expect(mutation(useSalaryPayout())(payout)).rejects.toMatchObject({outcome:'partial',completed:expect.arrayContaining([expect.objectContaining({id:'voucher'})])});
- await expect(mutation(useSalaryPayout())(payout)).rejects.toMatchObject({outcome:'partial'});expect(h.rpc).toHaveBeenCalledTimes(1);
+it.each([{}, {voucherId:null}, {voucherId:42}, [], 'voucher'])('cross-review: malformed salary receipt %j is unknown, and the next click replays the same request',async data=>{
+ h.rpc.mockResolvedValueOnce({data,error:null}).mockResolvedValueOnce({data:{voucherId:'voucher',postingId:'p',rentOffset:0},error:null});
+ await expect(mutation(useThuChiTraLuong())(traLuong)).rejects.toMatchObject({outcome:'unknown'});
+ await expect(mutation(useThuChiTraLuong())(traLuong)).resolves.toMatchObject({voucherId:'voucher'});
+ const keys=h.rpc.mock.calls.map(([,args])=>(args as {input:{idempotencyKey:string}}).input.idempotencyKey);
+ expect(keys).toHaveLength(2);expect(new Set(keys).size).toBe(1);expect(h.writes).toEqual([]);
 });
 it('cross-review: a real null personal-book receipt confirms removal',async()=>{
  h.rpc.mockResolvedValue({data:{membershipId:'member',personalCashBook:null},error:null});

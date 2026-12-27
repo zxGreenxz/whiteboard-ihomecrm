@@ -1,3 +1,4 @@
+import { compactAmount as compact } from "@/lib/amountDisplay";
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { LoadingState } from '@/components/loading/LoadingState';
 import { useCallback, useMemo, useState } from "react";
@@ -7,11 +8,15 @@ import "@/styles/mobileApp.css";
 import "@/styles/financeMobile.css";
 import "@/styles/estateMobile.css";
 import { useAccountsWithBalance, type AccountWithBalance } from "@/hooks/useAccounts";
+import { useLandlordOperations } from "@/hooks/useLandlordSettlement";
+import { landlordBookNames, splitCashBalances } from "@/lib/landlordSettlement";
 import CashbookForm from "@/components/cashbooks/CashbookForm";
 import CloseCashbookDialog from "@/components/cashbooks/CloseCashbookDialog";
 import ReopenCashbookDialog from "@/components/cashbooks/ReopenCashbookDialog";
 import CashbookReopenAction from "@/components/cashbooks/CashbookReopenAction";
+import CashbookStopAction from "@/components/cashbooks/CashbookStopAction";
 import CashbookClosingInbox, { closureRecordPath } from "@/components/cashbooks/CashbookClosingInbox";
+import CashbookYearEndClosing from "@/components/cashbooks/CashbookYearEndClosing";
 import ReceivingCashbookSettings from "@/components/cashbooks/ReceivingCashbookSettings";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -19,16 +24,13 @@ import {
   useCashbookClosingDeepLink,
   useCashbookClosings,
 } from "@/hooks/useCashbookClosing";
-import { useCashbookVisibilityV2 } from "@/hooks/income-expenses/financeV2Mutations";
 import { useCanManageReceivingCashbooks } from "@/hooks/useCanManageReceivingCashbooks";
+import { deferDialog } from "@/lib/deferDialog";
+import { formatDate } from "@/lib/formatDate";
+import { useOpenedOnce } from "@/lib/openedWith";
 
-const compact = (n: number) => {
-  const a = Math.abs(n);
-  if (a >= 1e9) return (n / 1e9).toFixed(1).replace(/\.0$/, "") + "tỷ";
-  if (a >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "tr";
-  if (a >= 1e3) return (n / 1e3).toFixed(0) + "k";
-  return n.toLocaleString("vi-VN");
-};
+const ChuyenTienDialog = deferDialog(() => import("@/components/cashbooks/ChuyenTienDialog"));
+
 const fmtVnd = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString("vi-VN") + " đ");
 
 /**
@@ -52,13 +54,18 @@ const fmtVnd = (n: number | null | undefined) => (n == null ? "—" : n.toLocale
 export default function CashbooksMobilePage() {
   const navigate = useNavigate();
   const accountsQuery = useAccountsWithBalance({ page: 1, pageSize: 100 });
+  const operations = useLandlordOperations();
   const {data,isLoading} = accountsQuery;
   const funds = (data?.data ?? []) as AccountWithBalance[];
 
-  const [detail, setDetail] = useState<AccountWithBalance | null>(null);
+  // Bảng chính mở trang này từ một sổ thì hiện luôn chi tiết sổ đó, tới khi người dùng đóng hoặc chọn sổ khác.
+  const openedId = useOpenedOnce("flt:cashbooks:book");
+  const [picked, setDetail] = useState<AccountWithBalance | null>();
+  const detail = picked === undefined ? funds.find((f) => f.id === openedId) ?? null : picked;
 
   const [fabOpen, setFabOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
   const [editing, setEditing] = useState<AccountWithBalance | null>(null);
   // Đợt 6 — đề nghị chốt & bàn giao (thay cho khoá/mở khoá tay).
   const [closeOpen, setCloseOpen] = useState(false);
@@ -97,26 +104,15 @@ export default function CashbooksMobilePage() {
   const {data:closingData} = closingsQuery;
   const pendingForMe = (closingData?.pending ?? []).filter((p) => p.is_mine_to_confirm).length;
 
-  // Cờ server per-sổ (parity desktop): RPC lỗi → null → giữ hành vi cũ (cho hiện).
-  const visibilityQuery = useCashbookVisibilityV2();
-  const {data:visibility} = visibilityQuery;
-  const visById = useMemo(
-    () => new Map((visibility ?? []).map((v) => [v.cashbook_id, v])),
-    [visibility],
-  );
-
-  // M1 (thống nhất tài chính 04/07): tách sổ TIỀN THẬT vs sổ THEO DÕI (ảo).
-  // TỔNG TỒN QUỸ chỉ cộng sổ thật — sổ bút toán (CỌC, Cấn trừ, Thối, Làm tròn)
-  // không phải tiền trong két, cộng vào chỉ gây nhiễu.
-  const realFunds = useMemo(() => funds.filter((f) => !f.is_virtual), [funds]);
-  const virtualFunds = useMemo(() => funds.filter((f) => !!f.is_virtual), [funds]);
-
+  // Danh sách chỉ có sổ tiền thật: sổ ảo (CỌC, Cấn trừ, Thối, Làm tròn) đã bỏ từ useAccountsWithBalance.
   const stats = useMemo(() => {
-    const count = realFunds.length;
-    const locked = realFunds.filter((f) => !!f.lock_date).length;
-    const total = realFunds.reduce((s, f) => s + (f.current_amount || 0), 0);
-    return { count, locked, total, complete:realFunds.every(f => f.balance_visible && f.current_amount != null) };
-  }, [realFunds]);
+    const count = funds.length;
+    const locked = funds.filter((f) => !!f.lock_date).length;
+    const names = landlordBookNames(operations.data);
+    const split = splitCashBalances(funds.map(f => ({ balance: f.current_amount ?? 0, landlordBuilding: names.get(f.id) })));
+    const complete = funds.every(f => f.balance_visible && f.current_amount != null) && count >= (data?.totalCount ?? count);
+    return { count, locked, complete, ...split, showSplit: complete && split.held.length > 0 };
+  }, [funds, operations.data, data?.totalCount]);
 
   const openCreate = () => {
     setEditing(null);
@@ -131,8 +127,7 @@ export default function CashbooksMobilePage() {
     [closingData, detail],
   );
 
-  const detailVis = detail ? visById.get(detail.id) : undefined;
-  const detailCanManage = !visibilityQuery.isError && !!detailVis?.can_manage;
+  const detailCanManage = !detail?.stopped_at && !accountsQuery.isError && funds.find((f) => f.id === detail?.id)?.can_manage === true;
   const detailCanClose = !!detail && detailCanManage && !detail.lock_date;
 
   return (
@@ -161,15 +156,24 @@ export default function CashbooksMobilePage() {
             </button>
             <div className="mtitle">
               <h1>Sổ quỹ</h1>
-              <p>
-                {accountsQuery.isError || accountsQuery.isLoading ? "Chưa xác nhận được số dư" : `${stats.count} sổ · ${stats.complete ? "tồn " + compact(stats.total) : "chưa đủ quyền xem tổng tồn"}`}
+              <p style={stats.showSplit ? { whiteSpace: 'normal' } : undefined}>
+                {accountsQuery.isError || accountsQuery.isLoading ? "Chưa xác nhận được số dư" : stats.showSplit
+                  ? `Công ty ${compact(stats.companyTotal)} · Giữ hộ ${compact(stats.heldTotal)}`
+                  : `${stats.count} sổ · ${stats.complete ? "tồn " + compact(stats.total) : "chưa đủ quyền xem tổng tồn"}`}
                 {!closingsQuery.isError && pendingForMe > 0 ? ` · ${pendingForMe} chờ bạn ký` : ""}
               </p>
+            </div>
+            <div className="mtop-act">
+              <button type="button" className="mtop-btn ghost" aria-label="Chuyển tiền nội bộ" onClick={() => setTransferOpen(true)}>
+                <ArrowLeftRight />
+                Chuyển tiền
+              </button>
             </div>
           </div>
 
           <div className="mbody">
             {/* Đợt 6 — hộp thư chờ ký + đường ra biên bản. Tự ẩn khi rỗng. */}
+            <CashbookYearEndClosing className="mb-3.5 w-full" />
             <CashbookClosingInbox variant="mobile" autoOpenRequestId={confirmRequestId} />
 
             {canManageReceiving && (
@@ -187,7 +191,7 @@ export default function CashbooksMobilePage() {
               </button>
             )}
 
-            <QueryRegion label="danh sách và số dư sổ quỹ" queries={[accountsQuery,visibilityQuery]} skeleton="list" rows={4}>
+            <QueryRegion label="danh sách và số dư sổ quỹ" queries={[accountsQuery]} skeleton="list" rows={4}>
             <div className="iestats">
               <div className="iestat">
                 <span className="iestat-l"><Wallet />SỐ SỔ QUỸ</span>
@@ -197,8 +201,19 @@ export default function CashbooksMobilePage() {
                 <span className="iestat-l"><Lock />ĐANG KHOÁ</span>
                 <span className="iestat-v">{stats.locked}</span>
               </div>
+              {operations.isError && !operations.data && <p className="col-span-full" role="alert">Chưa tách được tiền chủ nhà</p>}
+              {stats.showSplit && <>
+                <div className="iediff pos">
+                  <span className="iediff-l">Tiền công ty</span>
+                  <span className="iediff-v">{compact(stats.companyTotal)}<small>₫</small></span>
+                </div>
+                <div className="iediff pos">
+                  <span className="iediff-l">Giữ hộ chủ nhà</span>
+                  <span className="iediff-v">{compact(stats.heldTotal)}<small>₫</small></span>
+                </div>
+              </>}
               <div className="iediff pos">
-                <span className="iediff-l">TỔNG TỒN QUỸ</span>
+                <span className="iediff-l">{stats.showSplit ? 'Tổng mọi sổ' : 'TỔNG TỒN QUỸ'}</span>
                 <span className="iediff-v" style={{ color: stats.total >= 0 ? "#10b981" : "#ef4444" }}>
                   {stats.complete ? compact(stats.total) : "—"}
                   <small>{stats.complete ? "₫" : "Chưa đủ dữ liệu để tính tổng"}</small>
@@ -207,7 +222,7 @@ export default function CashbooksMobilePage() {
             </div>
 
             <div className="msub">
-              <span className="msub-t">Sổ tiền thật</span>
+              <span className="msub-t">Danh sách sổ</span>
               <span className="msub-n">{stats.count}</span>
             </div>
 
@@ -217,7 +232,7 @@ export default function CashbooksMobilePage() {
               <div className="stub"><p>Chưa có sổ quỹ nào. Tạo sổ mới qua nút (+).</p></div>
             ) : (
               <div className="rowlist">
-                {realFunds.map((f) => {
+                {funds.map((f) => {
                   const locked = !!f.lock_date;
                   const neg = (f.current_amount || 0) < 0;
                   return (
@@ -228,6 +243,7 @@ export default function CashbooksMobilePage() {
                           <div style={{ minWidth: 0 }}>
                             <div className="fund-nm">
                               <b>{f.name}</b>
+                              {f.stopped_at && <span className="fund-lock">Đã ngưng</span>}
                               {locked && (
                                 <span className="fund-lock"><Lock />Khoá</span>
                               )}
@@ -248,45 +264,6 @@ export default function CashbooksMobilePage() {
                   );
                 })}
               </div>
-            )}
-
-            {/* Sổ theo dõi (ảo) — chỉ chứa bút toán, không phải tiền trong két,
-                KHÔNG cộng vào Tổng tồn quỹ. */}
-            {!isLoading && virtualFunds.length > 0 && (
-              <>
-                <div className="msub" style={{ marginTop: 14 }}>
-                  <span className="msub-t">Sổ theo dõi (bút toán — không phải tiền thật)</span>
-                  <span className="msub-n">{virtualFunds.length}</span>
-                </div>
-                <div className="rowlist" style={{ opacity: 0.75 }}>
-                  {virtualFunds.map((f) => {
-                    const locked = !!f.lock_date;
-                    return (
-                      <div className={"fund" + (locked ? " locked" : "")} key={f.id} onClick={() => setDetail(f)}>
-                        <div className="fund-top">
-                          <div className="fund-l">
-                            <span className="fund-ic"><Wallet /></span>
-                            <div style={{ minWidth: 0 }}>
-                              <div className="fund-nm">
-                                <b>{f.name}</b>
-                                <span className="fund-lock">Sổ ảo</span>
-                                {locked && (
-                                  <span className="fund-lock"><Lock />Khoá</span>
-                                )}
-                              </div>
-                              <div className="fund-sub">{[f.code, f.owner_name].filter(Boolean).join(" · ")}</div>
-                            </div>
-                          </div>
-                          <div className="fund-r">
-                            <div className="cap">Số dư bút toán</div>
-                            <div className="fund-bal" style={{ color: "#64748b" }}>{fmtVnd(f.current_amount)}</div>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
             )}
             </QueryRegion>
           </div>
@@ -312,6 +289,7 @@ export default function CashbooksMobilePage() {
                   <div className="cdh-body">
                     <div className="cdh-name">{detail.name}</div>
                     <div className="cdh-sub">
+                      {detail.stopped_at && <span className="fund-lock">Đã ngưng</span>}
                       {detail.lock_date && <span className="fund-lock"><Lock />Đang khoá</span>}
                       <span className="cdh-phone">Phụ trách: {detail.owner_name || "—"}</span>
                     </div>
@@ -323,7 +301,7 @@ export default function CashbooksMobilePage() {
                   <div className="vd-row"><div className="vd-row-l">Số dư đầu kỳ</div><div className="vd-row-v">{fmtVnd(detail.initial_amount)}</div></div>
                   <div className="vd-row"><div className="vd-row-l">Mã sổ</div><div className="vd-row-v">{detail.code}</div></div>
                   {detail.lock_date && (
-                    <div className="vd-row"><div className="vd-row-l">Đã chốt tới</div><div className="vd-row-v">{detail.lock_date}</div></div>
+                    <div className="vd-row"><div className="vd-row-l">Đã chốt tới</div><div className="vd-row-v">{formatDate(detail.lock_date)}</div></div>
                   )}
                   {detail.is_default && (
                     <div className="vd-row"><div className="vd-row-l">Mặc định</div><div className="vd-row-v">Sổ quỹ mặc định</div></div>
@@ -335,7 +313,7 @@ export default function CashbooksMobilePage() {
                   <div className="vd-table" style={{ marginTop: 10 }}>
                     {detailClosures.map((c) => (
                       <div className="vd-row" key={c.closure_id}>
-                        <div className="vd-row-l">Biên bản #{c.closure_id} · {c.closed_through}</div>
+                        <div className="vd-row-l">Biên bản #{c.closure_id} · {formatDate(c.closed_through)}</div>
                         <div className="vd-row-v">
                           <button
                             type="button"
@@ -358,17 +336,19 @@ export default function CashbooksMobilePage() {
                     <ReceiptText />
                     Xem thu chi
                   </button>
-                  <button
-                    className="primary"
-                    onClick={() => {
-                      setEditing(detail);
-                      setDetail(null);
-                      setFormOpen(true);
-                    }}
-                  >
-                    <Pencil />
-                    Sửa sổ
-                  </button>
+                  {!detail.stopped_at && (
+                    <button
+                      className="primary"
+                      onClick={() => {
+                        setEditing(detail);
+                        setDetail(null);
+                        setFormOpen(true);
+                      }}
+                    >
+                      <Pencil />
+                      Sửa sổ
+                    </button>
+                  )}
                 </div>
 
                 <div className="sheet-acts" style={{ marginTop: 8 }}>
@@ -376,8 +356,9 @@ export default function CashbooksMobilePage() {
                     <History />Lịch sử mở khóa
                   </button>
                 </div>
-                <CashbookReopenAction cashbookId={detail.id} locked={!!detail.lock_date}
+                <CashbookReopenAction cashbookId={detail.id} locked={!!detail.lock_date && !detail.stopped_at}
                   onClick={() => { setReopenTarget(detail); setDetail(null); }} />
+                <CashbookStopAction book={detail} onDone={() => setDetail(null)} />
 
                 {/* Chốt sổ đứng riêng một hàng, dưới các thao tác thường ngày. */}
                 {detailCanClose && (
@@ -397,10 +378,10 @@ export default function CashbooksMobilePage() {
                     </button>
                   </div>
                 )}
-                {!!detail.lock_date && (
+                {!!detail.lock_date && !detail.stopped_at && (
                   <p style={{ margin: "10px 2px 0", fontSize: 12, color: "#8d8678", display: "flex", gap: 6 }}>
                     <FileText size={14} />
-                    Sổ đã chốt tới {detail.lock_date}. Chỉ chủ tổ chức được mở khóa và phải ghi lý do.
+                    Sổ đã chốt tới {formatDate(detail.lock_date)}. Chỉ chủ tổ chức được mở khóa và phải ghi lý do.
                   </p>
                 )}
               </div>
@@ -426,6 +407,13 @@ export default function CashbooksMobilePage() {
                       <span className="cmenu-s">Thêm tài khoản / quỹ tiền mặt</span>
                     </span>
                   </button>
+                  <button className="cmenu-opt" onClick={() => { setFabOpen(false); setTransferOpen(true); }}>
+                    <span className="cmenu-ic" style={{ background: "#e7eefc", color: "#2563eb" }}><ArrowLeftRight size={19} /></span>
+                    <span className="cmenu-tx">
+                      <span className="cmenu-t">Chuyển tiền</span>
+                      <span className="cmenu-s">Từ sổ này sang sổ khác</span>
+                    </span>
+                  </button>
                   <button
                     className="cmenu-opt"
                     onClick={() => {
@@ -433,7 +421,7 @@ export default function CashbooksMobilePage() {
                       navigate("/income-expense");
                     }}
                   >
-                    <span className="cmenu-ic" style={{ background: "#e7eefc", color: "#2563eb" }}><ArrowLeftRight size={19} /></span>
+                    <span className="cmenu-ic" style={{ background: "#e7eefc", color: "#2563eb" }}><ReceiptText size={19} /></span>
                     <span className="cmenu-tx">
                       <span className="cmenu-t">Ghi thu / chi nhanh</span>
                       <span className="cmenu-s">Tạo phiếu ghi vào sổ quỹ</span>
@@ -454,6 +442,7 @@ export default function CashbooksMobilePage() {
       />
 
       {/* Thêm / sửa sổ quỹ — dùng lại dialog desktop */}
+      <ChuyenTienDialog open={transferOpen} onOpenChange={setTransferOpen} />
       <CashbookForm
         open={formOpen}
         onOpenChange={(o) => {

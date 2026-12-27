@@ -16,6 +16,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc } }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: org.id }) }));
 vi.mock('@/lib/permissionPages', () => ({ canUse: () => true }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: null }) }));
+vi.mock('@/hooks/useIsCompanyOwner', () => ({ useIsCompanyOwner: () => ({ data: false }) }));
 vi.mock('@/hooks/usePublicRoomTokens', () => ({ usePublicRoomTokens: () => idle }));
 vi.mock('@/hooks/usePassListings', () => ({ usePassListings: () => idle }));
 vi.mock('@/pages/phong-trong/PhongTrongPage', () => ({ default: () => <div>Danh sách phòng trống</div> }));

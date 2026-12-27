@@ -15,9 +15,11 @@ import type { Request, Response } from '@playwright/test';
 
 /** Mọi route sau đăng nhập: phiên, quyền, công ty, thông báo, sidebar. */
 const SHELL = [
+  // Quyền hiện mục AI ở thanh bên. Chỉ đọc theo phiên và công ty.
+  'work_ai_board_v1',
   'get_my_context', 'is_admin', 'is_super_admin', 'get_my_permissions', 'get_my_permissions_v2',
   'my_org_ids', 'can_access_building', 'accessible_building_ids', 'list_my_copilot_organizations_v1',
-  'business_performance_organizations_v1', 'is_company_owner_self_v1', 'is_org_owner_self_v1',
+  'is_company_owner_self_v1', 'is_org_owner_self_v1',
   'get_my_notification_preferences_v1', 'list_cashbook_visibility_v2',
 ] as const;
 
@@ -54,8 +56,12 @@ const PAGES = {
   ],
   /** /invoices và /invoices/:id. */
   invoices: [
+    // Báo cáo công nợ không thu hồi trên trang hoá đơn (20261226022932).
+    'invoice_loss_report_v1',
     'get_invoice_statistics_v2', 'invoice_active_payment_methods', 'invoice_payment_method_drilldown',
-    'get_customer_credit_balance_v1',
+    'get_customer_credit_balance_v1', 'contract_rents_for_month_v1',
+    // Số còn hoàn được của hoá đơn thu vượt: src/lib/invoiceRefundable.ts.
+    'invoice_refundable_v1',
   ],
   /** /income-expense và form phiếu thu/chi. */
   incomeExpense: [
@@ -63,7 +69,11 @@ const PAGES = {
     'get_finance_v2_routes_v1', 'list_my_cashbook_access_v2', 'get_my_cashbook_access_v2', 'get_receiving_cashbooks_v1',
     'list_cashbooks_for_expense_v2', 'get_income_expense_layer_stats', 'get_income_expense_stats',
     'get_pending_approvals_count', 'list_active_memberships_v1', 'list_organization_members_v2',
-    'read_authorization_catalog_v1', 'can_flex_cancel_v1',
+    'read_authorization_catalog_v1',
+    // Trạng thái và các nút của phiếu, mọi màn có phiếu đều hỏi: src/lib/thuChi/cuaMayChu.ts.
+    'thu_chi_thao_tac_v1',
+    // Phiếu hoa hồng của nhân viên hưởng lương phải chọn cách trả: src/hooks/income-expenses/commissionPayRoute.ts.
+    'commission_manager_options_v1',
   ],
   /** /deposits. */
   deposits: [
@@ -84,6 +94,8 @@ const PAGES = {
     'list_contract_commission_followups_v2', 'get_commission_voucher_facts_v1', 'sale_bonus_status_v1',
     'read_contract_rent_support_lifecycle_v1', 'read_rent_support_deposit_candidate_v1',
     'read_rent_support_salary_parts_v1', 'get_room_cash_lifecycle_v1', 'get_room_residence_segments_v1',
+    // RentSupportPayoutForm hỏi cách trả khi người nhận là nhân viên hưởng lương.
+    'commission_manager_options_v1',
   ],
   /** /finance/salary và quyết toán lương. Hàm ghi tiền (lock/pay/approve) không thuộc đây. */
   salary: [

@@ -100,9 +100,31 @@ test.describe('sidebar auto hide', () => {
     expect(await mainLeft(page)).toBeCloseTo(FULL, 0);
   });
 
-  test('desktop bỏ header trên cùng: tài khoản + đăng xuất nằm ở chân sidebar', async ({
-    page,
-  }) => {
+  test('bấm ảnh ở thanh thu gọn mở hồ sơ, dấu trang Gói cước cũ không giữ tham số hoặc lặp khi quay lại', async ({ page }, info) => {
+    const errors = trackConsoleErrors(page);
+    page.on('pageerror', error => errors.push(error.message));
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/account/subscription?next=/login#old');
+    await expect(page).toHaveURL(url => url.pathname === '/login' && url.searchParams.get('next') === '/account/profile');
+    await login(page, 'quanly');
+    await page.goto('/faq');
+    await expect(aside(page)).toHaveCSS('width', '72px');
+    const profile = aside(page).getByRole('link', { name: /Mở hồ sơ cá nhân/ });
+    await expect(profile).toHaveJSProperty('tabIndex', 0);
+    await info.attach('thu-gon', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+    await profile.click({ position: { x: 24, y: 22 } });
+    await expect(page).toHaveURL('/account/profile');
+    await expect(page.getByRole('button', { name: 'Đổi mật khẩu' })).toBeVisible();
+    await page.goto('/faq');
+    await page.goto('/account/subscription?next=/login#old');
+    await expect(page).toHaveURL('/account/profile');
+    await page.goBack();
+    await expect(page).toHaveURL('/faq');
+    expect(errors).toEqual([]);
+  });
+
+  test('desktop bỏ header trên cùng: tài khoản + đăng xuất nằm ở chân sidebar', async ({ page }, info) => {
+    const errors = trackConsoleErrors(page);
     await page.setViewportSize({ width: 1600, height: 900 });
     await login(page, 'ketoan');
     await page.goto('/invoices');
@@ -118,9 +140,20 @@ test.describe('sidebar auto hide', () => {
     await expect(aside(page).getByRole('button').filter({ has: page.locator('svg') })).not.toHaveCount(
       0,
     );
+    const sidebar = aside(page);
+    await expect(sidebar.getByRole('navigation')).toBeVisible();
+    await expect(sidebar.locator('nav a[href^="/account/"]')).toHaveCount(0);
+    await expect(sidebar.getByText('TÀI KHOẢN', { exact: true })).toHaveCount(0);
+    await info.attach('mo-rong', { body: await sidebar.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+    await sidebar.getByRole('link', { name: /Mở hồ sơ cá nhân/ }).click({ position: { x: 70, y: 16 } });
+    await expect(page).toHaveURL('/account/profile');
+    await expect(page.getByRole('button', { name: 'Lưu thay đổi' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Mở Cài đặt thông báo' })).toBeVisible();
+    expect(errors).toEqual([]);
   });
 
-  test('mobile vẫn là drawer, mở bằng nút ☰', async ({ page }) => {
+  test('mobile vẫn là drawer, mở bằng nút ☰', async ({ page }, info) => {
+    const errors = trackConsoleErrors(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await login(page, 'ketoan');
     // /invoices có bản mobile riêng (không dùng MainLayout) — dùng trang FAQ,
@@ -132,11 +165,26 @@ test.describe('sidebar auto hide', () => {
     // Rail/panel desktop bị ẩn hẳn trên mobile (rail 72px quá hẹp cho ngón tay).
     await expect(page.locator('aside')).toBeHidden();
 
-    await page.locator('header button').first().click();
+    await page.getByRole('button', { name: 'Menu tài khoản' }).click();
+    const menu = page.getByRole('menu');
+    await expect(menu.getByRole('menuitem', { name: 'Tài khoản' })).toHaveAttribute('href', '/account/profile');
+    await expect(menu.getByRole('menuitem', { name: 'Cài đặt thông báo' })).toHaveAttribute('href', '/account/notifications');
+    await expect(menu.getByRole('menuitem', { name: 'Đăng xuất' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Mở menu' }).click();
     await settle(page);
     const drawer = page.locator('aside:visible');
     await expect(drawer).toHaveCount(1);
     const box = await drawer.boundingBox();
     expect(box?.width).toBeCloseTo(FULL, 0);
+    await expect(drawer.getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
+    await info.attach('dien-thoai', { body: await drawer.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+    await drawer.getByRole('link', { name: /Mở hồ sơ cá nhân/ }).click({ position: { x: 24, y: 22 } });
+    await expect(page).toHaveURL('/account/profile');
+    await expect(drawer).toHaveCount(0);
+    for (const name of ['Lưu thay đổi', 'Đổi mật khẩu', 'Cài đặt thông báo', 'Đăng xuất']) {
+      await expect(page.getByRole('button', { name })).toBeVisible();
+    }
+    expect(errors).toEqual([]);
   });
 });

@@ -226,8 +226,8 @@ describe('EVENT_LABEL — bảng nhãn phủ đủ taxonomy', () => {
   });
 
   it('10 type hoa hồng/thưởng: nhãn nói loại + trạng thái, cờ statusInLabel, tông theo trạng thái', () => {
-    expect(EVENT_LABEL.COMMISSION_REVERSED).toEqual({ label: 'Hoa hồng môi giới · đã đảo', tone: 'neutral', statusInLabel: true });
-    expect(EVENT_LABEL.SALE_BONUS_PENDING).toEqual({ label: 'Thưởng Sale · chờ duyệt', tone: 'warn', statusInLabel: true });
+    expect(EVENT_LABEL.COMMISSION_REVERSED).toEqual({ label: 'Hoa hồng môi giới · đã hoàn tác', tone: 'neutral', statusInLabel: true });
+    expect(EVENT_LABEL.SALE_BONUS_PENDING).toEqual({ label: 'Thưởng Sale · chưa chi', tone: 'warn', statusInLabel: true });
     expect(EVENT_LABEL.COMMISSION_PAID.tone).toBe('out');
     expect(EVENT_LABEL.SALE_BONUS_OFFBOOK.label).toBe('Thưởng Sale · trả ngoài sổ tiền');
     for (const t of LIFECYCLE_EVENT_TYPES) {

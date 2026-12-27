@@ -1,6 +1,9 @@
 import { memo, useCallback, useMemo, useState } from "react";
-import { Plus, Search, FileText, ArrowRightLeft, Wrench, Package } from "lucide-react";
-import EmptyState from "@/components/ui/EmptyState";
+import { Plus, Search, ArrowRightLeft, Wrench, Package } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
+import { useOrganization } from "@/contexts/OrganizationContext";
+import { useAssetCatalog } from "@/hooks/useAssetCatalog";
+import AssetHistory from "./AssetHistory";
 import MainLayout from "@/components/layout/MainLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,24 +12,17 @@ import { VirtualTable, type MeasureRef } from "@/components/ui/virtual-table";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   useAssets,
-  useAssetMovements,
-  useAssetMaintenance,
   filterAssets,
   summarizeAssets,
   type AssetWithRelations,
-  type AssetMovementWithRelations,
-  type AssetMaintenanceWithRelations,
 } from "@/hooks/useAssets";
-import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
 import { useBuildings } from "@/hooks/useBuildings";
 import { useRooms } from "@/hooks/useRooms";
 import { CreateAssetDialog } from "@/components/assets/CreateAssetDialog";
 import { EditAssetDialog } from "@/components/assets/EditAssetDialog";
-import { AssetHandoverDialog } from "@/components/assets/AssetHandoverDialog";
+import { AssetHandoverHistoryDialog, RecentAssetHandovers } from "@/components/assets/AssetHandoverHistory";
 import { AssetMovementDialog } from "@/components/assets/AssetMovementDialog";
 import { AssetMaintenanceDialog } from "@/components/assets/AssetMaintenanceDialog";
 import { formatCurrency } from "@/lib/utils";
@@ -44,24 +40,19 @@ const CONDITION_CONFIG = {
   BROKEN: { label: "Hỏng", color: "bg-red-100 text-red-800" },
 };
 
-const MAINTENANCE_STATUS_CONFIG: Record<string, { label: string; color: string }> = {
-  PENDING: { label: "Chờ xử lý", color: "bg-yellow-100 text-yellow-800" },
-  IN_PROGRESS: { label: "Đang xử lý", color: "bg-blue-100 text-blue-800" },
-  COMPLETED: { label: "Hoàn thành", color: "bg-green-100 text-green-800" },
-};
-
 interface AssetRowProps {
   asset: AssetWithRelations;
   index: number;
   measureRef: MeasureRef | undefined;
-  onEdit: (asset: AssetWithRelations) => void;
+  onEdit?: (asset: AssetWithRelations) => void;
+  onHistory: (asset: AssetWithRelations) => void;
 }
 
 /**
  * Một dòng tài sản — memo: gõ tìm kiếm chỉ dựng lại dòng vào/ra cửa sổ ảo
  * hoá, dòng còn nguyên (cùng object, cùng callback) bỏ qua.
  */
-const AssetRow = memo(function AssetRow({ asset, index, measureRef, onEdit }: AssetRowProps) {
+const AssetRow = memo(function AssetRow({ asset, index, measureRef, onEdit, onHistory }: AssetRowProps) {
   const condition = CONDITION_CONFIG[asset.condition as keyof typeof CONDITION_CONFIG];
   return (
     <TableRow ref={measureRef} data-index={index}>
@@ -82,113 +73,57 @@ const AssetRow = memo(function AssetRow({ asset, index, measureRef, onEdit }: As
       <TableCell>{asset.supplier?.name || "-"}</TableCell>
       <TableCell>{asset.purchase_date || "-"}</TableCell>
       <TableCell>
-        <Button size="sm" variant="outline" onClick={() => onEdit(asset)}>
-          Sửa
-        </Button>
+        <div className="flex gap-2">
+          {onEdit && <Button size="sm" variant="outline" onClick={() => onEdit(asset)}>
+            Sửa
+          </Button>}
+          <Button size="sm" variant="outline" aria-label={`Lịch sử bàn giao của ${asset.name}`} onClick={() => onHistory(asset)}>
+            Lịch sử
+          </Button>
+        </div>
       </TableCell>
     </TableRow>
   );
 });
 
-interface MovementRowProps {
-  m: AssetMovementWithRelations;
-  index: number;
-  measureRef: MeasureRef | undefined;
-}
-
-const MovementRow = memo(function MovementRow({ m, index, measureRef }: MovementRowProps) {
-  return (
-    <TableRow ref={measureRef} data-index={index}>
-      <TableCell>{m.movement_date || "-"}</TableCell>
-      <TableCell className="font-medium">
-        {m.asset?.code ? `[${m.asset.code}] ` : ""}
-        {m.asset?.name || "-"}
-      </TableCell>
-      <TableCell>
-        {m.from_room
-          ? `${m.from_room.building?.name || ""} - ${m.from_room.name}`
-          : m.from_location || "Kho"}
-      </TableCell>
-      <TableCell>
-        {m.to_room
-          ? `${m.to_room.building?.name || ""} - ${m.to_room.name}`
-          : m.to_location || "-"}
-      </TableCell>
-      <TableCell>{m.quantity || 1}</TableCell>
-      <TableCell>{m.reason || "-"}</TableCell>
-    </TableRow>
-  );
-});
-
-interface MaintenanceRowProps {
-  rec: AssetMaintenanceWithRelations;
-  index: number;
-  measureRef: MeasureRef | undefined;
-}
-
-const MaintenanceRow = memo(function MaintenanceRow({ rec, index, measureRef }: MaintenanceRowProps) {
-  const status = MAINTENANCE_STATUS_CONFIG[rec.status as string];
-  return (
-    <TableRow ref={measureRef} data-index={index}>
-      <TableCell>{rec.maintenance_date || "-"}</TableCell>
-      <TableCell className="font-medium">
-        {rec.asset?.code ? `[${rec.asset.code}] ` : ""}
-        {rec.asset?.name || "-"}
-      </TableCell>
-      <TableCell className="max-w-[200px] truncate">{rec.issue_description || "-"}</TableCell>
-      <TableCell>{rec.assigned_profile?.full_name || "-"}</TableCell>
-      <TableCell>{rec.cost ? formatCurrency(rec.cost) : "-"}</TableCell>
-      <TableCell>
-        <Badge className={status?.color || ""}>{status?.label || rec.status}</Badge>
-      </TableCell>
-      <TableCell className="max-w-[150px] truncate">{rec.notes || "-"}</TableCell>
-    </TableRow>
-  );
-});
+const tabs = [
+  ["list", "Danh sách tài sản", "Tài sản"],
+  ["movements", "Lịch sử di chuyển", "Di chuyển"],
+  ["maintenance", "Lịch sử sửa chữa", "Sửa chữa"],
+  ["handovers", "Lịch sử bàn giao", "Bàn giao"],
+] as const;
 
 const AssetsPage = () => {
+  const [params] = useSearchParams();
+  const { selectedOrganizationId: org } = useOrganization();
+  const tab = tabs.find(([key]) => key === params.get("tab"))?.[0] ?? "list";
+  const list = tab === "list";
   const { data: perms } = useMyPermissions();
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
-  const [handoverDialogOpen, setHandoverDialogOpen] = useState(false);
   const [movementDialogOpen, setMovementDialogOpen] = useState(false);
   const [maintenanceDialogOpen, setMaintenanceDialogOpen] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState<AssetWithRelations | null>(null);
-  const [categoryFilter, setCategoryFilter] = usePersistedState<string>("flt:assets:category", "ALL");
-  const [conditionFilter, setConditionFilter] = usePersistedState<string>("flt:assets:condition", "ALL");
-  const [buildingFilter, setBuildingFilter] = usePersistedState<string>("flt:assets:building", "ALL");
-  const [roomFilter, setRoomFilter] = usePersistedState<string>("flt:assets:room", "ALL");
-  const [searchQuery, setSearchQuery] = usePersistedState("flt:assets:search", "");
+  const [historyAsset, setHistoryAsset] = useState<AssetWithRelations | null>(null);
+  const [categoryFilter, setCategoryFilter] = usePersistedState<string>("flt:assets:" + org + ":category", "ALL");
+  const [conditionFilter, setConditionFilter] = usePersistedState<string>("flt:assets:" + org + ":condition", "ALL");
+  const [buildingFilter, setBuildingFilter] = usePersistedState<string>("flt:assets:" + org + ":building", "ALL");
+  const [roomFilter, setRoomFilter] = usePersistedState<string>("flt:assets:" + org + ":room", "ALL");
+  const [searchQuery, setSearchQuery] = usePersistedState("flt:assets:" + org + ":search", "");
 
-  const buildingsQuery = useBuildings();
-  const roomsQuery = useRooms(buildingFilter !== "ALL" ? buildingFilter : undefined);
-  const { data: buildings = [] } = buildingsQuery;
-  const { data: rooms = [] } = roomsQuery;
+  const buildingsQuery = useBuildings({ enabled: list || tab === "handovers" });
+  const roomsQuery = useRooms(buildingFilter !== "ALL" ? buildingFilter : undefined, { enabled: list });
+  const buildings = (buildingsQuery.data ?? []).filter(b => !!org && b.organization_id === org);
+  const rooms = (roomsQuery.data ?? []).filter(r => !!org && "organization_id" in r && r.organization_id === org);
 
   const assetsQuery = useAssets({
     category_id: categoryFilter !== "ALL" ? categoryFilter : undefined,
     condition: conditionFilter !== "ALL" ? conditionFilter : undefined,
     building_id: buildingFilter !== "ALL" ? buildingFilter : undefined,
-  });
+  }, list);
   const { data: assets = [] } = assetsQuery;
 
-  const movementsQuery = useAssetMovements();
-  const maintenanceQuery = useAssetMaintenance();
-  const { data: movements = [] } = movementsQuery;
-  const { data: maintenanceRecords = [] } = maintenanceQuery;
-
-  // Fetch categories for filter
-  const categoriesQuery = useQuery({
-    queryKey: ["asset-categories"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("asset_categories")
-        .select("*")
-        .order("name");
-      if (error) throw error;
-      return data || [];
-    },
-  });
+  const categoriesQuery = useAssetCatalog("asset_categories", list);
   const { data: categories = [] } = categoriesQuery;
 
   const handleEdit = useCallback((asset: AssetWithRelations) => {
@@ -220,6 +155,19 @@ const AssetsPage = () => {
   const buildingsLoading = buildingsQuery.data === undefined && !buildingsQuery.isError;
   const roomsLoading = roomsQuery.data === undefined && !roomsQuery.isError;
   const categoriesLoading = categoriesQuery.data === undefined && !categoriesQuery.isError;
+  const buildingSelect = (
+    <SearchableSelect
+      value={buildingFilter}
+      onValueChange={(val) => { setBuildingFilter(val); setRoomFilter("ALL"); }}
+      className="w-full md:w-[180px]"
+      disabled={buildingsLoading}
+      placeholder={buildingsLoading ? <InlineSkeleton label="danh sách toà nhà" width="6rem" /> : "Toà nhà"}
+      options={[
+        { value: 'ALL', label: 'Tất cả toà nhà' },
+        ...buildings.map((b) => ({ value: b.id, label: b.name })),
+      ]}
+    />
+  );
 
   return (
     <MainLayout
@@ -228,27 +176,21 @@ const AssetsPage = () => {
       icon={Package}
     >
       {/* Action Buttons */}
-      <div className="flex justify-end gap-2 mb-6">
-        {canUse(perms, "assets", "move") && (
-          <Button variant="outline" size="sm" onClick={() => setMovementDialogOpen(true)}>
+      <div className="crm-actions flex flex-wrap justify-end gap-2 max-md:grid max-md:grid-cols-2">
+        {(list || tab === "movements") && canUse(perms, "assets", "move") && canUse(perms, "assets", "create") && (
+          <Button variant="outline" className="h-11" onClick={() => setMovementDialogOpen(true)}>
             <ArrowRightLeft className="w-4 h-4 mr-2" />
-            Di chuyển
+            {list ? "Di chuyển" : "Ghi nhận di chuyển"}
           </Button>
         )}
-        {canUse(perms, "assets", "maintain") && (
-          <Button variant="outline" size="sm" onClick={() => setMaintenanceDialogOpen(true)}>
+        {(list || tab === "maintenance") && canUse(perms, "assets", "maintain") && canUse(perms, "assets", "create") && (
+          <Button variant="outline" className="h-11" onClick={() => setMaintenanceDialogOpen(true)}>
             <Wrench className="w-4 h-4 mr-2" />
-            Bảo trì
+            {list ? "Bảo trì" : "Tạo phiếu sửa chữa"}
           </Button>
         )}
-        {canUse(perms, "contracts", "handover") && (
-          <Button variant="outline" onClick={() => setHandoverDialogOpen(true)}>
-            <FileText className="w-4 h-4 mr-2" />
-            Biên bản bàn giao
-          </Button>
-        )}
-        {canUse(perms, "assets", "create") && (
-          <Button onClick={() => setCreateDialogOpen(true)}>
+        {list && canUse(perms, "assets", "create") && (
+          <Button className="h-auto min-h-11 whitespace-normal" onClick={() => setCreateDialogOpen(true)}>
             <Plus className="w-4 h-4 mr-2" />
             Tạo tài sản
           </Button>
@@ -256,7 +198,7 @@ const AssetsPage = () => {
       </div>
 
       {/* Summary Cards — chưa có số thì khung thẻ hiện, ô số là vạch xám. */}
-      <QueryRegion label="tổng quan tài sản" queries={[assetsQuery]} loading={<AssetSummaryCards summary={null} />}>
+      {list && <QueryRegion label="tổng quan tài sản" queries={[assetsQuery]} loading={<AssetSummaryCards summary={null} />}>
         <AssetSummaryCards
           summary={{
             total: totalAssets,
@@ -265,21 +207,25 @@ const AssetsPage = () => {
             bad: (byCondition.BROKEN || 0) + (byCondition.POOR || 0),
           }}
         />
-      </QueryRegion>
+      </QueryRegion>}
 
-      {/* Tabs: Danh sách, Lịch sử di chuyển, Lịch sử sửa chữa */}
-      <Tabs defaultValue="list" className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="list">Danh sách tài sản</TabsTrigger>
-          <TabsTrigger value="movements">Lịch sử di chuyển</TabsTrigger>
-          <TabsTrigger value="maintenance">Lịch sử sửa chữa</TabsTrigger>
-        </TabsList>
+      <nav aria-label="Các mục tài sản" className="grid grid-cols-4 gap-1 rounded-xl bg-muted p-1 md:flex">
+        {tabs.map(([key, name, short]) => {
+          const next = new URLSearchParams(params);
+          if (key === "list") next.delete("tab");
+          else next.set("tab", key);
+          return <Link key={key} to={{ search: next.toString() }} aria-current={tab === key ? "page" : undefined}
+            onClick={e => { if (tab === key) e.preventDefault(); }}
+            className="flex min-h-11 min-w-0 items-center justify-center rounded-lg px-1 text-center text-sm font-medium text-muted-foreground hover:text-foreground aria-[current=page]:bg-background aria-[current=page]:text-foreground aria-[current=page]:shadow-sm md:px-4">
+            <span className="md:hidden">{short}</span><span className="max-md:hidden">{name}</span>
+          </Link>;
+        })}
+      </nav>
 
-        {/* Tab: Danh sách tài sản */}
-        <TabsContent value="list" className="space-y-4">
+      {list ? <div className="space-y-4">
           {/* Filters */}
-          <div className="flex flex-wrap gap-4">
-            <div className="relative flex-1 min-w-[200px]">
+          <div className="flex flex-wrap gap-4 max-md:grid max-md:grid-cols-2 max-md:gap-2">
+            <div className="relative flex-1 min-w-[200px] max-md:col-span-2">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground w-4 h-4" />
               <Input
                 placeholder="Tìm kiếm theo tên, mã, loại..."
@@ -288,21 +234,11 @@ const AssetsPage = () => {
                 className="pl-9"
               />
             </div>
-            <SearchableSelect
-              value={buildingFilter}
-              onValueChange={(val) => { setBuildingFilter(val); setRoomFilter("ALL"); }}
-              className="w-[180px]"
-              disabled={buildingsLoading}
-              placeholder={buildingsLoading ? <InlineSkeleton label="danh sách toà nhà" width="6rem" /> : "Toà nhà"}
-              options={[
-                { value: 'ALL', label: 'Tất cả toà nhà' },
-                ...buildings.map((b) => ({ value: b.id, label: b.name })),
-              ]}
-            />
+            {buildingSelect}
             <SearchableSelect
               value={roomFilter}
               onValueChange={setRoomFilter}
-              className="w-[180px]"
+              className="w-full md:w-[180px]"
               disabled={roomsLoading}
               placeholder={roomsLoading ? <InlineSkeleton label="danh sách căn hộ" width="6rem" /> : "Căn hộ"}
               options={[
@@ -313,7 +249,7 @@ const AssetsPage = () => {
             <SearchableSelect
               value={categoryFilter}
               onValueChange={setCategoryFilter}
-              className="w-[180px]"
+              className="w-full md:w-[180px]"
               disabled={categoriesLoading}
               placeholder={categoriesLoading ? <InlineSkeleton label="loại tài sản" width="6rem" /> : "Loại tài sản"}
               options={[
@@ -324,7 +260,7 @@ const AssetsPage = () => {
             <SearchableSelect
               value={conditionFilter}
               onValueChange={setConditionFilter}
-              className="w-[160px]"
+              className="w-full md:w-[160px]"
               placeholder="Tình trạng"
               options={[
                 { value: 'ALL', label: 'Tất cả' },
@@ -339,7 +275,7 @@ const AssetsPage = () => {
           {/* Assets Table — ảo hoá từ 50 dòng (VirtualTable) */}
           <QueryRegion label="danh sách tài sản" queries={[assetsQuery]} skeleton="table" rows={8}>
           <Card>
-            <VirtualTable
+            <VirtualTable phoneCards
               rows={filteredAssets}
               header={
                 <TableRow>
@@ -363,93 +299,23 @@ const AssetsPage = () => {
                 </TableRow>
               }
               renderRow={(asset, index, measureRef) => (
-                <AssetRow key={asset.id} asset={asset} index={index} measureRef={measureRef} onEdit={handleEdit} />
+                <AssetRow key={asset.id} asset={asset} index={index} measureRef={measureRef} onEdit={canUse(perms, "assets", "edit", asset.building_id) ? handleEdit : undefined} onHistory={setHistoryAsset} />
               )}
             />
           </Card>
           </QueryRegion>
-        </TabsContent>
-
-        {/* Tab: Lịch sử di chuyển */}
-        <TabsContent value="movements" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg">Lịch sử di chuyển tài sản</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <QueryRegion label="lịch sử di chuyển tài sản" queries={[movementsQuery]} skeleton="table" rows={5}>
-              <VirtualTable
-                rows={movements}
-                header={
-                  <TableRow>
-                    <TableHead>Ngày</TableHead>
-                    <TableHead>Tài sản</TableHead>
-                    <TableHead>Từ</TableHead>
-                    <TableHead>Đến</TableHead>
-                    <TableHead>Số lượng</TableHead>
-                    <TableHead>Lý do</TableHead>
-                  </TableRow>
-                }
-                emptyRow={
-                  <TableRow>
-                    <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
-                      Chưa có lịch sử di chuyển tài sản
-                    </TableCell>
-                  </TableRow>
-                }
-                renderRow={(m, index, measureRef) => (
-                  <MovementRow key={m.id} m={m} index={index} measureRef={measureRef} />
-                )}
-              />
-              </QueryRegion>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* Tab: Lịch sử sửa chữa */}
-        <TabsContent value="maintenance" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg">Lịch sử sửa chữa tài sản</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <QueryRegion label="lịch sử sửa chữa tài sản" queries={[maintenanceQuery]} skeleton="table" rows={5}>
-              <VirtualTable
-                rows={maintenanceRecords}
-                header={
-                  <TableRow>
-                    <TableHead>Ngày</TableHead>
-                    <TableHead>Tài sản</TableHead>
-                    <TableHead>Mô tả</TableHead>
-                    <TableHead>Người xử lý</TableHead>
-                    <TableHead>Chi phí</TableHead>
-                    <TableHead>Trạng thái</TableHead>
-                    <TableHead>Ghi chú</TableHead>
-                  </TableRow>
-                }
-                emptyRow={
-                  <TableRow>
-                    <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
-                      Chưa có lịch sử sửa chữa tài sản
-                    </TableCell>
-                  </TableRow>
-                }
-                renderRow={(rec, index, measureRef) => (
-                  <MaintenanceRow key={rec.id} rec={rec} index={index} measureRef={measureRef} />
-                )}
-              />
-              </QueryRegion>
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
+      </div> : tab === "handovers" ? <div className="space-y-4">
+          {buildingSelect}
+          <QueryRegion label="danh sách toà nhà" queries={[buildingsQuery]} skeleton="none"><></></QueryRegion>
+          <RecentAssetHandovers buildingId={buildingFilter !== "ALL" ? buildingFilter : null} />
+      </div> : <AssetHistory key={tab} maintenance={tab === "maintenance"} />}
 
       {/* Dialogs */}
       <CreateAssetDialog open={createDialogOpen} onOpenChange={setCreateDialogOpen} />
       {selectedAsset && (
-        <EditAssetDialog open={editDialogOpen} onOpenChange={setEditDialogOpen} asset={selectedAsset} />
+        <EditAssetDialog open={editDialogOpen} onOpenChange={setEditDialogOpen} asset={selectedAsset} allowDelete={canUse(perms, "assets", "delete", selectedAsset.building_id)} />
       )}
-      <AssetHandoverDialog open={handoverDialogOpen} onOpenChange={setHandoverDialogOpen} />
+      {historyAsset && <AssetHandoverHistoryDialog asset={historyAsset} onClose={() => setHistoryAsset(null)} />}
       <AssetMovementDialog open={movementDialogOpen} onOpenChange={setMovementDialogOpen} />
       <AssetMaintenanceDialog open={maintenanceDialogOpen} onOpenChange={setMaintenanceDialogOpen} />
     </MainLayout>
@@ -465,14 +331,14 @@ function AssetSummaryCards({ summary }: { summary: { total: number; value: strin
     { key: 'bad', title: 'Hỏng / Kém', cls: 'text-red-600', value: summary?.bad },
   ] as const;
   return (
-    <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+    <div className="grid grid-cols-2 md:grid-cols-4 gap-2 md:gap-4">
       {items.map((item) => (
         <Card key={item.key}>
-          <CardHeader className="pb-2">
+          <CardHeader className="pb-2 max-md:p-3 max-md:pb-1">
             <CardTitle className="text-sm font-medium text-muted-foreground">{item.title}</CardTitle>
           </CardHeader>
-          <CardContent>
-            <div className={`text-2xl font-bold ${item.cls}`}>
+          <CardContent className="max-md:p-3 max-md:pt-0">
+            <div className={`text-lg md:text-2xl font-bold [overflow-wrap:anywhere] ${item.cls}`}>
               {summary ? item.value : <InlineSkeleton label={item.title.toLowerCase()} width={item.key === 'value' ? '7rem' : '2.5rem'} />}
             </div>
           </CardContent>
@@ -482,4 +348,7 @@ function AssetSummaryCards({ summary }: { summary: { total: number; value: strin
   );
 }
 
-export default AssetsPage;
+export default function OrganizationAssetsPage() {
+  const { selectedOrganizationId } = useOrganization();
+  return <AssetsPage key={selectedOrganizationId} />;
+}

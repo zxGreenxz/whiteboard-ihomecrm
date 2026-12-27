@@ -1,12 +1,13 @@
 import { friendlyError } from '@/lib/friendlyError';
 import type { MaintenanceInput, NetworkActionRequest, NetworkBuilding, NetworkSettings } from './contracts';
-import { NETWORK_ACTION_DEFINITIONS } from './model';
+import { isAccessPort, NETWORK_ACTION_DEFINITIONS } from './model';
 
 export function actionFieldErrors(site: NetworkBuilding, request: NetworkActionRequest): Record<string, string> {
   const errors: Record<string, string> = {};
   if (request.type === 'cycle_access_port') {
     const target = site.interfaces.find(item => item.id === String(request.fields.interfaceId ?? ''));
-    if (!target || target.protected || target.role !== 'lan') errors['fields.interfaceId'] = 'Chọn cổng LAN được phép khởi động lại.';
+    if (!target || !isAccessPort(target)) errors['fields.interfaceId'] = 'Chọn cổng LAN được phép khởi động lại.';
+    else if (target.status === 'unknown') errors['fields.interfaceId'] = 'Chưa rõ trạng thái cổng. Hãy tải lại trước khi thao tác.';
     else if (target.status !== 'up') errors['fields.interfaceId'] = 'Cổng này đang ngắt kết nối. Chọn cổng LAN đang hoạt động.';
     const duration = Number(request.fields.durationSeconds);
     if (!Number.isInteger(duration) || duration < 5 || duration > 30) errors['fields.durationSeconds'] = 'Thời gian ngắt phải là số nguyên từ 5 đến 30 giây.';
@@ -35,7 +36,7 @@ export function settingsFieldErrors(settings: NetworkSettings): Record<string, s
 
 // Only messages constructed by this repository are safe to show. Raw RPC payloads
 // remain in cause; other errors still go through the shared allow-listed mapper.
-const repositoryMessages = /^(?:Tòa nhà đang ở chế độ chỉ đọc;|Network Center đang tắt cho tòa nhà này$|Cài đặt đã thay đổi;|Chưa nhận được kết quả hợp lệ cho |Chưa kết nối được với Trung tâm mạng\.|Chưa xác nhận được kết quả |Bạn không có quyền |Phiên đăng nhập đã hết hạn\.|Chưa thực hiện được |Thông tin yêu cầu chưa hợp lệ\.)/;
+const repositoryMessages = /^(?:Chưa kiểm tra được thiết bị nên chưa gửi yêu cầu\.|Đã có mã lệnh nhưng chưa đọc được trạng thái\.|Tòa nhà đang tạm dừng thay đổi\.|Cổng không còn sẵn sàng để tắt\/bật\.|Router đã thay đổi\.|Tòa nhà chưa cho phép thực thi thay đổi\.|MikroTik chưa được kết nối để thực thi thao tác$|Tòa nhà đang ở chế độ chỉ đọc;|Network Center đang tắt cho tòa nhà này$|Cài đặt đã thay đổi;|Chưa nhận được kết quả hợp lệ cho |Chưa kết nối được với Trung tâm mạng\.|Chưa xác nhận được kết quả |Bạn không có quyền |Phiên đăng nhập đã hết hạn\.|Chưa thực hiện được |Thông tin yêu cầu chưa hợp lệ\.)/;
 const demoMessages = new Set(["Tòa nhà không thuộc phạm vi Network Center", "MikroTik chưa được kết nối để thực thi thao tác", 'Tòa đang có cửa sổ bảo trì', 'Không tìm thấy bảo trì', 'Cấu hình chưa sẵn sàng để so sánh']);
 export function networkFeedback(error: unknown, operation: string) {
   const feedback = friendlyError(error, `Chưa ${operation}.`, { operation });

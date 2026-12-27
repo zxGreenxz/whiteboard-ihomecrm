@@ -68,7 +68,7 @@ async function syntheticClip(directory: string, fixture: MeterLiveFixture, tag: 
 test('TEST: QR clip through real UI, worker evidence, invoice and zero-kWh settlement', async ({ page, request }, testInfo) => {
   test.setTimeout(35 * 60_000);
   const appOrigin=process.env.FLEET_BASE_URL??'';
-  expect(appOrigin,'Only TEST loopback or the dedicated TEST preview is allowed').toMatch(/^http:\/\/127\.0\.0\.1:\d+$|^https:\/\/ihomecrm-git-test-env-[a-z0-9-]+\.vercel\.app$/);
+  expect(appOrigin,'Only TEST loopback or the dedicated TEST preview is allowed').toMatch(/^http:\/\/127\.0\.0\.1:\d+$|^https:\/\/test\.chillhome\.io\.vn$/);
   expect(process.env.FLEET_TARGET_ENV).toBe('TEST');
   const { fixture, lifecycle } = await loadMeterLiveFixture();
   expect(fixture.expectedBuildSha).toBe(process.env.EXPECTED_SOURCE_SHA);

@@ -9,8 +9,9 @@ import type { ReactNode } from 'react';
 const state = vi.hoisted(() => ({
   contract: { data: { id: 'contract', contract_number: 'DEMO', status: 'TERMINATED', start_date: '2026-01-01', end_date: '2026-12-31', contract_customers: [], total_deposit: 2_000, deposit_paid: 2_000, deposit_remaining: 0 }, isLoading: false, isFetching: false, isError: false, error: null as unknown, refetch: vi.fn() },
   invoices: { data: [] as unknown[], isLoading: false, isFetching: false, isError: false },
+  outstanding: { data: [] as { id: string; amount_due: number }[], isLoading: false, isFetching: false, isError: false },
   deposits: { data: [], isLoading: false, isFetching: false, isError: false },
-  pending: { data: { refund: 0, forfeit: 0 }, isLoading: false, isFetching: false, isError: false },
+  pending: { data: { refund: 0, forfeit: 0, refundVouchers: [] as { id: string; code: string | null }[] }, isLoading: false, isFetching: false, isError: false },
   termination: { data: null as ContractTerminationInfo | null, isLoading: false, isFetching: false, isError: false },
   history: { data: [], isLoading: false, isFetching: false, isError: false },
 }));
@@ -24,7 +25,7 @@ vi.mock('@/hooks/useContractCommissionFollowup', () => ({
 vi.mock('@/hooks/useCommissionVoucher', () => ({ useRetryCommissionVoucher: () => ({ mutateAsync: vi.fn(), isPending: false }) }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: {} }) }));
 vi.mock('@/hooks/contracts/useContractExitEarlyTerms', () => ({ useContractExitEarlyTerms: () => ({ data: [], isLoading: false, isError: false, refetch: vi.fn() }) }));
-vi.mock('@/hooks/useContracts', () => ({ useContract: () => state.contract }));
+vi.mock('@/hooks/useContracts', () => ({ useContract: () => state.contract, useUnpaidInvoices: () => state.outstanding }));
 vi.mock('@/hooks/useInvoices', () => ({ useInvoicesLegacy: () => state.invoices }));
 vi.mock('@/hooks/useBuildingServices', () => ({ useBuildingServices: () => ({ data: [], isLoading: false }) }));
 vi.mock('@/hooks/contracts/useContractDetailData', () => ({
@@ -35,10 +36,11 @@ vi.mock('@/hooks/contracts/useContractDetailData', () => ({
 }));
 vi.mock('../ContractMobileActions', () => ({ ContractMobileActions: () => <div data-testid="contract-actions" /> }));
 vi.mock('../ContractInfoTab', () => ({ ContractInfoTab: () => null }));
+vi.mock('../ContractAssetsCard', () => ({ ContractAssetsCard: ({ contract, mobile }: { contract: { id: string }; mobile?: boolean }) => <div data-testid="contract-assets">{contract.id} {mobile ? 'điện thoại' : 'máy tính'}</div> }));
 vi.mock('../ContractInvoicesTab', () => ({ ContractInvoicesTab: () => null }));
 vi.mock('../ContractPaymentsTab', () => ({ ContractPaymentsTab: () => null }));
 vi.mock('../ContractHistoryTab', () => ({ ContractHistoryTab: () => null }));
-vi.mock('../desktop/ContractDetailDesktop', () => ({ ContractDetailDesktop: ({ commissionFollowup }: { commissionFollowup: ReactNode }) => <main>{commissionFollowup}</main> }));
+vi.mock('../desktop/ContractDetailDesktop', () => ({ ContractDetailDesktop: ({ commissionFollowup, assetsCard }: { commissionFollowup: ReactNode; assetsCard: ReactNode }) => <main>{commissionFollowup}{assetsCard}</main> }));
 vi.mock('@/components/contracts/RenewDialog', () => ({ RenewDialog: () => null }));
 vi.mock('@/components/contracts/TransferRoomDialog', () => ({ TransferRoomDialog: () => null }));
 vi.mock('@/components/contracts/TerminateDialog', () => ({ TerminateDialog: () => null }));
@@ -60,7 +62,8 @@ beforeEach(() => {
   viewport.mobile = true;
   state.contract.error = null;
   state.invoices.data = [];
-  state.pending.data = { refund: 0, forfeit: 0 };
+  state.outstanding.data = [];
+  state.pending.data = { refund: 0, forfeit: 0, refundVouchers: [] };
   for (const query of Object.values(state)) { query.isLoading = false; query.isFetching = false; query.isError = false; }
   state.termination.data = { termination_type: 'MOVE_OUT', actual_move_out_date: '2026-09-28',
     total_deposit: 2_000, total_deductions: 0, outstanding_debt: 0, early_termination_fee: 0,
@@ -97,6 +100,14 @@ it.each([true, false])('giữ cả hai panel không trùng React key khi mobile=
     errors.mockRestore();
   }
 });
+it.each([[true, 'điện thoại'], [false, 'máy tính']])('có thẻ tài sản bàn giao khi mobile=%s', (mobile, frame) => {
+  viewport.mobile = mobile;
+  render(<MemoryRouter><ContractDetailView id="contract" onBack={() => {}} /></MemoryRouter>);
+  expect(screen.getByTestId('contract-assets').textContent).toBe(`contract ${frame}`);
+  if (!mobile) return;
+  fireEvent.click(screen.getByRole('button', { name: 'Hoá đơn' }));
+  expect(screen.queryByTestId('contract-assets')).toBeNull();
+});
 it('đặt nội dung thanh lý bên trong vùng cuộn mobile để không bị màn fullscreen che', () => {
   show();
   const note = screen.getByRole('region', { name: 'Nội dung thanh lý' });
@@ -104,28 +115,30 @@ it('đặt nội dung thanh lý bên trong vùng cuộn mobile để không bị
   expect(note.closest('.cdt-app .mbody')).not.toBeNull();
 });
 it('maps actual View reader data and both pending counts into the real mobile status', () => {
-  state.invoices.data = [{ id: 'invoice', total_amount: 1_000, paid_amount: 0 }];
+  state.outstanding.data = [{ id: 'invoice', amount_due: 1_000 }];
+  state.invoices.data = [{ id: 'invoice', status: 'APPROVED', total_amount: 1_000, paid_amount: 0 }];
   state.termination.data!.posted_refund = 0;
-  state.pending.data = { refund: 1, forfeit: 2 };
+  state.pending.data = { refund: 1, forfeit: 2, refundVouchers: [{ id: 'phieu-hoan', code: 'PC-DEMO' }] };
   const status = show();
   expect(status.getByText(/Nợ hoá đơn.*1\.000/)).toBeTruthy();
   expect(status.getByText(/Chưa hoàn khách.*2\.000/)).toBeTruthy();
-  expect(status.getByText('Phiếu hoàn chờ xử lý (1)')).toBeTruthy();
+  expect(status.getByText('Phiếu trả khách chưa chi (1)')).toBeTruthy();
+  expect(status.getByRole('link', { name: 'Mở phiếu PC-DEMO' })).toBeTruthy();
   expect(status.getByText('Phiếu bỏ cọc chờ xử lý (2)')).toBeTruthy();
 });
-it.each(['invoices', 'deposits', 'pending', 'termination'] as const)('maps %s loading before displaying completion', key => {
+it.each(['invoices', 'outstanding', 'deposits', 'pending', 'termination'] as const)('maps %s loading before displaying completion', key => {
   state[key].isLoading = true;
   const status = show();
   expect(status.getByRole('status').textContent).toContain('Đang tải trạng thái thanh lý');
   expect(status.queryByText('Không còn khoản nào treo')).toBeNull();
 });
-it.each(['invoices', 'deposits', 'pending', 'termination'] as const)('maps %s reader errors instead of a completed state', key => {
+it.each(['invoices', 'outstanding', 'deposits', 'pending', 'termination'] as const)('maps %s reader errors instead of a completed state', key => {
   state[key].isError = true;
   const status = show();
   expect(status.getByRole('alert').textContent).toContain('Không tải được');
   expect(status.queryByText('Không còn khoản nào treo')).toBeNull();
 });
-it.each(['invoices', 'deposits', 'pending', 'termination'] as const)('waits for %s refresh even when cached totals are settled', key => {
+it.each(['invoices', 'outstanding', 'deposits', 'pending', 'termination'] as const)('waits for %s refresh even when cached totals are settled', key => {
   state[key].isFetching = true;
   const status = show();
   expect(status.getByRole('status').textContent).toContain('Đang tải trạng thái thanh lý');

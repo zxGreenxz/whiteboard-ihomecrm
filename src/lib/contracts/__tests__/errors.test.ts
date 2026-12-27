@@ -83,6 +83,7 @@ describe("phân loại lỗi ở biên RPC/Edge", () => {
     ["40001", "concurrency"],
     ["40P01", "concurrency"],
     ["P0001", "internal_invariant"],
+    ["PZ001", "internal_invariant"],
     ["P0002", "not_found"],
     ["PGRST301", "permission"],
     ["PGRST116", "not_found"],

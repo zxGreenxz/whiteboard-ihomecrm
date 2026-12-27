@@ -4,7 +4,7 @@ import {voucherFailureMessage} from '@/lib/voucherFeedback';
 //
 // Chủ chấp nhận cho huỷ thẳng (trừ luôn khỏi sổ quỹ, không sinh phiếu đối ứng)
 // với điều kiện phiếu phải TỰ GIẢI THÍCH ĐƯỢC về sau. Màn này là chỗ đọc lại:
-//   • mốc lập / duyệt / huỷ + ai huỷ + lý do   → get_voucher_cancellation_v1
+//   • mốc lập / ghi nhận / huỷ + ai huỷ + lý do   → get_voucher_cancellation_v1
 //   • giá trị TRƯỚC / SAU của mọi lần sửa      → get_voucher_change_log_v1
 // Dùng chung desktop và mobile (Dialog render qua portal).
 
@@ -21,6 +21,7 @@ import { ArrowRight, CircleAlert, FilePlus2, History, Stamp, Ban } from "lucide-
 import {
   useVoucherCancellation,
   useVoucherChangeLog,
+  useVoucherLogNames,
 } from "@/hooks/income-expenses/flexMutations";
 import {
   cancellationKindText,
@@ -79,7 +80,10 @@ const VoucherHistoryDialog = ({ open, onOpenChange, voucher }: Props) => {
   const cancellationQuery=useVoucherCancellation(voucherId);
   const { data: cancellation, isLoading: loadingCancel } = cancellationQuery;
   const logQuery=useVoucherChangeLog(voucherId);
-  const { data: changeLog, isLoading: loadingLog, error: logError } =logQuery;
+  const { data: changeLog, error: logError } =logQuery;
+  // Không đọc được tên thì nhật ký vẫn hiện, chỗ đó ghi «Không rõ tên».
+  const { data: names, isLoading: loadingNames } = useVoucherLogNames(changeLog);
+  const loadingLog = logQuery.isLoading || loadingNames;
   const reservationSettlementQuery = useReservationSettlementForVoucher(voucherId, open);
   const reservationSettlement = reservationSettlementQuery.data;
   const settlementAudit = useReservationSettlementAudit(reservationSettlement?.id ?? null, open);
@@ -87,7 +91,7 @@ const VoucherHistoryDialog = ({ open, onOpenChange, voucher }: Props) => {
   const settlementReasonText = reservationSettlement && "reasonText" in reservationSettlement ? String(reservationSettlement.reasonText ?? "") : settlementAudit.data?.reason_text;
   const settlementDate = reservationSettlement && "settlementDate" in reservationSettlement ? String(reservationSettlement.settlementDate) : settlementAudit.data?.settlementDate;
 
-  const entries = humanizeChangeLog(changeLog);
+  const entries = humanizeChangeLog(changeLog, names);
   const kind = cancellationKindText(cancellation?.cancellation_kind);
 
   // Phiếu chưa huỷ thì bảng dấu vết chưa có dòng — mốc lập/duyệt vẫn lấy được
@@ -110,7 +114,7 @@ const VoucherHistoryDialog = ({ open, onOpenChange, voucher }: Props) => {
         </DialogHeader>
 
         <QueryRegion label="lịch sử phiếu" queries={[cancellationQuery,logQuery,reservationSettlementQuery,...(reservationSettlement?.id?[settlementAudit]:[])]} skeleton="detail" rows={4}>
-        {/* ── Mốc lập / duyệt / huỷ ───────────────────────────────────────── */}
+        {/* ── Mốc lập / ghi nhận / huỷ ───────────────────────────────────────── */}
         <section className="space-y-3 rounded-lg border border-zinc-200 p-3">
           <h3 className="text-sm font-semibold">Mốc thời gian</h3>
           {loadingCancel ? (
@@ -132,9 +136,9 @@ const VoucherHistoryDialog = ({ open, onOpenChange, voucher }: Props) => {
               />
               <Milestone
                 icon={<Stamp className="h-4 w-4" />}
-                label="Duyệt"
+                label="Ghi nhận"
                 tone="bg-emerald-100 text-emerald-700"
-                value={approvedAt ? formatLogMoment(approvedAt) : "Chưa duyệt"}
+                value={approvedAt ? formatLogMoment(approvedAt) : "Chưa ghi nhận"}
               />
               {cancellation?.cancelled_at ? (
                 <Milestone

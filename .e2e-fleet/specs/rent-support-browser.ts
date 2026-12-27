@@ -33,7 +33,7 @@ export function fixtures(): BrowserFixture {
   expect(f.project).toBe(TEST_REF);
   expect(f.marker).toMatch(/^task(?:7|8|10)-[a-z0-9-]+$/);
   expect(f.app_url).toBe(process.env.FLEET_BASE_URL);
-  expect(f.app_url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$|^https:\/\/ihomecrm-git-test-env-[a-z0-9-]+\.vercel\.app$/);
+  expect(f.app_url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$|^https:\/\/test\.chillhome\.io\.vn$/);
   expect(process.env.FLEET_HEADED).toBeFalsy();
   expect(f.source_sha).toBe(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: resolve(import.meta.dirname, '../..'), encoding: 'utf8' }).trim());
   [f.organization_id, f.building_id, f.party_id, f.account_id, f.draft.id, f.role_draft.id].forEach(uuid);
@@ -67,7 +67,10 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
   const actor = f.actors[role], password = process.env[actor.password_env], key = process.env.TEST_SUPABASE_PUBLISHABLE_KEY;
   expect(password, `synthetic password env for ${role}`).toBeTruthy();
   expect(key, 'TEST publishable key in env').toBeTruthy();
-  const auth = await page.request.post(`${TEST_ORIGIN}/auth/v1/token?grant_type=password`, { headers: { apikey: key! }, data: { email: actor.email, password } });
+  // Allow a cold TEST sign-in to finish once. Keep the normal action and money request limits.
+  const auth = await page.request.post(`${TEST_ORIGIN}/auth/v1/token?grant_type=password`, {
+    headers: { apikey: key! }, data: { email: actor.email, password }, timeout: 60_000,
+  });
   expect(auth.status(), 'actual TEST login').toBe(200);
   const session = await auth.json() as { access_token: string; expires_in: number; user: { id: string } };
   expect(session.user.id).toBe(actor.id);
@@ -310,9 +313,17 @@ export async function draftRow(page: Page, customer: string) {
   const row = page.getByRole('region', { name: 'Hợp đồng nháp', exact: true }).locator('div.p-4.flex').filter({ hasText: customer });
   await expect(row).toHaveCount(1); return row;
 }
+export async function waitForPayoutPanel(page: Page, subject: Subject) {
+  // A hard navigation can finish while the contract route is still loading.
+  const launcher = page.getByRole('button', { name: 'Tạo phiếu hoa hồng', exact: true });
+  await expect(launcher).toBeVisible({ timeout: 60_000 });
+  expect(new URL(page.url()).pathname).toBe(`/contracts/${subject.contract_id}`);
+  return launcher;
+}
 export async function openPayout(page: Page, subject: Subject) {
   await navigateTest(page, `/contracts/${subject.contract_id}`);
-  await page.getByRole('button', { name: 'Tạo phiếu hoa hồng', exact: true }).click();
+  const launcher = await waitForPayoutPanel(page, subject);
+  await launcher.click();
   const dialog = page.getByRole('dialog', { name: 'Tạo phiếu hoa hồng và hỗ trợ tiền thuê', exact: true });
   await expect(dialog).toBeVisible(); return dialog;
 }

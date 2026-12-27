@@ -151,7 +151,20 @@ export function docSeedCoAction(sql: string): { contractId: string; state: strin
 }
 
 const cacFile = timFileMigration();
-const seed = cacFile.flatMap((duong) => docSeedRegistry(readFileSync(duong, 'utf8')));
+/** Nhãn đổi sau khi seed: `UPDATE app_private.copilot_action_registry … (VALUES ('<action_id>', '<nhãn>'), …)`. */
+function docNhanDoi(sql: string): Record<string, string> {
+  const khoi = than(sql).match(/UPDATE\s+app_private\.copilot_action_registry\s[\s\S]*?SET\s+label_vi[\s\S]*?\(VALUES([\s\S]*?)\)\s*AS\s/i);
+  return Object.fromEntries([...(khoi?.[1] ?? '').matchAll(/\('([^']+)',\s*'([^']+)'\)/g)].map((m) => [m[1], m[2]]));
+}
+
+const nhanDoi = Object.assign(
+  {},
+  ...readdirSync(THU_MUC_MIGRATION).filter((ten) => ten.endsWith('.sql')).sort()
+    .map((ten) => docNhanDoi(readFileSync(join(THU_MUC_MIGRATION, ten), 'utf8'))),
+) as Record<string, string>;
+const seed = cacFile
+  .flatMap((duong) => docSeedRegistry(readFileSync(duong, 'utf8')))
+  .map((hang): Record<string, string | null> => ({ ...hang, label_vi: nhanDoi[String(hang.action_id)] ?? hang.label_vi }));
 const seedCo = cacFile.flatMap((duong) => docSeedCoAction(readFileSync(duong, 'utf8')));
 
 describe('mirror ACTION_CATALOG khớp seed registry của migration G2-A', () => {
@@ -159,6 +172,7 @@ describe('mirror ACTION_CATALOG khớp seed registry của migration G2-A', () =
     expect(seed.length).toBeGreaterThan(0);
     expect(Object.keys(seed[0])).toContain('action_id');
     expect(seedCo.length).toBeGreaterThan(0);
+    expect(Object.keys(nhanDoi).length).toBeGreaterThan(0);
   });
 
   it('mọi hành động seed đều có trong mirror, và mirror không thừa', () => {

@@ -1,3 +1,4 @@
+import { toggleSetItem } from '@/lib/toggleSetItem';
 import {QueryRegion} from '@/components/errors/QueryRegion';
 import { useState, useMemo, useEffect, useRef } from "react";
 import {
@@ -125,17 +126,7 @@ export function CustomerSelectionDialog({
     setSearchTerm("");
   };
 
-  const toggleCustomer = (id: string) => {
-    setCheckedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-  };
+  const toggleCustomer = (id: string) => setCheckedIds((prev) => toggleSetItem(prev, id));
 
   const handleConfirm = () => {
     if(sourceQuery.isError||sourceQuery.data===undefined) return;

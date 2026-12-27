@@ -36,7 +36,7 @@ const OPERATION_LABEL: Readonly<Record<ProfitLedgerOperation, string>> = {
   marker: 'đặt mốc đã trả đủ',
   resolve: 'xác nhận phần lợi nhuận trong phiếu lương',
   manager_payout: 'lập phiếu lương điều hành',
-  approve: 'duyệt phiếu chi lợi nhuận',
+  approve: 'chi phiếu chia lợi nhuận',
   salary_freeze: 'chốt phần lợi nhuận trong lương',
   salary_quote: 'ghi trước phần lợi nhuận trong phiếu lương',
 };
@@ -150,16 +150,16 @@ function monthLabel(value: unknown): string | null {
 }
 
 const CANCEL_STATE_LABEL: Readonly<Record<string, string>> = {
-  PENDING: 'đang chờ duyệt',
-  APPROVED_UNPOSTED: 'đã duyệt, chưa chi tiền',
-  POSTED: 'đã chi tiền',
+  PENDING: 'chưa chi',
+  APPROVED_UNPOSTED: 'chưa chi',
+  POSTED: 'đã chi',
   CANCELLED: 'đã huỷ',
 };
 
 /** Câu tiếng Việt thô của máy chủ chỉ dùng khi nó là câu cho người (có dấu, không tên kỹ thuật). */
-function readableServerText(text: string): string | null {
+export function readableServerText(text: string, maxLength = 300): string | null {
   const t = text.trim();
-  if (!t || t.length > 300) return null;
+  if (!t || t.length > maxLength) return null;
   if (/idempotency|_key|_id\b|uuid|sqlstate|function|relation|column|null value|violat/i.test(t)) return null;
   if (!/[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i.test(t)) return null;
   return t.charAt(0).toUpperCase() + t.slice(1);
@@ -175,7 +175,7 @@ function routeOffMessage(op: ProfitLedgerOperation): string {
     case 'advance': return 'Sổ tổng lợi nhuận chưa bật ở công ty này — chưa lập phiếu tạm ứng được.';
     case 'marker': return 'Sổ tổng chưa mở phần đặt mốc đã trả đủ.';
     case 'resolve': return 'Sổ tổng chưa mở phần xác nhận lợi nhuận trong phiếu lương.';
-    case 'approve': return 'Sổ tổng chưa bật — chưa duyệt hay chi phiếu này được (vẫn huỷ được).';
+    case 'approve': return 'Sổ tổng chưa bật — chưa chi phiếu này được (vẫn huỷ được).';
     case 'manager_payout': return 'Chi lương điều hành chưa bật ở công ty này.';
     default: return 'Sổ tổng lợi nhuận chưa mở cho thao tác này.';
   }
@@ -187,13 +187,13 @@ const LOCKED_MESSAGES: Readonly<Record<string, string>> = {
   PROFIT_LEDGER_ACCOUNT_LOCKED: 'Phiếu này chỉ chi được từ sổ quỹ đã chọn lúc lập.',
   PROFIT_LEDGER_ITEMS_LOCKED: 'Dòng hạng mục của phiếu chi theo sổ tổng đã khoá.',
   PROFIT_LEDGER_NO_DELETE: 'Phiếu chi theo sổ tổng không xoá được — dùng Huỷ có lý do.',
-  PROFIT_LEDGER_V2_ONLY: 'Duyệt hoặc chi phiếu này bằng nút Duyệt / Chi ở Thu chi.',
+  PROFIT_LEDGER_V2_ONLY: 'Chi phiếu này bằng nút Chi ở trang Thu chi.',
   PROFIT_LEDGER_REPOST: 'Phiếu đã đảo không chi lại được — lập phiếu mới.',
   PROFIT_LEDGER_VOUCHER_DEAD: 'Phiếu đã bị từ chối hoặc rút — chỉ còn Huỷ.',
-  PROFIT_LEDGER_NO_PENDING_REQUEST: 'Phiếu không còn yêu cầu duyệt đang chờ.',
+  PROFIT_LEDGER_NO_PENDING_REQUEST: 'Phiếu không còn ở Chưa chi. Tải lại rồi xem.',
   PROFIT_LEDGER_IN_HANDOVER: 'Phiếu đang nằm trong phiên bàn giao tiền mặt — huỷ phiên bàn giao trước rồi mới huỷ phiếu.',
   PROFIT_LEDGER_SUBJECT_GONE: 'Người nhận đã bị xoá hoặc ngưng — phiếu chỉ còn Huỷ.',
-  PROFIT_LEDGER_CREATE_ONLY: 'Phiếu chi theo sổ tổng chỉ lập được bằng hộp Chi lợi nhuận hoặc phiếu Tạm Ứng, ở trạng thái chờ duyệt.',
+  PROFIT_LEDGER_CREATE_ONLY: 'Phiếu chi theo sổ tổng chỉ lập được bằng hộp Chi lợi nhuận hoặc phiếu Tạm Ứng.',
   PROFIT_LEDGER_SALARY_VOUCHER_DEAD: 'Phiếu lương đã huỷ hoặc bị từ chối — không cần xác nhận nữa.',
 };
 
@@ -201,12 +201,12 @@ const FORBIDDEN_MESSAGES: Readonly<Record<string, string>> = {
   PROFIT_LEDGER_FORBIDDEN: 'Bạn không có quyền xem sổ lợi nhuận này.',
   PROFIT_LEDGER_ADVANCE_CASHBOOK: 'Chỉ lập phiếu tạm ứng từ sổ quỹ bạn đang giữ.',
   PROFIT_LEDGER_ADVANCE_PAYEE_NO_RIGHT: 'Người nhận chưa được cấp quyền tạm ứng (hoặc chưa có tài khoản đăng nhập) — nhờ chủ công ty cấp quyền rồi lập lại.',
-  PROFIT_LEDGER_MAKER_SELF_APPROVE: 'Người lập không tự duyệt được phiếu này — cần một người khác có quyền chi lợi nhuận duyệt.',
-  PROFIT_LEDGER_PAYEE_SELF_APPROVE: 'Người nhận tiền không tự duyệt được phiếu này — cần một người khác có quyền chi lợi nhuận duyệt.',
-  PROFIT_LEDGER_APPROVE_FORBIDDEN: 'Bạn không có quyền duyệt khoản này.',
+  PROFIT_LEDGER_MAKER_SELF_APPROVE: 'Người lập không tự chi được phiếu này. Nhờ chủ công ty bấm Chi.',
+  PROFIT_LEDGER_PAYEE_SELF_APPROVE: 'Người nhận tiền không tự chi được phiếu này. Nhờ chủ công ty bấm Chi.',
+  PROFIT_LEDGER_APPROVE_FORBIDDEN: 'Bạn không có quyền chi khoản này.',
   PROFIT_LEDGER_PAYEE_SELF_POST: 'Người nhận tiền không tự chi khoản này — cần người giữ sổ khác chi.',
-  PROFIT_LEDGER_CANCEL_FORBIDDEN: 'Bạn không có quyền huỷ phiếu này (người lập chỉ tự huỷ được phiếu còn chờ duyệt).',
-  PROFIT_LEDGER_CANCEL_PAYEE: 'Người nhận tiền không tự huỷ phiếu đã duyệt hoặc đã chi cho mình — cần một chủ khác huỷ.',
+  PROFIT_LEDGER_CANCEL_FORBIDDEN: 'Bạn không có quyền huỷ phiếu này (người lập chỉ tự huỷ được phiếu chưa chi).',
+  PROFIT_LEDGER_CANCEL_PAYEE: 'Người nhận tiền không tự huỷ phiếu đã chi cho mình — cần một chủ khác huỷ.',
   PROFIT_LEDGER_CANCEL_CUSTODIAN: 'Huỷ phiếu đã chi phải do người đang giữ đúng sổ quỹ của phiếu (tiền đảo về sổ đó).',
   PROFIT_LEDGER_NOT_MEMBER: 'Bạn không còn là thành viên công ty của phiếu.',
   PROFIT_LEDGER_ACTOR_REQUIRED: 'Phiên đăng nhập đã hết — đăng nhập lại rồi thử.',
@@ -318,14 +318,14 @@ function classifyCoded(
     case 'PROFIT_LEDGER_ROUTE_OFF':
       return withDetail({ ...base, kind: 'ROUTE_OFF', message: routeOffMessage(op) }, detail);
     case 'PROFIT_LEDGER_FROZEN':
-      return withDetail({ ...base, kind: 'FROZEN', message: 'Sổ tổng đang đóng băng — chỉ huỷ được, chưa chi hay duyệt được.' }, detail);
+      return withDetail({ ...base, kind: 'FROZEN', message: 'Sổ tổng đang đóng băng — chỉ huỷ được, chưa chi được.' }, detail);
     case 'PROFIT_LEDGER_TYPE_NOT_FORCED':
       return withDetail({
         ...base, kind: 'CONFIG',
         message: `Hạng mục "${op === 'advance' ? 'Tạm Ứng' : 'Chia lợi nhuận cổ đông'}" phải bật "Bắt buộc duyệt" mới lập được phiếu. Báo chủ công ty kiểm tra.`,
       }, detail);
     case 'PROFIT_LEDGER_REQUEST_NOT_PENDING':
-      return withDetail({ ...base, kind: 'CONFIG', message: 'Luật duyệt của công ty không đưa phiếu này vào hàng chờ duyệt — chưa lập phiếu. Báo chủ công ty kiểm tra luật duyệt.' }, detail);
+      return withDetail({ ...base, kind: 'CONFIG', message: 'Luật duyệt của công ty không cho lưu phiếu này ở Chưa chi nên chưa lập phiếu. Báo chủ công ty kiểm tra luật duyệt.' }, detail);
     case 'PROFIT_LEDGER_PROFIT_MONTH_LOCKED':
     case 'PROFIT_LEDGER_CASHBOOK_CLOSED':
       return withDetail({ ...base, kind: 'PERIOD_LOCKED', message: readableServerText(serverText) ?? 'Kỳ của phiếu đã chốt — chọn ngày chi khác.' }, detail);

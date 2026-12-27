@@ -1,4 +1,4 @@
-// Nhận ra TOÀ khi người dùng ĐỌC tên toà thay vì gõ mã — trang "Báo chi nhanh" (/chi-tieu).
+// Nhận ra TOÀ khi người dùng ĐỌC tên toà thay vì gõ mã — ô ghi nhanh trong Ví cá nhân.
 //
 // Mã toà ở công ty là "số nhà + chữ đầu tên đường" (102LVT = 102 Lê Văn Thọ). Người Việt đọc số nhà
 // theo nhiều kiểu và máy chép giọng còn nghe lệch, nên bộ dò mã đúng chữ (resolve.ts) trượt hết:

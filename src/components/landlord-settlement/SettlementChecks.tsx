@@ -26,7 +26,7 @@ function VoucherLines({ rows, total }: { rows: WarningVoucher[]; total: number }
             <span className="block truncate" title={v.name ?? ''}>{v.name || '(không tên)'}</span>
             <span className="text-muted-foreground">
               {fmtDay(v.voucher_date)}{v.code ? ` · ${v.code}` : ''}{v.building_name ? ` · toà ${v.building_name}` : ''}
-              {v.type === 'INCOME' ? ' · thu' : ' · chi'}{v.status === 'UNAPPROVED' ? ' · chờ duyệt' : ''}
+              {v.type === 'INCOME' ? ' · thu' : ' · chi'}{v.status !== 'UNAPPROVED' ? '' : v.type === 'INCOME' ? ' · chờ thu' : ' · chưa chi'}
             </span>
           </span>
           <span className="shrink-0 tabular-nums">{formatVND(v.amount)}</span>
@@ -79,8 +79,8 @@ export function SettlementWarningsBlock({ warnings }: { warnings: SettlementWarn
       {pre && pre.voucher_count > 0 && (
         <div>
           <p>
-            {pre.voucher_count} phiếu chờ duyệt ghi ngày trước tháng áp dụng (thu {formatVND(pre.income)} · chi {formatVND(pre.expense)}) —
-            duyệt xong có thể đổi số dư đầu kỳ. Duyệt hoặc huỷ trước khi chốt tháng đầu tiên.
+            {pre.voucher_count} phiếu chờ thu / chưa chi ghi ngày trước tháng áp dụng (thu {formatVND(pre.income)} · chi {formatVND(pre.expense)}) —
+            thu, chi xong có thể đổi số dư đầu kỳ. Xử lý hoặc huỷ trước khi chốt tháng đầu tiên.
           </p>
           <VoucherLines rows={pre.vouchers} total={pre.voucher_count} />
         </div>
@@ -113,8 +113,8 @@ export function KqkdBridgeBlock({ bridge }: { bridge: KqkdBridge }) {
             </span>}
       </summary>
       <p className="mt-2 text-xs text-muted-foreground">
-        Quyết toán và Báo cáo LN cùng chia tháng <b>theo kỳ</b> ghi trên hạng mục phiếu (hoá đơn theo tháng hoá đơn), cùng chỉ tính
-        phiếu đã duyệt — nên lợi nhuận hai nơi bằng nhau. Lệch chỉ khi tháng đã chốt mà phiếu đổi sau đó (mở chốt rồi chốt lại để lấy số mới).
+        Quyết toán và Báo cáo LN cùng chia tháng <b>theo kỳ</b> ghi trên hạng mục phiếu (hoá đơn theo tháng hoá đơn), so trên cùng tập
+        phiếu (từ 12/2026 gồm cả phiếu chi chưa chi) — nên lợi nhuận hai nơi bằng nhau. Lệch chỉ khi tháng đã chốt mà phiếu đổi sau đó (mở chốt rồi chốt lại để lấy số mới).
       </p>
       <dl className="mt-2 space-y-1">
         <div className="flex justify-between gap-3">
@@ -122,7 +122,7 @@ export function KqkdBridgeBlock({ bridge }: { bridge: KqkdBridge }) {
           <dd className="whitespace-nowrap tabular-nums">{formatVND(bridge.settlement_profit)}</dd>
         </div>
         <div className="flex justify-between gap-3">
-          <dt className="text-muted-foreground">Lợi nhuận toà trên Báo cáo LN (đã duyệt)</dt>
+          <dt className="text-muted-foreground">Lợi nhuận toà trên Báo cáo LN</dt>
           <dd className="whitespace-nowrap tabular-nums">{formatVND(bridge.kqkd_profit)}</dd>
         </div>
       </dl>

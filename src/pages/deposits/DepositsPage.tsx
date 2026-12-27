@@ -30,7 +30,6 @@ import { Card } from "@/components/ui/card";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useReservationDeposits,
-  useReservationDepositSummary,
   type ReservationDepositRow,
 } from "@/hooks/useDeposits";
 import {
@@ -46,6 +45,7 @@ import {
 } from "@/hooks/useDepositDashboard";
 import { BuildingFilterSelect } from "@/components/buildings/BuildingFilterSelect";
 import { CreateDepositDialog } from "@/components/deposits/CreateDepositDialog";
+import { useOnlyRoom } from "@/components/deposits/useOnlyRoom";
 import {
   HoldDeadlineDialog,
   type HoldDeadlineTarget,
@@ -60,11 +60,11 @@ import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { canUse } from "@/lib/permissionPages";
 import { usePersistedState } from "@/hooks/usePersistedState";
 import { useReservationHoldDeadlines } from "@/hooks/useReservationHoldDeadlines";
-import { useApproveVoucher } from "@/hooks/income-expenses/statusMutations";
+import { useHopPhieu } from "@/components/thu-chi/useHopPhieu";
 import { vnTodayISO } from "@/lib/vnDate";
 import {
   buildDepositWorkQueue,
-  countTasks, summarizeOpenHolds,
+  countTasks, summarizeOpenHolds, tasksOfRoom,
   type DepositTask,
 } from "@/lib/depositWorkQueue";
 import { DepositWorkQueuePanel } from "./DepositWorkQueuePanel";
@@ -75,13 +75,15 @@ import {
 } from "./DepositSidePanel";
 import { ReservationSettlementDialog } from "@/components/deposits/ReservationSettlementDialog";
 import { ReservationPendingRefundList } from "@/components/deposits/ReservationPendingRefundList";
+import { useCanManageReceivingCashbooks } from "@/hooks/useCanManageReceivingCashbooks";
 
 const RoomReservationPanel = lazy(() => import('@/components/deposits/RoomReservationPanel').then(module => ({ default: module.RoomReservationPanel })));
 const RoomSaleLocksPanel = lazy(() => import('@/components/deposits/RoomSaleLocksPanel').then(module => ({ default: module.RoomSaleLocksPanel })));
+const DepositDebtPanel = lazy(() => import('@/components/deposits/DepositDebtPanel').then(module => ({ default: module.DepositDebtPanel })));
 
-// Trạng thái phiếu giữ chỗ (theo approval_status của phiếu thu cọc mồ côi).
+// Trạng thái phiếu giữ chỗ (theo phiếu thu cọc mồ côi).
 const RESV_STATUS = {
-  UNAPPROVED: { label: "Chờ duyệt", color: "bg-yellow-100 text-yellow-800" },
+  UNAPPROVED: { label: "Chờ thu", color: "bg-yellow-100 text-yellow-800" },
   APPROVED: { label: "Đang giữ chỗ", color: "bg-green-100 text-green-800" },
   CANCELLED: { label: "Đã huỷ", color: "bg-gray-100 text-gray-700" },
 } as const;
@@ -219,7 +221,7 @@ const RefundRow = memo(function RefundRow({
         ) : r.settlement_net > 0 ? (
           <span
             className="text-xs text-orange-600"
-            title="Hồ sơ thanh lý ghi phải hoàn, nhưng chưa có phiếu chi nào được duyệt và vào sổ."
+            title="Hồ sơ thanh lý ghi phải hoàn, nhưng chưa có phiếu chi nào đã vào sổ."
           >
             Chưa có phiếu hoàn ·{" "}
             {formatCurrency(r.settlement_net)} theo hồ sơ
@@ -344,12 +346,14 @@ const DepositsDesktop = () => {
   // Hai pill của bản 2a: bàn xử lý ("work") vs sổ cọc đầy đủ ("ledger" — chính
   // là bốn tab cũ, KHÔNG bỏ tab nào).
   const [view, setView] = usePersistedState<"work" | "ledger">("flt:deposits:view", "work");
+  // Nợ Tâm: chỉ chủ công ty xem (cùng cờ với sổ nhận tiền); máy chủ tự kiểm lại.
+  const { allowed: canSeeDebt } = useCanManageReceivingCashbooks();
   const { data: perms } = useMyPermissions();
   const canCreateDeposit = canUse(perms, "deposits", "create");
   const canConvertDeposit = canUse(perms, "deposits", "convert");
-  const canApproveDeposit = canUse(perms, "deposits", "edit");
-  const approveVoucher = useApproveVoucher();
-  const [approvingId, setApprovingId] = useState<string | null>(null);
+  const canReceiveDeposit = canUse(perms, "deposits", "edit");
+  // Phiếu thu cọc đang Chờ thu: đúng hộp của trang Thu chi (chọn sổ, bấm Thu là tiền vào sổ).
+  const { chi: moHopThu, hop: hopThu } = useHopPhieu();
   const [deadlineTarget, setDeadlineTarget] = useState<HoldDeadlineTarget | null>(null);
   const [settlementVoucherId, setSettlementVoucherId] = useState<string | null>(null);
   const canSettleDeposit = canUse(perms, "deposits", "refund") && canUse(perms, "income_expenses", "approve");
@@ -364,6 +368,7 @@ const DepositsDesktop = () => {
   const [statusFilter, setStatusFilter] = usePersistedState<string>("flt:deposits:status", "ALL");
   const [searchQuery, setSearchQuery] = usePersistedState("flt:deposits:search", "");
   const [onlyShort, setOnlyShort] = usePersistedState("flt:deposits:onlyShort", false);
+  const onlyRoom = useOnlyRoom();
 
   const heldDepositsQuery = useHeldDeposits();
   const { data: held = [], isLoading: heldLoading } = heldDepositsQuery;
@@ -383,8 +388,6 @@ const DepositsDesktop = () => {
   // một nhóm trong nửa giây còn hơn tô đỏ nhầm.
   const reservationHoldDeadlinesQuery = useReservationHoldDeadlines();
   const { data: holdTerms = {} } = reservationHoldDeadlinesQuery;
-  const reservationDepositSummaryQuery = useReservationDepositSummary(buildingIds);
-  const { data: resvSummary } = reservationDepositSummaryQuery;
   // KPI "Đã hoàn cọc" = TIỀN THẬT ĐÃ RA KHỎI KÉT (quyết định của chủ 30/07,
   // §1ter.1) ⇒ phải lấy từ server, xem khối chú thích ở `refundKpi` bên dưới.
   const refundForfeitSummaryQuery = useRefundForfeitSummary(buildingIds);
@@ -481,7 +484,7 @@ const DepositsDesktop = () => {
     };
   }, [heldAgg, refundKpi, rfSummary, rfReconciles, reservationSettlementSummary]);
 
-  // Giữ chỗ đang giữ (phiếu thu cọc mồ côi đã duyệt) — RPC aggregate.
+  // Dùng số thực nhận đã xác minh trên danh sách giữ chỗ, không tải thêm tổng theo mệnh giá.
   const openHolds=useMemo(()=>summarizeOpenHolds(reservations),[reservations]);
   const holdingAmount=openHolds.paid;
 
@@ -543,24 +546,14 @@ const DepositsDesktop = () => {
       }),
     [heldFiltered, reservations, holdTerms],
   );
+  const shownQueue = onlyRoom.id ? tasksOfRoom(workQueue, onlyRoom.id) : workQueue;
   const todoCount = useMemo(() => countTasks(workQueue)+openHolds.count, [workQueue,openHolds.count]);
   const ledgerCount = heldFiltered.length + reservations.length;
 
   // Callback ổn định để dòng/thẻ memo không dựng lại theo mỗi render của trang.
-  const { mutate: approveMutate } = approveVoucher;
-  const handleApproveTask = useCallback(
-    (task: DepositTask) => {
-      if (!task.voucherId || task.approvalVersion === null) return;
-      setApprovingId(task.voucherId);
-      // Kèm phiên bản đang xem: phiếu vừa bị sửa ⇒ máy chủ trả 40001, không duyệt nhầm.
-      approveMutate({ id: task.voucherId, expectedApprovalVersion: task.approvalVersion }, {
-        onSettled: () => {
-          setApprovingId(null);
-          queryClient.invalidateQueries({ queryKey: ["reservation-deposits"] });
-        },
-      });
-    },
-    [approveMutate, queryClient],
+  const handleReceiveTask = useCallback(
+    (task: DepositTask) => { if (task.voucherId) moHopThu({ id: task.voucherId }); },
+    [moHopThu],
   );
 
   const handleEditDeadline = useCallback(
@@ -616,9 +609,9 @@ const DepositsDesktop = () => {
           </div>
         </div>
 
-        {/* Màn tiền: dải KPI cộng từ nhiều nguồn nên vẫn chờ đủ tám nguồn (thiếu một nguồn
-            không được thành số 0); lúc chờ là khối xám dạng thẻ số (chủ chốt 02/10/2026). */}
-        <QueryRegion label="cọc và kỳ hạn xử lý" queries={[heldDepositsQuery, depositRefundsForfeitsQuery, reservationDepositsQuery, heldDepositSummaryQuery, reservationHoldDeadlinesQuery, reservationDepositSummaryQuery, refundForfeitSummaryQuery, reservationDepositSettlementSummaryQuery]} skeleton="cards" rows={4}>
+        {/* Chờ đủ các nguồn dùng để tính số tiền. Thiếu dữ liệu thì hiện thẻ chờ, không hiển thị số 0. */}
+        <QueryRegion label="cọc và kỳ hạn xử lý" queries={[heldDepositsQuery, depositRefundsForfeitsQuery, reservationDepositsQuery, heldDepositSummaryQuery, reservationHoldDeadlinesQuery, refundForfeitSummaryQuery, reservationDepositSettlementSummaryQuery]} skeleton="cards" rows={4}>
+        {onlyRoom.bar ?? (<>
         {/* ===== DẢI KPI — luôn hiện, không nằm trong tab nào ===== */}
         <Card className="flex flex-wrap items-center gap-y-4 px-5 py-4">
           <KpiCell
@@ -696,36 +689,36 @@ const DepositsDesktop = () => {
             Sổ cọc đầy đủ · {ledgerCount}
           </button>
         </div>
+        </>)}
 
         <Suspense fallback={null}>
-          <RoomSaleLocksPanel />
+          <RoomSaleLocksPanel roomId={onlyRoom.id ?? undefined} />
         </Suspense>
 
         <Suspense fallback={<LoadingState label="hồ sơ giữ chỗ" rows={2} />}>
-          <RoomReservationPanel buildingIds={buildingIds} rows={reservations} balances={held} onContract={canConvertDeposit?(buildingId,roomId)=>{setResvPrefill({buildingId,roomId});setResvContractOpen(true);}:undefined} onApprove={canApproveDeposit?v=>approveMutate({id:v.id,expectedApprovalVersion:v.approval_version}):undefined}/>
+          <RoomReservationPanel roomId={onlyRoom.id ?? undefined} buildingIds={buildingIds} rows={reservations} balances={held} onContract={canConvertDeposit?(buildingId,roomId)=>{setResvPrefill({buildingId,roomId});setResvContractOpen(true);}:undefined} onReceive={canReceiveDeposit?v=>moHopThu({id:v.id}):undefined}/>
         </Suspense>
 
         {/* ===== BÀN XỬ LÝ ===== */}
-        {view === "work" && (
+        {view === "work" && (!onlyRoom.id || shownQueue.length > 0) && (
           <div className="flex flex-col items-start gap-4 xl:flex-row">
             <div className="min-w-0 flex-[1.9]">
               <DepositWorkQueuePanel
-                groups={workQueue}
+                groups={shownQueue}
                 isLoading={heldLoading || resvLoading}
                 ledgerCount={ledgerCount}
-                onOpenLedger={() => setView("ledger")}
+                onOpenLedger={() => { onlyRoom.clear(); setView("ledger"); }}
                 actions={{
                   onCreateContract: handleCreateContractFromTask,
-                  onApprove: handleApproveTask,
+                  onReceive: handleReceiveTask,
                   onEditDeadline: handleEditDeadline,
                   canEditDeadline: task => canUse(perms, "deposits", "edit", task.buildingId),
                   canCreateContract: canConvertDeposit,
-                  canApprove: canApproveDeposit,
-                  approvingId,
+                  canReceive: canReceiveDeposit,
                 }}
               />
             </div>
-            <div className="flex w-full flex-col gap-4 xl:w-auto xl:flex-1">
+            {!onlyRoom.id && <div className="flex w-full flex-col gap-4 xl:w-auto xl:flex-1">
               <ReservationBreakdownCard
                 reservations={reservations}
                 onOpenHolds={() => {
@@ -735,19 +728,26 @@ const DepositsDesktop = () => {
               />
               <BuildingCoverageCard rows={byBuilding} />
               <RefundReconcileCard summary={rfSummary} reconciles={rfReconciles} />
-            </div>
+            </div>}
           </div>
         )}
 
         {/* ===== SỔ CỌC ĐẦY ĐỦ — nguyên bốn tab cũ ===== */}
         {view === "ledger" && (
-        <Tabs value={tab} onValueChange={setTab} className="space-y-4">
+        <Tabs value={tab === "debt" && !canSeeDebt ? "overview" : tab} onValueChange={setTab} className="space-y-4">
           <TabsList className="flex-wrap h-auto">
             <TabsTrigger value="overview">Tổng quan</TabsTrigger>
             <TabsTrigger value="rooms">Đủ / Thiếu cọc</TabsTrigger>
             <TabsTrigger value="refunds">Hoàn / Bỏ cọc</TabsTrigger>
             <TabsTrigger value="holds">Phiếu giữ chỗ</TabsTrigger>
+            {canSeeDebt && <TabsTrigger value="debt">Nợ Tâm</TabsTrigger>}
           </TabsList>
+
+          {canSeeDebt && (
+            <TabsContent value="debt">
+              <Suspense fallback={<LoadingState label="nợ Tâm theo toà" variant="table" rows={6} />}><DepositDebtPanel /></Suspense>
+            </TabsContent>
+          )}
 
           {/* ===== TAB 1: TỔNG QUAN ===== */}
           <TabsContent value="overview" className="space-y-4">
@@ -890,7 +890,7 @@ const DepositsDesktop = () => {
               <strong>không trừ vào cọc</strong>; nếu nợ &gt; cọc thì khách còn
               nợ thêm.{" "}
               <strong>"Đã hoàn"</strong> chỉ hiện khi tiền đã thực sự ra khỏi két
-              — tức có phiếu chi hoàn cọc <strong>đã duyệt và đã vào sổ</strong>.
+              — tức phiếu chi hoàn cọc ở trạng thái <strong>Đã chi</strong>.
               Hồ sơ thanh lý ghi số phải hoàn mà chưa có phiếu vào sổ thì hiện{" "}
               <strong>"Chưa có phiếu hoàn"</strong>, không phải tick xanh.
             </p>
@@ -1040,6 +1040,7 @@ const DepositsDesktop = () => {
         </QueryRegion>
         {/* Dialogs */}
         <CreateDepositDialog open={createDialogOpen} onOpenChange={setCreateDialogOpen} />
+        {hopThu}
         <ReservationSettlementDialog voucherId={settlementVoucherId} open={!!settlementVoucherId} onOpenChange={(next) => !next && setSettlementVoucherId(null)} />
         <HoldDeadlineDialog
           target={deadlineTarget && canUse(perms, "deposits", "edit", deadlineTarget.buildingId) ? deadlineTarget : null}

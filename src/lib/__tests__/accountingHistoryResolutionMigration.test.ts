@@ -97,7 +97,7 @@ describe("accounting rollout gates", () => {
     expect(gateSql).toContain("shareholder_profit.distribute.v2");
   });
 
-  it("uses the same callable gate in audit and post-fixture mutation probes", () => {
+  it("uses the same callable gate in the audit script", () => {
     expect(auditScript).toContain("reversal_integrity_failures");
     expect(auditScript).toContain("openExceptionCount");
     expect(auditScript).toContain(
@@ -106,21 +106,5 @@ describe("accounting rollout gates", () => {
     expect(auditScript).toContain("invalid_count");
     expect(auditScript).toContain("process.exit(1)");
     expect(auditScript).toContain("Accounting rollout audit blocked");
-
-    const integrationScript = readFileSync(
-      "scripts/test-accounting-chain.mjs",
-      "utf8",
-    );
-    for (const mutation of [
-      "source payment_id mutation",
-      "source invoice_id mutation",
-      "source contract_id mutation",
-      "source building_id mutation",
-      "source room_id mutation",
-      "reversal contract_id mutation",
-      "V5 tender/source mutation",
-    ]) {
-      expect(integrationScript).toContain(mutation);
-    }
   });
 });

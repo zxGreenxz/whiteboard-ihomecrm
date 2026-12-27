@@ -2,9 +2,14 @@
 import { StrictMode, type ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import HermesConnectionsPage from './HermesConnectionsPage';
+import { MemoryRouter } from 'react-router-dom';
+import Page from './HermesConnectionsPage';
 import type { HermesConnectionMetadata } from '@/hermes/connectionClient';
 import type { HermesOrgPolicySnapshot } from '@/hermes/orgPolicyClient';
+
+function HermesConnectionsPage() {
+  return <MemoryRouter initialEntries={['/settings/hermes']}><Page /></MemoryRouter>;
+}
 
 const identity = vi.hoisted(() => ({ userId: '11111111-1111-4111-8111-111111111111', email: 'fixture@example.invalid',
   organizationId: '22222222-2222-4222-8222-222222222222' as string | null, authLoading: false, orgLoading: false }));
@@ -41,7 +46,7 @@ let fetchMock: ReturnType<typeof vi.fn<typeof globalThis.fetch>>;
 let writeClipboard: ReturnType<typeof vi.fn<(text: string) => Promise<void>>>;
 async function respond(path: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const input = JSON.parse(init!.body as string), operation = String(path).split('/').at(-1);
-  if (['hermes_org_policy_options_v10', 'hermes_org_policy_options_v9', 'hermes_org_policy_options_v8', 'hermes_org_policy_options_v7', 'hermes_org_policy_options_v6', 'hermes_org_policy_options_v5', 'hermes_org_policy_options_v4', 'hermes_org_policy_options_v3', 'hermes_org_policy_options_v2', 'hermes_org_policy_options_v1'].includes(operation ?? '')) return json(companyPolicy);
+  if (['hermes_org_policy_options_v11', 'hermes_org_policy_options_v10', 'hermes_org_policy_options_v9', 'hermes_org_policy_options_v8', 'hermes_org_policy_options_v7', 'hermes_org_policy_options_v6', 'hermes_org_policy_options_v5', 'hermes_org_policy_options_v4', 'hermes_org_policy_options_v3', 'hermes_org_policy_options_v2', 'hermes_org_policy_options_v1'].includes(operation ?? '')) return json(companyPolicy);
   if (operation === 'hermes_set_org_policy_v1') {
     companyPolicy.policy = { organizationId: ORG, version: input.p_expected_version + 1,
       enabled: input.p_enabled, read: input.p_read, action: input.p_action, scopeIds: input.p_scope_ids };
@@ -672,11 +677,13 @@ describe('one-column setup guide', () => {
     await screen.findByText('Công ty chưa có bot Zalo. Nhờ quản trị chọn một nick Zalo phụ làm bot.');
     expect(screen.getByText('Bạn đang ở bước 1: Bật Hermes.')).toBeTruthy();
   });
-  it('still shows company tools when the permission read fails; the server decides', async () => {
+  it('keeps personal connections but hides company tools when permissions fail', async () => {
     permissionState.admin = false; permissionState.error = true;
     render(<HermesConnectionsPage />); await ready();
-    expect(screen.getByRole('region', { name: 'Chính sách Hermes của công ty' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'Quản trị bot Zalo của công ty' })).toBeTruthy();
+    expect(screen.getByText(/Chưa kiểm tra được quyền quản trị/)).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Chính sách Hermes của công ty' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Quản trị bot Zalo của công ty' })).toBeNull();
+    expect(screen.queryByRole('tablist')).toBeNull();
   });
   it('moves to the Zalo step once connected, then waits on activation, then finishes', async () => {
     fetchMock.mockImplementation(zalo([]));

@@ -1,4 +1,5 @@
 import { friendlyError } from "@/lib/friendlyError";
+import { QueryRegion } from "@/components/errors/QueryRegion";
 import { requireAccountWriteReceipt } from "@/lib/accountSettingsWriteReceipt";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -13,8 +14,9 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { supabase } from "@/integrations/supabase/client";
 import { useBuildings, useUpdateBuilding } from "@/hooks/useBuildings";
 import { sortBuildingsByName } from "@/lib/roomSort";
-import { useRooms } from "@/hooks/useRooms";
+import { useRoomsWithImages } from "@/hooks/useRooms";
 import SaleImageManager from "./SaleImageManager";
+import RoomSaleAlbums from "./RoomSaleAlbums";
 import { confirmSaleInfoSwitch, useSaleInfoDraftGuard, type SaleInfoDraftState } from "./useSaleInfoDraftGuard";
 
 /** jsonb images/amenities (string[] | null | gì khác) → string[]. */
@@ -64,7 +66,8 @@ function AmenityEditor({ value, onChange }: { value: string[]; onChange: (next: 
 function RoomInfoSection({ buildingId, onDraftStateChange }: { buildingId: string; onDraftStateChange: (state: SaleInfoDraftState) => void }) {
   const qc = useQueryClient();
   const { data: buildings } = useBuildings();
-  const { data: rooms } = useRooms(buildingId || undefined);
+  const roomQuery = useRoomsWithImages(buildingId || undefined, { enabled: !!buildingId });
+  const rooms = roomQuery.data;
   const [roomId, setRoomId] = useState("");
 
   const room = useMemo(() => (rooms ?? []).find((r) => r.id === roomId), [rooms, roomId]);
@@ -138,8 +141,9 @@ function RoomInfoSection({ buildingId, onDraftStateChange }: { buildingId: strin
     const savedIds: string[] = [];
     try {
       const mainPatch = { amenities: amenities.length > 0 ? amenities : null, images: images };
-      const { data: main, error: e1 } = await supabase.from("rooms")
-        .update(mainPatch).eq("id", room.id).select("id,images,amenities").single();
+      const write = supabase.from("rooms").update(mainPatch);
+      if (room.updated_at) write.eq("updated_at", room.updated_at);
+      const { data: main, error: e1 } = await write.eq("id", room.id).select("id,images,amenities").single();
       if (e1) throw e1;
       requireAccountWriteReceipt(main, { id: room.id, ...mainPatch });
       savedIds.push(room.id);
@@ -162,6 +166,8 @@ function RoomInfoSection({ buildingId, onDraftStateChange }: { buildingId: strin
         ? "Đã lưu phòng " + room.name + " và xác nhận đồng bộ ảnh cho " + savedIds.length + " phòng."
         : "Đã lưu thông tin phòng " + room.name + ".");
       qc.invalidateQueries({ queryKey: ["rooms"] });
+      qc.invalidateQueries({ queryKey: ["sale-room-inventory"] });
+      qc.invalidateQueries({ queryKey: ["phong-trong"] });
       qc.invalidateQueries({ queryKey: ["buildings"] });
       qc.invalidateQueries({ queryKey: ["my-available-rooms"] });
     } catch (error) {
@@ -189,13 +195,15 @@ function RoomInfoSection({ buildingId, onDraftStateChange }: { buildingId: strin
             Phòng
             {buildingName && <span className="text-xs font-normal text-muted-foreground"> · Toà {buildingName}</span>}
           </Label>
-          <SearchableSelect value={roomId} onValueChange={id => { if (id === roomId || (!saving && !uploading && confirmSaleInfoSwitch(guard.dirty))) setRoomId(id); }} options={roomOpts}
-            placeholder={buildingId ? "Chọn phòng" : "Chọn toà nhà trước"} emptyText="Không có phòng"
-            disabled={!buildingId || saving || uploading} />
+          <QueryRegion label="danh sách phòng" queries={buildingId ? [roomQuery] : []} rows={1}>
+            <SearchableSelect value={roomId} onValueChange={id => { if (id === roomId || (!saving && !uploading && confirmSaleInfoSwitch(guard.dirty))) setRoomId(id); }} options={roomOpts}
+              placeholder={buildingId ? "Chọn phòng" : "Chọn toà nhà trước"} emptyText="Không có phòng"
+              disabled={!buildingId || saving || uploading} />
+          </QueryRegion>
         </div>
 
         {room ? (
-          <fieldset disabled={saving || uploading} className="contents">
+          <fieldset key={room.id} disabled={saving || uploading} className="contents">
             <div className="space-y-2 pt-4 border-t">
               <Label>Nội thất</Label>
               <AmenityEditor value={amenities} onChange={setAmenities} />
@@ -203,6 +211,9 @@ function RoomInfoSection({ buildingId, onDraftStateChange }: { buildingId: strin
 
             <div className="space-y-3 pt-4 border-t">
               <Label>Ảnh phòng</Label>
+              <RoomSaleAlbums options={[{value: room.id, label: buildingName + ' · Phòng ' + room.name}]}
+                disabled={saving || uploading || guard.dirty} />
+              <p className="py-1 text-xs text-muted-foreground">Đang sửa bộ mặc định. Đồng bộ chỉ áp dụng cho bộ này. Lưu bản nháp trước khi chuyển bộ.</p>
               <SaleImageManager allowRoomVideo value={images} onChange={setImages} disabled={saving} onUploadingChange={setUploading} />
 
               {/* Đồng bộ ảnh sang các phòng cùng mẫu */}
@@ -267,7 +278,8 @@ function BuildingInfoSection({ buildingId, onBuildingChange, otherBusy, onDraftS
   buildingId: string; onBuildingChange: (id: string) => void; otherBusy: boolean; onDraftStateChange: (state: SaleInfoDraftState) => void;
 }) {
   const qc = useQueryClient();
-  const { data: buildings } = useBuildings();
+  const buildingQuery = useBuildings();
+  const buildings = buildingQuery.data;
   const updateBuilding = useUpdateBuilding();
 
   const building = useMemo(() => (buildings ?? []).find((b) => b.id === buildingId), [buildings, buildingId]);
@@ -310,12 +322,14 @@ function BuildingInfoSection({ buildingId, onBuildingChange, otherBusy, onDraftS
       <CardContent className="space-y-5">
         <div className="space-y-1.5 sm:max-w-sm">
           <Label>Toà nhà</Label>
-          <SearchableSelect value={buildingId} onValueChange={onBuildingChange} options={buildingOpts}
-            placeholder="Chọn toà nhà" emptyText="Không có toà nhà" disabled={uploading || updateBuilding.isPending || otherBusy} />
+          <QueryRegion label="danh sách toà nhà" queries={[buildingQuery]} rows={1}>
+            <SearchableSelect value={buildingId} onValueChange={onBuildingChange} options={buildingOpts}
+              placeholder="Chọn toà nhà" emptyText="Không có toà nhà" disabled={uploading || updateBuilding.isPending || otherBusy} />
+          </QueryRegion>
         </div>
 
         {building ? (
-          <fieldset disabled={uploading || updateBuilding.isPending} className="contents">
+          <fieldset key={building.id} disabled={uploading || updateBuilding.isPending} className="contents">
             <div className="space-y-3 pt-4 border-t">
               <Label>Liên hệ quản lý toà</Label>
               <div className="grid gap-3 sm:grid-cols-2">

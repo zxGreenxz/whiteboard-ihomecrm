@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-vi.mock('../lib/ctx.js', () => ({ sb: null, log: () => {} }));
+vi.mock('../lib/ctx.js', () => ({ sb: null, log: () => {}, ORG_FILTER: [] }));
 import { startLeaseHeartbeat } from '../lib/lease.js';
 
 beforeEach(() => vi.useFakeTimers());

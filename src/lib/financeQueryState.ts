@@ -52,7 +52,6 @@ export function classifyFinanceQueryError(error: unknown): FinanceQueryErrorKind
     status === 403 ||
     code === "42501" ||
     name.includes("validation") ||
-    name.includes("businessperformancedataerror") ||
     /permission|authori[sz]ation|unauthori[sz]ed|forbidden|access denied|scope|validation|malformed|invalid payload/.test(message)
   ) {
     return "blocking";

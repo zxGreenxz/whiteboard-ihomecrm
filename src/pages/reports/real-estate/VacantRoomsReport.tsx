@@ -94,7 +94,7 @@ export default function VacantRoomsReport() {
   })) || [];
 
   const filters = (
-    <div className="flex flex-wrap gap-4">
+    <div className="crm-filters flex flex-wrap gap-4">
       <div className="w-[200px]">
         <SearchableSelect
           value={buildingId || "all"}
@@ -157,7 +157,7 @@ export default function VacantRoomsReport() {
               </div>
             ) : vacantRooms && vacantRooms.length > 0 ? (
               <div className="rounded-md border">
-                <Table>
+                <Table phoneCards>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Tòa nhà</TableHead>

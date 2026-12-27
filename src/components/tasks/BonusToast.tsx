@@ -13,6 +13,7 @@
 // haptic vibrate. CSS (.bp-*) ở cuối src/index.css.
 
 import { useEffect, useRef, useState } from "react";
+import { importInBackground } from "@/lib/chunkReload";
 
 interface BonusItem {
   bonus_kind: "JOB" | "DAY_BONUS";
@@ -167,7 +168,7 @@ export default function BonusToast({
   useEffect(() => {
     if (!isCombo) return;
     let cancelled = false;
-    import("canvas-confetti")
+    importInBackground(() => import("canvas-confetti"))
       .then((m) => {
         if (cancelled) return;
         m.default({

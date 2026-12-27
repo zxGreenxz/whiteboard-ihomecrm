@@ -14,6 +14,8 @@ process.umask(0o077);
 
 for (const file of [
   'worker/deploy/native-deployment.test.mjs',
+  'infra/hermes-zalo-native/photo-command.test.mjs',
+  'infra/hermes-zalo-native/hermes-photo-light.test.mjs',
   ...['bridge.test.mjs', 'bridge-media.test.mjs', 'journal.test.mjs', 'operator.test.mjs', 'operator-reconcile.test.mjs',
     'quarantine-release.test.mjs', 'upstream.test.mjs', 'adapter-statement.test.mjs']
     .map(name => `infra/hermes-zalo-native/${name}`),

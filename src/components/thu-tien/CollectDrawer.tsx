@@ -1,3 +1,4 @@
+import type { TransferDraft } from '@/lib/bank-reconcile/transfer';
 import { useEffect, useRef, useState } from 'react';
 import { quickCollectFailureMessage } from '@/lib/quickCollectFeedback';
 import { voucherOutcomeUnknown } from '@/lib/voucherFeedback';
@@ -18,18 +19,19 @@ import {
 import { useQuickCollect } from '@/hooks/useQuickCollect';
 import { useInvoiceItemsLite } from '@/hooks/useCollectionReport';
 import { deriveInvoiceDepositDue } from '@/lib/paymentRecordRpc';
-import {
-  useDeletePayment,
-  useCollectionReversalEligibility,
-  COLLECTION_BLOCK_TEXT,
-} from '@/hooks/useDeletePayment';
-import { fetchRecentInvoiceCollections } from '@/hooks/useCollectionTenders';
+import { useDeletePayment } from '@/hooks/useDeletePayment';
+import { useHopPhieu } from '@/components/thu-chi/useHopPhieu';
+import { fetchCollectionVoucherId, fetchRecentInvoiceCollections } from '@/hooks/useCollectionTenders';
 import { useUpdateInvoiceNote } from '@/hooks/useUpdateInvoiceNote';
 import { useInvoice } from '@/hooks/useInvoices';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { reconcileAfterPayment } from '@/lib/bank-reconcile/collection';
+import { useReconcile } from '@/lib/bank-reconcile/context';
 import { canUse } from '@/lib/permissionPages';
 import { getInvoiceEditMode } from '@/lib/invoiceUtils';
 import { duplicateCollectionQuestion, findRecentDuplicateCollection } from '@/lib/duplicateCollection';
+import { customerTenderLabel, largeOverpayQuestion } from '@/lib/collectPlan';
+import { useCollectionQuestion } from '@/hooks/useCollectionQuestion';
 import { REVISION_REASON_MAX, REVISION_REASON_MIN } from '@/lib/incomeExpenseRevision';
 import EditInvoiceDialog from '@/components/invoices/EditInvoiceDialog';
 import { Button } from '@/components/ui/button';
@@ -47,6 +49,7 @@ import {
 import { uploadReceiptToStorage } from '@/lib/receiptUpload';
 import { startCollectionTiming } from '@/lib/collectionTiming';
 import { InvoiceDetailCard } from './InvoiceDetailCard';
+import { CustomerCreditRefund } from '@/components/invoices/CustomerCreditRefund';
 import { CollectKeypad } from './CollectKeypad';
 import { CollectPayForm, type PayFormState, type PayFormSubmit } from './CollectPayForm';
 import { NoteEditor } from './NoteEditor';
@@ -54,6 +57,7 @@ import type { CollectorEntry } from '@/hooks/useInvoiceCollectors';
 import type { InvoiceWithRelations } from '@/types/invoice';
 
 interface Props {
+  initial?: TransferDraft;
   invoice: InvoiceWithRelations | null;
   show: boolean;
   /** keypad = mở từ nút "Thu 1P" (sheet gọn); view = tap ô (sheet đầy đủ). */
@@ -70,6 +74,7 @@ interface Props {
 }
 
 export function CollectDrawer({
+  initial,
   invoice,
   show,
   mode,
@@ -85,31 +90,27 @@ export function CollectDrawer({
   // chạy animation); sổ nhận đọc theo toà của hoá đơn đang mở.
   const { collect, receiving, receivingBlockFor, changeAccountNameFor, isCollecting, reloadReceiving } =
     useQuickCollect({ invoice });
+  // Huỷ lần thu: đúng hộp Huỷ của trang Thu chi, mở trên phiếu thu của lần đó.
+  const { huy: moHopHuy, hop: hopPhieu } = useHopPhieu();
+  const [dangTimPhieu, setDangTimPhieu] = useState(false);
+  // Khoản thu kiểu cũ (trước 28/07) không có lần thu: hoàn tác ngay tại đây, phải gõ lý do thật (≥ 8 ký tự).
   const deletePayment = useDeletePayment();
-  // Hoàn tác phải gõ lý do thật (≥ 8 ký tự) — ô lý do mở khi bấm "Hoàn tác".
   const [undoOpen, setUndoOpen] = useState(false);
   const [undoReason, setUndoReason] = useState('');
   const [undoReasonError, setUndoReasonError] = useState('');
   const undoReasonRef = useRef<HTMLTextAreaElement>(null);
   // Thu trùng: hỏi lại khi hoá đơn vừa có khoản thu CÙNG số tiền trong 30 phút.
-  const [dupAsk, setDupAsk] = useState<{ question: string; run: () => Promise<void> } | null>(null);
+  const [dupAsk, setDupAsk, asking] = useCollectionQuestion<{ question: string; tender?: string; run: () => Promise<void> }>();
+  const amountAckRef = useRef<string | null>(null);
   const [checkingDup, setCheckingDup] = useState(false);
   const updateNote = useUpdateInvoiceNote();
   const { data: permissions } = useMyPermissions();
+  const reconcile = useReconcile();
   const canEditInvoice = canUse(permissions, 'invoices', 'edit');
   const [editNoteOpen, setEditNoteOpen] = useState(false);
   const { data: fullInvoice, isLoading: loadingInvoice, isError: invoiceError } = useInvoice(editNoteOpen ? invoice?.id : undefined);
 
-  // Đợt 5: hỏi server xem khoản thu gần nhất có hoàn tác được không, để nút
-  // "Hoàn tác" nói đúng lý do thay vì bấm rồi mới biết.
   const undoTarget = invoice ? latestLivePayment(invoice) : null;
-  const { data: undoEligibility } = useCollectionReversalEligibility(
-    undoTarget?.collection_id ? [undoTarget.collection_id] : [],
-  );
-  const undoRow = undoTarget?.collection_id
-    ? undoEligibility?.[undoTarget.collection_id]
-    : undefined;
-  const undoBlock = undoRow?.mode === 'BLOCKED' ? (undoRow.reason_code ?? 'UNKNOWN') : null;
 
   const compact = mode === 'keypad';
   // Chi tiết hoá đơn nạp lazy — list /thu-tien không còn kéo invoice_items.
@@ -132,6 +133,12 @@ export function CollectDrawer({
   const checkingRef = useRef(false);
   const writingRef = useRef(false);
   const [writing, setWriting] = useState(false);
+  const remaining = invoice ? remainingOf(invoice) : 0;
+
+  useEffect(() => {
+    amountAckRef.current = null;
+    setDupAsk(null);
+  }, [show, invoice?.id, mode, remaining, entered, keepAsCredit, payState?.total, payState?.keepAsCredit, setDupAsk]);
 
   useEffect(() => {
     setEntered(null);
@@ -143,7 +150,6 @@ export function CollectDrawer({
     setUndoOpen(false);
     setUndoReason('');
     setUndoReasonError('');
-    setDupAsk(null);
     setFailure(blockedInvoices.current.get(invoice?.id ?? '') ?? '');
     setReceiptError('');
   }, [invoice?.id, mode]);
@@ -160,7 +166,6 @@ export function CollectDrawer({
 
   // Tên sổ thối org-scoped theo HĐ đang mở (invoice đã chắc chắn non-null tại đây).
   const changeAccountName = changeAccountNameFor(invoice);
-  const remaining = remainingOf(invoice);
   const allowRounding = !loadingItems && !itemsError
     && deriveInvoiceDepositDue({ ...invoice, invoice_items: lazyItems }) === 0;
   const st = collectStatus(invoice);
@@ -181,7 +186,7 @@ export function CollectDrawer({
     ? Math.max(0, Math.round(remaining))
     : (parseInt(entered, 10) || 0) * 1000;
   const blocked = blockedInvoices.current.has(invoice.id);
-  const busy = writing || checkingDup || isCollecting || uploading || deletePayment.isPending || !!dupAsk;
+  const busy = writing || checkingDup || isCollecting || uploading || deletePayment.isPending || asking;
   const closeWhenIdle = () => { if (!busy && !writingRef.current && !checkingRef.current) onClose(); };
   const reportFailure = (error:unknown) => {
     const message = quickCollectFailureMessage(error);
@@ -198,6 +203,7 @@ export function CollectDrawer({
     }
     if (!result.ok.includes(invoice.id)) {reportFailure(new TypeError('Unconfirmed invoice collection'));return false;}
     toast.success(`Đã ghi nhận khoản thu cho hóa đơn ${invoice.invoice_number || fullCode}.`);
+    reconcileAfterPayment(() => reconcile?.afterSave(invoice.organization_id, result.transfers));
     return true;
   };
   /**
@@ -254,6 +260,20 @@ export function CollectDrawer({
       reportFailure(e);
     } finally {writingRef.current=false;setWriting(false);}
   };
+  const guardAmount = async (gross: number, credit: boolean, run: Parameters<typeof guardDuplicate>[1]) => {
+    if (busy || checkingRef.current || writingRef.current || blocked) return;
+    const question = largeOverpayQuestion(gross, remaining, credit);
+    const fingerprint = JSON.stringify([invoice.id, gross, remaining, credit]);
+    if (question && amountAckRef.current !== fingerprint) {
+      setDupAsk({ question, tender: customerTenderLabel(gross), run: () => {
+        amountAckRef.current = fingerprint;
+        return guardDuplicate(gross, run);
+      } });
+      return;
+    }
+    await guardDuplicate(gross, run);
+  };
+
   const submitKeypad = async () => {
     if (enteredVal <= 0) return;
     // Bàn phím là tiền mặt: thiếu sổ tiền mặt riêng thì chặn trước khi hỏi gì thêm.
@@ -262,7 +282,7 @@ export function CollectDrawer({
       toast.error(blocked);
       return;
     }
-    await guardDuplicate(enteredVal, collectKeypad);
+    await guardAmount(enteredVal, keepAsCredit && !!invoice.contract_id, collectKeypad);
   };
 
   const saveNote = () => {
@@ -271,18 +291,22 @@ export function CollectDrawer({
     updateNote.mutate({ invoice_id: invoice.id, notes: noteDraft }, { onError: () => toast.error('Chưa lưu được ghi chú. Tải lại hóa đơn và thử lại.') });
   };
 
-  // ĐỢT 5 — đường hoàn tác THỨ HAI (mobile Thu tiền). Trước đây bấm là chạy
-  // luôn: không xác nhận, không lý do, không biết kỳ đã đóng hay chưa. Sau Đợt 5
-  // server có thể CHẶN vì lợi nhuận/sổ quỹ đã chốt, nên hỏi trước và nói rõ vì
-  // sao, thay vì để người dùng bấm rồi ăn một toast đỏ khó hiểu.
-  // Đợt 1 sửa phiếu: bấm "Hoàn tác" chỉ MỞ ô lý do; ghi lý do thật (≥ 8 ký tự)
-  // rồi mới xác nhận — thay cho câu điền sẵn không nói được vì sao tiền rời sổ.
+  // Lần thu kiểu mới: mở hộp Huỷ của phiếu thu. Khoản thu kiểu cũ: mở ô lý do ngay dưới, ghi đủ 8 ký tự rồi mới xác nhận.
   const undoReasonLength = undoReason.trim().length;
   const undoReasonOk = undoReasonLength >= REVISION_REASON_MIN && undoReasonLength <= REVISION_REASON_MAX;
-  const openUndo = () => {
+  const openUndo = async () => {
     if (!undoTarget) return;
-    if (undoBlock) {
-      toast.error(COLLECTION_BLOCK_TEXT[undoBlock]);
+    if (undoTarget.collection_id) {
+      setDangTimPhieu(true);
+      try {
+        const voucherId = await fetchCollectionVoucherId(undoTarget.collection_id);
+        if (!voucherId) throw new Error('Lần thu này không có phiếu thu.');
+        moHopHuy({ id: voucherId, organizationId: invoice.organization_id });
+      } catch {
+        toast.error('Chưa mở được phiếu thu của lần thu này. Kiểm tra mạng rồi thử lại.');
+      } finally {
+        setDangTimPhieu(false);
+      }
       return;
     }
     setUndoReason('');
@@ -290,7 +314,7 @@ export function CollectDrawer({
     setUndoOpen(true);
   };
   const doUndo = () => {
-    if (!undoTarget || undoBlock || deletePayment.isPending) return;
+    if (!undoTarget || deletePayment.isPending) return;
     if (!undoReasonOk) {
       setUndoReasonError(`Nhập lý do hoàn tác, ít nhất ${REVISION_REASON_MIN} ký tự và không quá ${REVISION_REASON_MAX} ký tự.`);
       undoReasonRef.current?.focus();
@@ -301,7 +325,6 @@ export function CollectDrawer({
     deletePayment.mutate(
       {
         payment_id: undoTarget.id,
-        collection_id: undoTarget.collection_id,
         reason: undoReason.trim(),
       },
       {
@@ -321,7 +344,7 @@ export function CollectDrawer({
   // Chứng từ đã chọn phải tải thành công trước khi ghi nhận khoản thu.
   const submitPayForm = (payload: PayFormSubmit) => {
     const gross = payload.lines.reduce((s, l) => s + (Number(l.amount) || 0), 0);
-    return guardDuplicate(gross, timing => runPayForm(payload, timing));
+    return guardAmount(gross, !!payload.keepAsCredit, timing => runPayForm(payload, timing));
   };
 
   const runPayForm = async ({ lines, keepAsCredit, changeAmount, paymentDate, receiptFile }: PayFormSubmit, timing: ReturnType<typeof startCollectionTiming>) => {
@@ -401,22 +424,23 @@ export function CollectDrawer({
   );
 
   const dupDialog = (
-    <AlertDialog open={!!dupAsk} onOpenChange={(v) => { if (!v) setDupAsk(null); }}>
+    <AlertDialog open={asking} onOpenChange={(v) => { if (!v) setDupAsk(null); }}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Có thể đang thu trùng</AlertDialogTitle>
+          <AlertDialogTitle>{dupAsk?.tender ? 'Kiểm tra số tiền khách đưa' : 'Có thể đang thu trùng'}</AlertDialogTitle>
           <AlertDialogDescription>{dupAsk?.question}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Không thu</AlertDialogCancel>
+          <AlertDialogCancel>{dupAsk?.tender ? 'Sửa lại' : 'Không thu'}</AlertDialogCancel>
           <AlertDialogAction
             onClick={() => {
+              if (!asking) return;
               const run = dupAsk?.run;
               setDupAsk(null);
               if (run) void run();
             }}
           >
-            Vẫn thu tiếp
+            {dupAsk?.tender ? `Đúng, khách đưa ${dupAsk.tender}` : 'Vẫn thu tiếp'}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -438,6 +462,7 @@ export function CollectDrawer({
                 Còn phải thu <b>{fmtFull(remaining)}</b>
               </div>
             </div>
+            <CustomerCreditRefund contractId={invoice.contract_id} buildingId={invoice.building_id} />
             {keypad}
             <div className="is-note">
               <div className="ib-lbl">Ghi chú</div>
@@ -471,6 +496,7 @@ export function CollectDrawer({
           </div>
 
           <InvoiceDetailCard invoice={invoice} collectors={collectors} items={lazyItems} />
+          <CustomerCreditRefund contractId={invoice.contract_id} buildingId={invoice.building_id} />
 
           {getInvoiceEditMode(invoice) === 'adjustment' && <div className="is-note">
             <div className="ib-lbl">Ghi chú hóa đơn</div>
@@ -489,6 +515,8 @@ export function CollectDrawer({
               </div>
               {loadingItems || itemsError ? itemsStatus : receivingStatus ?? <CollectPayForm
                 key={invoice.id}
+                initial={initial}
+                probe={show && !blocked ? { org: invoice.organization_id, invoiceId: invoice.id, paid: invoice.paid_amount ?? 0 } : undefined}
                 remaining={remaining}
                 books={receiving.books}
                 missingBookMessage={(m) => receivingBlockFor(m) ?? ''}
@@ -516,7 +544,7 @@ export function CollectDrawer({
 
           {canUndo && (invoice.paid_amount ?? 0) > 0 && (
             <div className="is-sub-actions">
-              {undoOpen && !undoBlock ? (
+              {undoOpen && !undoTarget?.collection_id ? (
                 <div className="ho-cancelbox" style={{ flexBasis: '100%' }}>
                   <textarea
                     ref={undoReasonRef}
@@ -555,16 +583,12 @@ export function CollectDrawer({
                 <button
                   type="button"
                   className="is-sub-btn undo"
-                  disabled={deletePayment.isPending || !!undoBlock}
-                  title={undoBlock ? COLLECTION_BLOCK_TEXT[undoBlock] : undefined}
-                  onClick={openUndo}
+                  disabled={deletePayment.isPending || dangTimPhieu}
+                  onClick={() => void openUndo()}
                 >
                   <Undo2 />
-                  Hoàn tác
+                  {undoTarget?.collection_id ? 'Huỷ lần thu gần nhất' : 'Hoàn tác'}
                 </button>
-              )}
-              {undoBlock && (
-                <div className="is-sub-hint">{COLLECTION_BLOCK_TEXT[undoBlock]}</div>
               )}
             </div>
           )}
@@ -615,6 +639,7 @@ export function CollectDrawer({
       </div>
       {editNoteOpen && fullInvoice && <EditInvoiceDialog open onOpenChange={setEditNoteOpen} invoice={fullInvoice} />}
       {dupDialog}
+      {hopPhieu}
     </>
   );
 }

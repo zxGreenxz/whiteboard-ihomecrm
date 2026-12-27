@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 import { StaffPhotoGallery } from "@/components/staff-day/StaffThumb";
-import type { TimelineRow } from "@/lib/staffDay";
+import type { SessionPhoto, TimelineRow } from "@/lib/staffDay";
 
 const DOT: Record<TimelineRow["tone"], string> = {
   inspect: "border-emerald-600 bg-emerald-600",
@@ -11,14 +11,18 @@ const DOT: Record<TimelineRow["tone"], string> = {
   warn: "border-orange-600 bg-orange-600",
 };
 
-export function JourneyTimeline({ rows }: { rows: readonly TimelineRow[] }) {
+export function JourneyTimeline({ rows, jobPhotos, loadingPhotos }: {
+  rows: readonly TimelineRow[];
+  jobPhotos?: ReadonlyMap<string, readonly SessionPhoto[]>;
+  loadingPhotos?: boolean;
+}) {
   if (rows.length === 0) {
     return <p className="py-3 text-sm text-muted-foreground">Chưa có dấu chân nào trong ngày này.</p>;
   }
   return (
     <ol className="list-none">
       {rows.map((row) => {
-        const photos = row.photos ?? [];
+        const photos = row.photoJobId ? jobPhotos?.get(row.photoJobId) : row.photos;
         return (
           <li key={row.key} className="flex items-stretch gap-2.5">
             <div className={cn("w-[42px] shrink-0 pt-2.5 font-mono text-xs font-semibold", row.tone === "warn" && "text-orange-700")}>{row.time}</div>
@@ -36,7 +40,14 @@ export function JourneyTimeline({ rows }: { rows: readonly TimelineRow[] }) {
                   row.badge.tone === "success" ? "bg-emerald-50 text-emerald-800" : "bg-orange-50 text-orange-700",
                 )}>{row.badge.text}</span>
               ) : null}
-              <StaffPhotoGallery photos={photos} limit={3} className="mt-1.5 h-[50px]" />
+              {photos?.length ? (
+                <StaffPhotoGallery photos={photos} limit={3} className="mt-1.5 h-[50px]"
+                  label={row.photoJobId ? `Ảnh công việc · ${row.title}` : undefined} />
+              ) : row.photoJobId && loadingPhotos ? (
+                <div aria-label="Đang tải ảnh" aria-busy="true" className="mt-1.5 h-[50px] animate-pulse rounded-lg bg-slate-100" />
+              ) : row.photoJobId && jobPhotos ? (
+                <div className="mt-1.5 text-xs text-muted-foreground">Chưa xem được ảnh của việc này.</div>
+              ) : null}
             </div>
           </li>
         );

@@ -13,6 +13,8 @@ import {financialReadRows,financialReadNumber} from '@/lib/financialReadValidati
 
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { fetchAllRows } from '@/lib/supabaseFetchAll';
+import { useThuTienScope } from '@/hooks/useCollectionReport';
 
 export interface CollectorEntry {
   payment_id: string | null;
@@ -24,54 +26,57 @@ export interface CollectorEntry {
 
 export type CollectorsMap = Record<string, CollectorEntry[]>;
 
-export const useInvoiceCollectors = (invoiceIds: string[]) => {
-  // Key ổn định theo tập hoá đơn đang xem. ThuTien truyền CẢ THÁNG (mọi toà,
-  // slice toà ở client như useThuTienInvoices) → đổi tab toà = 0 refetch;
-  // key chỉ đổi khi kỳ đổi hoặc có hoá đơn mới.
-  const keyHash = invoiceIds.slice().sort().join(',');
+/** Dòng phiếu thu đọc về; `invoice` chỉ để lọc theo kỳ và toà. */
+interface CollectorRow {
+  invoice_id: string;
+  payment_id: string | null;
+  creator_name: string | null;
+  total_amount: number | string | null;
+  voucher_date: string | null;
+  created_at: string | null;
+}
+
+/**
+ * Người thu của cả kỳ, đọc song song với useThuTienInvoices.
+ *
+ * Trước 23/12/2026 hook nhận danh sách mã hoá đơn, nên phải chờ hoá đơn về rồi mới hỏi
+ * (thêm một vòng mạng, 3–4 lệnh theo lô 100 mã). Nay lọc phiếu thu theo kỳ + công ty +
+ * toà của chính hoá đơn, một lệnh. Dòng của hoá đơn đã huỷ/nháp/đã xoá có thể lẫn vào:
+ * vô hại, vì trang tra theo mã của hoá đơn đang hiện.
+ */
+export const useInvoiceCollectors = (billing_month: string) => {
+  const { selectedOrganizationId, buildingIds, ready } = useThuTienScope();
 
   return useQuery({
-    queryKey: ['invoice-collectors', keyHash],
-    enabled: invoiceIds.length > 0,
+    // Tiền tố 'invoice-collectors' GIỮ NGUYÊN: realtime và các thao tác thu/hoàn tác làm mới theo nó.
+    queryKey: ['invoice-collectors', selectedOrganizationId, buildingIds, billing_month],
+    enabled: ready,
     queryFn: async (): Promise<CollectorsMap> => {
-      // Chunk .in() để URL không phình quá dài (~290 hoá đơn/tháng × 37 ký tự
-      // UUID sẽ vỡ limit — cùng bài học ITEM_TYPE_INNER_JOIN useIncomeExpenses).
-      const CHUNK = 100;
-      const chunks: string[][] = [];
-      for (let i = 0; i < invoiceIds.length; i += CHUNK) {
-        chunks.push(invoiceIds.slice(i, i + CHUNK));
-      }
+      if (!selectedOrganizationId || !buildingIds) throw new Error('Chưa xác nhận phạm vi thu tiền.');
+      if (buildingIds.length === 0) return {};
       // hermes-parity:begin thu-tien-collection — Hermes chép vùng này (cột collectors của public.thu_tien_collection_v1)
-      const results = await Promise.all(
-        chunks.map((ids) =>
+      const rows = await fetchAllRows<CollectorRow>(
+        (from, to) =>
           supabase
             .from('income_expenses')
-            .select('invoice_id, payment_id, creator_name, total_amount, voucher_date, created_at')
-            .in('invoice_id', ids)
+            .select('invoice_id, payment_id, creator_name, total_amount, voucher_date, created_at, invoice:invoices!income_expenses_invoice_id_fkey!inner(id)')
+            .eq('invoice.organization_id', selectedOrganizationId)
+            .eq('invoice.billing_month', billing_month)
+            .in('invoice.building_id', buildingIds)
             .eq('type', 'INCOME')
             .eq('approval_status', 'APPROVED')
             .is('deleted_at', null)
             .not('payment_id', 'is', null)
-            .order('created_at', { ascending: true }),
-        ),
+            .order('created_at', { ascending: true }) // thu trước → sau
+            .order('id', { ascending: true }) // tiebreaker cho .range() ổn định
+            .range(from, to),
+        { label: 'thu-tien.collectors', throwOnError: true },
       );
       // hermes-parity:end thu-tien-collection
 
-      const rows: any[] = [];
-      for (const r of results) {
-        if (r.error) throw r.error;
-        rows.push(...financialReadRows(r.data));
-      }
-      // Gộp chunk xong sort lại toàn cục theo created_at (giữ thứ tự thu
-      // trước → sau như bản 1-query cũ).
-      rows.sort((a, b) =>
-        String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')),
-      );
-
       const map: CollectorsMap = {};
-      for (const row of rows) {
-        const inv = row.invoice_id as string;
-        (map[inv] ??= []).push({
+      for (const row of financialReadRows(rows) as CollectorRow[]) {
+        (map[row.invoice_id] ??= []).push({
           payment_id: row.payment_id,
           creator_name: row.creator_name,
           amount: financialReadNumber(row.total_amount),

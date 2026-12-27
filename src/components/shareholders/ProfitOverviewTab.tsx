@@ -17,10 +17,10 @@ import { currentYear } from "./shareholderUtils";
 import { useMyShareholder, useShareholders } from "@/hooks/useShareholders";
 import { useBuildings } from "@/hooks/useBuildings";
 import { useProfitOverviewCoverage } from "@/hooks/useProfitOverviewCoverage";
+import { useLockedProfitSplit } from "@/hooks/useLockedProfitSplit";
 import {
   lockedSplitTitle,
   retainedKpiSub,
-  splitLockedProfit,
   splitOpenNetByMonthEnd,
 } from "@/lib/profitOverviewCoverage";
 import { ProfitCoverageCard } from "./ProfitCoverageCard";
@@ -225,7 +225,7 @@ export default function ProfitOverviewTab() {
 
   // ---- Rà 21/10 (F21): LN đã chốt đi về đâu — CHỈ HIỆN ----
   // Cơ sở: snapshot profit_monthly LOCKED, luỹ kế, cùng phạm vi với "Tổng LN đã chốt".
-  const lockedSplit = useMemo(() => splitLockedProfit(profitMonthly), [profitMonthly]);
+  const { lockedSplit, splitMessage } = useLockedProfitSplit(profitMonthly);
 
   // ---- Rà 21/10 (F18/F20): phủ chốt Tháng × Toà + LN chưa chốt + đối chiếu LN chốt ↔ hiện tại ----
   const coverageData = useProfitOverviewCoverage(year, month === ALL ? null : Number(month), profitMonthly);
@@ -275,7 +275,7 @@ export default function ProfitOverviewTab() {
         {/* Lưới đều (U3, 18/11): 6 cột khi khung đủ rộng, 3 × 2 khi không; nhãn mọi ô thẳng hàng. Vạch ngăn do CSS vẽ. */}
         <div className="ph-kpi-grid" data-testid="owner-kpi-grid">
         <div className="ph-kpi-grid__in">
-        <div className="ph-kpi ph-kpi--flex" title={lockedSplitTitle(lockedSplit, formatCurrency)}>
+        <div className="ph-kpi ph-kpi--flex" title={splitMessage ?? lockedSplitTitle(lockedSplit, formatCurrency)}>
           <div className="ph-kpi__label">Tổng LN đã chốt (luỹ kế)</div>
           <div className="ph-kpi__value">{formatCurrency(totals.lockedProfit)}</div>
           <div className="ph-kpi__sub">trước chia cổ đông · chỉ tháng-toà đã chốt</div>
@@ -324,10 +324,10 @@ export default function ProfitOverviewTab() {
         {kpiMode === "LEDGER" ? (
           <>
             <div className="ph-kpi ph-kpi--flex" data-testid="kpi-paid">
-              <div className="ph-kpi__label">Đã chi (đã duyệt)</div>
+              <div className="ph-kpi__label">Đã chi</div>
               <div className="ph-kpi__value ph-kpi__value--gold">{formatCurrency(ledgerSum.approved)}</div>
               <div className="ph-kpi__sub">
-                chờ duyệt {formatCurrency(ledgerSum.pending)} · qua lương {formatCurrency(ledgerSum.viaSalary)}
+                chưa chi {formatCurrency(ledgerSum.pending)} · qua lương {formatCurrency(ledgerSum.viaSalary)}
               </div>
             </div>
             {/* Hai con số của vị thế (R1). Chưa đọc được ⇒ "—" / khung chờ, không hiện 0. */}
@@ -342,7 +342,7 @@ export default function ProfitOverviewTab() {
                 <>
                   <div className="ph-kpi__sub ph-kpi__sub--mint">{positionSum.unpaidCount} cổ đông còn lợi nhuận chưa chi</div>
                   {positionSum.cashPending !== 0 && (
-                    <div className="ph-kpi__sub ph-kpi__sub--gold">đang chờ chi {formatCurrency(positionSum.cashPending)}</div>
+                    <div className="ph-kpi__sub ph-kpi__sub--gold">phiếu chưa chi {formatCurrency(positionSum.cashPending)}</div>
                   )}
                   {positionSum.hasNegativeUnpaid && (
                     <div className="ph-kpi__sub ph-kpi__sub--peach">có cổ đông âm — đã chi nhiều hơn phần được chia</div>
@@ -360,8 +360,8 @@ export default function ProfitOverviewTab() {
               {positionSum ? (
                 <div className={`ph-kpi__sub${positionSum.advancePending !== 0 ? " ph-kpi__sub--gold" : ""}`}>
                   {positionSum.advancePending !== 0
-                    ? `chờ duyệt ${formatCurrency(positionSum.advancePending)}`
-                    : "đã duyệt, chưa khấu trừ"}
+                    ? `chưa chi ${formatCurrency(positionSum.advancePending)}`
+                    : "chưa khấu trừ"}
                 </div>
               ) : !positionsPending && <div className="ph-kpi__sub">{positionGapNote}</div>}
             </div>
@@ -383,7 +383,7 @@ export default function ProfitOverviewTab() {
         ) : (
           <>
             <div className="ph-kpi ph-kpi--flex" data-testid="kpi-paid">
-              <div className="ph-kpi__label">Đã chi (đã duyệt)</div>
+              <div className="ph-kpi__label">Đã chi</div>
               <div className="ph-kpi__value">
                 {kpiMode === "PENDING" ? <Skeleton className="h-6 w-24 bg-white/20" aria-label="Đang tải sổ tổng" /> : "—"}
               </div>
@@ -398,12 +398,12 @@ export default function ProfitOverviewTab() {
             </div>
           </>
         )}
-        <div className="ph-kpi ph-kpi--flex" title={lockedSplitTitle(lockedSplit, formatCurrency)}>
+        <div className="ph-kpi ph-kpi--flex" title={splitMessage ?? lockedSplitTitle(lockedSplit, formatCurrency)}>
           <div className="ph-kpi__label">Giữ lại công ty (luỹ kế)</div>
           <div className="ph-kpi__value">
-            {formatCurrency(lockedSplit.retained + lockedSplit.legacyRetained)}
+            {splitMessage ? '—' : formatCurrency(lockedSplit.retained + lockedSplit.legacyRetained)}
           </div>
-          <div className="ph-kpi__sub">{retainedKpiSub(lockedSplit, formatCurrency)}</div>
+          <div className="ph-kpi__sub">{splitMessage ?? retainedKpiSub(lockedSplit, formatCurrency)}</div>
         </div>
         </div>
         </div>
@@ -547,7 +547,7 @@ export default function ProfitOverviewTab() {
           )}
         </div>
 
-        {/* Sổ tổng theo cổ đông: mốc, được chia sau mốc, đã chi, chờ duyệt, qua lương (E1) + lợi nhuận chưa chi,
+        {/* Sổ tổng theo cổ đông: mốc, được chia sau mốc, đã chi, chưa chi, qua lương (E1) + lợi nhuận chưa chi,
             tạm ứng đang có (R1). */}
         <div className="ph-card" data-testid="shareholder-ledger-card">
           <div className="ph-card__head">
@@ -607,7 +607,7 @@ export default function ProfitOverviewTab() {
           </div>
         </div>
 
-        {/* Lương điều hành theo sổ (E10): được nhận sau mốc − đã trả − chờ duyệt = còn lại. */}
+        {/* Lương điều hành theo sổ (E10): được nhận sau mốc − đã trả − chưa chi = còn lại. */}
         <ManagerLedgerSection organizationId={selectedOrganizationId} canPayManager={canPayManager} variant="desktop" />
       </div>
 

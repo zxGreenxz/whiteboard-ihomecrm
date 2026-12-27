@@ -8,7 +8,7 @@ export const SPEND_ERROR_RULES:readonly OperationErrorRule[]=[
  {message:'Hạng mục THU không mang luật chi',description:'Chỉ có thể đặt quy tắc duyệt chi cho hạng mục chi.'},
  {message:'Kiểu CAM_KET cần khoá phí (tien_nha, internet, …) để gắn cam kết',description:'Hạng mục chưa được gắn loại phí. Cập nhật loại phí trước khi chọn Theo cam kết.'},
  {message:'Kiểu TRAN chỉ dùng cho điện, nước',description:'Quy tắc Theo trần chỉ áp dụng cho hạng mục điện hoặc nước.'},
- {message:/^Tháng \d{2}\/\d{4} của khe này đã có khoản chi hoặc phiếu đang chờ — không sửa cam kết được\. Muốn điều chỉnh thì lập phiếu riêng\.$/,description:'Tháng này đã có khoản chi hoặc phiếu chờ duyệt nên không sửa/thu hồi cam kết được. Lập phiếu riêng nếu cần điều chỉnh.'},
+ {message:/^Tháng \d{2}\/\d{4} của khe này đã có khoản chi hoặc phiếu đang chờ — không sửa cam kết được\. Muốn điều chỉnh thì lập phiếu riêng\.$/,description:'Tháng này đã có khoản chi hoặc phiếu chưa chi nên không sửa/thu hồi cam kết được. Lập phiếu riêng nếu cần điều chỉnh.'},
  {message:/^Hạng mục [a-z_]+ chưa khai kiểu CAM_KET\/TRAN trong tổ chức — không có gì để áp$/,description:'Chọn quy tắc Theo cam kết hoặc Theo trần cho hạng mục trước khi bật.',fieldErrors:{feeCategory:'Hạng mục này chưa có quy tắc để áp dụng.'}},
  {message:/^Chưa khai trần [a-z_]+ cho: .+ — khai trần trước rồi mới bật \(câu 03\)$/,description:'Có tòa nhà chưa được khai trần điện/nước. Hoàn thành trần của các tòa trong phạm vi trước khi bật.'},
 ];

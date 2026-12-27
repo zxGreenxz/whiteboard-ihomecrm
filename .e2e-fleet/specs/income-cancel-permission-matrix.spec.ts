@@ -27,7 +27,7 @@ test.skip(!laWebTest(), 'chỉ chạy khi FLEET_BASE_URL là web TEST (nhánh te
 /** Request ghi của bài này đi thẳng bằng fetch — chốt thêm một lớp: chỉ nhận project TEST. */
 const ORIGIN_TEST = 'https://hzulujxgonszuleqticb.supabase.co';
 
-const CANCEL_DOOR = /\/rest\/v1\/rpc\/cancel_income_voucher_v1\b/;
+const CANCEL_DOOR = /\/rest\/v1\/rpc\/thu_chi_huy_v1\b/;
 
 async function captureSupabaseAuth(page: Page) {
   const req = await page.waitForRequest((r) => /\/rest\/v1\//.test(r.url()), { timeout: 30_000 });
@@ -194,18 +194,17 @@ test('nguoi-da-thu-huy-duoc-tren-giao-dien; nguoi-khac-bi-chan', async ({ browse
 
     // ── Chiều ĐƯỢC PHÉP: người đã thu thấy nút BẬT và huỷ được ───────
     const rowQl = await findVoucherRow(ql.page, nameQl);
-    const btnQl = rowQl.locator('button[title="Huỷ phiếu"]');
+    const btnQl = rowQl.getByRole('button', { name: 'Huỷ', exact: true });
     await expect(btnQl, 'người đã thu phải thấy nút Huỷ bật').toBeEnabled();
     await btnQl.click();
 
     const dlg = ql.page.getByRole('alertdialog');
     await expect(dlg).toBeVisible();
-    // Câu quyền phải là luật MỚI của phiếu thu.
-    await expect(dlg).toContainText('chính người đã thu');
+    await expect(dlg).toContainText('Huỷ phiếu này thì:', { timeout: 15_000 });
     await dlg.getByRole('textbox').fill('E2E quan ly toa huy phieu cua minh');
     const [resp] = await Promise.all([
       ql.page.waitForResponse((r) => CANCEL_DOOR.test(r.url()), { timeout: 30_000 }),
-      dlg.getByRole('button').last().click(),
+      dlg.getByRole('button', { name: 'Huỷ phiếu', exact: true }).click(),
     ]);
     expect(resp.status(), `người đã thu phải huỷ được: ${await resp.text()}`).toBe(200);
 
@@ -264,7 +263,7 @@ test('nguoi-da-thu-huy-duoc-tren-giao-dien; nguoi-khac-bi-chan', async ({ browse
     // mọi sổ, mà danh sách Thu chi nối `accounts!inner` ⇒ trang của chủ công ty trống trơn.
     // Vá bằng 20260924012853_chu_cong_ty_doc_moi_so_quy.sql. Đừng đổi vai ở đây cho bài xanh.
     const rowChu = await findVoucherRow(chu.page, nameChu);
-    const btnChu = rowChu.locator('button[title="Huỷ phiếu"]');
+    const btnChu = rowChu.getByRole('button', { name: 'Huỷ', exact: true });
     await expect(btnChu, 'chủ tổ chức phải thấy nút Huỷ bật').toBeEnabled();
     await btnChu.click();
     const dlg2 = chu.page.getByRole('alertdialog');
@@ -272,7 +271,7 @@ test('nguoi-da-thu-huy-duoc-tren-giao-dien; nguoi-khac-bi-chan', async ({ browse
     await dlg2.getByRole('textbox').fill('E2E chu to chuc huy phieu thu');
     const [resp2] = await Promise.all([
       chu.page.waitForResponse((r) => CANCEL_DOOR.test(r.url()), { timeout: 30_000 }),
-      dlg2.getByRole('button').last().click(),
+      dlg2.getByRole('button', { name: 'Huỷ phiếu', exact: true }).click(),
     ]);
     expect(resp2.status(), `chủ tổ chức phải huỷ được: ${await resp2.text()}`).toBe(200);
   } finally {

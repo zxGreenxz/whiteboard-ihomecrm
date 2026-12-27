@@ -7,8 +7,8 @@
 
 - **Tenant và quyền:** organization, membership, role binding, scope và override là biên hiện hành. UI chỉ phản chiếu quyền; RPC/RLS/`authorize_v2` quyết định cuối cùng. Xem [01 — Phân quyền](01-phan-quyen-nhan-su.md).
 - **Canonical writer:** 15/15 route flag đã bật từ 19/07. Một số adapter vẫn giữ fallback có kiểm soát sang writer coexistence cho tới khi hoàn tất T7 drain; client không tự chọn route bằng cờ gửi lên. Xem [Authorization](../authorization/README.md).
-- **Phê duyệt tài chính:** request thuộc engine được duyệt ở Thu chi (màn Chờ duyệt đã bỏ 25/11/2026); maker không tự duyệt request của mình. Phiếu thu/chi thường tự duyệt, trừ hạng mục `force_approval` hoặc phiếu chi đạt ngưỡng owner cấu hình. Xem [20 — Phê duyệt tài chính](20-phe-duyet-tai-chinh.md).
-- **Tiền và báo cáo:** sổ quỹ chỉ tính phiếu hợp lệ, chưa xoá; KQKD dùng `income_expenses.kqkd_amount` để loại cọc và các khoản ngoài KQKD. Mọi thay đổi đụng tiền phải chạy đối chiếu thật.
+- **Chi tiền:** phiếu chi chỉ còn Chưa chi / Đã chi (25/12/2026, công tắc `thu_chi.mot_duong.v1`). Người giữ sổ chọn sổ, thêm ảnh, bấm **Chi** ở Thu chi; không có bước duyệt riêng. Khoản từ mức cảnh báo trở lên, vượt cam kết hoặc hoa hồng vẫn chi đủ và báo cho chủ. Tiền chia lợi nhuận phải do chủ bấm Chi. Xem [08 — Thu chi](08-thu-chi-so-quy.md) §4.2 và [20 — Phê duyệt tài chính](20-phe-duyet-tai-chinh.md).
+- **Tiền và báo cáo:** sổ quỹ trừ ở ngày Chi, chỉ tính phiếu đã vào sổ, chưa xoá; lợi nhuận tính theo tháng phát sinh, từ kỳ 12/2026 gồm cả phiếu chi Chưa chi; KQKD dùng `income_expenses.kqkd_amount` để loại cọc và các khoản ngoài KQKD. Mọi thay đổi đụng tiền phải chạy đối chiếu thật.
 
 ## 2. Bản đồ luồng chính
 
@@ -120,7 +120,7 @@ Chi tiết ở [22-network-center.md](22-network-center.md); phần dưới ch�
 2. **Chỉ bốn thao tác**, là danh sách đóng trong contract: `flush_dns_cache`, `renew_dhcp_lease`,
    `cycle_access_port`, `reboot_router`. Hai cái sau đòi gõ đúng router identity; `cycle_access_port`
    chỉ đụng port role `lan`, không bao giờ `protected`.
-3. **Xếp hàng → worker ngoài Vercel thực thi → ghi kết quả về**. Worker deploy bằng PowerShell trên
+3. **Xếp hàng → worker riêng thực thi → ghi kết quả về**. Worker deploy bằng PowerShell trên
    Windows, không nằm trong bundle web.
 4. **Bảng thô có phân mảnh và retention riêng** — đừng đọc chúng như bảng nghiệp vụ thường.
 
@@ -135,7 +135,7 @@ hành:
 
 | Đường | Cơ chế | Bẫy đã có án lệ |
 |---|---|---|
-| Web | `main` là preview, `production` mới là phát hành | Nhánh production là **cài đặt trên dashboard Vercel**, không phải khoá trong `vercel.json` |
+| Web | `main` là preview, `production` mới là phát hành | Đưa bản mới lên **không đổi tên miền và lịch** của Worker; hai thứ đó đặt riêng bằng `cf` |
 | Schema | forward-only lane, `npm run migrate:forward` | **CI không bao giờ apply migration** — đừng chờ nó tự chạy |
 | Edge Function | deploy riêng bằng CLI | **Thư mục trong repo ≠ hàm đang chạy**: sửa file không đổi gì cho tới khi deploy |
 | Cron | ba scheduler khác nhau | Đọc nhầm scheduler sẽ sửa đúng code mà sai nơi chạy |
@@ -143,10 +143,12 @@ hành:
 **Feature flag và rollout theo từng đơn vị** là cách hai domain trên được bật: Network Center theo
 toà (`OFF/READ_ONLY/EXECUTE`). Không có công tắc "bật tất cả", và đó là chủ ý.
 
-**Bằng chứng production**: các control nằm NGOÀI git (nhánh production của Vercel, biến môi trường,
-branch protection) không đổi theo commit nào, nên chúng được đo bằng lượt chạy định kỳ
-`.github/workflows/external-controls.yml` chứ không theo push. Ảnh chụp chứng minh "lúc đó đã bật",
-không chứng minh "bây giờ vẫn bật".
+**Bằng chứng production**: các control nằm NGOÀI git (branch protection, secret scanning, tên khoá của Worker)
+không đổi theo commit nào, nên chúng được đo bằng lượt chạy định kỳ `.github/workflows/external-controls.yml` chứ
+không theo push. Với Worker, lượt đó chỉ kiểm một phiên bản nhận toàn bộ lưu lượng và đủ tên khoá: **không so SHA**
+(việc của `release:verify`), **không đo tên miền và lịch** (kiểm tay theo
+[CLOUDFLARE_WEB.md](../engineering/CLOUDFLARE_WEB.md)). Ảnh chụp chứng minh "lúc đó đã bật", không chứng minh "bây
+giờ vẫn bật".
 
 ## 4. Trạng thái và nguồn sự thật
 

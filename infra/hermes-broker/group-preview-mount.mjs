@@ -1,4 +1,4 @@
-import { BrokerError } from './broker.mjs';
+import { BrokerError } from './broker-error.mjs';
 import { createDurableAuthority } from './durable-authority.mjs';
 import { createRoomReadService, createSupabaseRoomReads } from './room-read-service.mjs';
 import { createGroupRoomPreviewService } from './group-room-preview.mjs';

@@ -21,7 +21,6 @@ Danh sách nguồn đã rà theo `COPILOT_PAGE_CONTRACTS`:
 | Tài sản | Assets: loại, tình trạng, tòa, phòng, tìm kiếm |
 | Kho vật tư | MaterialsListContent: category/low stock/search; ba tab phiếu nhập/xuất/kiểm kê không có bộ lọc, nhận dòng bung chi tiết khi chỉ có một dòng |
 | Phương tiện | Vehicles desktop/mobile: filters thực sự truyền vào useVehicles |
-| Khách hẹn | Leads: tìm kiếm và dialog chi tiết |
 | Cọc | Deposits desktop/mobile: chế độ công việc/sổ, tòa và bộ lọc đúng tab đang xem |
 | Hợp đồng | Contracts desktop/mobile: bộ lọc truy vấn phân trang; dialog desktop |
 | Cư dân | Customers desktop/mobile: effectiveFilters/filter; dialog desktop |
@@ -32,7 +31,7 @@ Danh sách nguồn đã rà theo `COPILOT_PAGE_CONTRACTS`:
 | Thu tiền | ThuTien: tòa, kỳ hóa đơn, cửa sổ ngày đã chuẩn hóa, trạng thái và drawer đang mở |
 | Zalo | ChatZaloPage: chip lọc, tài khoản đã chọn, nhãn; không gửi nội dung tìm kiếm hay tin nhắn |
 | Công việc | Tasks desktop/mobile: appliedFilters, trạng thái từ thẻ thống kê, tab và tìm kiếm; không gửi filters còn nháp |
-| Báo cáo tài chính | Các trang con: sổ quỹ theo ngày (cả alias), dòng tiền, lịch thu, thu thừa, cọc, phân tích tài chính, bàn giao, chu kỳ thu/bàn giao |
+| Báo cáo tài chính | Các trang con: dòng tiền, lịch thu, thu thừa, cọc, bàn giao, chu kỳ thu/bàn giao |
 | Báo cáo bất động sản | Các trang con: phòng trống và sắp hết hạn (cả alias), gia hạn/chuyển phòng, lấp đầy, khuyến mại, hợp đồng mới, thanh lý, tỷ lệ chi phí |
 
 Hai trang gốc `FinanceReportsPage` / `RealEstateReportsPage` chỉ là danh sách liên kết,
@@ -52,9 +51,6 @@ contract giữ ngữ cảnh tên trang đã lọc quyền như trước; không 
   bằng chứng: chỉ báo chi tiết chưa xác minh, không suy đoán ID/tên từ bộ nhớ.
 - Nhiều dòng vật tư bung cùng lúc không đại diện cho một bản ghi duy nhất. Các thẻ việc cọc
   tổng hợp và form tạo/sửa không được giả làm thực thể đọc. Không gửi draft hoặc dữ liệu form.
-- Các ô phòng ở OverpaymentReport/PaymentScheduleReport hiện chỉ có “Tất cả phòng” và không
-  tham gia lọc dữ liệu; không khai room_id từ state đó. Lịch thu dùng ngày đã lên hóa đơn đến,
-  không coi khoảng ngày đó là ngày phát sinh phiếu.
 
 Kiểm thử: `activePageContext`, `mountedPageContext`, `roomsPageContext`, `reportPageContext`;
 các bộ kiểm thử `pageContextRich`, `banDoHeThong`, `ChatPanel` giữ hồi quy. Các test DOM dùng

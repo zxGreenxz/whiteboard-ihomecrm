@@ -22,6 +22,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Check, Search } from 'lucide-react';
+import { KHONG_GIU_SO_NAO } from '@/lib/thuChi/lapPhieu';
 import { BookIcon } from './utilityIcons';
 
 interface BookOption {
@@ -70,7 +71,8 @@ export function UtilityBookMenu({ accounts, valueId, defaultId, onPick, compact,
     const r = btnRef.current?.getBoundingClientRect();
     if (!r) return;
     const spaceBelow = window.innerHeight - r.bottom;
-    const need = Math.min(POP_MAX_HEIGHT, accounts.length * ROW_H + (showSearch ? SEARCH_H : 0) + 16);
+    // Không có sổ nào thì chỗ trống là một câu nhắc dài ba dòng.
+    const need = Math.min(POP_MAX_HEIGHT, (accounts.length || 2) * ROW_H + (showSearch ? SEARCH_H : 0) + 16);
     // Giữ popup trong màn hình theo chiều ngang (min-width 190, max 260).
     const left = Math.max(8, Math.min(r.left, window.innerWidth - 268));
     if (spaceBelow < need + POP_GAP) {
@@ -152,7 +154,7 @@ export function UtilityBookMenu({ accounts, valueId, defaultId, onPick, compact,
                 </div>
               )}
               <div className="ub-booklist">
-                {accounts.length === 0 && <div className="ub-bookpop-empty">Không có sổ quỹ</div>}
+                {accounts.length === 0 && <div className="ub-bookpop-empty">{KHONG_GIU_SO_NAO}</div>}
                 {accounts.length > 0 && shown.length === 0 && (
                   <div className="ub-bookpop-empty">Không có sổ nào khớp “{q.trim()}”</div>
                 )}

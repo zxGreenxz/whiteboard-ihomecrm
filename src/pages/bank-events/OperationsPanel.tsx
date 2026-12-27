@@ -2,10 +2,9 @@ import { useState } from 'react';
 import { Check, Copy, CopyCheck, Download, Inbox, Lock, Mail, ScanText, ShieldCheck, Smartphone, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { BankStatus } from '@/lib/bank-events/service';
-import { intakeState, vnStamp } from '@/lib/bank-events/view';
+import { intakeState, vnStamp, type SourceHealth } from '@/lib/bank-events/view';
 import { cn } from '@/lib/utils';
 import { gatewayApk } from './labels';
-import { LiveDot } from './parts';
 
 const mono = 'font-numeric tabular-nums';
 const pipeline: [LucideIcon, string, string][] = [
@@ -30,12 +29,6 @@ const gmailRules = [
 const card = (phone: boolean) => cn('border bg-card shadow-sm', phone ? 'rounded-2xl px-4 py-3.5' : 'rounded-xl px-6 py-[22px]');
 const iconTile = 'grid shrink-0 place-items-center rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400';
 
-function IntakeChip({ status, failed, small }: { status: BankStatus | undefined; failed: boolean; small?: boolean }) {
-  const state = intakeState(status, failed);
-  return <span className={cn('inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full font-semibold', small ? 'h-6 px-[9px] text-[11.5px]' : 'h-[26px] px-2.5 text-xs',
-    state.live ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300' : 'bg-muted text-muted-foreground')}><LiveDot paused={!state.live} />{state.label}</span>;
-}
-
 function ScheduleBar({ phone }: { phone: boolean }) {
   return <div className={phone ? 'mt-3' : 'mt-4'}>
     {!phone && <div className="flex justify-between text-[11.5px] font-medium text-muted-foreground"><span>Nhịp quét trong ngày</span><span>Google cho 90 phút chạy mỗi ngày</span></div>}
@@ -50,7 +43,8 @@ function ScheduleBar({ phone }: { phone: boolean }) {
   </div>;
 }
 
-export function OperationsPanel({ phone, status, failed }: { phone: boolean; status: BankStatus | undefined; failed: boolean }) {
+export function OperationsPanel({ phone, status, failed, health }: { phone: boolean; status: BankStatus | undefined; failed: boolean; health: SourceHealth }) {
+  const intake = <span className="rounded-xl bg-muted px-2.5 py-1 text-center text-xs font-semibold text-muted-foreground">{intakeState(status, failed, health)}</span>;
   const [copy, setCopy] = useState<'idle' | 'done' | 'error'>('idle');
   const url = status?.ingestUrl ?? null;
   const copyUrl = () => { if (url) void navigator.clipboard?.writeText(url).then(() => setCopy('done')).catch(() => setCopy('error')); };
@@ -84,7 +78,7 @@ export function OperationsPanel({ phone, status, failed }: { phone: boolean; sta
 
   if (phone) return <div className="flex flex-col gap-3">
     <section className={card(true)}>
-      <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold">Trạng thái tiếp nhận</h2><IntakeChip status={status} failed={failed} small /></div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">Trạng thái tiếp nhận</h2>{intake}</div>
       <dl className="mt-3 flex flex-col gap-2.5 text-[13px]">
         <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Đồng hồ máy chủ</dt><dd className={cn(mono, 'text-[12.5px]')}>{clock}</dd></div>
         <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Tự cập nhật</dt><dd>15 giây/lần ở trang đầu</dd></div>
@@ -109,7 +103,7 @@ export function OperationsPanel({ phone, status, failed }: { phone: boolean; sta
     <section className={card(false)}>
       <div className="flex flex-wrap items-start justify-between gap-6">
         <div><h2 className="text-[17px] font-semibold">Luồng tiếp nhận</h2><p className="mt-1.5 max-w-[680px] text-[13px] leading-5 text-muted-foreground">Điện thoại gửi SMS, thông báo được cấp quyền; script Gmail gửi email ngân hàng. Máy chủ xác thực nguồn, chống ghi trùng, mã hóa và tách số tiền để theo dõi.</p></div>
-        <IntakeChip status={status} failed={failed} />
+        {intake}
       </div>
       <ol className="mt-5 grid grid-cols-3 gap-y-5 lg:grid-cols-6">
         {pipeline.map(([Icon, title, text], index) => <li key={title} className="pr-[18px]">

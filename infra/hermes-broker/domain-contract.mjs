@@ -2,6 +2,7 @@
 // grants always come from live CRM authority intersected with the saved overlay.
 // One registry drives tools, input/result validation and the SQL family (fixed
 // RPC pair) of each domain; the model never names a table, RPC or actor.
+import { myDayRead } from './my-day-contract.mjs';
 import { FULL_READS, PRIVATE_HINT } from './full-read-contract.mjs';
 import { W2, W2_READS, W2_READ_KEY_LIST } from './wave2-registry.mjs';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -59,6 +60,8 @@ const define = (permission, label, fields, statuses = [], options = {}) => Objec
 const BASE_INPUT = Object.freeze(['query', 'limit', 'cursor', 'buildingId', 'status']);
 const BASE_RESULT = Object.freeze(['organizationId', 'domain', 'items', 'nextCursor']);
 export const DOMAIN_FAMILIES = Object.freeze({
+  my_day: Object.freeze({ readRpc: 'hermes_my_day_v1', capabilitiesRpc: null, inputKeys: Object.freeze([]),
+    resultKeys: Object.freeze([]), capabilities: Object.freeze([]) }),
   v1: Object.freeze({ readRpc: 'hermes_domain_read_v1', capabilitiesRpc: 'hermes_domain_capabilities_v1', inputKeys: BASE_INPUT, resultKeys: BASE_RESULT,
     capabilities: Object.freeze(['customers.view', 'leads.view', 'contracts.view', 'invoices.view', 'assets.view', 'services.view', 'tasks.view', 'reports_real_estate.occupancy']) }),
   v2: Object.freeze({ readRpc: 'hermes_domain_read_v2', capabilitiesRpc: 'hermes_domain_capabilities_v2',
@@ -75,6 +78,7 @@ export const DOMAIN_FAMILIES = Object.freeze({
     capabilities: Object.freeze([]) }),
 });
 export const DOMAIN_READS = Object.freeze({
+  my_day: myDayRead(domainRecord, domainId),
   // 20/10: phòng/HĐ trong dòng là hợp đồng ĐANG hiệu lực (không phải "gần nhất"); bốn trường trống không nói gì về
   // việc đã trả phòng hay chưa thuê. Chỉ câu chữ; validator/chiếu trường không đổi.
   // R2b (21/10, C4): bỏ câu "Lỗi ≠ rỗng; số dòng một trang ≠ tổng số." — SOUL v4 và `summary` (R2a) đã phủ; −58 B tools/list.
@@ -120,7 +124,7 @@ export const DOMAIN_READS = Object.freeze({
   // duyệt cá nhân crm_read_pending_approvals (mô tả bên đó chỉ ngược về đây; hint khi gọi nhầm ở read-misuse-hints.mjs).
   // Câu đầu ≤ 60 ký tự mang cụm phân biệt (danh sách tool_search chỉ hiện chừng đó); tên tool kia trong mô tả cũng đưa
   // các từ "pending approvals" vào chỉ mục BM25 của tool này.
-  income_expenses: define('income_expenses.view', 'Phiếu thu/chi; chờ duyệt: status=UNAPPROVED (cả theo toà). Không dùng crm_read_pending_approvals cho phiếu. Lọc ngày phiếu, trạng thái duyệt, toà. Không gồm phiếu hạng mục hạn chế, lương, cổ đông; không trả người nộp/nhận, tài khoản, ghi chú, chứng từ. Tiền là chuỗi VND. Phiếu CHI chờ duyệt quá N ngày: crm_read_report report=expense_vouchers days=N', {
+  income_expenses: define('income_expenses.view', 'Phiếu thu/chi; chờ duyệt: status=UNAPPROVED (cả theo toà). Không dùng crm_read_pending_approvals cho phiếu. Lọc ngày phiếu, trạng thái duyệt, toà. Không gồm phiếu hạng mục hạn chế, lương, cổ đông; không trả người nộp/nhận, tài khoản, ghi chú, chứng từ. Tiền là chuỗi VND. Phiếu CHI chưa chi (chờ duyệt) quá N ngày: crm_read_report report=expense_vouchers days=N', {
     id: domainId, code: nullable(text), type: oneOf(['INCOME', 'EXPENSE']), name: text, buildingId: domainId, buildingName: text, roomId: nullable(domainId),
     roomName: nullable(text), voucherDate: date, totalAmount: amount, approvalStatus: oneOf(['UNAPPROVED', 'APPROVED', 'CANCELLED']) },
   ['UNAPPROVED', 'APPROVED', 'CANCELLED'], { family: 'v2', dated: true, source: 'crm.income_expenses' }),

@@ -33,13 +33,12 @@
 
 1. Ngày 1: job `close_period` tự chạy (chuyển khiên, bank mốc trọn-tháng, vật chất hoá config 💰 pending).
 2. Chủ mở `/reports/coverage` tab **Đối soát tháng**: bảng từng người + **3 ASSERT** (trần 6tr/3tr · không nghi án mở · 100% tick PAYMENT join phiếu thu GPS thật).
-3. Đủ ✅ và **flag `v5_money` = ON** → bấm **"Ghi tiền v5 vào bảng lương"** (`v5_apply_lock_adjustments` — idempotent, ghi 2 dòng `salary_adjustments` nguồn `ATTEND_V5`/`STREAK_V5`).
-4. LOCK bảng lương như quy trình hiện hành (`/finance/salary`) — 2 dòng v5 nằm trong adjustments của tháng.
+3. Mở **Bảng lương** (`/finance/salary`) để đối chiếu số trước khi chốt. Với chế độ lương v5, bảng lương tự cộng chuyên cần và thưởng chuỗi.
+4. Chốt tại **Bảng lương** để lưu số của kỳ.
 
-## 5. Kill-switch (đường lui v3 — diễn tập đã chạy 2026-07-03)
+## 5. Chế độ lương
 
-- Tab Cài đặt v5 → tắt **`v5_money`** → mọi lệnh ghi tiền v5 bị RAISE chặn ngay ("v5_money đang TẮT"); coverage/digest/SLA **giữ nguyên**; lương LOCK theo cơ chế cũ. Bật lại = ON.
-- Biên bản diễn tập: test L1 (OFF → apply bị chặn) + L2 (ON → apply OK, idempotent) trong V5-IMPLEMENTATION-LOG S4.
+- Tab **Cài đặt v5** → **Chế độ lương đang áp dụng** quyết định cách tính của tháng chưa chốt. Công tắc `v5_money` chỉ gác lệnh ghi tay cũ.
 
 ## 6. Gates chuyển chặng (tóm tắt — số liệu tab Shadow/Gates)
 

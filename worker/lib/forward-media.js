@@ -1,5 +1,6 @@
 import { sb, SUPABASE_URL } from './ctx.js';
 import { readForwardSources } from './forward-source.js';
+import { readSendFacts } from './send-facts.js';
 import { finalizeSend, sendReceipt } from './send-finalization.js';
 import { downloadForwardUrl, imageDetails } from './hermes-native-media.js';
 
@@ -18,17 +19,23 @@ function storageRef(source, storageOrigin) {
   catch { throw new Error('Đường dẫn kho media không hợp lệ'); }
 }
 
-async function sourceBytes(source, job, db, download) {
-  const storageOrigin = SUPABASE_URL ? new URL(SUPABASE_URL).origin : undefined;
-  const ref = storageRef(source, storageOrigin);
+// Every stored source is checked with ONE question before the first byte is read.
+// All sources share one account (checkForwardSources). Returns the reference of each source.
+async function allowedRefs(sources, job, db, storageOrigin) {
+  const refs = sources.map(source => storageRef(source, storageOrigin));
+  const items = refs.filter(Boolean);
+  if (items.some(ref => !BUCKETS.has(ref.bucket) || ref.path.startsWith('/') || /[\\\x00]/.test(ref.path)
+      || ref.path.split('/').some(part => part === '.' || part === '..'))) throw new Error('Đường dẫn kho media không hợp lệ');
+  if (items.length) {
+    const facts = await readSendFacts(job, { attachments: { account: sources[0].account_id, items } }, db);
+    if (facts.error || items.some((_, index) => facts.attachments[index] !== true)) throw new Error('Không được truy cập media nguồn trong kho');
+  }
+  return refs;
+}
+
+async function sourceBytes(source, ref, db, download, storageOrigin) {
   let url = source.media_url;
   if (ref) {
-    if (!BUCKETS.has(ref.bucket) || ref.path.startsWith('/') || /[\\\x00]/.test(ref.path)
-        || ref.path.split('/').some(part => part === '.' || part === '..')) throw new Error('Đường dẫn kho media không hợp lệ');
-    const { data: allowed, error } = await db.rpc('zalo_worker_attachment_allowed_v1', {
-      p_org: job.organization_id, p_account: source.account_id, p_bucket: ref.bucket, p_path: ref.path,
-    });
-    if (error || allowed !== true) throw new Error('Không được truy cập media nguồn trong kho');
     const signed = await db.storage.from(ref.bucket).createSignedUrl(ref.path, 60);
     if (signed.error || !signed.data?.signedUrl) throw new Error('Không mở được media nguồn trong kho');
     url = signed.data.signedUrl;
@@ -61,19 +68,22 @@ export async function sendForwardMediaJob(session, job, threadId, threadType, { 
   // zca-js emits that text separately from the image receipts.
   const separateCaption = job.payload.caption_message_id ? String(job.payload.caption || '').trim() : '';
   if (job.payload.caption_message_id && !separateCaption) throw new Error('Thiếu chú thích media đã xếp hàng; chưa chuyển tiếp');
-  const sources = [];
-  for (const row of rows) {
-    const bytes = await sourceBytes(row, job, db, download);
-    if (kind === 'image') sources.push(imageSource(bytes));
-    else sources.push({ data: bytes.data, filename: kind === 'video' ? 'video.mp4' : kind === 'voice' ? 'ghi-am.ogg' : filename(row, 'tep.bin'), metadata: { totalSize: bytes.data.length } });
-  }
-  let thumb;
+  // Thumbnail is separately validated/downloaded before any provider effect.
+  const media = [...rows];
   if (kind === 'video') {
     const value = rows[0].media_meta?.thumb;
     if (typeof value !== 'string' || !value) throw new Error('Video thiếu ảnh xem trước; chưa thể chuyển tiếp đúng định dạng');
-    // Thumbnail is separately validated/downloaded before any provider effect.
-    thumb = imageSource(await sourceBytes({ media_url: value, media_meta: null, account_id: rows[0].account_id }, job, db, download), 'anh-video');
+    media.push({ media_url: value, media_meta: null, account_id: rows[0].account_id });
   }
+  const storageOrigin = SUPABASE_URL ? new URL(SUPABASE_URL).origin : undefined;
+  const refs = await allowedRefs(media, job, db, storageOrigin);
+  const sources = [];
+  for (const [index, row] of rows.entries()) {
+    const bytes = await sourceBytes(row, refs[index], db, download, storageOrigin);
+    if (kind === 'image') sources.push(imageSource(bytes));
+    else sources.push({ data: bytes.data, filename: kind === 'video' ? 'video.mp4' : kind === 'voice' ? 'ghi-am.ogg' : filename(row, 'tep.bin'), metadata: { totalSize: bytes.data.length } });
+  }
+  const thumb = kind === 'video' ? imageSource(await sourceBytes(media[1], refs[1], db, download, storageOrigin), 'anh-video') : null;
   await readForwardSources(job, db);
   let result;
   if (kind === 'voice' || kind === 'video') {

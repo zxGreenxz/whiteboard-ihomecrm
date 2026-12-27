@@ -4,13 +4,15 @@
 // phiếu là TÊN như người dùng nói; SQL giải dưới RLS người hỏi (D7). Tiền là số nguyên VND.
 //   expense.create — phiếu CHI lập tay, mỗi khoản một phiếu, tối đa 30 khoản cho một lần đồng ý; luôn xem trước (money). Bản xem
 //                    trước = chạy thử create_income_expense_v1 trong savepoint rồi lùi ⇒ nói đúng "vào sổ ngay" / "chờ duyệt vì …".
+//                    Một đường thu chi (25/12/2026, công tắc thu_chi.mot_duong.v1 của SQL): kèm ảnh + người nhắn giữ sổ ⇒ Đã chi ngay, thiếu ⇒ Chưa chi.
 //   expense.note   — ghi chú phiếu (append_income_expense_supplement_v1); không dính tiền ⇒ ghi thẳng (Q2, chính sách never).
-//   expense.edit   — sửa phiếu CHI lập tay đang chờ duyệt (revise_pending_income_expense_v1); đổi tiền/hạng mục/sổ/toà ⇒ hàm web đòi lý do.
-//   expense.cancel — huỷ phiếu CHI lập tay (cancel_income_expense_flex_v1), bắt lý do; phiếu đã vào sổ ⇒ bút toán đảo, không khôi phục được.
+//   expense.edit   — sửa phiếu CHI lập tay chưa chi (revise_pending_income_expense_v1); đổi tiền/hạng mục/sổ/toà ⇒ hàm web đòi lý do.
+//   expense.cancel — huỷ phiếu CHI lập tay, bắt lý do; phiếu đã chi ⇒ tiền trả lại sổ (bút toán đảo), không khôi phục được.
 //   Phiếu THU / phiếu hệ thống / phiếu con định kỳ (cờ TC5 tắt) ⇒ từ chối, chỉ đường web. Khoá income_expenses.edit/.cancel seed TẮT.
 //   Ngoại lệ hẹp DUY NHẤT (05/12/2026, Đợt 4): phiếu THU cho khoản thu hồi của chính lệnh bảng kê Zalo (expense.statement_create, incomes),
 //   chỉ sau bản xem trước + «ok» thật của người gửi do worker ghi nhận. Không thao tác nào khác (kể cả expense.create) nhận phiếu thu.
-//   expense.approve — duyệt / duyệt + chi ≤ 10 phiếu (Mốc 5; khoá income_expenses.approve_vouchers seed TẮT).
+//   expense.approve — CHI ≤ 10 phiếu (Mốc 5; khoá income_expenses.approve_vouchers seed TẮT). Tên thao tác giữ nguyên; công ty còn bước duyệt
+//                    (công tắc một đường thu chi TẮT) thì SQL hiểu là duyệt + chi như trước.
 import { createActionCatalog, defineAction, param } from './action-catalog.mjs';
 
 export const EXPENSE_RPC = 'hermes_expense_write_v1';
@@ -19,6 +21,12 @@ export const EXPENSE_CREATE_MAX_ITEMS = 30;
 // Đợt 4 bot Zalo (09/12/2026): trần ảnh kèm khi lập phiếu chi lẻ (photos của expense.create) — bằng trần của expense.attach_photos và của SQL
 // hermes_expense_create_photos_v1 (20261209145315). Ảnh gắn vào phiếu cùng giao dịch với phiếu.
 export const EXPENSE_CREATE_MAX_PHOTOS = 6;
+// Khuôn ảnh tin nhắn (đã chuẩn bị bằng zalo_stage_voucher_photo) dùng chung cho expense.create và expense.approve.
+const messagePhotos = param.list(param.record({ photoRef: param.text(37, 37), sha256: param.text(64, 64), mime: param.text(9, 10),
+  bytes: param.int(1, 5 * 1024 * 1024) }), { min: 1, max: EXPENSE_CREATE_MAX_PHOTOS, optional: true });
+// Review #611 Ni4: hai mã zimg_ cùng nội dung (người gửi gửi lại cùng một ảnh) ⇒ câu rõ thay vì invalid_request chung của adapter.
+const repeatedPhotosProblem = photos => new Set(photos.map(image => image.sha256)).size === photos.length ? null : {
+  detail: 'Hai ảnh trong photos có cùng nội dung (cùng sha256), chưa gửi gì; bỏ ảnh trùng rồi gọi lại', askUser: false };
 // Review #611 N1: ảnh chỉ đi kèm lô ĐÚNG MỘT khoản. Cổng chi của bot chỉ xét phiếu có ảnh hay không, nên gắn chung ảnh vào mọi phiếu của lô làm
 // phiếu không có hoá đơn của mình vẫn qua cổng. Lô nhiều khoản: lập trước rồi gắn ảnh theo mã phiếu (expense.attach_photos), hoặc bảng kê.
 // SQL kiểm lại (22023). Khuôn tham số không ràng chéo hai trường ⇒ runtime gọi hàm này ngay sau khi kiểm khuôn, trước mọi I/O (chưa giữ ảnh nào).
@@ -30,9 +38,26 @@ export function expenseCreatePhotosProblem(params) {
     detail: `Ảnh đi kèm chỉ nhận khi lập một phiếu, lô này có ${params.items.length} khoản nên chưa lập phiếu nào và chưa giữ ảnh nào; nhiều khoản `
       + 'thì hỏi người dùng lập các phiếu trước (gọi expense.create không kèm photos) rồi gắn ảnh theo mã phiếu bằng expense.attach_photos, hoặc gửi bảng kê',
     askUser: true };
-  // Review #611 Ni4: hai mã zimg_ cùng nội dung (người gửi gửi lại cùng một ảnh) ⇒ câu rõ thay vì invalid_request chung của adapter.
-  if (new Set(params.photos.map(image => image.sha256)).size !== params.photos.length) return {
-    detail: 'Hai ảnh trong photos có cùng nội dung (cùng sha256), chưa gửi gì; bỏ ảnh trùng rồi gọi lại', askUser: false };
+  return repeatedPhotosProblem(params.photos);
+}
+/** Như trên cho expense.approve (một đường thu chi, 25/12/2026): ảnh kèm theo là chứng từ của MỌI phiếu trong lô nên không giới hạn số phiếu;
+ * kèm ảnh nghĩa là chi, nên post=false đi cùng photos là hai ý trái nhau. */
+export function expenseApprovePhotosProblem(params) {
+  if (params?.photos === undefined) return null;
+  if (params.post === false) return {
+    detail: 'Có ảnh kèm thì expense.approve là chi phiếu, không đi cùng post=false; chưa gửi gì. Hỏi người dùng có chi luôn không: có thì gọi lại '
+      + 'bỏ post, không thì gắn ảnh vào phiếu bằng expense.attach_photos', askUser: true };
+  return repeatedPhotosProblem(params.photos);
+}
+/** Câu cho expense.approve bị SQL trả invalid_params. Chỉ có hai nghĩa: công ty còn bước duyệt (hoặc máy chủ bản cũ) nên chưa nhận ảnh kèm
+ * lúc chi; hoặc phiếu chi không còn bước duyệt riêng nên không nhận post=false. Tham số khác đã qua khuôn ⇒ null (câu tĩnh). */
+export function expenseApproveRefused(params) {
+  if (params?.photos !== undefined) return {
+    detail: 'CRM chưa nhận ảnh kèm lúc chi; chưa chi phiếu nào, chưa gắn ảnh nào. Gắn ảnh vào phiếu bằng expense.attach_photos rồi gọi lại '
+      + 'expense.approve không kèm photos', askUser: false };
+  if (params?.post === false) return {
+    detail: 'Phiếu chi không còn bước duyệt riêng, chỉ có Chưa chi và Đã chi; chưa đổi phiếu nào. Hỏi người dùng có chi luôn không: có thì gọi '
+      + 'lại bỏ post, không thì phiếu để nguyên Chưa chi', askUser: true };
   return null;
 }
 
@@ -44,8 +69,7 @@ export const EXPENSE_CREATE = defineAction({ id: 'expense.create', page: 'expens
     voucherDate: param.date({ optional: true }), voucherDatePhrase: param.text(1, 80, { optional: true, hint: 'NGUYÊN VĂN cụm ngày chi người dùng nói ("thứ hai tuần trước", "cuối tháng trước", "hôm qua"); connector tự đổi ra ngày, ghi đè voucherDate' }),
     period: param.month({ optional: true }), cashbook: param.name('cashbook', { optional: true }),
   }), { min: 1, max: EXPENSE_CREATE_MAX_ITEMS, ceiling: EXPENSE_CREATE_MAX_ITEMS }),
-  photos: param.list(param.record({ photoRef: param.text(37, 37), sha256: param.text(64, 64), mime: param.text(9, 10),
-    bytes: param.int(1, 5 * 1024 * 1024) }), { min: 1, max: EXPENSE_CREATE_MAX_PHOTOS, optional: true }) },
+  photos: messagePhotos },
   // Lượt 13 (20261024094809): khoản thuộc luồng hệ thống (hoa hồng, thanh lý / trả tiền thừa cho khách, cọc, lương, chia lợi nhuận, chuyển
   // nội bộ) ⇒ web_only + link màn gốc. Connector cũ vẫn chuyển mã này (mọi mã rejected toàn cục), danh sách ở đây chỉ để crm_action_list nói đúng.
   reasons: ['system_voucher', 'web_only', 'period_locked', 'cashbook_not_held', 'not_allowed', 'state_changed', 'date_out_of_range', 'amount_out_of_range',
@@ -60,7 +84,7 @@ export const EXPENSE_NOTE = defineAction({ id: 'expense.note', page: 'expense', 
 
 // Mốc 4: chỉ khuôn tham số đã có (name/vnd/text/date) — không thêm byte tools/list (khuôn nằm trong kết quả crm_action_list).
 export const EXPENSE_EDIT = defineAction({ id: 'expense.edit', page: 'expense', key: 'income_expenses.edit', class: 'money', rpc: EXPENSE_RPC,
-  title: 'Sửa phiếu CHI chờ duyệt (nêu ≥ 1 trường đổi; buildingName = toà của phiếu khi mã trùng, toà khác ⇒ chuyển toà)',
+  title: 'Sửa phiếu CHI chưa chi (nêu ≥ 1 trường đổi; buildingName = toà của phiếu khi mã trùng, toà khác ⇒ chuyển toà)',
   params: { voucherCode: param.name('voucher'), amount: param.vnd({ optional: true }), category: param.name('category', { optional: true }),
     content: param.text(1, 200, { optional: true }), payee: param.text(1, 100, { optional: true }), voucherDate: param.date({ optional: true }),
     voucherDatePhrase: param.text(1, 80, { optional: true, hint: 'NGUYÊN VĂN cụm ngày chi người dùng nói ("thứ hai tuần trước", "cuối tháng trước", "hôm qua"); connector tự đổi ra ngày, ghi đè voucherDate' }),
@@ -69,19 +93,26 @@ export const EXPENSE_EDIT = defineAction({ id: 'expense.edit', page: 'expense', 
   reasons: ['not_found', 'not_pending', 'reason_required', 'system_voucher', 'web_only', 'period_locked', 'cashbook_not_held', 'not_allowed', 'state_changed'] });
 
 export const EXPENSE_CANCEL = defineAction({ id: 'expense.cancel', page: 'expense', key: 'income_expenses.cancel', class: 'irreversible', rpc: EXPENSE_RPC,
-  title: 'Huỷ phiếu CHI lập tay (bắt lý do; đã vào sổ ⇒ bút toán đảo; mã trùng giữa các toà ⇒ kèm buildingName)',
+  title: 'Huỷ phiếu CHI lập tay (bắt lý do; đã chi ⇒ tiền trả lại sổ; mã trùng giữa các toà ⇒ kèm buildingName)',
   params: { voucherCode: param.name('voucher'), reason: param.text(8, 1000), buildingName: param.name('building', { optional: true }) },
   reasons: ['not_found', 'not_pending', 'system_voucher', 'web_only', 'strict_mode', 'period_locked', 'cashbook_not_held', 'not_allowed', 'state_changed'] });
 
-// Mốc 5: duyệt / duyệt + chi ≤ 10 phiếu (Q8). Khoá Hermes income_expenses.approve_vouchers (seed TẮT), quyền CRM giao vào
-// income_expenses.approve (Q25). post mặc định true; chưa có ảnh / không giữ sổ ⇒ SQL hạ "chỉ duyệt" và nói rõ trong bản xem trước (TC4).
+// Mốc 5: chi ≤ 10 phiếu (Q8). Khoá Hermes income_expenses.approve_vouchers (seed TẮT), quyền CRM do SQL xét. Một đường thu chi (25/12/2026):
+// phiếu chi chỉ còn Chưa chi / Đã chi, nên thao tác này là CHI: tiền ra khỏi sổ cashbook (không nêu ⇒ sổ duy nhất người nhắn giữ, nhiều sổ ⇒ SQL
+// hỏi lại), photos là ảnh tin nhắn làm chứng từ cho mọi phiếu của lô (đường ảnh của expense.create). Công tắc TẮT hoặc SQL cũ: cashbook bị bỏ qua
+// (chi từ sổ của phiếu, bản xem trước nêu tên sổ), photos bị từ chối, post mặc định true, chưa có ảnh / không giữ sổ ⇒ SQL hạ "chỉ duyệt" và nói rõ
+// trong bản xem trước (TC4). Không nêu cashbook / photos ⇒ params y như bản trước.
 export const EXPENSE_APPROVE_MAX = 10;
 export const EXPENSE_APPROVE = defineAction({ id: 'expense.approve', page: 'expense', key: 'income_expenses.approve_vouchers', class: 'money', rpc: EXPENSE_RPC,
   // Lượt 14: mã trùng giữa các toà ⇒ dùng voucherId của dòng báo cáo expense_vouchers (SQL 20261024120211 nhận UUID).
-  title: 'Duyệt phiếu CHI (≤ 10 mã / voucherId của báo cáo; mã trùng ⇒ buildingName; post=false chỉ duyệt, mặc định duyệt và chi)',
-  params: { voucherCodes: param.list(param.name('voucher'), { min: 1, max: EXPENSE_APPROVE_MAX }), post: param.bool({ optional: true }),
+  title: 'Chi phiếu CHI: tiền ra khỏi sổ người nhắn đang giữ (≤ 10 mã / voucherId của báo cáo; mã trùng ⇒ buildingName)',
+  params: { voucherCodes: param.list(param.name('voucher'), { min: 1, max: EXPENSE_APPROVE_MAX }),
+    cashbook: param.name('cashbook', { optional: true, hint: 'sổ quỹ chi ra như người dùng nói; họ không nêu thì bỏ trống, CRM tự lấy hoặc hỏi lại' }),
+    photos: messagePhotos,
+    post: param.bool({ optional: true, hint: 'bỏ trống = chi; false = chỉ duyệt, chỉ khi công ty còn bước duyệt' }),
     buildingName: param.name('building', { optional: true }) },
-  reasons: ['not_found', 'not_pending', 'system_voucher', 'web_only', 'evidence_required', 'cashbook_not_held', 'period_locked', 'not_allowed', 'state_changed'] });
+  reasons: ['not_found', 'not_pending', 'system_voucher', 'web_only', 'evidence_required', 'cashbook_not_held', 'period_locked', 'not_allowed', 'state_changed',
+    'photo_unavailable', 'photo_upload_failed', 'photo_cleanup_failed'] });
 
 export const EXPENSE_ADD_PHOTO = defineAction({ id: 'expense.add_photo', page: 'expense', key: 'income_expenses.add_photo',
   class: 'reversible', confirm: 'always', rpc: 'hermes_expense_photo_write_v1',

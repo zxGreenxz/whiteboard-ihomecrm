@@ -74,6 +74,40 @@ describe('late QR callbacks respect cancellation', () => {
     expect(state.attached).toHaveBeenCalledOnce();
     expect(state.wake).toHaveBeenCalledWith(expect.anything(), account.id, account.organization_id);
   });
+  it.each(['other-uid', '', null])('từ chối QR sai hoặc không đọc được tài khoản (%s)', async uid => {
+    state.latest.zalo_uid = 'zalo-uid';
+    const loggedIn = { ...api(), getOwnId: async () => uid };
+    state.login.mockResolvedValue(loggedIn);
+    await startLoginQR({ ...account, zalo_uid: 'zalo-uid' });
+    expect(state.latest).toMatchObject({ status:'error', zalo_uid:'zalo-uid', qr_data:null, qr_expires_at:null });
+    expect(state.latest.last_error).not.toContain('other-uid');
+    expect(loggedIn.listener.stop).toHaveBeenCalledOnce();
+    expect(state.saved).not.toHaveBeenCalled();
+    expect(state.attached).not.toHaveBeenCalled();
+    expect(state.wake).not.toHaveBeenCalled();
+  });
+  it('quét lại đúng nick cũ vẫn hoạt động', async () => {
+    state.latest.zalo_uid = 'zalo-uid';
+    state.login.mockResolvedValue(api());
+    await startLoginQR({ ...account, zalo_uid:'zalo-uid' });
+    expect(state.latest.status).toBe('connected');
+    expect(state.attached).toHaveBeenCalledOnce();
+  });
+  it('chặn UID vừa thay đổi trước khi đọc hồ sơ hoặc ngay trước khi lưu phiên', async () => {
+    state.latest.zalo_uid = 'other-uid';
+    state.login.mockResolvedValue(api());
+    await startLoginQR(account);
+    expect(state.latest.last_error).toContain('WRONG_ACCOUNT');
+    state.latest = { ...account };
+    state.login.mockResolvedValue({ ...api(), fetchAccountInfo: async () => {
+      state.latest.zalo_uid = 'other-uid';
+      return {};
+    } });
+    await startLoginQR(account);
+    expect(state.latest).toMatchObject({ status:'connecting', zalo_uid:'other-uid' });
+    expect(state.saved).not.toHaveBeenCalled();
+    expect(state.attached).not.toHaveBeenCalled();
+  });
   it('giữ phiên đã gắn khi đánh thức hàng đợi lỗi', async () => {
     const loggedIn = api();
     state.login.mockResolvedValue(loggedIn);

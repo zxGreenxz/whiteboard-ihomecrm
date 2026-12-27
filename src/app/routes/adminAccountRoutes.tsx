@@ -18,7 +18,6 @@ import {
   OrganizationPage,
   ProfilePage,
   RolesPage,
-  SubscriptionPage,
 } from "../lazyPages";
 import ProtectedRoute from "../../components/auth/ProtectedRoute";
 import { RequirePermission } from "../../components/auth/RequirePermission";
@@ -44,7 +43,7 @@ export const adminAccountRoutes = (
     <Route path="/account/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
     {/* Cài đặt thông báo: mọi thành viên tự chỉnh thông báo CỦA MÌNH; mục công ty tự ẩn khi thiếu settings.view. */}
     <Route path="/account/notifications" element={<ProtectedRoute><NotificationSettingsPage /></ProtectedRoute>} />
-    <Route path="/account/subscription" element={<ProtectedRoute><SubscriptionPage /></ProtectedRoute>} />
+    <Route path="/account/subscription" element={<Navigate to="/account/profile" replace />} />
 
     {/* === THÔNG TIN KHÁC === */}
     <Route path="/faq" element={<ProtectedRoute><FaqPage /></ProtectedRoute>} />

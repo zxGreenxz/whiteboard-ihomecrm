@@ -359,66 +359,29 @@ export function deriveInvoiceDepositDue(invoice: {
   return Math.max(itemDeposit + previousDeposit, 0);
 }
 
-export interface ReverseInvoicePaymentInput {
-  payment_id?: string | null;
-  collection_id?: string | null;
-  reversal_date: string;
-  reason: string;
-  idempotency_key: string;
-}
-
-export type ReversePaymentRpcInvoker = (
-  fn: "reverse_invoice_collection_v5" | "undo_invoice_payment_compat_v1",
+export type UndoLegacyPaymentRpcInvoker = (
+  fn: "undo_invoice_payment_compat_v1",
   args: Record<string, unknown>,
 ) => PromiseLike<{ data: unknown; error: PaymentRpcError | null }>;
 
 /**
- * Đường nào đã thật sự chạy (Đợt 5). Server tự quyết theo chế độ kế toán của
- * tổ chức, FE chỉ đọc lại để nói đúng chuyện đã xảy ra:
- *  - IN_PLACE_CANCEL: chính phiếu thu bị huỷ, KHÔNG có phiếu đối ứng nào.
- *  - COUNTER_VOUCHER: sinh phiếu chi đối ứng như trước (chế độ Chuẩn kế toán).
- * Đường legacy v3 không trả trường này nên đọc ra `undefined`.
+ * Hoàn tác một thanh toán KIỂU CŨ (không có lần thu). Lần thu kiểu mới huỷ bằng phiếu thu của nó, ở hộp Huỷ chung của
+ * trang Thu chi.
  */
-export type ReversalMode = "IN_PLACE_CANCEL" | "COUNTER_VOUCHER";
-
-export function readReversalMode(result: unknown): ReversalMode | null {
-  const mode = (result as { reversal_mode?: unknown } | null)?.reversal_mode;
-  return mode === "IN_PLACE_CANCEL" || mode === "COUNTER_VOUCHER" ? mode : null;
-}
-
-export async function reverseInvoicePaymentBySource(
-  rpc: ReversePaymentRpcInvoker,
-  input: ReverseInvoicePaymentInput,
-): Promise<{
-  result: unknown;
-  source: "COLLECTION" | "LEGACY_PAYMENT";
-  reversalMode: ReversalMode | null;
-}> {
+export async function undoLegacyInvoicePayment(
+  rpc: UndoLegacyPaymentRpcInvoker,
+  input: { payment_id: string; reason: string; idempotency_key: string },
+): Promise<unknown> {
   const key = normalizeIdempotencyKey(input.idempotency_key);
   const reason = input.reason.trim();
-  if (!input.reversal_date || reason.length < 8 || reason.length > 1000) {
-    throw new Error("Ngày hoàn tác hoặc lý do 8-1000 ký tự không hợp lệ");
-  }
-
-  const collectionId = input.collection_id?.trim() || null;
-  const paymentId = input.payment_id?.trim() || null;
-  if (!collectionId && !paymentId) {
-    throw new Error("Nguồn hoàn tác không hợp lệ: cần collection_id hoặc payment_id legacy");
-  }
-
-  const source = collectionId ? "COLLECTION" : "LEGACY_PAYMENT";
-  const response = collectionId
-    ? await rpc("reverse_invoice_collection_v5", {
-        p_collection_id: collectionId,
-        p_reversal_date: input.reversal_date,
-        p_reason: reason,
-        p_idempotency_key: key,
-      })
-    : await rpc("undo_invoice_payment_compat_v1", {
-        p_payment_id: paymentId,
-        p_reason: reason,
-        p_idempotency_key: key,
-      });
+  if (reason.length < 8 || reason.length > 1000) throw new Error("Lý do hoàn tác phải từ 8 đến 1000 ký tự");
+  const paymentId = input.payment_id.trim();
+  if (!paymentId) throw new Error("Thiếu thanh toán cần hoàn tác");
+  const response = await rpc("undo_invoice_payment_compat_v1", {
+    p_payment_id: paymentId,
+    p_reason: reason,
+    p_idempotency_key: key,
+  });
   if (response.error) throw response.error;
-  return { result: response.data, source, reversalMode: readReversalMode(response.data) };
+  return response.data;
 }

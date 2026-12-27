@@ -171,6 +171,23 @@ describe('TEST durable run ownership', () => {
     expect(entered).toBe(false);
   });
 
+  it('recovers the four disposable voucher identities only in DEMO', async () => {
+    const dir = await mkdtemp(join(tmpdir(),'voucher-recovery-'));
+    const prefix='demo.ci-fleet-'+randomUUID()+'-';
+    const users=['chunha','ketoan','quanly','quanly2'].map(role=>[prefix+role+'@example.invalid',randomUUID()]);
+    const record={kind:'demo-actors',project:'hzulujxgonszuleqticb',organizationId:'dddd0000-0000-4000-8000-000000000001',users};
+    try {
+      await saveIncompleteBrowserFixture(record,dir);
+      const files=await readdir(dir);
+      expect(JSON.parse(await readFile(join(dir,files[0]),'utf8')).users).toEqual(users.map(([email,userId])=>({email,userId})));
+      for(const bad of [{organizationId:randomUUID()},{users:[[prefix+'deposit_maker@example.invalid',null]]},
+        {users:[['demo.ci-fleet-'+'-'.repeat(36)+'-quanly@example.invalid',null]]}]) {
+        await expect(saveIncompleteBrowserFixture({...record,...bad},dir)).rejects.toThrow('Unexpected synthetic fixture identity');
+      }
+      expect(await readdir(dir)).toEqual(files);
+    } finally { await rm(dir,{recursive:true,force:true}); }
+  });
+
   it('keeps only whitelisted ownership of unfinished fixtures and retains their TEST lock', async () => {
     const output = await mkdtemp(join(tmpdir(),'test-lock-recovery-'));
     const organizationId = '04ee6c99-7395-484b-b72f-3ef0f574dd15';
@@ -249,8 +266,12 @@ describe('TEST durable run ownership', () => {
     const existingOwner='8bf4a4c3-a4e5-4ea7-bc5f-2d357f93f861', actualActor='dbf59c4d-689c-4798-9e6b-23de148dbefe';
     try {
       const fixture=newVoucherReadFixture(project,org,existingOwner);
-      expect(fixture.fixtureIds).toHaveLength(10);
-      expect(new Set(fixture.fixtureIds).size).toBe(10);
+      expect(fixture.fixtureIds).toHaveLength(11);
+      expect(fixture.fixtures.maker).toBeTruthy();
+      expect(fixture.fixtures.maker).not.toBe(fixture.fixtures.none);
+      expect(new Set(fixture.fixtureIds).size).toBe(11);
+      await expect(saveIncompleteBrowserFixture({...fixture.describe(undefined),
+        voucherIds:fixture.fixtureIds.filter(id=>id!==fixture.fixtures.maker)}, directory)).rejects.toThrow('Invalid TEST fixture ID list');
       expect(fixture.describe(undefined).users).toEqual([[fixture.email,null]]);
       expect(fixture.describe(actualActor).users).toEqual([[fixture.email,actualActor]]);
       await saveIncompleteBrowserFixture({...fixture.describe(undefined),

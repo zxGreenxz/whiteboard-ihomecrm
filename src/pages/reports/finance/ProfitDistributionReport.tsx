@@ -4,15 +4,13 @@ import { usePhoneViewport } from "@/hooks/use-mobile";
 import { ProfitHubSlot } from "@/pages/reports/finance/ProfitHubShell";
 import { useFaMonthlyPnl } from "@/hooks/useFinancialAnalysis";
 import { toMillions } from "@/components/shareholders/profitCharts";
-import { profitVerificationChipLabel, type ProfitVerificationVisualState } from "@/lib/profitVerification";
+import { pendingVoucherLabel, profitVerificationChipLabel, type ProfitVerificationVisualState } from "@/lib/profitVerification";
 import { usePersistedState } from "@/hooks/usePersistedState";
 import ProfitDistributionMobile from "./ProfitDistributionMobile";
-import {
-  useIncomeExpenses,
-  useIncomeExpenseStats,
-  type IncomeExpenseFilters,
-} from "@/hooks/useIncomeExpenses";
-import { useInvoice, useInvoiceTotalsByIds, useFirstInvoiceDetails, useInvoiceRentPeriods } from "@/hooks/useInvoices";
+import type { IncomeExpenseFilters } from "@/hooks/useIncomeExpenses";
+import { useProfitCashReport } from "@/hooks/useProfitCashReport";
+import { useInvoice } from "@/hooks/useInvoices";
+import { useProfitReportInvoices } from "@/hooks/useProfitReportInvoices";
 import PaymentsSummaryDialog from "@/components/invoices/PaymentsSummaryDialog";
 import InvoiceDetailModal from "@/components/invoices/InvoiceDetailModal";
 import IncomeExpenseForm, {
@@ -106,6 +104,7 @@ interface DisplayRow {
   key: string;
   monthLabel: string;
   description: string;
+  debtInvoiceMonth?: number;
   buildingName: string;
   roomName: string | null;
   // room_id của phiếu — khớp phòng trống chính xác (tránh trùng tên giữa các toà).
@@ -319,8 +318,8 @@ function ProfitDistributionDesktop() {
     type: voucherType === "all" ? undefined : (voucherType as any),
     start_date: startDate,
     end_date: endDate,
-    // Finance V2 §2.3: phiếu CHỜ DUYỆT vẫn ghi nhận KQKD (chi phí/doanh thu đã
-    // phát sinh) — báo cáo tính cả UNAPPROVED, thanh kiểm chứng nêu counter riêng.
+    // Finance V2 §2.3: phiếu chưa thu / chưa chi vẫn ghi nhận KQKD (chi phí/doanh thu đã
+    // phát sinh) — báo cáo tính cả UNAPPROVED; phần số chốt chưa tính có counter riêng.
     approval_status: "ALL_ACTIVE",
     business_result_only: pnlOnly,
   };
@@ -329,20 +328,9 @@ function ProfitDistributionDesktop() {
   // enabled: chế độ DỒN TÍCH (mặc định) lấy rows từ accrual — list tiền mặt
   // 1000 dòng + items chỉ được đọc ở nhánh !accrualMode (kể cả capWarning),
   // fetch sẵn chỉ tổ nghẽn pool mỗi lần đổi toà/kỳ.
-  const { data: result, isLoading, isError: cashError, refetch: retryCash } = useIncomeExpenses(
-    filters,
-    {
-      page: 1,
-      pageSize: LIST_LIMIT,
-    },
-    undefined,
-    { enabled: !accrualMode && scopeReady }
+  const { data: result, stats, isLoading, isError: cashError, refetch: retryCash } = useProfitCashReport(
+    filters, LIST_LIMIT, !accrualMode && scopeReady,
   );
-  // Tổng 3 thẻ tính trên TOÀN BỘ dữ liệu khớp filter.
-  // businessResultOnly đồng bộ với toggle → loại tiền cọc khỏi Doanh thu/Lợi nhuận.
-  const { data: stats } = useIncomeExpenseStats(filters, {
-    businessResultOnly: pnlOnly,
-  });
 
   // Chế độ accrual: phân bổ số tiền item theo kỳ áp dụng (theo tháng).
   // Truyền month='' khi tắt → hook trả rỗng, không query. Dùng chung `filters`
@@ -355,7 +343,7 @@ function ProfitDistributionDesktop() {
   );
   // F06 (chủ chốt 22/10/2026): toà × tháng ĐÃ CHỐT không cộng khoản phát sinh sau lúc chốt (vd thu
   // tiền hoá đơn của tháng đó) — tách khỏi danh sách và tổng, báo lên ở chip riêng. Mọi chỗ bên dưới
-  // (tổng, chờ duyệt, bộ dò, dòng "Của iHome", thanh kiểm chứng) dùng bản đã tách.
+  // (tổng, phần đang chờ, bộ dò, dòng "Của iHome", thanh kiểm chứng) dùng bản đã tách.
   const postLock = useProfitPostLockReport({
     ym,
     buildingIds: scopeIds,
@@ -364,8 +352,8 @@ function ProfitDistributionDesktop() {
   });
   const accrual = postLock.accrual;
 
-  // §2.3: phần "chờ duyệt" ĐANG NẰM TRONG tổng — accrual lấy từ hook (đúng phân
-  // bổ kỳ), tiền mặt tính từ list (kqkd khi pnlOnly, total khi không).
+  // §2.3: phần đang chờ NẰM TRONG tổng — accrual lấy từ hook (phần lợi nhuận chưa tính, đúng phân
+  // bổ kỳ), tiền mặt tính từ list: phiếu tiền chưa qua sổ (kqkd khi pnlOnly, total khi không).
   const pendingInfo = useMemo(() => {
     if (accrualMode) {
       return {
@@ -414,13 +402,15 @@ function ProfitDistributionDesktop() {
   const vacancyRefDate = endDate < todayStr ? endDate : todayStr;
 
   // Bộ dò dùng chung (F13/F17): chi cố định thiếu/thiếu số/có thể trùng ở MỌI toà trong phạm vi,
-  // phiếu chờ duyệt quá 30 ngày. Chỉ ở chế độ phân bổ theo kỳ (theo ngày phiếu thì phiếu tháng lân
+  // phiếu chờ quá 30 ngày. Chỉ ở chế độ phân bổ theo kỳ (theo ngày phiếu thì phiếu tháng lân
   // cận lệch tháng ⇒ dò không tin cậy). Toà vận hành cho chủ nhà không trả tiền nhà ⇒ bỏ khoản đó.
-  const { data: feeRates } = useFeeConfigMatrix();
-  const { data: landlordRows } = useLandlordIhomeProfit(scopeReady ? `${ym}-01` : null, scopeReady ? `${ym}-01` : null);
+  const checkFees = !loading && accrualMode && voucherType !== "INCOME" && roomId === "all";
+  const { data: feeRates } = useFeeConfigMatrix(undefined, { enabled: checkFees });
+  const checkMonth = checkFees ? `${ym}-01` : null;
+  const { data: landlordRows } = useLandlordIhomeProfit(checkMonth, checkMonth);
   const profitChecks = useMemo(
     () =>
-      !accrualMode || !accrual || !feeRates || voucherType === "INCOME" || roomId !== "all"
+      !checkFees || !accrual || !feeRates
         ? null
         : computeProfitReportChecks({
             rows: accrual.rows,
@@ -431,7 +421,7 @@ function ProfitDistributionDesktop() {
             skipRentBuildingIds: landlordRows?.map((r) => r.building_id),
             today: todayStr,
           }),
-    [accrualMode, accrual, feeRates, voucherType, roomId, buildings, expenseTypes, scopeIds, landlordRows, todayStr]
+    [checkFees, accrual, feeRates, buildings, expenseTypes, scopeIds, landlordRows, todayStr]
   );
   const roomSummary = useMemo(() => (vacantNotes ? summarizeRoomNotes(vacantNotes) : null), [vacantNotes]);
 
@@ -444,6 +434,7 @@ function ProfitDistributionDesktop() {
       for (const r of (accrual?.rows ?? []) as any[]) {
         const base = {
           description: r.voucherName ?? "",
+          debtInvoiceMonth: r.debtInvoiceMonth,
           buildingName: r.buildingName ?? "",
           roomName: r.roomName ?? null,
           roomId: r.roomId ?? null,
@@ -594,7 +585,7 @@ function ProfitDistributionDesktop() {
     // phòng có khoản thu GẮN HOÁ ĐƠN trong tháng — đã có hoá đơn (có thể của HĐ khác khi đổi phòng)
     const invoicedIncomeRooms = new Set<string>();
     for (const r of inc) {
-      if (!r.roomId) continue;
+      if (!r.roomId || r.debtInvoiceMonth) continue;
       anyIncomeRooms.add(r.roomId);
       if (r.invoiceId) invoicedIncomeRooms.add(r.roomId);
     }
@@ -770,12 +761,14 @@ function ProfitDistributionDesktop() {
     () => Array.from(new Set(incomeRows.filter((r) => r.invoiceId).map((r) => r.invoiceId!))),
     [incomeRows]
   );
-  const { data: invoiceTotals } = useInvoiceTotalsByIds(invoiceIds);
-  // Chi tiết "hoá đơn tháng đầu" (HĐ tự sinh khi ký HĐ) cho các HĐ trong cột Thu:
-  // kỳ tiền phòng + đã thu/tổng HĐ + cọc đã đóng/tổng. Chỉ trả về HĐ tháng đầu.
-  const { data: firstInvoiceDetails } = useFirstInvoiceDetails(invoiceIds);
-  // Kỳ tiền phòng của hoá đơn KHÔNG đủ ngày (prorate) — tô xanh lá + ghi chú kỳ.
-  const { data: rentPeriods } = useInvoiceRentPeriods(invoiceIds);
+  // Một lệnh cho cả: tên + còn thiếu, chi tiết "hoá đơn tháng đầu" (kỳ tiền phòng, đã thu/tổng, cọc) và kỳ tiền
+  // phòng của hoá đơn KHÔNG đủ ngày (tô xanh lá + ghi chú kỳ).
+  const { data: reportInvoices } = useProfitReportInvoices(
+    accrualMode ? { organizationId: scopeReady ? selectedOrganizationId : null, month: ym } : { invoiceIds },
+  );
+  const invoiceTotals = reportInvoices?.totals;
+  const firstInvoiceDetails = reportInvoices?.firstDetails;
+  const rentPeriods = reportInvoices?.rentPeriods;
 
   // Tách tiền phòng / điện / nước / PDV của khoản thu theo hoá đơn (chủ chốt 25/10/2026 — như Quyết toán vận
   // hành; server chia và xét phiếu nào được tách). Không gửi: dòng thanh lý / bỏ cọc (nhóm riêng), dòng gồm khoản
@@ -946,7 +939,7 @@ function ProfitDistributionDesktop() {
   //  phiếu chi (vd chi hoàn cọc khi thanh lý) giữ đúng tên của nó.
   const displayDescription = (r: DisplayRow, side: "income" | "expense"): string =>
     profitReportRowDescription(
-      { isNote: !!r.isNote, side, typeName: r.typeName, description: r.description },
+      { isNote: !!r.isNote, side, typeName: r.typeName, description: r.description, debtInvoiceMonth: r.debtInvoiceMonth },
       { invoice: r.invoiceId ? invoiceTotals?.get(r.invoiceId)?.titleParts : null, month: mm || 1 },
     );
 
@@ -1010,11 +1003,11 @@ function ProfitDistributionDesktop() {
   const stepMonth = (delta: number) => setMonthStr(format(addMonths(monthDate, delta), "MM-yyyy"));
 
   // Cột LN 6 tháng gần nhất trên hero — CẢ 6 cột (kể cả tháng đang xem) lấy từ RPC
-  // fa_monthly_pnl (aggregate server, không dính cap 1000) cùng MỘT cơ sở: phiếu đã
-  // duyệt, chỉ KQKD. Trước đây cột tháng đang xem lấy số của trang (gồm chờ duyệt,
+  // fa_monthly_pnl (aggregate server, không dính cap 1000) cùng MỘT cơ sở: phần đã
+  // tính lợi nhuận, chỉ KQKD. Trước đây cột tháng đang xem lấy số của trang (gồm phiếu chờ,
   // có thể gồm ngoài-KQKD) nên so với 5 cột trước là so hai cơ sở khác nhau.
   const { data: faMonths = [] } = useFaMonthlyPnl(
-    scopeReady ? format(startOfMonth(addMonths(monthDate, -5)), "yyyy-MM-dd") : undefined,
+    !loading ? format(startOfMonth(addMonths(monthDate, -5)), "yyyy-MM-dd") : undefined,
     endDate,
     buildingFilter,
     accrualMode,
@@ -1035,10 +1028,10 @@ function ProfitDistributionDesktop() {
     });
   }, [faMonths, monthDate]);
   const prevMonthProfit = profitSeries[4]?.value ?? 0;
-  const curMonthApproved = profitSeries[5]?.value ?? 0;
-  // % so tháng trước: cùng cơ sở với cột (đã duyệt, chỉ KQKD) — không lấy số lớn (gồm chờ duyệt)
+  const curMonthCounted = profitSeries[5]?.value ?? 0;
+  // % so tháng trước: cùng cơ sở với cột (đã tính lợi nhuận, chỉ KQKD) — không lấy số lớn (gồm phiếu chờ)
   const momPct =
-    prevMonthProfit !== 0 ? ((curMonthApproved - prevMonthProfit) / Math.abs(prevMonthProfit)) * 100 : null;
+    prevMonthProfit !== 0 ? ((curMonthCounted - prevMonthProfit) / Math.abs(prevMonthProfit)) * 100 : null;
   // Thẻ Lợi nhuận chỉ có nghĩa khi xem cả thu lẫn chi
   const profitApplies = voucherType === "all";
   const pendingBuildingIds = useMemo(() => pendingBuildingIdsOf(accrual?.rows), [accrual]);
@@ -1067,7 +1060,7 @@ function ProfitDistributionDesktop() {
     if (f && f.missingBuildingCount > 0) out.push(`Thiếu chi cố định ở ${f.missingBuildingCount} toà`);
     if (f && f.duplicateBuildingCount > 0) out.push(`Có thể trùng chi cố định ở ${f.duplicateBuildingCount} toà`);
     const s = profitChecks?.stalePending;
-    if (s && s.count > 0) out.push(`${s.count} phiếu chờ duyệt quá ${s.thresholdDays} ngày vẫn đang nằm trong tổng`);
+    if (s && s.count > 0) out.push(`${s.count} phiếu ${pendingVoucherLabel(s)} quá ${s.thresholdDays} ngày, số chốt lợi nhuận chưa tính`);
     out.push(...postLock.warnings);
     return out;
   }, [profitChecks, postLock.warnings]);
@@ -1235,9 +1228,8 @@ function ProfitDistributionDesktop() {
               const detailBlock = fd || (!fd && rp);
               const sub = subParts(r, side, hasTag);
               const parts = table ? incomeParts?.get(r.key) : undefined;
-              // dòng đã tách: bỏ dòng mô tả "TIỀN PHÒNG - 10/2026 · … · Thu tiền hoá đơn", chỉ giữ ở hoá đơn tháng
-              // đầu (chủ nhắn 26/10/2026) — mô tả vẫn có khi rê chuột
-              const showMain = !parts || !!fd;
+              // Khi đã tách cột, vẫn cần phân biệt thu nợ cũ và hoá đơn tháng đầu.
+              const showMain = !parts || !!fd || !!r.debtInvoiceMonth;
               // giảm trừ / nợ cũ: ngay dưới tổng tiền, chỉ số gọn (chủ nhắn 26/10/2026)
               const adjust = parts ? invoiceAdjustmentsText(parts) : "";
               const invTitle = displayDescription(r, side) + (r.roomName ? ` — ${r.roomName}` : "");
@@ -1305,7 +1297,7 @@ function ProfitDistributionDesktop() {
                     ))}
 
                   {parts && <IncomePartCells parts={parts} />}
-                  {/* có phần tách: chỉ HĐ tháng đầu còn mô tả + chi tiết, xuống dòng dưới các cột */}
+                  {/* Đặt mô tả dưới các cột đã tách. */}
                   {showMain && <div className={`ph-row__main${parts ? " ph-row__main--below" : ""}`}
                     style={parts ? { ...spanBelow, gridRow: 2 } : table ? spanCells : undefined}>
                     <div className="ph-row__desc">
@@ -1472,10 +1464,10 @@ function ProfitDistributionDesktop() {
                 {momPct !== null && (
                   <div
                     className={`ph-kpi__sub ${momPct >= 0 ? "ph-kpi__sub--mint" : "ph-kpi__sub--peach"}`}
-                    title="So phần đã duyệt, chỉ khoản tính KQKD — cùng cơ sở với cột 6 tháng"
+                    title="So phần đã tính lợi nhuận, chỉ khoản tính KQKD — cùng cơ sở với cột 6 tháng"
                   >
                     {momPct >= 0 ? "▲ +" : "▼ "}
-                    {momPct.toFixed(1).replace(".", ",")}% so với T{prevMonthLabel} (đã duyệt)
+                    {momPct.toFixed(1).replace(".", ",")}% so với T{prevMonthLabel}
                   </div>
                 )}
               </>
@@ -1497,7 +1489,7 @@ function ProfitDistributionDesktop() {
                     p.current ? " ph-spark__bar--cur" : i === 4 ? " ph-spark__bar--prev" : ""
                   }${p.value < 0 ? " ph-spark__bar--neg" : ""}`}
                   style={{ height: Math.max(4, Math.round((Math.abs(p.value) / sparkMax) * 62)) }}
-                  title={`${p.label}: ${p.value < 0 ? "lỗ " : ""}${formatCurrency(p.value)} (đã duyệt, chỉ KQKD)`}
+                  title={`${p.label}: ${p.value < 0 ? "lỗ " : ""}${formatCurrency(p.value)} (phần đã tính lợi nhuận, chỉ KQKD)`}
                 >
                   {p.current && (
                     <div className={`ph-spark__cap${p.value < 0 ? " ph-spark__cap--neg" : ""}`}>
@@ -1519,7 +1511,7 @@ function ProfitDistributionDesktop() {
       )}
 
       <ProfitHubSlot name="chips">
-        {/* Bộ dò chung (mọi toà trong phạm vi): chi cố định thiếu / có thể trùng, chờ duyệt quá 30
+        {/* Bộ dò chung (mọi toà trong phạm vi): chi cố định thiếu / có thể trùng, phiếu chờ quá 30
             ngày, phòng chưa có hoá đơn / có hoá đơn chưa thu, HĐ kết thúc chưa thanh lý, phòng trống. */}
         <ProfitReportChecks
           checks={profitChecks}
@@ -1534,7 +1526,7 @@ function ProfitDistributionDesktop() {
         />
         {pendingInfo.count > 0 && (
           <span className="ph-chip">
-            {pendingInfo.count} phiếu chờ duyệt · {toMillions(pendingInfo.income + pendingInfo.expense, 1)}tr
+            {pendingInfo.count} phiếu {pendingVoucherLabel(pendingInfo)} · {toMillions(pendingInfo.income + pendingInfo.expense, 1)}tr
           </span>
         )}
         <button
@@ -1771,7 +1763,7 @@ function ProfitDistributionDesktop() {
         {/* Sổ 2 cột: Thu | Chi */}
         <ProfitCommissionChecks key={`${selectedOrganizationId}:${ym}:${scopeIds.join(',')}:${roomId}`}
           organizationId={selectedOrganizationId} buildingIds={scopeIds} month={ym}
-          roomId={roomId === 'all' ? null : roomId} enabled={scopeReady} />
+          roomId={roomId === 'all' ? null : roomId} enabled={scopeReady} hold={loading} />
 
         <div className={showThu && showChi ? "ph-grid-2" : undefined}>
           {showThu && renderPanel("income", "Khoản thu", displayIncome, shownIncomeRows, incomeView)}
@@ -1817,9 +1809,8 @@ function ProfitDistributionDesktop() {
         <div className="ph-verify" id="ph-verify">
           <ProfitVerificationBar
             ym={ym}
-            startDate={startDate}
-            endDate={endDate}
             buildingIds={scopeIds}
+            ready={!loading}
             monthLabel={monthLabel}
             accrualMode={accrualMode}
             pnlOnly={pnlOnly}
