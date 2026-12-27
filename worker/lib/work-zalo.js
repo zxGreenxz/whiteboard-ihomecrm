@@ -70,8 +70,9 @@ export async function publishRoomLabels(db, org, account, session, active, saved
   };
   const scope = await call(null, null);
   if (!scope?.binding || !active()) return;
-  const snapshot = saved?.snapshot ?? labelSnapshot(await session.api.getLabels());
-  const rows = await readRoomLabels(session.api, active, snapshot);
+  const api = saved?.api ?? session.api;
+  const snapshot = saved?.snapshot ?? labelSnapshot(await api.getLabels());
+  const rows = await readRoomLabels(api, active, snapshot);
   // Gồm cả tên, màu, thứ tự nhãn và toàn bộ thành viên. Chỉ nhớ mã so sánh trong phiên này.
   const stamp = createHash('sha256').update(JSON.stringify([scope.binding, ...snapshot.labels])).digest('hex');
   let receipt = saved?.receipt;
@@ -79,7 +80,7 @@ export async function publishRoomLabels(db, org, account, session, active, saved
     // Lần gán có thể đã thay đổi trong khi đọc nhiều trang tên gợi nhớ.
     if ((await call(null, null))?.binding !== scope.binding) throw Error('stale_binding');
     delete session.labelStamp;
-    receipt = await syncAccountLabels(session.api, db, account, session.ownerId, org, { snapshot, active });
+    receipt = await syncAccountLabels(api, db, account, session.ownerId, org, { snapshot, active });
   }
   const result = await call(scope.binding, rows);
   if (!Number.isInteger(result?.matched)) throw Error('stale_binding');
