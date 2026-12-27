@@ -375,7 +375,7 @@ test('Chủ xem ảnh hoàn thành trong Hành trình, từ ô +2 tới ảnh th
   const group = page.getByRole('group', { name: /Ảnh công việc/ });
   await expect(group.getByRole('img')).toHaveCount(3);
   await expect(group.getByRole('img', { name: 'Thiết bị' })).toHaveAttribute('src', /\/2\.jpg\?/);
-  await expect.poll(() => group.locator('img').evaluateAll(images => images.every(img => img.naturalWidth > 0))).toBe(true);
+  await expect.poll(() => group.locator('img').evaluateAll((images: HTMLImageElement[]) => images.every(img => img.naturalWidth > 0))).toBe(true);
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

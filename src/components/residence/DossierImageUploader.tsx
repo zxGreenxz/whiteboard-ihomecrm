@@ -194,7 +194,14 @@ export default function DossierImageUploader({ kind, files, canEdit, contractId,
                 <button type="button" aria-label="Xoá ảnh" disabled={removing !== null || deleteFailures[file.id]?.blocked}
                   onClick={() => {
                     setRemoving(file.id);
-                    onRemove(file.id).catch((error:unknown) => {
+                    onRemove(file.id).then(() => {
+                      setDeleteFailures(previous => {
+                        if (!previous[file.id]) return previous;
+                        const next = { ...previous };
+                        delete next[file.id];
+                        return next;
+                      });
+                    }).catch((error:unknown) => {
                       setDeleteFailures(previous=>({...previous,[file.id]:{message:errorMessage(error,'xoá ảnh hồ sơ'),blocked:recordWriteBlocked(error)}}));
                     }).finally(() => setRemoving(null));
                   }}

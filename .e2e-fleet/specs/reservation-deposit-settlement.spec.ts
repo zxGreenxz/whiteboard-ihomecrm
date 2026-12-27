@@ -5,7 +5,7 @@ import { createReservationLiveFixture, inspectReservationLiveFixture, inspectRes
 
 test.describe.configure({ mode: 'serial' });
 test.use({ serviceWorkers: 'block' });
-const proofPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
+const proofPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
 
 // Only the real money-out step needs evidence. Capture requests before sending,
 // including retries, so a failed UI assertion still leaves an exact cleanup list.

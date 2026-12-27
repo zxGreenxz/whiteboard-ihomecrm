@@ -72,9 +72,9 @@ export type { ContractWithRelations } from "@/types/contract";
 const CONTRACT_SELECT = `
   *,
   room:rooms!contracts_room_id_fkey (
-    id, name, building_id,
+    id, name, building_id, deleted_at,
     building:buildings!rooms_building_id_fkey (
-      id, name, type,
+      id, name, type, organization_id, deleted_at,
       street_address, ward, district, province
     )
   ),

@@ -191,7 +191,9 @@ BEGIN
     AND p.possession_kind='CUSTODIAN' AND p.valid_from<=now() AND (p.valid_to IS NULL OR p.valid_to>now())
   JOIN public.accounts account ON account.id=p.cashbook_id AND account.organization_id=building.organization_id
   WHERE building.organization_id='${RESERVATION_DEMO_ORG}' AND building.deleted_at IS NULL AND NOT building.is_virtual
-    AND account.deleted_at IS NULL AND NOT account.is_virtual LIMIT 1;
+    AND account.deleted_at IS NULL AND account.stopped_at IS NULL AND NOT account.is_virtual
+    AND EXISTS(SELECT 1 FROM public.list_cashbooks_for_expense_v2() held WHERE held.id=account.id)
+    ORDER BY account.id, building.id LIMIT 1;
   SELECT id INTO STRICT t FROM public.income_expense_types
   WHERE organization_id='${RESERVATION_DEMO_ORG}' AND type='income' AND is_deposit
     AND NOT COALESCE(system_only,false) LIMIT 1;

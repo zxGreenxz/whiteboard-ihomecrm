@@ -13,11 +13,10 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X, ChevronLeft, ChevronRight } from 'lucide-react';
 import { StorageImage } from '@/components/ui/storage-image';
+import { isPdfAttachment } from '@/lib/postingEvidenceItems';
 import { useSignedUrlQuery } from '@/hooks/useSignedUrl';
 import { isUnavailableTestMedia } from '@/lib/storage/testMedia';
 import { TestMediaPlaceholder } from './test-media-placeholder';
-
-const isPdf = (url: string) => /\.pdf(?:[?#]|$)/i.test(url);
 
 export function PdfPreview({ url, title = 'Tệp PDF đính kèm' }: { url: string; title?: string }) {
   const { data, isError, refetch, isFetching } = useSignedUrlQuery(url, undefined, { errorDisplay: 'inline' });
@@ -98,7 +97,7 @@ export function AttachmentLightbox({
       onClick={close}
       onTouchStart={(e) => {
         const touch = e.touches[0];
-        touchStart.current = hasMultiple && !isPdf(url) && e.touches.length === 1 && touch &&
+        touchStart.current = hasMultiple && !isPdfAttachment(url) && e.touches.length === 1 && touch &&
           (window.visualViewport?.scale ?? 1) <= 1 && !(e.target as Element).closest('button')
           ? { x: touch.clientX, y: touch.clientY } : null;
       }}
@@ -158,7 +157,7 @@ export function AttachmentLightbox({
           </div>
         </>
       )}
-      {isUnavailableTestMedia(url) ? <TestMediaPlaceholder className="max-w-sm rounded-md p-6" /> : isPdf(url) ? (
+      {isUnavailableTestMedia(url) ? <TestMediaPlaceholder className="max-w-sm rounded-md p-6" /> : isPdfAttachment(url) ? (
         <PdfPreview url={url} />
       ) : (
         <StorageImage

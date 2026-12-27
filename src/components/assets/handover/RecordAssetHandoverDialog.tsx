@@ -42,6 +42,8 @@ export function RecordAssetHandoverDialog({ open, onOpenChange, contractId, room
   const [photos, setPhotos] = useState<string[]>([]);
   const [notes, setNotes] = useState('');
   const [requestId, setRequestId] = useState('');
+  // Ảnh lỗi vẫn chặn lưu cho đến khi thử lại hoặc gỡ, nhưng đã ngừng tải.
+  const [photosPending, setPhotosPending] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -77,7 +79,7 @@ export function RecordAssetHandoverDialog({ open, onOpenChange, contractId, room
   };
 
   return (
-    <Dialog open={open} onOpenChange={value => { if (!record.isPending && !uploading) onOpenChange(value); }}>
+    <Dialog open={open} onOpenChange={value => { if (!record.isPending && !photosPending && !uploading) onOpenChange(value); }}>
       <DialogContent className="max-h-[92dvh] max-w-3xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{TITLE[type]}</DialogTitle>
@@ -92,14 +94,15 @@ export function RecordAssetHandoverDialog({ open, onOpenChange, contractId, room
           {type !== 'AGREED' && <div className="max-w-52"><Label htmlFor="asset-handover-date">Ngày {type === 'CHECK_OUT' ? 'trả' : 'nhận'} phòng</Label>
             <DateInput id="asset-handover-date" value={date} onChange={edit(setDate)} /></div>}
           <div><Label>Ảnh hiện trạng</Label>
-            {user?.id && <AttachmentUpload attachments={photos} onChange={edit(setPhotos)} userId={user.id} maxFiles={MAX_ASSET_PHOTOS} onPendingChange={setUploading} />}</div>
+            {user?.id && <AttachmentUpload attachments={photos} onChange={edit(setPhotos)} userId={user.id} maxFiles={MAX_ASSET_PHOTOS}
+              disabled={record.isPending} onPendingChange={setPhotosPending} onUploadingChange={setUploading} />}</div>
           <div><Label htmlFor="asset-handover-notes">Ghi chú</Label>
             <Textarea id="asset-handover-notes" value={notes} maxLength={2000} onChange={e => edit(setNotes)(e.target.value)} /></div>
         </fieldset>}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
-          <Button type="button" variant="outline" disabled={record.isPending || uploading} onClick={() => onOpenChange(false)}>Đóng</Button>
-          <Button type="button" disabled={record.isPending || uploading || lines === null || failed} onClick={() => void submit()}>{record.isPending ? 'Đang lưu...' : uploading ? 'Đang tải ảnh...' : 'Lưu biên bản'}</Button>
+          <Button type="button" variant="outline" disabled={record.isPending || photosPending || uploading} onClick={() => onOpenChange(false)}>Đóng</Button>
+          <Button type="button" disabled={record.isPending || photosPending || uploading || lines === null || failed} onClick={() => void submit()}>{record.isPending ? 'Đang lưu...' : uploading ? 'Đang tải ảnh...' : 'Lưu biên bản'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

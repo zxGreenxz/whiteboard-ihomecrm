@@ -33,6 +33,9 @@ test.describe.configure({ mode: 'serial' });
 test.use({ serviceWorkers: 'block', viewport: { width: 1440, height: 1000 } });
 
 test.beforeAll(async () => {
+  // Cold Tailwind and Vite compilation belong to this worker setup only.
+  // Keep the default 90 s limit for each browser interaction test.
+  test.setTimeout(360_000);
   const root = fileURLToPath(new URL('../..', import.meta.url));
   const cssPath = path.join(await mkdtemp(path.join(tmpdir(), 'return-note-browser-')), 'app.css');
   execFileSync(process.execPath, [path.join(root, 'node_modules/tailwindcss/lib/cli.js'),
