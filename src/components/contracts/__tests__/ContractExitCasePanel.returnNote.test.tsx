@@ -1,12 +1,19 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContractWithRelations } from '@/types/contract';
 import { ContractExitCasePanel } from '../ContractExitCasePanel';
 import { linkedExitTermsRow } from './exitEarlyTermsFixture';
 
 const state = vi.hoisted(() => ({ owner: false, note: null as string | null, status: 'PENDING', kind:'EARLY_RETURN', result:null as unknown, loading: false, error: false }));
+const rpc = vi.hoisted(() => vi.fn());
+vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc } }));
+const refreshed = vi.hoisted(() => vi.fn());
+const info = vi.hoisted(() => vi.fn());
+vi.mock('sonner', () => ({ toast: { info, success: vi.fn() } }));
+vi.mock('@/hooks/thu-chi/lamMoi', () => ({ lamMoiThuChi: refreshed }));
 const contractId = '00000000-0000-4000-8000-000000000002';
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org',
   organization: { id:'org', memberType: state.owner ? 'OWNER' : 'STAFF' } }) }));
@@ -130,4 +137,55 @@ it('hồ sơ chờ chỉ chủ sửa mức cọc, cảnh báo mất đường hu
   expect(screen.getByText('Sửa tiền cọc trên hợp đồng')).toBeTruthy();
   state.status='FINALIZED';panel.rerender(view());
   expect(screen.queryByLabelText('So tiền cọc')).toBeNull();
+});
+
+it('chỉ chủ lùi bộ đã chốt, xem trước không ghi, bấm hai lần và lỗi mạng dùng lại đúng mã lần gửi', async () => {
+  state.status = 'FINALIZED';
+  state.kind = 'FORFEIT';
+  const client = new QueryClient();
+  const mount = () => render(<QueryClientProvider client={client}><MemoryRouter>
+    <ContractExitCasePanel contract={{ id: contractId } as ContractWithRelations} />
+  </MemoryRouter></QueryClientProvider>);
+  const staff = mount();
+  expect(screen.queryByText('Lùi lại bỏ cọc')).toBeNull();
+  staff.unmount();
+  state.owner = true;
+  const bill = '00000000-0000-4000-8000-000000000004';
+  const preview = { contractId, snapshotId: bill, deposit: 2800000, revenue: 2800000,
+    credit: 100000, debts: [{ id: bill, code: 'HD001', due: 700000 }], immediate: false, checkOnly: true };
+  rpc.mockResolvedValueOnce({ data: preview }).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    .mockResolvedValueOnce({ data: preview })
+    .mockResolvedValueOnce({ data: { ...preview, checkOnly: false } });
+  mount();
+  fireEvent.click(screen.getByText('Lùi lại bỏ cọc'));
+  expect(await screen.findByText('HD001 nợ lại')).toBeTruthy();
+  expect(screen.getByText('700.000đ')).toBeTruthy();
+  expect(screen.getByText('Sổ quỹ không đổi.')).toBeTruthy();
+  expect(rpc).toHaveBeenCalledExactlyOnceWith('reverse_contract_forfeit_v1',
+    { p_contract_id: contractId, p_check_only: true, p_reason: '', p_key: '' });
+  const button = screen.getByText('Xác nhận lùi bỏ cọc') as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('Lý do lùi bỏ cọc'), { target: { value: 'Ghi nhầm rồi' } });
+  act(() => { button.click(); button.click(); });
+  await screen.findByText('Đối chiếu lần vừa gửi');
+  expect(rpc).toHaveBeenCalledTimes(2);
+  expect(rpc.mock.calls[1][1]).toMatchObject({ p_check_only: false, p_reason: 'Ghi nhầm rồi', p_key: expect.stringContaining(bill) });
+  fireEvent.click(screen.getByText('Đóng'));
+  fireEvent.click(screen.getByText('Lùi lại bỏ cọc'));
+  const retry = await screen.findByText('Đối chiếu lần vừa gửi');
+  expect(screen.getByLabelText('Lý do lùi bỏ cọc')).toHaveProperty('maxLength', 1000);
+  expect(screen.getByLabelText('Lý do lùi bỏ cọc')).toHaveProperty('value', 'Ghi nhầm rồi');
+  expect(rpc.mock.calls[2][1]).toMatchObject({ p_check_only: true });
+  fireEvent.click(retry);
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(rpc.mock.calls[1]).toEqual(rpc.mock.calls[3]);
+  expect(refreshed).toHaveBeenCalledWith(client);
+  refreshed.mockClear();
+  rpc.mockResolvedValueOnce({ error: { code: 'PT409', hint: 'job_rule:forfeit_already_reversed',
+    message: 'Lần bỏ cọc này đã được lùi rồi.' } });
+  fireEvent.click(screen.getByText('Lùi lại bỏ cọc'));
+  await waitFor(() => expect(refreshed).toHaveBeenCalledWith(client));
+  expect(info).toHaveBeenCalledWith('Lần bỏ cọc này đã được lùi rồi.');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  client.clear();
 });
