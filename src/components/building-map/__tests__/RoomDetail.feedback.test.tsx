@@ -7,7 +7,7 @@ const h=vi.hoisted(()=>({qs:[] as CapturedQuery[],contract:{} as QueryFixture,in
 vi.mock('react-router-dom',()=>({useNavigate:()=>vi.fn()}));
 vi.mock('@/hooks/useRooms',()=>({useRoom:()=>({data:{id:'r',name:'101',building:{name:'A'},rent_price:0,status:'AVAILABLE'},status:'success',fetchStatus:'idle',isLoading:false,isError:false,error:null,refetch:vi.fn()})}));
 vi.mock('@tanstack/react-query',()=>({useQuery:(o:CapturedQuery)=>{h.qs.push(o);return o.queryKey[0]==='room-active-contract'?h.contract:h.invoice;}}));
-vi.mock('@/integrations/supabase/client',()=>({supabase:{from:()=>{const b:Record<string,unknown>={};for(const k of ['select','eq','in','order','limit'])b[k]=()=>b;b.maybeSingle=async()=>({data:null,error:h.error});return b;}}}));
+vi.mock('@/integrations/supabase/client',()=>({supabase:{from:()=>{const b:Record<string,unknown>={};for(const k of ['select','eq','in','is','order','limit'])b[k]=()=>b;b.maybeSingle=async()=>({data:null,error:h.error});return b;}}}));
 vi.mock('@/components/rooms/RoomTurnoverPanel',()=>({RoomTurnoverPanel:()=>null}));
 vi.mock('@/components/contracts/ContractFormDialog',()=>({ContractFormDialog:()=>null}));
 import {RoomDetailDialog} from '../RoomDetailDialog';

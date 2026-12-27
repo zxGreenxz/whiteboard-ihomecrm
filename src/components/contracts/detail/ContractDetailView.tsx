@@ -32,6 +32,7 @@ import ContractQRDialog from '@/components/contracts/ContractQRDialog';
 import { ContractFormDialog } from '@/components/contracts/ContractFormDialog';
 import { PrintContractDialog } from '@/components/contracts/PrintContractDialog';
 import { DeleteContractDialog } from '@/components/contracts/DeleteContractDialog';
+import { CancelMistakenContractDialog } from '@/components/contracts/CancelMistakenContractDialog';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { usePhoneViewport } from '@/hooks/use-mobile';
 import { useBuildingServices } from '@/hooks/useBuildingServices';
@@ -75,6 +76,7 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [printDialogOpen, setPrintDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [cancelMistakenDialogOpen, setCancelMistakenDialogOpen] = useState(false);
 
   // Fetch contract with relations
   const contractQuery = useContract(id || '');
@@ -210,6 +212,22 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
     );
   }
 
+  if (contract.deleted_at) {
+    const { cancellation } = contract;
+    const title = cancellation ? 'Hợp đồng đã huỷ vì lập nhầm'
+      : cancellation === null ? 'Hợp đồng đã xoá' : 'Hợp đồng đã xoá hoặc đã huỷ';
+    const when = new Date(cancellation?.cancelled_at ?? contract.deleted_at);
+    return <div className="m-3 space-y-3">
+      <div role="status" className="break-words rounded-md border border-amber-300 bg-amber-50 p-4 text-amber-950">
+        <h2 className="font-semibold">{title}</h2>
+        {cancellation?.cancelled_by && <p>Người huỷ {cancellation.cancelled_by}</p>}
+        <p>{when.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit',
+          day: '2-digit', month: '2-digit', year: 'numeric' })}</p>
+      </div>
+      <Button onClick={onBack}>Quay lại danh sách</Button>
+    </div>;
+  }
+
   // Mốc ngày theo GIỜ VN, cùng nguồn với nhãn danh sách (contractDisplayStatusOn, = SQL
   // contract_display_status_v1): cảnh báo "sắp hết hạn" bật đúng khi nhãn là Sắp hết hạn,
   // không đọc giờ máy (máy UTC lệch một ngày trong 00:00–07:00 giờ VN).
@@ -249,6 +267,7 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
       <PrintContractDialog open={printDialogOpen} onOpenChange={setPrintDialogOpen} contract={contract} />
       <TransferRoomDialog open={transferRoomDialogOpen} onOpenChange={setTransferRoomDialogOpen} contract={contract} />
       <DeleteContractDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen} contract={contract} />
+      <CancelMistakenContractDialog open={cancelMistakenDialogOpen} onOpenChange={setCancelMistakenDialogOpen} contract={contract} onCancelled={onBack} />
     </>
   );
 
@@ -290,6 +309,7 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
           onMoveOut={() => setMoveOutDialogOpen(true)}
           onTerminate={() => setTerminateDialogOpen(true)}
           onDelete={() => setDeleteDialogOpen(true)}
+          onCancelMistaken={() => setCancelMistakenDialogOpen(true)}
         />
         {dialogs}
       </QueryRegion>
@@ -338,6 +358,7 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
         onMoveOut={() => setMoveOutDialogOpen(true)}
         onTerminate={() => setTerminateDialogOpen(true)}
         onDelete={() => setDeleteDialogOpen(true)}
+        onCancelMistaken={() => setCancelMistakenDialogOpen(true)}
       />
       {dialogs}
     </QueryRegion>

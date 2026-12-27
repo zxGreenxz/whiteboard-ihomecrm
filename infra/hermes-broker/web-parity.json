@@ -972,7 +972,7 @@
         {
           "path": "src/hooks/useRoomsWithContracts.ts",
           "region": "w2d-rooms",
-          "sha256": "03e45ac966e534ef1b252b8b90db1661f050e087c0aa6d1ca6e29ff027437e20"
+          "sha256": "f6be7e72f5b04a4211efb4fa649c7c0a446f3f504712457a8692eb8d16d02772"
         }
       ],
       "hermes": [

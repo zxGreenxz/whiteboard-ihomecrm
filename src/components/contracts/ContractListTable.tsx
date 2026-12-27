@@ -62,6 +62,7 @@ interface ContractListTableProps {
   onMoveOut: (contract: ContractWithRelations) => void;
   onTerminate: (contract: ContractWithRelations) => void;
   onDelete: (contract: ContractWithRelations) => void;
+  onCancelMistaken?: (contract: ContractWithRelations) => void;
   onPrint: (contract: ContractWithRelations) => void;
   onShowQR: (contract: ContractWithRelations) => void;
   page: number;
@@ -182,6 +183,7 @@ export default function ContractListTable({
   onMoveOut,
   onTerminate,
   onDelete,
+  onCancelMistaken,
   onPrint,
   onShowQR,
   page,
@@ -386,6 +388,7 @@ export default function ContractListTable({
                         onMoveOut={onMoveOut}
                         onTerminate={onTerminate}
                         onDelete={onDelete}
+                        onCancelMistaken={onCancelMistaken}
                         onPrint={onPrint}
                         onShowQR={onShowQR}
                       />
@@ -460,6 +463,7 @@ interface ActionButtonsProps {
   onMoveOut: (contract: ContractWithRelations) => void;
   onTerminate: (contract: ContractWithRelations) => void;
   onDelete: (contract: ContractWithRelations) => void;
+  onCancelMistaken?: (contract: ContractWithRelations) => void;
   onPrint: (contract: ContractWithRelations) => void;
   onShowQR: (contract: ContractWithRelations) => void;
 }
@@ -474,6 +478,7 @@ function ActionButtons({
   onMoveOut,
   onTerminate,
   onDelete,
+  onCancelMistaken,
   onPrint,
   onShowQR,
 }: ActionButtonsProps) {
@@ -538,6 +543,14 @@ function ActionButtons({
       bg: 'bg-red-500 hover:bg-red-600',
     },
     {
+      label: 'Huỷ hợp đồng lập nhầm',
+      icon: FileX,
+      onClick: () => onCancelMistaken?.(contract),
+      disabled: false,
+      hidden: !onCancelMistaken || contract.status !== 'ACTIVE' || !buildingId || !canUse(perms, 'contracts', 'create', buildingId),
+      bg: 'bg-orange-700 hover:bg-orange-800',
+    },
+    {
       label: 'Xóa',
       icon: Trash2,
       onClick: () => onDelete(contract),
@@ -564,6 +577,7 @@ function ActionButtons({
               <button
                 type="button"
                 className={`h-7 w-7 rounded flex items-center justify-center text-white ${btn.disabled ? 'opacity-30 cursor-not-allowed bg-gray-400' : btn.bg} transition-colors`}
+                aria-label={btn.label}
                 disabled={btn.disabled}
                 onClick={btn.onClick}
               >

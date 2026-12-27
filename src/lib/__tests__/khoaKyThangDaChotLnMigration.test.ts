@@ -342,6 +342,9 @@ beforeAll(async () => {
   await chay(sql);
   await chay(readFileSync(CHI_QUA_KHOA, 'utf8'));
   await chay(readFileSync(CHI_QUA_KHOA, 'utf8'));
+  await chay('ALTER TABLE public.income_expenses ADD COLUMN IF NOT EXISTS profit_recognition_month date');
+  // Không có giao dịch huỷ hợp đồng trong bộ thử khoá tháng.
+  await chay("CREATE OR REPLACE FUNCTION app_private.mistaken_contract_allowed_v1(uuid,uuid,uuid,uuid) RETURNS boolean LANGUAGE sql STABLE AS 'SELECT false'");
   // Từ đây mọi ca hành vi đo thân ĐANG SỐNG.
   const periodFile = '20261226132615_recurring_voucher_periods.sql';
   for (const ham of HAM_SONG) {

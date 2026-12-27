@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { thanHamSong } from '../../../scripts/lib/than-ham-song.mjs';
 
 const OUTSTANDING = readFileSync('supabase/migrations/20261021183549_invoice_effective_outstanding_v1.sql', 'utf8');
 const KPIS = readFileSync('supabase/migrations/20261021190215_receivable_kpis_effective_outstanding_v1.sql', 'utf8');
@@ -77,6 +78,7 @@ beforeAll(async () => {
     CREATE TEMP TABLE before_kpis AS SELECT * FROM public.fa_snapshot_kpis(NULL);
     CREATE TEMP TABLE before_dash AS SELECT public.get_dashboard_summary(NULL) AS d;`);
   for (const sql of [KPIS, KPIS, DASHBOARD, DASHBOARD]) await db.exec(sql);
+  await db.exec(thanHamSong('public.get_dashboard_summary').sql);
 }, 60_000);
 
 afterAll(async () => { await db.close(); });

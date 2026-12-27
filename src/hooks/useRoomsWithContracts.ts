@@ -77,6 +77,7 @@ export const useRoomsWithActiveContracts = (buildingId?: string) => {
           )
           .is("deleted_at", null)
           .in("contracts.status", ["ACTIVE"])
+          .is("contracts.deleted_at", null)
           .order("id", { ascending: true }) as any;
 
         if (buildingId) {

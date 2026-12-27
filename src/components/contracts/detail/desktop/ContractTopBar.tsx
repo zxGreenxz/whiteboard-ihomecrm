@@ -122,6 +122,7 @@ interface Props {
   onMoveOut: () => void;
   onTerminate: () => void;
   onDelete: () => void;
+  onCancelMistaken?: () => void;
 }
 
 export function ContractTopBar({
@@ -142,6 +143,7 @@ export function ContractTopBar({
   onMoveOut,
   onTerminate,
   onDelete,
+  onCancelMistaken,
 }: Props) {
   const chip = chipTrangThai(contract.status);
   const returned = returnSummary(contract);
@@ -243,6 +245,9 @@ export function ContractTopBar({
                 <NutHeader icon={XCircle} nhan="Thanh lý" onClick={onTerminate} doTuoi />
               )}
             </>
+          )}
+          {contract.status === 'ACTIVE' && onCancelMistaken && canUse(perms, 'contracts', 'create', contract.room?.building_id ?? undefined) && (
+            <NutHeader icon={Trash2} nhan="Huỷ hợp đồng lập nhầm" onClick={onCancelMistaken} doTuoi />
           )}
           {contract.status === 'DRAFT' && canUse(perms, 'contracts', 'delete') && (
             <NutHeader icon={Trash2} nhan="Xoá" onClick={onDelete} doTuoi />

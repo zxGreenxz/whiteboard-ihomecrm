@@ -80,6 +80,7 @@ export interface ContractDetailDesktopProps {
   onMoveOut: () => void;
   onTerminate: () => void;
   onDelete: () => void;
+  onCancelMistaken?: () => void;
 }
 
 export function ContractDetailDesktop(props: ContractDetailDesktopProps) {
@@ -143,6 +144,7 @@ export function ContractDetailDesktop(props: ContractDetailDesktopProps) {
         onMoveOut={props.onMoveOut}
         onTerminate={props.onTerminate}
         onDelete={props.onDelete}
+        onCancelMistaken={props.onCancelMistaken}
       />
 
       <div className={`${KHUNG} pb-12 pt-4`}>

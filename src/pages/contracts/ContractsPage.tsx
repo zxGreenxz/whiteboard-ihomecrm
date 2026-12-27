@@ -28,6 +28,7 @@ import { ContractExitQueue } from '@/components/contracts/ContractExitQueue';
 import { ContractMeterFollowupQueue } from '@/components/contracts/ContractMeterFollowupQueue';
 const TerminateDialog = deferDialog(async () => ({ default: (await import("@/components/contracts/TerminateDialog")).TerminateDialog }));
 const DeleteContractDialog = deferDialog(async () => ({ default: (await import("@/components/contracts/DeleteContractDialog")).DeleteContractDialog }));
+const CancelMistakenContractDialog = deferDialog(async () => ({ default: (await import("@/components/contracts/CancelMistakenContractDialog")).CancelMistakenContractDialog }));
 const ContractImportExportDialog = deferDialog(async () => ({ default: (await import("@/components/contracts/ContractImportExportDialog")).ContractImportExportDialog }));
 const PrintContractDialog = deferDialog(async () => ({ default: (await import("@/components/contracts/PrintContractDialog")).PrintContractDialog }));
 const ContractQRDialog = deferDialog(() => import("@/components/contracts/ContractQRDialog"));
@@ -117,6 +118,7 @@ function ContractsDesktopPage() {
   const [moveOutDialogOpen, setMoveOutDialogOpen] = useState(false);
   const [terminateDialogOpen, setTerminateDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [cancelMistakenDialogOpen, setCancelMistakenDialogOpen] = useState(false);
   const [printDialogOpen, setPrintDialogOpen] = useState(false);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [qrDialogOpen, setQrDialogOpen] = useState(false);
@@ -343,6 +345,11 @@ function ContractsDesktopPage() {
     setDeleteDialogOpen(true);
   }, []);
 
+  const handleCancelMistaken = useCallback((contract: ContractWithRelations) => {
+    setSelectedContract(contract);
+    setCancelMistakenDialogOpen(true);
+  }, []);
+
   const handleShowQR = useCallback((contract: ContractWithRelations) => {
     setSelectedContract(contract);
     setQrDialogOpen(true);
@@ -526,6 +533,7 @@ function ContractsDesktopPage() {
               onMoveOut={handleMoveOut}
               onTerminate={handleTerminate}
               onDelete={handleDelete}
+              onCancelMistaken={handleCancelMistaken}
               onPrint={handlePrint}
               onShowQR={handleShowQR}
               page={page}
@@ -595,6 +603,16 @@ function ContractsDesktopPage() {
             open={deleteDialogOpen}
             onOpenChange={(open) => {
               setDeleteDialogOpen(open);
+              if (!open) setSelectedContract(null);
+            }}
+            contract={dialogContract}
+          />
+        )}
+        {dialogContract && (
+          <CancelMistakenContractDialog
+            open={cancelMistakenDialogOpen}
+            onOpenChange={(open) => {
+              setCancelMistakenDialogOpen(open);
               if (!open) setSelectedContract(null);
             }}
             contract={dialogContract}
