@@ -1221,6 +1221,26 @@ describe("xoá việc khi đã bật Dời", () => {
     expect(await count("select 1 from public.jobs where id = any($1::uuid[])", [ids])).toBe(0);
   });
 
+  it("chủ công ty khác đang làm nhân viên ở công ty này: chịu luật của nhân viên, không được miễn như chủ", async () => {
+    await today("2027-03-10");
+    const ids = [
+      await newJob({ creator: OWNER, assignee: MGR_A, deadline: LATE, system: true }),
+      await newJob({ creator: OWNER, assignee: MGR_A, deadline: LATE }),
+      await webCreate(MGR_A, MGR_A, LATE),
+    ];
+    await db.query(
+      "insert into public.organization_memberships(organization_id, user_id, status, activated_at) values ($1, $2, 'ACTIVE', now())",
+      [ORG, OWNER2],
+    );
+    try {
+      for (const [i, hint] of ["job_rule:delete_assigned", "job_rule:delete_assigned", "job_rule:delete_due"].entries())
+        expect(await fail(webDelete(OWNER2, ids[i]))).toMatchObject({ code: "P0001", hint });
+    } finally {
+      await db.query("delete from public.organization_memberships where organization_id = $1 and user_id = $2", [ORG, OWNER2]);
+    }
+    expect(await count("select 1 from public.jobs where id = any($1::uuid[])", [ids])).toBe(3);
+  });
+
   it("việc đã xong: chủ và nhân viên đều không xoá được, kể cả việc tự tạo không đặt hạn", async () => {
     await today("2027-03-10");
     const own = await webCreate(MGR_A, MGR_A, null);

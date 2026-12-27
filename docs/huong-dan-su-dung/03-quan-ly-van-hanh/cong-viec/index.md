@@ -103,7 +103,7 @@ Việc so khoảng cách tới toà nhà (geo-fence) chỉ là **audit**: nếu 
 | **Sửa phiếu** | Đổi mô tả, toà, phòng, loại, **mức độ ưu tiên**, người thực hiện, hạn và ảnh đính kèm (chỉ hiện với việc đang làm). |
 | **Ghi chú đánh giá** | Ghi nhận xét nghiệm thu cho việc đã hoàn thành. |
 | **Hoàn thành** | Mở camera chụp ảnh nghiệm thu và đóng việc (bắt buộc có ảnh). |
-| **Xoá** | Xoá phiếu việc sau hộp **Xác nhận xoá**; xoá cả phiếu xuất vật tư gắn theo. |
+| **Xoá** | Xoá phiếu việc sau hộp **Xoá công việc này?**; xoá cả phiếu xuất vật tư gắn theo. **Chủ công ty** xoá được mọi việc chưa xong. Người khác chỉ xoá được việc chưa tới hạn và không do máy hay chủ giao. Việc **đã hoàn thành** không ai xoá được. |
 
 ::: tip Trên điện thoại là một màn riêng
 Mở `/tasks` trên màn hình hẹp (điện thoại) sẽ chuyển sang **giao diện app toàn màn hình** với cùng dữ liệu và cùng các thao tác (Chi tiết / Thêm / Sửa / Ghi chú / Hoàn thành). Nút sắp xếp là biểu tượng mở bảng chọn từ dưới lên, với cùng bốn lựa chọn như máy tính. Danh sách hiển thị theo lô, có nút **Tải thêm (N)** để tải tiếp.
@@ -122,6 +122,7 @@ Mở `/tasks` trên màn hình hẹp (điện thoại) sẽ chuyển sang **giao
 | Đứng đúng toà mà vẫn báo ngoài phạm vi | **Toà chưa có toạ độ**, hoặc bán kính đặt quá hẹp. Nhập toạ độ toà ở [Toà nhà](/03-quan-ly-van-hanh/toa-nha/) và chỉnh bán kính ở **Cài đặt chung**. Đây chỉ là cảnh báo, không chặn hoàn thành. |
 | Hoàn thành xong không thấy popup thưởng | Thưởng chỉ về khi **loại việc có tiền thưởng** và **bạn là người được giao** đang tự hoàn thành. Chủ/quản lý làm hộ sẽ không phát sinh thưởng. |
 | Sửa một việc thấy người thực hiện là "-- Chọn --" | Việc đang giao cho **tên tự do** (người chưa có tài khoản); form Sửa chỉ chọn được nhân viên có tài khoản. Chọn một người có tài khoản, hoặc để nguyên nếu không cần đổi. |
+| Báo **Không xoá được công việc** | Dòng dưới ghi lý do. Việc máy giao, chủ giao hoặc đã tới hạn thì chỉ **chủ công ty** xoá được: làm xong thì bấm **Hoàn thành**, chưa làm được thì **Dời** hoặc báo chủ. |
 | "Trễ hẹn" hiện đỏ nhưng trạng thái vẫn Đang làm | "Trễ hẹn" chỉ là **nhãn tính theo hạn** (hạn đã qua mà chưa hoàn thành), không phải một trạng thái riêng. Hoàn thành việc là nhãn tự mất. |
 | Mở link thông báo báo "Không tìm thấy công việc trong danh sách đang xem" | Phiếu nằm ngoài cửa sổ 90 ngày hoặc bị bộ lọc đã lưu loại ra. Bấm **Xoá bộ lọc** hoặc chọn **Toàn bộ lịch sử** rồi tìm theo mã. |
 | Danh sách trống dù chắc chắn có việc | Kiểm tra bộ lọc/tab còn lưu từ lần trước (giữ qua F5). Nếu vẫn trống, thường do **phạm vi toà**: bạn chỉ thấy việc của toà được phân công. Nếu gặp khung "Không tải được danh sách công việc", bấm **Thử lại**. |
