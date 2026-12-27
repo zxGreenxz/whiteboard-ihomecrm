@@ -24,6 +24,22 @@ vi.mock('@/components/sale-phong/mobile/MobileSaleInfo', () => ({
 afterEach(() => { cleanup();Object.assign(query, { data: [{}], isLoading: false, isError: false });query.refetch.mockClear();Object.assign(tokenQuery,{data:[],status:'success',isError:false,error:null});tokenQuery.refetch.mockClear();Object.assign(passQuery,{data:[],status:'success',isError:false,error:null});passQuery.refetch.mockClear(); });
 const open = () => render(<MemoryRouter><SalePhongMobilePage /></MemoryRouter>);
 
+it('link chuông chỉ mở giấy cọc trên điện thoại sau khi xác nhận chủ, quay lại vẫn ở Quản lý', async () => {
+  const page = () => <MemoryRouter initialEntries={['/sale-phong?tab=deposits']}><SalePhongMobilePage /></MemoryRouter>;
+  const mounted = render(page());
+  expect(screen.queryByText('Hộp thư giấy cọc')).toBeNull();
+  try {
+    owner.data = true;
+    mounted.rerender(page());
+    await screen.findByText('Hộp thư giấy cọc');
+    fireEvent.click(screen.getByRole('button', { name: 'Quay lại' }));
+    expect(screen.queryByText('Hộp thư giấy cọc')).toBeNull();
+    expect(screen.getByText('Kiểm tra hồ sơ sale gửi')).toBeTruthy();
+  } finally {
+    owner.data = false;
+  }
+});
+
 it('chỉ hiện Giấy cọc cho chủ trong Quản lý, gỡ nội dung cũ ngay khi đọc quyền lỗi', async () => {
   const mounted = open();
   const refresh = () => mounted.rerender(<MemoryRouter><SalePhongMobilePage /></MemoryRouter>);

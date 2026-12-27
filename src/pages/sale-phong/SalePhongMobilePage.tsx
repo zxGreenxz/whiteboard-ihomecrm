@@ -17,6 +17,7 @@ import { usePublicRoomTokens } from '@/hooks/usePublicRoomTokens';
 import { usePassListings } from '@/hooks/usePassListings';
 import PhongTrongPage from '@/pages/phong-trong/PhongTrongPage';
 import type { HeaderAction } from '@/components/sale-phong/mobile/types';
+import { useSaleDepositLink } from './useSaleDepositLink';
 
 // Tab quản trị mobile (lazy để không phình chunk mobile mặc định).
 const MobileShareTokens = lazy(() => import('@/components/sale-phong/mobile/MobileShareTokens'));
@@ -75,6 +76,12 @@ export default function SalePhongMobilePage() {
   const [headerAction, setHeaderAction] = useState<HeaderAction | null>(null);
   const [busy, setBusy] = useState(false);
   const [saleInfoDirty, setSaleInfoDirty] = useState(false);
+  const inboxKey = useSaleDepositLink(showInbox, busy, () => {
+    if (openTab === 'images' && saleInfoDirty && !window.confirm('Thông tin sale còn thay đổi chưa lưu. Bỏ bản nháp để mở giấy cọc?')) return;
+    setSaleInfoDirty(false);
+    setMode('admin');
+    setOpenTab('deposits');
+  });
 
   // Reset header action khi đổi/đóng tab.
   useEffect(() => { setHeaderAction(null); }, [openTab]);
@@ -153,7 +160,7 @@ export default function SalePhongMobilePage() {
           {openTab ? (
             <div className="mbody" style={openTab === 'deposits' ? undefined : { padding: 0 }}>
               <Suspense fallback={<div style={{ padding: "14px 16px" }}><LoadingState label="mục quản lý" variant="list" rows={4} /></div>}>
-                {renderTab(openTab, setHeaderAction, setBusy, setSaleInfoDirty)}
+                {openTab === 'deposits' ? <SaleDepositInbox key={inboxKey} /> : renderTab(openTab, setHeaderAction, setBusy, setSaleInfoDirty)}
               </Suspense>
             </div>
           ) : mode === 'update' ? (
@@ -225,10 +232,8 @@ export default function SalePhongMobilePage() {
   );
 }
 
-function renderTab(key: TabKey, setHeaderAction: (a: HeaderAction | null) => void, setBusy: (busy: boolean) => void, setSaleInfoDirty: (dirty: boolean) => void) {
+function renderTab(key: Exclude<TabKey, 'deposits'>, setHeaderAction: (a: HeaderAction | null) => void, setBusy: (busy: boolean) => void, setSaleInfoDirty: (dirty: boolean) => void) {
   switch (key) {
-    case 'deposits':
-      return <SaleDepositInbox />;
     case 'tokens':
       return <MobileShareTokens onHeaderAction={setHeaderAction} />;
     case 'settings':

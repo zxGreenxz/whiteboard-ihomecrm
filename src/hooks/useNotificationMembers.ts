@@ -22,8 +22,14 @@ const envelope = z.object({
 
 export function readMember(data: unknown, org: string, id: string) {
   const result = parseNotificationPreferences(data, org, id);
-  if (NOTIFICATION_EVENT_KEYS.some(k => result.prefs[k]?.updatedAt === undefined
-    || result.prefs[k]?.companyEnabled === undefined)) throw new NotificationSettingsReceiptError();
+  // Web có thể lên trước SQL. Chỉ máy chủ cũ mới thiếu đồng thời cả hai chuông.
+  const beforeRealtime = !result.prefs.SALE_DEPOSIT_INBOX && !result.prefs.BANK_INCOMING;
+  for (const key of NOTIFICATION_EVENT_KEYS) {
+    if (beforeRealtime && (key === "SALE_DEPOSIT_INBOX" || key === "BANK_INCOMING")) continue;
+    const pref = result.prefs[key];
+    if (pref?.updatedAt === undefined || pref.companyEnabled === undefined)
+      throw new NotificationSettingsReceiptError();
+  }
   return result;
 }
 
