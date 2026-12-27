@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { openForfeit, building, contract, bill, listing, pt, org, user } from './forfeit-test-fixture.mjs';
+import { openForfeit, building, contract, bill, listing, pt, org, user, id } from './forfeit-test-fixture.mjs';
 import { thanHamSong } from '../lib/than-ham-song.mjs';
 
 const file='20261226134430_lui_lai_bo_coc.sql';
@@ -486,4 +486,158 @@ it.each(['IMMEDIATE','DEFERRED'])('bổ sung số điện còn thiếu sau khi b
       (SELECT count(*)::int FROM contract_meter_boundaries) readings,
       (SELECT count(*)::int FROM app_private.contract_meter_boundary_history) revisions`)).toEqual({sets:0,readings:0,revisions:0});
   } finally {await close();}
+},90000);
+
+// Cùng ba cửa ghi hoá đơn của web và RPC cũ. Chỉ mô phỏng quyền theo toà và phần tiền dư
+// không phát sinh trong các mẫu này. Mỗi lệnh phục hồi chạy dưới vai authenticated.
+const restoreFile='20261227060004_chan_phuc_hoi_hoa_don_bo_coc.sql';
+const restoreGuard=readFileSync('supabase/migrations/'+restoreFile,'utf8');
+const manager=id(71), admin=id(72);
+const reversedMessage='Hoá đơn này thuộc lần bỏ cọc đã lùi, không phục hồi được.';
+const activeMessage='Hoá đơn này huỷ theo lần bỏ cọc. Muốn mở lại thì chủ bấm «Lùi lại bỏ cọc» trên hợp đồng.';
+
+async function withRestore(run,{extra=false,partial=false}={}) {
+  const {db,row,close,confirm}=await openForfeit({extra});
+  try {
+    await install(db);
+    await db.query(`
+      ALTER TABLE public.invoices ADD COLUMN building_id uuid DEFAULT '${building}',
+        ADD COLUMN approved_at timestamptz, ADD COLUMN approved_by uuid,
+        ADD COLUMN remaining_amount numeric GENERATED ALWAYS AS (total_amount-paid_amount) STORED;
+      ALTER TABLE public.customer_credit_applications ADD COLUMN invoice_id uuid,
+        ADD COLUMN amount numeric, ADD COLUMN restored_at timestamptz;
+      CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
+        SELECT coalesce(nullif(current_setting('request.jwt.claim.sub',true),''),'${user}')::uuid $$;
+      CREATE OR REPLACE FUNCTION public.is_super_admin() RETURNS boolean LANGUAGE sql AS $$
+        SELECT auth.uid()='${admin}' $$;
+      CREATE OR REPLACE FUNCTION app_private.ie_actor_is_company_owner_v1(uuid,uuid) RETURNS boolean LANGUAGE sql AS $$
+        SELECT $1='${org}' AND $2='${user}' $$;
+      CREATE FUNCTION app_private.can_edit_invoice_building_v1(uuid) RETURNS boolean LANGUAGE sql AS $$
+        SELECT $1='${building}' AND (auth.uid()='${manager}' OR public.is_super_admin()
+          OR app_private.ie_actor_is_company_owner_v1('${org}',auth.uid())) $$;
+      CREATE FUNCTION app_private.require_building_perm_v1(uuid,text,text,text) RETURNS void LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NOT app_private.can_edit_invoice_building_v1($1) OR $3<>'invoices.cancel' OR $4<>'invoices.delete'
+            THEN RAISE insufficient_privilege; END IF;
+        END $$;
+      CREATE FUNCTION app_private.invoice_rent_support_lock_v1(uuid) RETURNS void LANGUAGE sql AS $$ SELECT $$;
+      CREATE FUNCTION app_private.assert_invoice_credit_cancellable_v1(uuid) RETURNS void LANGUAGE sql AS $$ SELECT $$;
+      CREATE FUNCTION app_private.reverse_invoice_customer_credit_v1(uuid,uuid,text,text) RETURNS jsonb LANGUAGE sql AS $$ SELECT NULL::jsonb $$;
+    `);
+    for(const name of ['cancel_invoice_with_credit_v1','restore_invoice_with_credit_v1','restore_invoice_v1'])
+      await db.query(thanHamSong('public.'+name,{truoc:restoreFile}).sql);
+    await db.query(restoreGuard);
+    await db.query(restoreGuard);
+    if(!partial) await db.query("UPDATE invoices SET status='APPROVED',paid_amount=0 WHERE id=$1",[bill]);
+    const status=async invoice=>row('SELECT status,paid_amount::int paid,remaining_amount::int due FROM invoices WHERE id=$1',[invoice]);
+    const debt=async()=> (await row(`SELECT coalesce(sum(remaining_amount),0)::int due FROM invoices
+      WHERE contract_id=$1 AND deleted_at IS NULL AND status NOT IN ('CANCELLED','DRAFT')`,[contract])).due;
+    async function as(actor,sql,invoice) {
+      await db.query("SELECT set_config('request.jwt.claim.sub',$1,false)",[actor]);
+      await db.query('SET ROLE authenticated');
+      try {return await row(sql,[invoice]);}
+      finally {await db.query('RESET ROLE; RESET request.jwt.claim.sub');}
+    }
+    const cancel=(invoice,actor=user)=>as(actor,'SELECT public.cancel_invoice_with_credit_v1($1,gen_random_uuid()::text)',invoice);
+    const restore=(invoice,actor=user)=>as(actor,'SELECT public.restore_invoice_with_credit_v1($1,gen_random_uuid()::text)',invoice);
+    const restoreOld=(invoice,actor=user)=>as(actor,'SELECT public.restore_invoice_v1($1)',invoice);
+    const blocked=async(invoice,message,actor=user)=>{
+      const error={code:'P0001',hint:'job_rule:forfeit_invoice_restore',message};
+      await expect(restore(invoice,actor)).rejects.toMatchObject(error);
+      await expect(restoreOld(invoice,actor)).rejects.toMatchObject(error);
+      expect(await status(invoice)).toMatchObject({status:'CANCELLED'});
+    };
+    const forfeit=async(n=1)=>{
+      await confirm('IMMEDIATE','confirm-restore-'+n);
+      const docs=await row(`SELECT writer_result#>>'{termination,settlement_invoice_id}' settlement,
+        writer_result#>>'{termination,extra_invoice_id}' extra FROM app_private.contract_forfeit_snapshots
+        WHERE contract_id=$1 AND reversed_at IS NULL`,[contract]);
+      expect(docs.settlement).toBeTruthy();
+      return docs;
+    };
+    const undo=async(n=1)=>{
+      const {r}=await row("SELECT public.reverse_contract_forfeit_v1($1,'Nhầm bỏ cọc',$2,false) r",[contract,'undo-restore-'+n]);
+      expect(r).toMatchObject({contractId:contract,immediate:true,checkOnly:false});
+    };
+    await run({forfeit,undo,blocked,cancel,restore,status,debt});
+  } finally {await close();}
+}
+
+it('chặn phục hồi cả tờ quyết toán và thu thêm đã lùi, kể cả chủ, quản lý và quản trị', async () => {
+  await withRestore(async({forfeit,undo,blocked,debt})=>{
+    const before=await debt();
+    const docs=await forfeit();
+    expect(docs.extra).toBeTruthy();
+    expect(docs.extra).not.toBe(docs.settlement);
+    await undo();
+    expect(await debt()).toBe(before);
+    for(const invoice of [docs.settlement,docs.extra]) for(const actor of [manager,user,admin]) {
+      await blocked(invoice,reversedMessage,actor);
+      expect(await debt()).toBe(before);
+    }
+  },{extra:true});
+},90000);
+
+it('tờ thu một phần huỷ theo bỏ cọc chỉ được chủ lùi về đúng số đã thu và số nợ', async () => {
+  await withRestore(async({forfeit,undo,blocked,status,debt})=>{
+    const before=await status(bill);
+    expect(before).toEqual({status:'PARTIAL_PAID',paid:323000,due:4350000});
+    await forfeit();
+    for(const actor of [manager,user]) await blocked(bill,activeMessage,actor);
+    await undo();
+    expect(await status(bill)).toEqual(before);
+    expect(await debt()).toBe(before.due);
+  },{partial:true});
+},90000);
+
+it('sau hai vòng bỏ cọc và lùi trên một hợp đồng, cả hai tờ quyết toán vẫn bị chặn', async () => {
+  await withRestore(async({forfeit,undo,blocked,debt})=>{
+    const before=await debt();
+    const first=await forfeit(1);
+    await undo(1);
+    const second=await forfeit(2);
+    await undo(2);
+    expect(second.settlement).not.toBe(first.settlement);
+    for(const invoice of [first.settlement,second.settlement]) await blocked(invoice,reversedMessage);
+    expect(await debt()).toBe(before);
+  });
+},90000);
+
+it('không bỏ cọc, cả ba vai được huỷ và phục hồi tờ tháng chưa thu', async () => {
+  await withRestore(async({cancel,restore,status})=>{
+    const before=await status(bill);
+    for(const actor of [manager,user,admin]) {
+      await cancel(bill,actor);
+      expect(await status(bill)).toMatchObject({status:'CANCELLED'});
+      await restore(bill,actor);
+      expect(await status(bill)).toEqual(before);
+    }
+  });
+},90000);
+
+it('đã lùi bỏ cọc, tờ tháng huỷ bằng tay sau đó vẫn phục hồi được', async () => {
+  await withRestore(async({forfeit,undo,cancel,restore,status})=>{
+    const before=await status(bill);
+    await forfeit();
+    await undo();
+    await cancel(bill);
+    expect(await status(bill)).toMatchObject({status:'CANCELLED'});
+    await restore(bill);
+    expect(await status(bill)).toEqual(before);
+  });
+},90000);
+
+it('đang bỏ cọc vẫn phục hồi được tờ thu thêm huỷ tay, rồi lùi cả lần bỏ cọc', async () => {
+  await withRestore(async({forfeit,undo,cancel,restore,status,debt})=>{
+    const before=await debt();
+    const {extra}=await forfeit();
+    expect(await status(extra)).toEqual({status:'APPROVED',paid:0,due:300000});
+    await cancel(extra);
+    expect(await status(extra)).toMatchObject({status:'CANCELLED'});
+    await restore(extra);
+    expect(await status(extra)).toEqual({status:'APPROVED',paid:0,due:300000});
+    await undo();
+    expect(await status(extra)).toMatchObject({status:'CANCELLED'});
+    expect(await debt()).toBe(before);
+  },{extra:true});
 },90000);

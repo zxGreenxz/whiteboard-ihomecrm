@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { invoiceLifecycleFeedback, confirmedInvoiceReceipt } from '../invoiceFeedback';
+import { invoiceFailureMessage, invoiceLifecycleFeedback, confirmedInvoiceReceipt } from '../invoiceFeedback';
 describe('phản hồi hoá đơn theo kết quả máy chủ',()=>{
  it('khôi phục không đoán về đã duyệt',()=>{expect(invoiceLifecycleFeedback({invoice:{id:'i1',invoice_number:'HD-01',status:'PARTIAL_PAID'}},'khôi phục').description).toContain('thu một phần');});
  it('no-op nói không thay đổi',()=>{expect(invoiceLifecycleFeedback({invoice:{id:'i1',status:'CANCELLED'},noop:true},'huỷ').title).toContain('không thay đổi');});
  it('không coi phản hồi thiếu mã là đã tạo',()=>{expect(()=>confirmedInvoiceReceipt(null)).toThrow(TypeError);});
+});
+
+it('khôi phục hoá đơn hiện nguyên lý do bị chặn theo lần bỏ cọc', () => {
+  for (const message of [
+    'Hoá đơn này thuộc lần bỏ cọc đã lùi, không phục hồi được.',
+    'Hoá đơn này huỷ theo lần bỏ cọc. Muốn mở lại thì chủ bấm «Lùi lại bỏ cọc» trên hợp đồng.',
+  ]) {
+    expect(invoiceFailureMessage({ code: 'P0001', hint: 'job_rule:forfeit_invoice_restore', message }, 'khôi phục hoá đơn')).toBe(message);
+  }
 });
 
 const invoiceId = 'ef2bf5f1-7306-4df2-bf7e-03e761b0912f';
