@@ -785,10 +785,10 @@ export const useBulkCancelInvoices = () => {
 
       if (invoiceIds.length === 0) return { done: 0, skipped: 0, failed: 0, completedIds: [] as string[], failures: [] as CancelFailure[] };
 
-      // RPC cancel KHÔNG guard status/paid ở DB → lọc trước bằng canCancelInvoice.
+      // Lọc trước trên web. Máy chủ vẫn kiểm lại khi khoá từng hoá đơn.
       const { data: rows, error: fetchError } = await supabase
         .from('invoices')
-        .select('id, organization_id, status, paid_amount, deleted_at')
+        .select('id, organization_id, billing_month, status, paid_amount, deleted_at')
         .in('id', invoiceIds);
       if (fetchError) throw fetchError;
 
@@ -805,6 +805,8 @@ export const useBulkCancelInvoices = () => {
           deleted_at: row.deleted_at,
         }) || (row.status==='CANCELLED' && !row.deleted_at && hasPendingCancel(row)),
       );
+      // Tháng sau có thể đã gánh nợ tháng trước. Huỷ tờ gánh trước để bỏ liên kết nợ.
+      eligible.sort((a, b) => (b.billing_month ?? '').localeCompare(a.billing_month ?? ''));
 
       const completedIds:string[]=[];
       const failures: CancelFailure[] = [];

@@ -6,6 +6,14 @@ describe('phản hồi hoá đơn theo kết quả máy chủ',()=>{
  it('không coi phản hồi thiếu mã là đã tạo',()=>{expect(()=>confirmedInvoiceReceipt(null)).toThrow(TypeError);});
 });
 
+it.each([
+  ['PT409', 'invoice_debt_carried', 'huỷ', 'Nợ của hoá đơn này đã chuyển sang hoá đơn INV-MAU tháng 2027-01. Huỷ hoá đơn đó trước.'],
+  ['P0001', 'invoice_restore_debt', 'khôi phục', 'Nợ cũ trong hoá đơn này đã được trả hoặc huỷ ở hoá đơn INV-MAU. Lập hoá đơn mới thay vì phục hồi.'],
+  ['P0001', 'invoice_restore_debt', 'khôi phục', 'Tiền cọc trong hoá đơn này đã thu hoặc đã nằm ở hoá đơn khác. Lập hoá đơn mới thay vì phục hồi.'],
+])('hiện đúng lý do %s %s khi %s hoá đơn', (code, reason, operation, message) => {
+  expect(invoiceFailureMessage({ code, hint: `job_rule:${reason}`, message }, operation)).toBe(message);
+});
+
 it('khôi phục hoá đơn hiện nguyên lý do bị chặn theo lần bỏ cọc', () => {
   for (const message of [
     'Hoá đơn này thuộc lần bỏ cọc đã lùi, không phục hồi được.',
