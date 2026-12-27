@@ -63,7 +63,7 @@ export default function SalePhongMobilePage() {
   const owner = useIsCompanyOwner();
   const showInbox = owner.data === true && !owner.isError;
   const [mode, setMode] = useState<Mode>('update');
-  const { data: buildings, isLoading, isError, refetch, readFresh } = useMyAvailableRooms({ enabled: mode === 'browse' });
+  const { data: buildings, isLoading, isError, refetch } = useMyAvailableRooms({ enabled: mode === 'browse' });
   // Danh sách link của công ty cần quyền Quản lý link (máy chủ kiểm); không có quyền thì không đọc.
   const tokenQuery=usePublicRoomTokens({ enabled: canUse(perms, 'sale_phong', 'manage_tokens') });
   const tokens=tokenQuery.data;
@@ -173,7 +173,7 @@ export default function SalePhongMobilePage() {
               </div></div>
             ) : (
               <div className="sp-embed">
-                <PhongTrongPage buildings={buildings ?? []} readFreshBuildings={readFresh} embedded />
+                <PhongTrongPage buildings={buildings ?? []} />
               </div>
             )
           ) : (

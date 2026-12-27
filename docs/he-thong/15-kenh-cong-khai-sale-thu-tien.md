@@ -4,7 +4,7 @@
 
 > Ba module "mặt tiền" mới (2026-06) phục vụ **sale & vận hành ngoài hiện trường**, xây bên trên các domain lõi sẵn có:
 >
-> 1. **Trang công khai "Phòng trống"** `/r/:token` — bảng phòng trống live cho khách/sale xem **không cần đăng nhập** (share link). Có thêm route thương hiệu `/phongtrong` (cùng trang, token cố định `"demo"`, commit `59d984c`) cho domain chillhome.io.vn.
+> 1. **Trang link cho sale** `/r/:token` — danh sách phòng đang chào cho sale và khách xem **không cần đăng nhập** (share link). Có thêm route thương hiệu `/phongtrong` (cùng trang, token cố định `"demo"`, commit `59d984c`) cho domain chillhome.io.vn.
 > 2. **Module quản trị "Sale Phòng"** `/sale-phong` — nơi owner vận hành trang công khai: token chia sẻ, cài đặt hiển thị, thông tin sale (liên hệ/nội thất/ảnh), phòng khách nhờ sale, editor sơ đồ tầng kéo-thả, **tab Thống kê** đo đếm truy cập. Trên điện thoại tự chuyển sang bản mobile web-app riêng (§5.3).
 > 3. **Trang "Thu tiền"** `/thu-tien` — màn mobile cho nhân viên đi **thu tiền** theo hoá đơn tháng (thu đủ 1 chạm / thu một phần / form TM-TK-TT / hoàn tác / báo cáo / bàn giao tiền mặt) và đóng phí vận hành tập trung theo kỳ.
 >
@@ -16,16 +16,17 @@
 
 ## 1. Tổng quan & vai trò nghiệp vụ
 
-### 1.1. Trang công khai "Phòng trống" `/r/:token`
+### 1.1. Trang link cho sale `/r/:token`
 
 - Owner tạo **token chia sẻ** (chuỗi base-57 ngẫu nhiên, 6 ký tự) → gửi link `https://ptcrm.vercel.app/r/<token>` cho sale/khách. Khách mở link **với role `anon`**, không đăng nhập.
-- Trang hiển thị **mọi toà của owner đang có ≥1 phòng trống/sắp trống**, 2 chế độ xem: **Danh sách** (card ảnh + giá + tiện ích) và **Sơ đồ** (canvas toạ độ từng tầng, scale-to-fit). Chip "Tổng hợp" xem gộp tất cả toà; lọc theo Quận.
-- Bottom-sheet chi tiết phòng: gallery ảnh, giá/cọc/điện, khuyến mãi (`sale_note`), thưởng sale (`sale_bonus_note` — nội bộ), nút **Gọi / Zalo / Chỉ đường / Chia sẻ (kèm toàn bộ ảnh qua Web Share API) / Tải ảnh**.
-- Route đăng ký **ngoài `ProtectedRoute`** và lazy-load để cô lập [phongTrong.css](src/pages/phong-trong/phongTrong.css) (CSS đặt style cho `body`, ngoài `@layer` — không được rò sang phần còn lại của CRM). Xem comment trong [App.tsx](src/App.tsx).
-- Sale **đang đăng nhập** mở chính link này và có quyền `sale_phong.lock_room` còn thấy nút "Lock tạm" (§4.6.1). Sale **đang đăng nhập** mở chính link này và có quyền `deposits.create` ở toà đó (cùng quyền của hàm ghi giữ chỗ; mục `sale_phong.create_deposit` không còn gác nút) sẽ thấy nút "Tạo cọc giữ phòng" → tạo phiếu thu cọc 1 chạm → phòng bị khoá realtime, biến mất khỏi danh sách trống. Phòng **đang trống** khoá qua cờ `rooms.status='RESERVED'`; phòng **"Sắp trống"** (còn HĐ hiệu lực nên không thể mang cờ `RESERVED`) khoá qua predicate `room_has_holding_deposit` ngay trong RPC (§2.4, vá `20260727120000`). Đã live từ `4b4f1cd`.
+- Trang chỉ có phòng **đang chào** (trống, sắp trống, khách pass) của mọi toà, chia ba nhóm và lọc theo Khu vực, Khoảng giá. Nút **DS TỔNG** mở ảnh bảng tổng (cùng mẫu với ảnh gửi Zalo), phóng ra và kéo để xem.
+- Mở một phòng: ảnh, giá, phần của sale (hoa hồng theo toà, thưởng gõ trong ô khuyến mãi), chi phí, nội thất, quy định, vị trí trong toà; nút **Tải ảnh** cả bộ, **Chép tin** gửi khách (không có phần của sale), gọi, chỉ đường, gửi giấy cọc.
+- Nút quay lại chỉ đóng thứ đang mở; ở danh sách thì hỏi trước khi thoát (§5.2).
+- Route đăng ký **ngoài `ProtectedRoute`** và lazy-load; kiểu dáng ở [saleLink.css](src/pages/phong-trong/sale-link/saleLink.css), mọi luật nằm dưới `.sl`.
+- Sale **đang đăng nhập** mở chính link này và có quyền `sale_phong.lock_room` còn thấy nút "Lock tạm" trong khối «Dành cho nhân viên» của phòng (§4.6.1). Sale **đang đăng nhập** mở chính link này và có quyền `deposits.create` ở toà đó (cùng quyền của hàm ghi giữ chỗ; mục `sale_phong.create_deposit` không còn gác nút) sẽ thấy nút "Tạo cọc" → tạo phiếu thu cọc 1 chạm → phòng bị khoá realtime, biến mất khỏi danh sách trống. Phòng **đang trống** khoá qua cờ `rooms.status='RESERVED'`; phòng **"Sắp trống"** (còn HĐ hiệu lực nên không thể mang cờ `RESERVED`) khoá qua predicate `room_has_holding_deposit` ngay trong RPC (§2.4, vá `20260727120000`). Đã live từ `4b4f1cd`.
 - **Mọi hành vi của khách được đo đếm ẩn danh** (page view, thời gian xem, phòng hiện ra/mở chi tiết, bấm Gọi/Zalo/Chia sẻ/Tải…) qua tracker FE + RPC `log_public_room_events` — xem §2.8/§4.8. Owner xem báo cáo ở tab "Thống kê" của `/sale-phong`.
 - **Ảnh phòng/toà trên trang này đọc từ Cloudflare R2** (custom domain `img.chillhome.io.vn`, egress $0) sau đợt migrate 2026-06-27 — không còn đọc từ Supabase Storage (§2.5).
-- Cùng UI này còn được **nhúng in-app** cho user đã đăng nhập: `SalePhongMobilePage` truyền `buildings` từ hook [useMyAvailableRooms.ts](src/hooks/useMyAvailableRooms.ts) (RPC `get_my_available_rooms`, không cần token) — xem §2.4 và §5.3.
+- Nhân viên đăng nhập có màn "Phòng trống" **riêng** trong app ([PhongTrongPage](src/pages/phong-trong/PhongTrongPage.tsx), giao diện khác): `SalePhongMobilePage` truyền `buildings` từ hook [useMyAvailableRooms.ts](src/hooks/useMyAvailableRooms.ts) (RPC `get_my_available_rooms`, không cần token) — xem §2.4 và §5.3.
 
 ### 1.2. Module "Sale Phòng" `/sale-phong`
 
@@ -41,7 +42,7 @@ Trang quản trị (trong shell CRM, sidebar *Danh mục dữ liệu → Sale Ph
 | Sơ đồ tòa nhà | [FloorPlanEditorTab.tsx](src/components/sale-phong/floor-editor/FloorPlanEditorTab.tsx) | `edit_floor_plan` | Editor **kéo-thả** vị trí phòng / thang máy / cầu thang / hành lang theo từng tầng → lưu `buildings.floor_layouts` (jsonb). |
 | Thống kê | [AnalyticsTab.tsx](src/components/sale-phong/AnalyticsTab.tsx) | `view_analytics` | Báo cáo đo đếm trang công khai: KPI tổng quan, phòng được xem nhiều, theo thời gian, theo link, lỗi — 7 RPC `pra_*` (§2.8/§4.8). Ô lọc toà dùng [BuildingFilterSelect](src/components/buildings/BuildingFilterSelect.tsx) (phẳng, đơn-chọn, `3c3b7fa`); bộ lọc giữ qua F5 (`usePersistedState`). |
 
-Trên **điện thoại** (`usePhoneViewport`) entry rẽ nhánh sang [SalePhongMobilePage.tsx](src/pages/sale-phong/SalePhongMobilePage.tsx) (`17be739` + redesign `386665e`): mặc định là chế độ **"Cập nhật"** (bảng cập nhật phòng nội bộ); chế độ **"Phòng trống" in-app** nhúng nguyên `PhongTrongPage` với data từ `useMyAvailableRooms` (chỉ đọc khi đang mở chế độ này, xem §4.5), chế độ "Quản lý" là 6 màn mobile-native riêng dưới [src/components/sale-phong/mobile/](src/components/sale-phong/mobile/MobileShareTokens.tsx) (cùng gate quyền như desktop).
+Trên **điện thoại** (`usePhoneViewport`) entry rẽ nhánh sang [SalePhongMobilePage.tsx](src/pages/sale-phong/SalePhongMobilePage.tsx) (`17be739` + redesign `386665e`): mặc định là chế độ **"Cập nhật"** (bảng cập nhật phòng nội bộ); chế độ **"Phòng trống" in-app** là `PhongTrongPage` với data từ `useMyAvailableRooms` (chỉ đọc khi đang mở chế độ này, xem §4.5), chế độ "Quản lý" là 6 màn mobile-native riêng dưới [src/components/sale-phong/mobile/](src/components/sale-phong/mobile/MobileShareTokens.tsx) (cùng gate quyền như desktop).
 
 ### 1.3. Trang "Thu tiền" `/thu-tien`
 
@@ -139,7 +140,7 @@ flowchart LR
 - **Lớp định tuyến** [src/lib/storage/r2Config.ts](src/lib/storage/r2Config.ts): 2 set `R2_PUBLIC_BUCKETS` (hiện chỉ `room-sale-images`) và `R2_PRIVATE_BUCKETS` (**Phase 2 — còn trống, chưa làm**); bucket ngoài 2 set vẫn đi Supabase Storage. Env: `VITE_R2_PUBLIC_BASE` (= `https://img.chillhome.io.vn`) + `VITE_STORAGE_GATEWAY` (= `https://storage.chillhome.io.vn`) — thiếu env thì `r2Configured()`=false, tự rơi về Supabase. Call-site **không cần biết gì**: `uploadFile()`/`createSignedUrlFromStored()` trong [storage.ts](src/lib/storage.ts) tự đọc bảng này.
 - **Upload** qua [r2Client.ts](src/lib/storage/r2Client.ts) `uploadToR2()`: Worker kiểm access token Supabase rồi mới ghi; response là URL công khai `<base>/<bucket>/<path>`; header `X-Cache-Control: immutable`. Trước upload mọi ảnh được **nén WebP client-side** ([imageCompress.ts](src/lib/imageCompress.ts)) — đuôi file đổi thành `.webp`.
 - **Hiển thị**: URL R2 công khai dùng **thẳng** (không ký, cache edge). `parseR2Ref()` nhận diện URL đã migrate; R2 **riêng tư** (Phase 2) sẽ ký presigned GET qua Worker `GET /sign`.
-- **Tải/chia sẻ ảnh** (fetch→blob trong DetailSheet/Lightbox) phải đi qua `corsFetchUrl()` → Worker `GET /file?key=` vì R2 custom domain không trả CORS cho bản đã cache (`30cc74b`). Hiển thị `<img>` thì không cần.
+- **Tải/chia sẻ ảnh** (fetch→blob ở trang link cho sale và ở thẻ phòng trong app) phải đi qua `corsFetchUrl()` → Worker `GET /file?key=` vì R2 custom domain không trả CORS cho bản đã cache (`30cc74b`). Hiển thị `<img>` thì không cần.
 - **Trạng thái migrate**: Phase 1 **xong** — 126 ảnh cũ đã copy sang R2 và `rooms.images`/`buildings.images` rewrite thành URL R2. Phase 2 (10 bucket riêng tư) **chưa bật**.
 - **Bucket Supabase `room-sale-images` (PUBLIC, migration [20260607090200](supabase/migrations/20260607090200_room_sale_images_bucket.sql)) vẫn tồn tại làm fallback**: adapter [supabaseData.ts](src/pages/phong-trong/supabaseData.ts) `imageUrl()` pass-through URL đầy đủ (giờ là URL R2), chỉ dựng `getPublicUrl` Supabase khi giá trị còn là storage path trần. RLS `storage.objects` như cũ: đọc = `public`; ghi/sửa/xoá = `authenticated`.
 
@@ -171,7 +172,7 @@ Khách đang thuê nhờ công ty **sale / pass / sang phòng giùm**. Phòng đ
 - **RLS**: SELECT = owner OR `can_access_building(building_id)`; **KHÔNG có policy ghi** → ghi trực tiếp bị chặn, ép qua RPC.
 - **RPC ghi SECURITY DEFINER**: `upsert_room_pass_listing` (chữ ký hiện tại có thêm `p_avail_date`, `p_contact_manager`) / `set_room_pass_listing_active` / `delete_room_pass_listing` — gán `user_id`=owner, guard `can_manage_pass_listing` (owner OR `can_do_on_building('sale_phong','manage_pass_listings'|'edit', building)`). RPC form: `pass_listing_form_rooms()` trả phòng trong scope nhân viên (KHÔNG lọc AVAILABLE); `pass_listing_room_customers(room_id)` trả khách thuê HĐ active để **điền sẵn khách đại diện + cho chọn khách khác** (chỉ user trong scope tòa, KHÔNG mở anon). REVOKE anon, GRANT authenticated.
 - **Nhân viên có quyền** quản lý được (scope tòa qua RBAC như `income_expenses`), không chỉ owner. Quyền catalog: `sale_phong.manage_pass_listings` (fallback `edit`).
-- **FE**: tab "Khách nhờ sale" trong `/sale-phong` ([PassListingsTab](src/components/sale-phong/PassListingsTab.tsx) + bản mobile [MobilePassListings](src/components/sale-phong/mobile/MobilePassListings.tsx) + [usePassListings](src/hooks/usePassListings.ts)); trang công khai render `RoomStatus='pass'` (hồng, [phongTrong.css](src/pages/phong-trong/phongTrong.css) `--st-pass`) với chính sách + giá pass của khách; [DetailSheet](src/pages/phong-trong/PhongTrongSheet.tsx) nút Gọi/Zalo trỏ **SĐT khách** ("Gọi khách") hoặc **QL tòa/hotline** ("Gọi Quản Lý") tuỳ `passContactManager`; text chia sẻ cũng thay dòng liên hệ tương ứng. Xem MEMORY `project_room_pass_listings`.
+- **FE**: tab "Khách nhờ sale" trong `/sale-phong` ([PassListingsTab](src/components/sale-phong/PassListingsTab.tsx) + bản mobile [MobilePassListings](src/components/sale-phong/mobile/MobilePassListings.tsx) + [usePassListings](src/hooks/usePassListings.ts)); trang link cho sale và màn trong app hiện `RoomStatus='pass'` màu hồng với chính sách + giá pass của khách; ô hẹn xem phòng ([RoomFacts](src/pages/phong-trong/sale-link/RoomFacts.tsx), trong app là [DetailSheet](src/pages/phong-trong/PhongTrongSheet.tsx)) trỏ **SĐT khách** hoặc **QL tòa/hotline** tuỳ `passContactManager`. Xem MEMORY `project_room_pass_listings`.
 
 ### 2.8. Bảng `public_room_events` — bộ đo đếm trang công khai (2026-06-21, `71858f3`)
 
@@ -293,7 +294,7 @@ Trang công khai, danh sách trong ứng dụng và chức năng đọc phòng c
 
 - Mỗi toà/tầng có thể có layout thủ công trong `buildings.floor_layouts` (vẽ ở tab "Sơ đồ tòa nhà"). Client render bằng [floorLayoutShared.ts](src/pages/phong-trong/floorLayoutShared.ts): `applyStoredLayout()` nếu tầng có layout, ngược lại `layoutFloor()` tự xếp theo toạ độ (export từ `sampleData.ts`).
 - Phòng **không có** trong layout (mới tạo, đổi tầng) được xếp tạm — trang công khai **luôn vẽ đủ phòng**; key phòng mồ côi (đã xoá) bị bỏ qua khi render, dọn ở lần Lưu kế tiếp của editor.
-- Adapter chỉ giữ **tầng còn ≥1 phòng free/soon/pass** (ẩn tầng đã full khỏi chế độ Sơ đồ); `freeCount` của toà cũng đếm cả 3 loại này (`145b65a`/`5daa871`).
+- Adapter chỉ giữ **tầng còn ≥1 phòng free/soon/pass** (ẩn tầng đã full khỏi sơ đồ); `freeCount` của toà cũng đếm cả 3 loại này (`145b65a`/`5daa871`).
 - Editor ([FloorPlanEditorTab.tsx](src/components/sale-phong/floor-editor/FloorPlanEditorTab.tsx)): seed tầng chưa có layout từ `seedFromAuto()`, undo stack 30 bước, snap lưới, "Tự sắp xếp" reset về auto, Lưu ([useFloorLayoutSave](src/hooks/useFloorLayoutSave.ts) + [floorLayoutSave.ts](src/components/sale-phong/floor-editor/floorLayoutSave.ts)) chỉ gửi **tầng đã sửa**: đọc lại `floor_layouts` + `updated_at`; tầng đã sửa mà bản máy chủ khác mốc lúc mở toà (và khác bản của mình) ⇒ báo "Đã có người sửa sơ đồ tầng …", không ghi; ngược lại gộp lên bản mới nhất và UPDATE có điều kiện `updated_at` (trigger `set_buildings_updated_at`). 0 dòng do người khác ghi chen thì đọc lại, thử tối đa 3 lần; 0 dòng mà `updated_at` không đổi ⇒ báo thiếu quyền. Còn tầng chưa lưu thì hỏi trước khi đổi toà / đổi tab / đóng trang (`beforeunload`). Đổi trang trong app bằng menu chưa hỏi (router `BrowserRouter` không có `useBlocker`).
 
 ### 4.4. Gotcha gọi RPC public từ supabase-js (xem MEMORY `project_supabase_rpc_schema_gotcha`)
@@ -350,12 +351,12 @@ Quy tắc kèm theo:
 
 Core framework-agnostic [tracking.ts](src/pages/phong-trong/tracking.ts) + React binding [useTracking.tsx](src/pages/phong-trong/useTracking.tsx) (`TrackingProvider`/`useTrack`/`useRoomImpression`); test [tracking.test.ts](src/pages/phong-trong/tracking.test.ts).
 
-- **Buffer trong RAM, flush theo**: timer 8s / buffer ≥ 20 / khi rời trang (visibility `hidden` + `pagehide`). Không có token → `NOOP_TRACKER` (bản in-app nhúng qua prop `buildings` không ghi; riêng `/phongtrong` mang token `"demo"` nên vẫn ghi — RPC tự no-op nếu token không tồn tại/revoked).
+- **Buffer trong RAM, flush theo**: timer 8s / buffer ≥ 20 / khi rời trang (visibility `hidden` + `pagehide`). Không có token → `NOOP_TRACKER` (màn "Phòng trống" trong app không ghi; riêng `/phongtrong` mang token `"demo"` nên vẫn ghi — RPC tự no-op nếu token không tồn tại/revoked).
 - ⚠️ **Gotcha 1 — `supabase.rpc` là builder LAZY**: chỉ gửi request khi `.then()`/`await`. Flush định kỳ **PHẢI `await`** lời gọi `rpc("log_public_room_events", …)`, nếu không sự kiện lặng lẽ không bao giờ được gửi.
 - ⚠️ **Gotcha 2 — flush cuối khi unload KHÔNG dùng `sendBeacon`**: sendBeacon không set được header `apikey`/`Authorization`/`Content-Profile` mà PostgREST yêu cầu → dùng **`fetch(..., { keepalive: true })`** POST thẳng `/rest/v1/rpc/log_public_room_events` với anon key.
 - **`session_id`**: 1 / lượt truy cập / tab, giữ trong `sessionStorage` (`pt_sid_<token>`) để StrictMode remount + refetch-on-focus không sinh session mới; tracker `running` reversible cho StrictMode mount→unmount→mount.
 - **Thời gian xem trang** = thời gian **đang hiển thị** (Page Visibility API, cộng dồn `activeMs`), gửi qua event `session.duration_ms` mỗi lần tab ẩn/rời trang; báo cáo lấy MAX duration/session nên nhiều dòng vẫn an toàn.
-- **Impression**: `useRoomImpression` dùng IntersectionObserver — phòng hiện ≥50% viewport mới tính, **dedupe 1 lần/phòng/session**. `room_open` kèm `dwell_ms` khi đóng sheet.
+- **Impression**: `useRoomImpression` dùng IntersectionObserver — phòng hiện ≥50% viewport mới tính, **dedupe 1 lần/phòng/session**. `room_open` kèm `dwell_ms` khi đóng phòng. Mở DS TỔNG ghi `view_mode` (`ds_tong`), lưu ảnh DS TỔNG ghi `share` (`export_image`).
 - **`is_staff`**: user đang đăng nhập xem trang được đánh dấu trong `metadata` (set trễ qua `setStaff` vì session/perms nạp sau page-view) → tab Thống kê có switch "loại trừ lượt xem nội bộ" (tham số `p_exclude_staff` của `pra_*`).
 - **Lỗi runtime của trang khách cũng được thu** — xem §4.9. Mọi lỗi của chính tracker bị nuốt, không bao giờ lộ cho khách.
 
@@ -402,34 +403,34 @@ sequenceDiagram
     PT->>DB: rpc get_public_available_rooms(p_token) [anon]
     DB-->>PT: jsonb {areas, buildings, rooms(status_public), contact}
     Note over PT: token sai / revoked → NULL → "Liên kết không hợp lệ"
-    PT-->>Khach: Danh sách / Sơ đồ tầng (refetch mỗi 60 giây khi trang hiện, ảnh từ R2)
-    Khach->>PT: Mở chi tiết phòng → Gọi / Zalo / Chỉ đường / Chia sẻ ảnh
+    PT-->>Khach: Phòng đang chào, DS TỔNG (refetch mỗi 60 giây khi trang hiện, ảnh từ R2)
+    Khach->>PT: Mở phòng → Tải ảnh / Chép tin / Gọi / Chỉ đường / Gửi giấy cọc
     PT--)DB: rpc log_public_room_events(p_token, batch) [anon, mỗi 8s / rời trang]
     Note over DB: → public_room_events → tab "Thống kê" (pra_*)
 
     Sale->>PT: Mở cùng link khi ĐANG đăng nhập + quyền deposits.create (toà)
-    Sale->>PT: "Tạo cọc giữ phòng" (QuickDepositModal)
+    Sale->>PT: "Tạo cọc" (QuickDepositModal)
     PT->>DB: rpc ensure_room_deposit_type + get_or_create_deposit_account
     PT->>DB: insert income_expenses (INCOME, is_deposit, room_id, contract_id=NULL)
     DB->>DB: trigger → recompute_room_reservation → rooms.status='RESERVED'
     PT->>PT: invalidate ["phong-trong"] → phòng biến mất khỏi danh sách trống
 ```
 
-### 5.2. `/r/:token` — Trang công khai "Phòng trống"
+### 5.2. `/r/:token` — Trang link cho sale
 
-Component chính: [PhongTrongPage.tsx](src/pages/phong-trong/PhongTrongPage.tsx) (orchestrator) · [PhongTrongParts.tsx](src/pages/phong-trong/PhongTrongParts.tsx) (`ListView`, `OverviewView`, `FloorPlan` canvas scale-to-fit) · [PhongTrongSheet.tsx](src/pages/phong-trong/PhongTrongSheet.tsx) (`DetailSheet` + `Lightbox` + `Toast`) · [usePhongTrong.ts](src/pages/phong-trong/usePhongTrong.ts) → [supabaseData.ts](src/pages/phong-trong/supabaseData.ts) (adapter payload → type `Building/Room` của UI).
+Component chính: [SaleLinkPage.tsx](src/pages/phong-trong/sale-link/SaleLinkPage.tsx) (orchestrator) · [SaleList.tsx](src/pages/phong-trong/sale-link/SaleList.tsx) (đầu trang, bộ lọc, nhóm phòng, thanh liên hệ) · [RoomView.tsx](src/pages/phong-trong/sale-link/RoomView.tsx) + [RoomFacts.tsx](src/pages/phong-trong/sale-link/RoomFacts.tsx) (xem phòng) · [ListPicture.tsx](src/pages/phong-trong/sale-link/ListPicture.tsx) (DS TỔNG) · [SavePhotos.tsx](src/pages/phong-trong/sale-link/SavePhotos.tsx) (lưu ảnh) · [usePhongTrong.ts](src/pages/phong-trong/usePhongTrong.ts) → [supabaseData.ts](src/pages/phong-trong/supabaseData.ts).
 
-1. `useParams` lấy `token` → `usePhongTrong(token)`; đang tải hiện "Đang tải…", lỗi hiện "Liên kết không hợp lệ"; không có token → data mẫu (xem thử UI). `PhongTrongPage` còn nhận prop `token` (route `/phongtrong` truyền `"demo"`) hoặc prop `buildings` (bản in-app — bỏ qua RPC token).
-2. Header: chips **Quận** + chips **Toà nhà** (kéo ngang được bằng chuột/vuốt), chip **"Tổng hợp"** đầu hàng; segment **Danh sách / Sơ đồ**. Số "trống" trên thẻ toà/tầng = phòng `free` **+ `soon` + `pass`** (đồng nhất mọi thẻ từ `145b65a`/`5daa871`).
-3. Chế độ *Danh sách*: phòng của toà đang chọn, ẩn `rented`, sort tầng cao→thấp. Chế độ *Tổng hợp*: card mỗi toà (ảnh, liên hệ, nút Zalo/SĐT, dải ô phòng nhanh; phòng pass kèm badge chính sách/ngày trống). Chế độ *Sơ đồ*: `FloorPlan` từng tầng theo `floor_layouts`/auto-layout, phòng `rented` mờ.
-4. `DetailSheet`: gallery (ảnh thật từ `rooms.images` — URL R2; chưa có ảnh → placeholder picsum), lightbox chỉ render ảnh khi mở (tránh preload trùng) + nút **lưu TOÀN BỘ ảnh phòng** (`983587e`), specs (diện tích, loại phòng, điện `elec_rate`, thang máy/bộ), Khuyến mãi (`sale_note`), Thưởng sale (`sale_bonus_note` — chỉ hiển thị nội bộ, **không** vào text chia sẻ), nút hành động:
-   - **Gọi / Zalo**: phòng `pass` → SĐT khách ("Gọi khách") hoặc QL tòa/hotline khi `passContactManager` bật ("Gọi Quản Lý", §2.7); phòng thường → liên hệ riêng toà (`public_contact_*`) → fallback hotline chung (`contact` từ RPC).
+1. **Tải dữ liệu**: `useParams` lấy `token` (route `/phongtrong` truyền `"demo"`). Khối xám hiện sau 0,3 giây, quá 8 giây có dòng "Mạng đang chậm, vẫn đang tải." kèm Thử lại. Token sai hoặc đã thu hồi → "Liên kết không hợp lệ hoặc đã hết hạn". Đọc lại không được khi đã có danh sách → giữ danh sách, ghi rõ của mấy giờ (`networkMode: 'always'` để máy báo mất mạng cũng thành lỗi, không chờ im lặng); mất mạng ngay từ đầu vẫn gọi được admin bằng số đã nhớ trên máy (`sale-link:hotline`).
+2. **Danh sách**: ba nhóm Trống sẵn / Sắp trống / Khách pass; phòng đang dọn xếp vào Sắp trống. Điện thoại ghi "Còn 10P", máy tính ghi "Còn 10 phòng". Bộ lọc Khu vực (`buildings.district`) và Khoảng giá giữ trong `flt:link-sale:*`.
+3. **DS TỔNG**: đọc máy chủ lại (`readFresh`) rồi mới vẽ bằng [exportRoomListImage.ts](src/pages/phong-trong/exportRoomListImage.ts), không vẽ từ danh sách đang nhớ; trên điện thoại ảnh không vượt 4096 × 4096 điểm vì iPhone vẽ ra ảnh trắng. [ImageViewer.tsx](src/pages/phong-trong/sale-link/ImageViewer.tsx) lo phóng, kéo, thu nhỏ cho cả DS TỔNG lẫn ảnh phòng; ảnh phòng lúc mở không to quá cỡ thật, người xem tự phóng thì tối đa 1,6 lần cỡ thật.
+4. **Xem phòng**: đường dẫn có `?phong=<toà>-<phòng>` nên gửi riêng một phòng được. Phòng đang xem mà không còn chào thì tự đóng và nói rõ. Phần của sale (hoa hồng theo toà, phần thưởng gõ trong `sale_note`) hiện cho mọi người có link; **tin chép gửi khách** bỏ phần này ([saleNote.ts](src/pages/phong-trong/sale-link/saleNote.ts)): ô có nhắc thưởng, hoa hồng, sale thì tin chỉ lấy đúng mẫu «giảm còn … cho HĐ tới …»; câu không rõ cho ai chỉ hiện trên trang. `sale_bonus_note` không hiện ở trang này.
+   - **Gọi**: phòng thường → số riêng của toà (`public_contact_phone`), chưa khai → hotline chung; phòng `pass` → số khách, hoặc số quản lý khi `passContactManager` bật (§2.7).
    - **Chỉ đường**: `public_map_url` → fallback Google Maps search theo địa chỉ.
-   - **Chia sẻ / Copy gửi khách**: Web Share API level 2 gửi **text + toàn bộ ảnh** (`File[]`, tên `Tòa-Phòng-STT`); máy không hỗ trợ → share text → fallback copy clipboard.
-   - **Tải ảnh**: share sheet files-only ("Lưu N ảnh" vào thư viện iOS/Android); desktop → tải từng ảnh `<a download>` cách nhau 350ms. Mọi fetch ảnh (blob) đi qua `corsFetchUrl()` → Worker `/file` (§2.5).
-   - Điều hướng phòng trước/sau cùng toà (chỉ phòng chưa thuê); lưu tim `localStorage` key `pt_saved`.
-5. Nút "Tạo cọc giữ phòng" + click ô phòng ở Tổng hợp → `QuickDepositModal` (§4.6).
-6. **Đo đếm**: mọi thao tác trên bắn event tương ứng qua tracker (§4.8) — `room_open` (kèm dwell), `impression` (IntersectionObserver), `contact_click`/`share`/`download`/`directions`/`favorite`/`deposit_dialog`, `error`.
+   - **Tải ảnh** theo từng loại máy ([photoFiles.ts](src/pages/phong-trong/sale-link/photoFiles.ts)): máy tính tải thẳng về; iPhone mở bảng chia sẻ, mỗi lượt tối đa 10 ảnh; Android mở bằng trình duyệt lưu vào thư mục Tải về; Zalo trên Android hoặc máy từ chối nhận tệp → chỉ cách nhấn giữ từng ảnh. Mọi fetch ảnh (blob) đi qua `corsFetchUrl()` → Worker `/file` (§2.5).
+5. **Khoá bấm nhầm quay lại** ([useBackLock.ts](src/pages/phong-trong/sale-link/useBackLock.ts)): mỗi lớp mở chồng là một nấc lịch sử; đang phóng ảnh thì quay lại không đóng ảnh; ở danh sách thì hỏi "Bạn muốn thoát trang này?", bấm quay lại lần nữa mới thoát. Trình duyệt bỏ qua nấc do trang tự thêm khi người xem **chưa chạm vào trang**, nên lúc đó quay lại vẫn thoát ngay; nút ✕ của Zalo không chặn được.
+6. **Gửi giấy cọc**: `?giay-coc=1` mở [SaleDepositPage.tsx](src/pages/phong-trong/SaleDepositPage.tsx), điền sẵn phòng khi mở từ một phòng.
+7. **Nhân viên đang đăng nhập**: khối «Dành cho nhân viên» trong phòng ([StaffTools.tsx](src/pages/phong-trong/sale-link/StaffTools.tsx), nạp riêng nên người ngoài không tải) có **Tạo cọc** (§4.6) và **Lock tạm** (§4.6.1) theo quyền ở đúng toà đó.
+8. **Đo đếm** (§4.8): `impression`, `room_open` (kèm dwell), `image_view`, `contact_click`, `directions`, `share`, `download`, `view_mode`, `floorplan_view`, `deposit_dialog`, `error`.
 
 ### 5.3. `/sale-phong` — Quản trị Sale Phòng
 
@@ -442,7 +443,7 @@ Gate route: `RequirePermission module="sale_phong" action="view"` ([App.tsx](src
 - **Tab Cập nhật phòng**: bảng nội bộ (§1.2) — tìm/lọc, sửa nhanh một phòng, cập nhật nhiều phòng / chính sách, lock, cọc, pass, báo sắp trống theo `capabilities` từng phòng.
 - **Tab Sơ đồ tòa nhà**: editor kéo-thả (§4.3) — chọn toà (xếp theo tên)/tầng, palette Thang máy/Cầu thang, bắt lưới, "Tự sắp xếp", Hoàn tác, danh sách "Phòng chưa đặt" (+ tên phòng để thêm vào canvas), Lưu sơ đồ (chỉ tầng đã sửa, kiểm bản mới nhất; đang lưu thì khoá đổi tab).
 - **Tab Thống kê**: bộ lọc DateRangePicker (mặc định 30 ngày) × link chia sẻ (`SearchableSelect`) × toà ([BuildingFilterSelect](src/components/buildings/BuildingFilterSelect.tsx) phẳng đơn-chọn) × switch "loại trừ lượt xem nội bộ"; 5 mục **Tổng quan (KPI) · Phòng được xem nhiều · Theo thời gian · Theo link · Lỗi** (recharts + ExportButtons); data từ 6 hook `usePra*` (§2.8). Bộ lọc giữ qua F5 (`usePersistedState` key `flt:sale-phong-analytics:*`).
-- **Mobile** ([SalePhongMobilePage](src/pages/sale-phong/SalePhongMobilePage.tsx)): mặc định chế độ "Cập nhật"; chế độ "Phòng trống" in-app nhúng `PhongTrongPage` + `useMyAvailableRooms` (chỉ đọc khi đang mở); chế độ "Quản lý" liệt kê 6 hàng tab → mở màn full-screen mobile-native tương ứng ([MobileShareTokens](src/components/sale-phong/mobile/MobileShareTokens.tsx) / MobileDisplaySettings / MobileSaleInfo / MobilePassListings / MobileAnalytics; riêng Sơ đồ tòa nhà chỉ hiện stub "mở trên máy tính" — editor kéo-thả không hợp màn nhỏ).
+- **Mobile** ([SalePhongMobilePage](src/pages/sale-phong/SalePhongMobilePage.tsx)): mặc định chế độ "Cập nhật"; chế độ "Phòng trống" in-app là `PhongTrongPage` (danh sách, sơ đồ tầng, thẻ phòng kèm nút của nhân viên; không dùng giao diện của trang link) + `useMyAvailableRooms` (chỉ đọc khi đang mở); chế độ "Quản lý" liệt kê 6 hàng tab → mở màn full-screen mobile-native tương ứng ([MobileShareTokens](src/components/sale-phong/mobile/MobileShareTokens.tsx) / MobileDisplaySettings / MobileSaleInfo / MobilePassListings / MobileAnalytics; riêng Sơ đồ tòa nhà chỉ hiện stub "mở trên máy tính" — editor kéo-thả không hợp màn nhỏ).
 
 ### 5.4. `/thu-tien` — Thu tiền mobile
 

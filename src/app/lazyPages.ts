@@ -140,10 +140,8 @@ export const FaqPage = lazy(() => import("../pages/FaqPage"));
 export const ChangelogPage = lazy(() => import("../pages/ChangelogPage"));
 export const AppGuidePage = lazy(() => import("../pages/AppGuidePage"));
 
-// Trang công khai "Phòng trống" (share link) — lazy để CSS toàn cục của nó
-// (phongTrong.css đặt style body ngoài @layer) chỉ nạp khi mở /r/:token,
-// không rò font/nền sang phần còn lại của CRM.
-export const PhongTrongPage = lazy(() => import("../pages/phong-trong/PhongTrongPage"));
+// Trang link cho sale (/r/:token, /phongtrong): người ngoài mở, không cần đăng nhập.
+export const SaleLinkPage = lazy(() => import("../pages/phong-trong/sale-link/SaleLinkPage"));
 
 // Trang "Thu tiền" (mobile, đi thu tiền mặt) — page phụ độc lập có bộ style
 // riêng (thu-tien.css scope dưới .tt-page). Lazy để CSS + font Be Vietnam Pro /
