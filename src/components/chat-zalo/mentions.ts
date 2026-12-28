@@ -34,17 +34,32 @@ export function matchPeople(people: readonly MentionPerson[], term: string): Men
   return people.filter(({ name }) => normalizeVn(name).split(/\s+/).some(word => word.startsWith(typed))).slice(0, SHOWN);
 }
 
-/**
- * Những người được nhắc trong tin sắp gửi. `picked` nhớ người đã chọn từ gợi ý, để hai người trùng tên không bị nhắc nhầm;
- * trùng tên mà gõ tay thì thôi không nhắc ai.
- */
-export function readMentions(text: string, people: readonly MentionPerson[], picked: ReadonlyMap<string, string>): Mention[] {
-  const uids = new Map<string, string | null>();
-  for (const { uid, name } of people) uids.set(name, uids.has(name) ? null : uid);
-  picked.forEach((uid, name) => uids.set(name, uid));
-  const names = [...uids.keys()].sort((a, b) => b.length - a.length);
-  return findMentions(text, names).flatMap(({ start, end, name }) => {
-    const uid = uids.get(name);
+/** Người đã chọn từ gợi ý. Mỗi tên một dãy mã, xếp theo thứ tự tên đó đứng trong chữ, để hai người trùng tên không bị nhắc nhầm. */
+export type PickedPeople = ReadonlyMap<string, readonly string[]>;
+
+const longestFirst = (people: readonly MentionPerson[], picked: PickedPeople): string[] =>
+  [...new Set([...people.map(({ name }) => name), ...picked.keys()])].sort((a, b) => b.length - a.length);
+
+/** Nhớ người vừa chọn. `before` là chữ đứng trước chỗ nhắc: trong đó đã có mấy lần tên này thì người mới xếp ngay sau mấy lần ấy. */
+export function pickPerson(picked: PickedPeople, { name, uid }: MentionPerson, before: string, people: readonly MentionPerson[]): PickedPeople {
+  const uids = [...picked.get(name) ?? []];
+  uids.splice(findMentions(before, longestFirst(people, picked)).filter(found => found.name === name).length, 0, uid);
+  return new Map(picked).set(name, uids);
+}
+
+/** Nhớ lại những người đã nhắc trong chữ vừa trả về ô soạn. Chữ ấy đứng trước phần đang soạn nên họ cũng xếp trước. */
+export const pickAgain = (picked: PickedPeople, body: string, mentions: readonly Mention[]): PickedPeople =>
+  mentions.reduceRight((all, { uid, pos, len }) => pickPerson(all, { uid, name: body.slice(pos + 1, pos + len) }, '', []), picked);
+
+/** Những người được nhắc trong tin sắp gửi. Trùng tên mà gõ tay, không chọn từ gợi ý, thì thôi không nhắc ai. */
+export function readMentions(text: string, people: readonly MentionPerson[], picked: PickedPeople): Mention[] {
+  const typed = new Map<string, string | null>();
+  for (const { uid, name } of people) typed.set(name, typed.has(name) ? null : uid);
+  const times = new Map<string, number>();
+  return findMentions(text, longestFirst(people, picked)).flatMap(({ start, end, name }) => {
+    const nth = times.get(name) ?? 0, uids = picked.get(name) ?? [];
+    times.set(name, nth + 1);
+    const uid = uids[Math.min(nth, uids.length - 1)] ?? typed.get(name);
     return uid ? [{ uid, pos: start, len: end - start }] : [];
   });
 }

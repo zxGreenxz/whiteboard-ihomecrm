@@ -7,15 +7,16 @@ import { MAX_ALBUM, MAX_MEDIA_BYTES, useStickerSearch, ZaloMediaSendError, type 
 import { usePhoneViewport } from '@/hooks/use-mobile';
 import type { ZaloTemplateItem } from '@/hooks/useZaloChat';
 import { actionErrorMessage } from '@/lib/actionFeedback';
+import { friendlyError } from '@/lib/friendlyError';
 import { isZaloSendRejected } from '@/lib/zaloActionFeedback';
-import { useChatDraft, type ChatDraft, type ChatDrafts, type ReplyTarget } from './chatDrafts';
+import { inDoubt, stack, useChatDraft, withoutSent, type ChatDrafts, type Outgoing, type ReplyTarget } from './chatDrafts';
 import AttachmentTray from './composer/AttachmentTray';
 import EmojiPicker from './composer/EmojiPicker';
 import MentionBar from './composer/MentionBar';
 import ReplyBar from './composer/ReplyBar';
 import StickerPicker from './composer/StickerPicker';
 import VoiceRecorder from './composer/VoiceRecorder';
-import { matchPeople, mentionTerm, readMentions, type Mention, type MentionPerson } from './mentions';
+import { matchPeople, mentionTerm, pickAgain, pickPerson, readMentions, type Mention, type MentionPerson } from './mentions';
 import { inSentence } from './roomTag';
 import TemplatePicker from './TemplatePicker';
 import { normalizeVn } from './threadItems';
@@ -49,6 +50,8 @@ interface Props {
 type Panel = 'templates' | 'emoji' | 'sticker';
 const NOBODY: MentionPerson[] = [];
 const MIN_HEIGHT = 44, MAX_HEIGHT = 112;
+/** Vài chữ đầu của tin, để câu báo lỗi nói rõ đang nói tin nào. */
+const brief = (body: string) => { const letters = [...body]; return letters.length > 40 ? `${letters.slice(0, 40).join('').trimEnd()}…` : body; };
 
 /** Ô soạn của một cuộc chat, kèm khay ảnh, khay trả lời, các bảng chọn và thanh ghi âm. Nơi gọi đặt `key` theo cuộc chat. */
 export default function Composer({
@@ -56,8 +59,9 @@ export default function Composer({
 }: Props) {
   const phone = usePhoneViewport();
   const draft = useChatDraft(drafts, conversationId);
-  const { text, reply, files, sending } = draft;
-  const locked = !!draft.doubt;
+  const { sending, doubt } = draft;
+  const { text, reply, files } = doubt ?? draft;
+  const locked = !!doubt;
   const update = useCallback((change: Parameters<ChatDrafts['update']>[1]) => drafts.update(conversationId, change), [drafts, conversationId]);
   const stickers = useStickerSearch();
 
@@ -69,6 +73,8 @@ export default function Composer({
   const [panel, setPanel] = useState<Panel | null>(null);
   const [recording, setRecording] = useState(false);
   const [range, setRange] = useState({ start: text.length, end: text.length });
+  /** Chữ đang hiện mà không gợi ý nhắc tên: vừa bấm Esc, hoặc không phải chữ vừa gõ. Nhờ vậy Enter gửi luôn, không chọn nhầm người. */
+  const [ignored, setIgnored] = useState(text);
 
   // Chữ tự gõ thì con trỏ đã đúng chỗ. Chữ do nút chèn vào, hoặc được trả lại khi gửi hỏng, thì phải tự đặt lại con trỏ.
   const typed = useRef(text);
@@ -84,6 +90,7 @@ export default function Composer({
     const at = Math.min(caretAfter.current ?? text.length, text.length);
     caretAfter.current = null;
     setRange({ start: at, end: at });
+    setIgnored(text);
     if (document.activeElement === field) field.setSelectionRange(at, at);
   }, [text, recording]);
 
@@ -113,13 +120,13 @@ export default function Composer({
     return () => { observer.disconnect(); style.removeProperty('--cz-soan'); };
   }, [phone]);
   // Nút quay lại của điện thoại đóng bảng chọn hoặc thanh ghi âm trước, chưa rời cuộc chat.
-  useBackLevel(phone && (!!panel || (recording && !sending && !locked)), () => { setPanel(null); setRecording(false); });
+  useBackLevel(phone && !locked && (!!panel || (recording && !sending)), () => { setPanel(null); setRecording(false); });
 
-  // Gõ «/» ở đầu là tìm mẫu tin, gõ «@» trong nhóm là nhắc tên.
-  const slash = text.startsWith('/') ? normalizeVn(text.slice(1)).trim() : null;
+  // Gõ «/» ở đầu là tìm mẫu tin, gõ «@» trong nhóm là nhắc tên. Ô soạn chỉ đọc thì không gợi ý gì.
+  const frozen = sending || locked;
+  const slash = !frozen && text.startsWith('/') ? normalizeVn(text.slice(1)).trim() : null;
   const shownTemplates = useMemo(() => slash ? templates?.filter(({ title, body }) => normalizeVn(`${title} ${body}`).includes(slash)) : templates, [templates, slash]);
-  const [ignored, setIgnored] = useState('');
-  const term = people.length && slash === null && ignored !== text ? mentionTerm(text.slice(0, range.end)) : null;
+  const term = people.length && !frozen && slash === null && ignored !== text ? mentionTerm(text.slice(0, range.end)) : null;
   const matches = useMemo(() => term === null ? NOBODY : matchPeople(people, term), [people, term]);
   const hint = slash !== null ? `/${slash}` : term === null ? '' : `@${term}`;
   const choices = slash !== null ? shownTemplates?.length ?? 0 : matches.length;
@@ -128,10 +135,10 @@ export default function Composer({
   const current = moved.hint === hint ? moved.index : slash !== null || term ? 0 : -1;
 
   const pickTemplate = (body: string) => { write(body); setPanel(null); if (!phone) input.current?.focus(); };
-  const mention = ({ name: person, uid }: MentionPerson) => {
+  const mention = (person: MentionPerson) => {
     const start = range.end - (term ?? '').length;
-    update(now => ({ picked: new Map(now.picked).set(person, uid) }));
-    write(`${text.slice(0, start)}${person} ${text.slice(range.end)}`, start + person.length + 1);
+    update(now => ({ picked: pickPerson(now.picked, person, text.slice(0, start - 1), people) }));
+    write(`${text.slice(0, start)}${person.name} ${text.slice(range.end)}`, start + person.name.length + 1);
     input.current?.focus({ preventScroll: true });
   };
   const insert = (emoji: string) => {
@@ -168,56 +175,62 @@ export default function Composer({
     addFiles(pasted);
   };
 
-  const mediaFailed = (error: unknown, fallback: string, left: (now: ChatDraft) => ChatDraft['doubt']) => {
-    const known = error instanceof ZaloMediaSendError ? error : null;
-    update(now => known?.outcomeUnknown ? { sending: false, doubt: left(now) } : { sending: false, error: known?.message ?? actionErrorMessage(error, fallback) });
+  // Tệp và tin thoại ở lại ô soạn tới khi gửi xong. Bị từ chối thì còn nguyên để gửi lại; không rõ kết quả thì để riêng phần đó ra.
+  const sendMedia = async (run: () => Promise<unknown>, sent: Partial<Outgoing>, fallback: string) => {
+    update({ sending: true, error: '' });
+    try {
+      await run();
+    } catch (error) {
+      const known = error instanceof ZaloMediaSendError ? error : null;
+      update(now => known?.outcomeUnknown ? { ...withoutSent(now, sent), sending: false, doubt: inDoubt(now.doubt, sent) }
+        : { sending: false, error: known?.message ?? actionErrorMessage(error, fallback) });
+      return false;
+    }
+    update(now => ({ ...withoutSent(now, sent), sending: false }));
+    return true;
   };
 
-  // Chữ rời ô soạn ngay khi bấm gửi. Hỏng thì trả lại, đứng trước phần vừa gõ thêm trong lúc chờ.
-  const sendText = async () => {
-    const { text: raw, reply: quoted, picked } = drafts.get(conversationId);
-    const body = raw.trim();
-    if (!body) return;
-    const lead = raw.length - raw.trimStart().length;
-    update({ text: '', reply: null, picked: new Map(), error: '' });
+  // Chữ rời ô soạn ngay khi bấm gửi. Bị từ chối thì trả lại, đứng trước phần có thêm trong lúc chờ, kèm những người đã nhắc.
+  const sendText = async (body: string, mentions: Mention[]) => {
+    const { reply: quoted } = drafts.get(conversationId);
+    update(now => ({ ...withoutSent(now, { text: body }), reply: null }));
     try {
-      await onSend({ body, mentions: readMentions(body, people, picked), reply: quoted });
+      await onSend({ body, mentions, reply: quoted });
     } catch (error) {
-      const together = (now: ChatDraft) => [raw.slice(lead), now.text].filter(part => part.trim()).join('\n');
-      update(now => now.doubt ? { text: [now.text, body].filter(Boolean).join('\n') }
-        : isZaloSendRejected(error) ? { text: together(now), reply: now.reply ?? quoted, picked, error: actionErrorMessage(error, 'Chưa gửi được tin nhắn') }
-        : { text: body, reply: quoted, picked, doubt: { text: now.text, reply: now.reply, files: now.files } });
+      update(now => !isZaloSendRejected(error) ? { doubt: inDoubt(now.doubt, { text: body, reply: quoted }) } : {
+        text: stack(body, now.text), picked: pickAgain(now.picked, body, mentions), reply: now.reply ?? quoted,
+        error: `Chưa gửi được «${brief(body)}». ${friendlyError(error).description}`,
+      });
     }
   };
   const send = async () => {
     const now = drafts.get(conversationId);
     if (now.sending || now.doubt) return;
     setPanel(null);
-    if (!now.files.length) { await sendText(); return; }
-    // Zalo không trích được tin khác vào ảnh hay tệp: đang trả lời thì gửi tệp trước, chữ đi sau dưới dạng câu trả lời.
-    const caption = now.reply ? '' : now.text.trim();
-    update({ sending: true, error: '' });
-    try {
-      await onSendFiles(now.kind, now.files.map(({ file }) => file), caption);
-    } catch (error) {
-      mediaFailed(error, 'Chưa gửi được tệp', latest => ({ text: latest.reply ? latest.text : '', reply: latest.reply, files: [] }));
-      return;
+    const body = now.text.trim();
+    if (!body && !now.files.length) return;
+    update({ text: body, error: '' });
+    const mentions = readMentions(body, people, now.picked);
+    if (now.files.length) {
+      // Chú thích của ảnh, tệp không trích được tin khác, cũng không nhắc được tên ai: khi đó chữ đi sau tệp, thành một tin riêng.
+      const sent = { text: now.reply || mentions.length ? '' : body, files: now.files, reply: now.reply };
+      const done = await sendMedia(() => onSendFiles(now.kind, sent.files.map(({ file }) => file), sent.text), sent, 'Chưa gửi được tệp');
+      if (!done || sent.text) return;
     }
-    update({ sending: false, files: [], ...caption && { text: '' } });
-    if (now.reply) await sendText();
+    if (body) await sendText(body, mentions);
   };
   const sendVoice = async (blob: Blob, durationMs: number, mime: string) => {
-    if (drafts.get(conversationId).sending) return;
-    update({ sending: true, error: '' });
-    try {
-      await onSendVoice(blob, durationMs, mime);
-      update({ sending: false });
-      setRecording(false);
-    } catch (error) {
-      mediaFailed(error, 'Chưa gửi được tin thoại', ({ text: words, reply: quoted, files: chosen }) => ({ text: words, reply: quoted, files: chosen }));
-    }
+    const now = drafts.get(conversationId);
+    if (now.sending) return;
+    if (await sendMedia(() => onSendVoice(blob, durationMs, mime), { voice: true, reply: now.reply }, 'Chưa gửi được tin thoại')) setRecording(false);
   };
-  const discard = () => { update(now => ({ ...now.doubt, doubt: null, error: '' })); setRecording(false); };
+  const sendSticker = (sticker: StickerItem) => {
+    setPanel(null);
+    update(now => withoutSent(now, { reply: now.reply }));
+    onSendSticker(sticker);
+  };
+  // Câu báo lỗi ở lại: phần chưa gửi được vừa hiện ra lại.
+  const discard = () => { update({ doubt: null }); if (doubt?.voice) setRecording(false); };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     // Bộ gõ tiếng Việt của máy đang ghép chữ: phím này là của bộ gõ.
@@ -244,33 +257,33 @@ export default function Composer({
     else if (reply && !locked) update({ reply: null });
   };
 
-  const shownPanel = slash !== null ? 'templates' : panel;
+  const shownPanel = locked ? null : slash !== null ? 'templates' : panel;
   const open = (next: Panel) => { setPanel(shownPanel === next ? null : next); if (phone) input.current?.blur(); };
-  const tool = (icon: LucideIcon, label: string, act: () => void, { which, media }: { which?: Panel; media?: boolean } = {}) => (
+  const tool = (icon: LucideIcon, label: string, act: () => void, which?: Panel) => (
     <button
       key={label} type="button" title={phone ? undefined : label} className={clsx(which && shownPanel === which && 'chon')} aria-pressed={which ? shownPanel === which : undefined}
-      disabled={locked || (media && sending)} onMouseDown={event => event.preventDefault()} onClick={act}
+      disabled={locked || (sending && which !== 'sticker')} onMouseDown={event => event.preventDefault()} onClick={act}
     ><Ic icon={icon} />{label}</button>
   );
   const tools = [
-    tool(MessageSquareText, 'Mẫu tin', () => open('templates'), { which: 'templates' }),
-    tool(Smile, 'Emoji', () => open('emoji'), { which: 'emoji' }),
-    tool(Sticker, 'Sticker', () => open('sticker'), { which: 'sticker' }),
-    tool(Image, 'Ảnh', () => photoInput.current?.click(), { media: true }),
-    phone && tool(Camera, 'Chụp', () => cameraInput.current?.click(), { media: true }),
-    tool(Paperclip, 'Tệp', () => fileInput.current?.click(), { media: true }),
-    tool(Mic, 'Ghi âm', () => { setPanel(null); setRecording(true); }, { media: true }),
+    tool(MessageSquareText, 'Mẫu tin', () => open('templates'), 'templates'),
+    tool(Smile, 'Emoji', () => open('emoji'), 'emoji'),
+    tool(Sticker, 'Sticker', () => open('sticker'), 'sticker'),
+    tool(Image, 'Ảnh', () => photoInput.current?.click()),
+    phone && tool(Camera, 'Chụp', () => cameraInput.current?.click()),
+    tool(Paperclip, 'Tệp', () => fileInput.current?.click()),
+    tool(Mic, 'Ghi âm', () => { setPanel(null); setRecording(true); }),
   ];
   const choicePanel = shownPanel === 'templates' ? (
     <TemplatePicker templates={shownTemplates} filtered={!!slash} current={slash === null ? undefined : current} onPick={pickTemplate} onManage={onManageTemplates} />
   ) : shownPanel === 'emoji' ? <EmojiPicker onPick={insert} />
-    : shownPanel === 'sticker' ? <StickerPicker accountId={accountId} search={stickers} onPick={sticker => { setPanel(null); onSendSticker(sticker); }} />
+    : shownPanel === 'sticker' ? <StickerPicker accountId={accountId} search={stickers} onPick={sendSticker} />
     : null;
 
-  const ready = !sending && !locked && (files.length > 0 || !!text.trim());
+  const ready = !frozen && (files.length > 0 || !!text.trim());
   const field = (
     <textarea
-      ref={input} className="cuon" rows={1} value={text} readOnly={sending || locked} aria-label="Nội dung tin nhắn"
+      ref={input} className="cuon" rows={1} value={text} readOnly={frozen} aria-label="Nội dung tin nhắn"
       placeholder={files.length ? 'Viết thêm vài chữ' : people.length ? 'Nhắn cả nhóm, gõ @ để nhắc tên' : `Nhắn ${inSentence(name)}${phone ? '' : ', gõ / để chèn mẫu tin'}`}
       onChange={event => {
         const { value, selectionStart, selectionEnd } = event.target;
@@ -301,8 +314,8 @@ export default function Composer({
         </div>
       )}
       {draft.error && <p className="canh dai" role="alert">{draft.error}</p>}
-      {reply && <ReplyBar reply={reply.quote} onCancel={() => update({ reply: null })} />}
-      <AttachmentTray items={files} frozen={sending || locked} onAdd={() => photoInput.current?.click()} onRemove={index => update(now => ({ files: now.files.filter((_, at) => at !== index), error: '' }))} />
+      {reply && <ReplyBar reply={reply.quote} onCancel={locked ? undefined : () => update({ reply: null })} />}
+      <AttachmentTray items={files} frozen={frozen} onAdd={() => photoInput.current?.click()} onRemove={index => update(now => ({ files: now.files.filter((_, at) => at !== index), error: '' }))} />
       {recording ? <VoiceRecorder sending={sending} locked={locked} onSend={(...clip) => void sendVoice(...clip)} onClose={() => setRecording(false)} /> : (
         <>
           {matches.length > 0 && <MentionBar people={matches} current={current} onPick={mention} />}

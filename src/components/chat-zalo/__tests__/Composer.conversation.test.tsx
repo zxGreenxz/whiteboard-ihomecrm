@@ -10,7 +10,7 @@ const { ZaloMediaSendError } = vi.hoisted(() => ({
   ZaloMediaSendError: class extends Error { constructor(message: string, public outcomeUnknown = false) { super(message); } },
 }));
 vi.mock('@/hooks/chat-zalo/useZaloMedia', () => ({
-  ZaloMediaSendError, MAX_ALBUM: 12, MAX_MEDIA_BYTES: 25 * 1024 * 1024, useStickerSearch: () => ({ mutate: vi.fn(), isPending: false }),
+  ZaloMediaSendError, MAX_ALBUM: 12, MAX_MEDIA_BYTES: 25 * 1024 * 1024, useStickerSearch: () => ({ mutate: vi.fn(), isPending: false, data: [{ id: 1, cateId: 1, type: 1, text: 'Cảm ơn' }] }),
 }));
 vi.mock('@/hooks/chat-zalo/useZaloCrmProfile', () => ({ useZaloCrmSummary: () => ({ data: undefined }) }));
 const { list } = vi.hoisted(() => ({ list: { handlers: undefined as undefined | { onReply?: (messages: ZaloMessage[]) => void } } }));
@@ -47,6 +47,32 @@ const enter = () => fireEvent.keyDown(input(), { key: 'Enter' });
 const photo = (name: string) => new File(['x'], name, { type: 'image/png' });
 const choose = (container: HTMLElement, ...files: File[]) => fireEvent.change(container.querySelector('input[type=file][multiple]')!, { target: { files } });
 const chooseFile = (container: HTMLElement, file: File) => fireEvent.change(container.querySelector('input[type=file]:not([accept])')!, { target: { files: [file] } });
+const tool = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+const dismiss = () => fireEvent.click(tool('Đã xem, bỏ bản nháp'));
+/** Bấm «Trả lời» ở một tin trong dòng tin. */
+const answer = (id = 'm9', text = 'Vòi nước bị rò em ơi') => act(() => list.handlers?.onReply?.([{ id, dir: 'in', text }]));
+const answering = () => screen.queryByText('Trả lời Khách A');
+/** Lượt gửi còn treo, bài kiểm tự cho từng lượt xong hoặc hỏng. */
+function held() {
+  const turns: { done: () => void; fail: (error: unknown) => void }[] = [];
+  const send = vi.fn(() => new Promise<void>((done, fail) => { turns.push({ done, fail }); }));
+  return { send, done: (turn = 0) => act(async () => turns[turn]!.done()), fail: (error: unknown, turn = 0) => act(async () => turns[turn]!.fail(error)) };
+}
+const offline = () => new TypeError('Failed to fetch');
+const refused = { code: '42501', message: 'x' };
+/** Ghi âm bằng micro giả rồi dừng, tới lúc nút gửi hiện ra. */
+async function record() {
+  vi.stubGlobal('MediaRecorder', class extends EventTarget {
+    static isTypeSupported = () => true;
+    state = 'recording'; mimeType = 'audio/mp4';
+    start() { /* micro giả, không cần ghi gì */ }
+    stop() { this.state = 'inactive'; this.dispatchEvent(new Event('stop')); }
+  });
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } });
+  fireEvent.click(tool('Ghi âm'));
+  await waitFor(() => expect(tool('Dừng').disabled).toBe(false));
+  fireEvent.click(tool('Dừng'));
+}
 
 beforeEach(() => {
   let number = 0;
@@ -170,6 +196,40 @@ describe('mẫu tin và nhắc tên', () => {
     expect(input().value).toBe('Nhờ @Anh Nam ');
     enter();
     expect(text).toHaveBeenCalledWith(expect.anything(), { body: 'Nhờ @Anh Nam', mentions: [{ uid: '8', pos: 4, len: 8 }], reply: null });
+    // Tin sau gõ tay cùng tên đó thì không dính vào người đã chọn ở tin trước.
+    type('@Anh Nam ơi');
+    enter();
+    expect(text).toHaveBeenLastCalledWith(expect.anything(), { body: '@Anh Nam ơi', mentions: [], reply: null });
+  });
+
+  it('nhắc hai người trùng tên trong một tin: máy chủ từ chối rồi gửi lại vẫn đúng từng người', async () => {
+    const text = vi.fn().mockRejectedValueOnce(refused).mockResolvedValue(undefined);
+    open({ text }, conversation('N', { isGroup: true }), { members: { 7: { name: 'Nam' }, 8: { name: 'Nam' } } });
+    type('@na');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Nam' })[0]!);
+    type(`${input().value}và @na`);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Nam' })[1]!);
+    const mentions = [{ uid: '7', pos: 0, len: 4 }, { uid: '8', pos: 8, len: 4 }];
+    enter();
+    expect(text).toHaveBeenLastCalledWith(expect.anything(), { body: '@Nam và @Nam', mentions, reply: null });
+    await screen.findByRole('alert');
+    enter();
+    expect(text).toHaveBeenCalledTimes(2);
+    expect(text).toHaveBeenLastCalledWith(expect.anything(), { body: '@Nam và @Nam', mentions, reply: null });
+  });
+
+  it('kèm ảnh mà có nhắc tên thì ảnh đi trước không chú thích, chữ đi sau và vẫn báo tới người được nhắc', async () => {
+    const order: string[] = [];
+    const files = vi.fn(async () => { order.push('ảnh'); });
+    const text = vi.fn(async () => { order.push('chữ'); });
+    const { container } = open({ files, text }, conversation('N', { isGroup: true }), { members: { 9: { name: 'Chị Hoa' } } });
+    choose(container, photo('a.png'));
+    type('@Chị Hoa xem giúp em');
+    enter();
+    await waitFor(() => expect(order).toEqual(['ảnh', 'chữ']));
+    expect(files).toHaveBeenCalledWith(expect.anything(), 'image', [expect.any(File)], '');
+    expect(text).toHaveBeenCalledWith(expect.anything(), { body: '@Chị Hoa xem giúp em', mentions: [{ uid: '9', pos: 0, len: 8 }], reply: null });
+    expect(input().value).toBe('');
   });
 
   it('mới gõ mỗi dấu @ mà bấm Enter thì không vô tình nhắc cả nhóm', () => {
@@ -184,9 +244,9 @@ describe('mẫu tin và nhắc tên', () => {
 
 describe('bảng chọn trên điện thoại', () => {
   const Host = ({ children }: { children: ReactNode }) => { useBackLevels(true); return <>{children}<button type="button">Ngoài</button></>; };
-  const openPhone = () => {
+  const openPhone = (sender: Partial<ChatSender> = {}) => {
     vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
-    open({}, undefined, {}, Host);
+    open(sender, undefined, {}, Host);
     fireEvent.click(screen.getByRole('button', { name: 'Mẫu tin' }));
     expect(screen.getByText('Nhắc tiền phòng')).toBeTruthy();
   };
@@ -207,6 +267,18 @@ describe('bảng chọn trên điện thoại', () => {
     act(() => { window.history.back(); });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Emoji' }).getAttribute('aria-pressed')).toBe('false'));
     expect(input().value).toBe(templates[0]!.body);
+  });
+
+  it('ô soạn khoá lại thì bảng cũng cất đi, không nuốt mất một lần bấm quay lại', async () => {
+    const text = held();
+    openPhone({ text: text.send });
+    type('Dạ');
+    fireEvent.click(tool('Gửi'));
+    fireEvent.click(tool('Emoji'));
+    await waitFor(() => expect(window.history.state).toMatchObject({ czLevels: 1 }));
+    await text.fail(offline());
+    expect(tool('Emoji').getAttribute('aria-pressed')).toBe('false');
+    await waitFor(() => expect(window.history.state?.czLevels ?? 0).toBe(0));
   });
 });
 
@@ -323,6 +395,179 @@ describe('ảnh và tệp', () => {
     expect(input().value).toBe('Chỉ cho B');
     go(conversation('A'));
     expect(screen.queryByAltText('a.png')).toBeNull();
+  });
+});
+
+describe('nhiều lượt gửi chồng nhau', () => {
+  it('chữ mất mạng lúc ảnh đang tải: ảnh tới nơi rồi thì bỏ bản nháp không hiện lại ảnh và chú thích', async () => {
+    const text = held(), files = held();
+    const { container } = open({ text: text.send, files: files.send });
+    type('Tin thứ nhất'); enter();
+    choose(container, photo('a.png'));
+    type('Chú thích'); enter();
+    await text.fail(offline());
+    expect(input().value).toBe('Tin thứ nhất');
+    await files.done();
+    dismiss();
+    expect(input().value).toBe('');
+    expect(screen.queryByAltText('a.png')).toBeNull();
+    expect(tool('Gửi').disabled).toBe(true);
+  });
+
+  it('đang trả lời kèm ảnh mà tin trước mất mạng: chữ đi sau ảnh là chữ mới, không gửi lại tin trước', async () => {
+    const text = held(), files = held();
+    const { container } = open({ text: text.send, files: files.send });
+    type('Tin thứ nhất'); enter();
+    answer();
+    choose(container, photo('a.png'));
+    type('Em sửa xong rồi ạ'); enter();
+    await text.fail(offline());
+    await files.done();
+    expect(text.send).toHaveBeenCalledTimes(2);
+    expect(text.send).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ body: 'Em sửa xong rồi ạ', reply: expect.objectContaining({ messageId: 'm9' }) }));
+    dismiss();
+    expect(input().value).toBe('');
+  });
+
+  it('chữ bị từ chối lúc ảnh đang tải: chữ ở lại, chỉ chú thích đã gửi rời đi', async () => {
+    const text = held(), files = held();
+    const { container } = open({ text: text.send, files: files.send });
+    type('Tin thứ nhất'); enter();
+    choose(container, photo('a.png'));
+    type('Chú thích'); enter();
+    await text.fail(refused);
+    expect(input().value).toBe('Tin thứ nhất\nChú thích');
+    await files.done();
+    expect(input().value).toBe('Tin thứ nhất');
+    expect(screen.queryByAltText('a.png')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('Chưa gửi được «Tin thứ nhất»');
+  });
+
+  it('tin bị từ chối có một dòng giống hệt chú thích thì vẫn về đủ, không mất dòng đó', async () => {
+    const text = held(), files = held();
+    const { container } = open({ text: text.send, files: files.send });
+    type('Phòng 302\ncòn trống ạ'); enter();
+    choose(container, photo('a.png'));
+    type('Phòng 302'); enter();
+    await text.fail(refused);
+    await files.done();
+    expect(input().value).toBe('Phòng 302\ncòn trống ạ');
+  });
+
+  it('đang khoá mà tin sau bị từ chối: nói rõ tin nào chưa đi, bỏ bản nháp thì tin đó về trước phần gõ thêm, còn nhớ người được nhắc', async () => {
+    const text = held();
+    open({ text: text.send }, conversation('N', { isGroup: true }), { members: { 7: { name: 'Nam' }, 8: { name: 'Nam' } } });
+    type('Tin thứ nhất'); enter();
+    type('Nhờ @na');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Nam' })[1]!);
+    enter();
+    type('phần gõ sau');
+    await text.fail(offline(), 0);
+    await text.fail(refused, 1);
+    expect(input().value).toBe('Tin thứ nhất');
+    expect(screen.getAllByRole('alert').map(alert => alert.textContent)).toEqual([expect.stringContaining('Chưa rõ tin này đã gửi chưa'), expect.stringContaining('Chưa gửi được «Nhờ @Nam»')]);
+    dismiss();
+    expect(input().value).toBe('Nhờ @Nam\nphần gõ sau');
+    expect(screen.getByRole('alert').textContent).toContain('Chưa gửi được «Nhờ @Nam»');
+    enter();
+    expect(text.send).toHaveBeenLastCalledWith(expect.anything(), { body: 'Nhờ @Nam\nphần gõ sau', mentions: [{ uid: '8', pos: 4, len: 4 }], reply: null });
+  });
+
+  it('hai tin cùng chưa rõ thì hiện chung và cùng bỏ, phần gõ thêm còn nguyên', async () => {
+    const text = held();
+    open({ text: text.send });
+    type('Tin thứ nhất'); enter();
+    type('Tin thứ hai'); enter();
+    type('phần gõ sau');
+    await text.fail(offline(), 0);
+    await text.fail(offline(), 1);
+    expect(input().value).toBe('Tin thứ nhất\nTin thứ hai');
+    dismiss();
+    expect(input().value).toBe('phần gõ sau');
+  });
+
+  it('dòng chèn thêm lúc ảnh đang tải thì ở lại; ô soạn đang chỉ đọc nên khoá cả Mẫu tin và Emoji', async () => {
+    const files = held();
+    const { container, drafts } = open({ files: files.send });
+    choose(container, photo('a.png'));
+    type('/chú thích'); enter();
+    expect([tool('Mẫu tin').disabled, tool('Emoji').disabled, tool('Sticker').disabled]).toEqual([true, true, false]);
+    expect(screen.queryByText('Không có mẫu nào khớp.')).toBeNull();
+    act(() => drafts.update('A', ({ text }) => ({ text: `${text}\nLink phòng trống` })));
+    expect(input().value).toBe('/chú thích\nLink phòng trống');
+    await files.done();
+    expect(input().value).toBe('Link phòng trống');
+    expect(tool('Mẫu tin').disabled).toBe(false);
+  });
+
+  it('ảnh chưa rõ đã gửi chưa: bỏ bản nháp chỉ bỏ ảnh và chú thích, giữ dòng chèn thêm và tin vừa chọn để trả lời', async () => {
+    const files = held();
+    const { container, drafts } = open({ files: files.send });
+    choose(container, photo('a.png'));
+    type('Chú thích'); enter();
+    act(() => drafts.update('A', ({ text }) => ({ text: `${text}\nLink phòng trống` })));
+    await files.fail(new ZaloMediaSendError('x', true));
+    expect(input().value).toBe('Chú thích');
+    expect(screen.getByAltText('a.png')).toBeTruthy();
+    answer();
+    expect(answering()).toBeNull();
+    dismiss();
+    expect(input().value).toBe('Link phòng trống');
+    expect(screen.queryByAltText('a.png')).toBeNull();
+    expect(answering()).toBeTruthy();
+  });
+
+  it('đang khoá vì tin chữ thì bỏ bản nháp không làm mất đoạn ghi âm chưa gửi được', async () => {
+    const text = held(), voice = held();
+    open({ text: text.send, voice: voice.send });
+    type('Tin thứ nhất'); enter();
+    await record();
+    fireEvent.click(tool('Gửi tin thoại'));
+    await text.fail(offline());
+    await voice.fail(new ZaloMediaSendError('Chưa tải được đoạn ghi âm'));
+    dismiss();
+    expect(tool('Gửi tin thoại').disabled).toBe(false);
+    fireEvent.click(tool('Gửi tin thoại'));
+    await voice.fail(new ZaloMediaSendError('x', true), 1);
+    dismiss();
+    expect(screen.queryByRole('button', { name: 'Gửi tin thoại' })).toBeNull();
+    expect(input().value).toBe('');
+  });
+});
+
+describe('tin đang trả lời', () => {
+  const sends: [string, (container: HTMLElement) => Promise<void>][] = [
+    ['ảnh', async container => { choose(container, photo('a.png')); fireEvent.click(tool('Gửi')); await act(async () => undefined); }],
+    ['tin thoại', async () => { await record(); fireEvent.click(tool('Gửi tin thoại')); await act(async () => undefined); }],
+    ['sticker', async () => { fireEvent.click(tool('Sticker')); fireEvent.click(tool('Cảm ơn')); }],
+  ];
+  it.each(sends)('gửi %s mà không viết chữ nào thì thôi trả lời, tin sau không dính vào tin cũ', async (_name, go) => {
+    const text = vi.fn(async () => undefined);
+    const { container } = open({ text });
+    answer();
+    expect(answering()).toBeTruthy();
+    await go(container);
+    expect(answering()).toBeNull();
+    type('Chuyện khác ạ'); enter();
+    expect(text).toHaveBeenCalledWith(expect.anything(), { body: 'Chuyện khác ạ', mentions: [], reply: null });
+  });
+
+  it.each(sends.slice(1))('gửi %s trong lúc đang viết dở câu trả lời thì vẫn giữ tin đang trả lời', async (_name, go) => {
+    const { container } = open({});
+    answer();
+    type('Dạ em đang');
+    await go(container);
+    expect(answering()).toBeTruthy();
+    expect(input().value).toBe('Dạ em đang');
+  });
+
+  it('chọn trả lời tin khác lúc ảnh đang tải thì ảnh xong vẫn giữ tin vừa chọn', async () => {
+    const files = held();
+    const { container } = open({ files: files.send });
+    choose(container, photo('a.png')); enter();
+    answer();
+    await files.done();
+    expect(answering()).toBeTruthy();
   });
 });
 
