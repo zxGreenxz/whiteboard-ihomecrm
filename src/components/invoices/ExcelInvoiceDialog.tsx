@@ -3,6 +3,7 @@ import { pendingElectricLines } from '@/lib/roomTransferElectric';
 import { useContractInvoiceRents } from '@/hooks/invoices/useContractInvoiceRents';
 import {QueryRegion} from '@/components/errors/QueryRegion';
 import { MeterEvidenceThumb } from '@/components/meter-readings/MeterEvidenceThumb';
+import { QuickElectricMeter } from '@/components/meters/MeterForm';
 import { InlineSkeleton } from '@/components/loading/LoadingState';
 import {invoiceFailureMessage} from '@/lib/invoiceFeedback';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -110,6 +111,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
   const submitExcel = useSubmitExcelInvoices();
 
   const [buildingId, setBuildingId] = useState('');
+  const selectedBuilding = buildings?.find(building => building.id === buildingId);
   const [billingMonth, setBillingMonth] = useState(format(new Date(), 'yyyy-MM'));
   const [issueDate, setIssueDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [dueDate, setDueDate] = useState(format(addMonths(new Date(), 1), 'yyyy-MM-dd'));
@@ -294,6 +296,17 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
       next[idx] = submitContext ? { ...row, ...requoteExcelRowSupport(row, billingMonth) } : row;
       return next;
     });
+  };
+
+  // Không tải lại cả bảng khi tạo đồng hồ. Kết quả về muộn không được ghi sang lô khác.
+  const tableRevision = loadRevision.current;
+  const attachMeter = (target: RowData, meter: { id: string; initial_reading: number }) => {
+    if (tableRevision !== loadRevision.current || submitInFlight.current || isLocked(target)) return;
+    setRows(previous => previous.map(row =>
+      row.contract_id === target.contract_id && row.room_id === target.room_id && !row.meter_id && !row.meter_billing?.length
+        ? { ...row, meter_id: meter.id, prev_reading: meter.initial_reading, prev_reading_overridden: false }
+        : row,
+    ));
   };
 
   // Lấy lại nợ cũ máy tính cho 1 hợp đồng (nút ↻), kể cả khi đã bỏ nợ cũ khỏi hoá đơn này.
@@ -627,7 +640,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
                         ) : (
                           <div className="flex items-center justify-end gap-1 pr-1">
                             <span className="text-slate-600 text-right tabular-nums">
-                              {fmt(r.prev_reading)}
+                              {r.prev_reading.toLocaleString('vi-VN', { maximumFractionDigits: 20 })}
                             </span>
                             <button
                               type="button"
@@ -640,7 +653,15 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
                           </div>
                         )
                       ) : (
-                        <span className="text-slate-400 text-right block">—</span>
+                        <QuickElectricMeter
+                          buildingId={buildingId}
+                          buildingName={selectedBuilding?.name}
+                          buildingOrganizationId={selectedBuilding?.organization_id}
+                          roomId={r.room_id}
+                          roomName={r.room_name}
+                          disabled={submitting || isLocked(r) || sourcesBlocked}
+                          onCreated={meter => attachMeter(r, meter)}
+                        />
                       )}
                     </td>
                     <td className="p-1 border">

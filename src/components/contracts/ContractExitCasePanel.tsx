@@ -9,7 +9,7 @@ import { draftSavedBy } from '@/lib/contractExitSettlementDrafts';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
 import type { ContractWithRelations } from '@/types/contract';
-import { EXIT_KIND_LABELS } from './ContractReturnStep';
+import { EXIT_KIND_LABELS } from '@/lib/contractExitLabels';
 import { ReverseForfeitButton } from './ReverseForfeitButton';
 import { DepositComparison, useComparedContract } from './DepositComparison';
 import { TerminateDialog } from './TerminateDialog';

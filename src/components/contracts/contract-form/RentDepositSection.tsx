@@ -1,3 +1,11 @@
+import { useState } from "react";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { computeFirstBillingMonth, validateFirstBillingPeriod } from "@/lib/firstInvoiceBuilder";
+import { formatISODateVN, monthEndOf } from "@/lib/vnDate";
+
 import {flattenFieldErrors} from '@/lib/formErrors';
 import {
   FormControl,
@@ -23,7 +31,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
-import { Plus, Trash2 } from "lucide-react";
+import { CalendarDays, Plus, Trash2 } from "lucide-react";
 
 import type { PaymentCycle } from "@/types/contract";
 import { PAYMENT_CYCLE_LABELS } from "@/types/contract";
@@ -102,6 +110,7 @@ export function RentDepositSection({
   exitSupport,
   roomHold,
 }: RentDepositSectionProps) {
+  const [warningDate, setWarningDate] = useState("");
   const rowErrors=flattenFieldErrors(form.formState.errors);
   const { data: permissions } = useMyPermissions();
   const canConvertSupport = canUse(permissions, 'income_expenses', 'view', selectedBuildingId) && canUse(permissions, 'income_expenses', 'create', selectedBuildingId);
@@ -208,7 +217,6 @@ export function RentDepositSection({
           )}
         />
 
-        {/* Đến ngày (mặc định ngày 5 tháng kế tiếp) */}
         <FormField
           control={form.control}
           name="end_billing_date"
@@ -217,14 +225,19 @@ export function RentDepositSection({
               <FormLabel>Đến ngày</FormLabel>
               <FormControl>
                 <DateInput
-                  ref={field.ref}
+                  {...field}
                   value={field.value ?? ""}
-                  onChange={field.onChange}
-                  onBlur={field.onBlur}
-                  name={field.name}
+                  onChange={date => {
+                    field.onChange(date);
+                    // Chỉ nhắc khi người dùng chọn hoặc nhập đủ ngày, tránh bật lúc mở nháp hay tự điền.
+                    if (!isEditMode && date && date !== monthEndOf(date)) setWarningDate(date);
+                  }}
                 />
               </FormControl>
               <FormMessage />
+              {warningDate && warningDate === field.value && !isEditMode && (
+                <MonthEndWarning form={form} date={warningDate} onClose={() => setWarningDate("")} />
+              )}
             </FormItem>
           )}
         />
@@ -575,5 +588,61 @@ export function RentDepositSection({
       </fieldset>
       {!showLegacyDiscount && <ConnectedRentSupportScheduleEditor form={form} buildingId={selectedBuildingId} contractId={contractId} readonlySchedule={readonlySupportSchedule} signed={hasPersistedRentSupport || isEditMode}/>}
     </div>
+  );
+}
+
+function MonthEndWarning({ form, date, onClose }: Pick<ContractFormState, "form"> & { date: string; onClose: () => void }) {
+  const { start_billing_date, start_date, end_date } = form.getValues();
+  const start = start_billing_date || start_date;
+  const lastDay = monthEndOf(date);
+  const lastLabel = formatISODateVN(lastDay);
+  const canApply = (!end_date || lastDay <= end_date) && (!start || lastDay >= start)
+    && (!start_date || lastDay >= start_date);
+  const currentMonth = start && canApply && validateFirstBillingPeriod(start, date).ok
+    ? computeFirstBillingMonth(start, date) : "";
+  const monthChanges = currentMonth && currentMonth !== lastDay.slice(0, 7);
+
+  return (
+    <AlertDialog open onOpenChange={open => { if (!open) onClose(); }}>
+      <AlertDialogContent
+        className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-lg"
+        onCloseAutoFocus={event => {
+          event.preventDefault();
+          form.setFocus("end_billing_date");
+        }}
+      >
+        <AlertDialogHeader>
+          <AlertDialogTitle className="flex items-center gap-2">
+            <CalendarDays className="h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
+            Kiểm tra ngày cuối tháng
+          </AlertDialogTitle>
+          <AlertDialogDescription asChild>
+            <div className="space-y-2 text-left">
+              <p>Tháng {lastLabel.slice(3)} kết thúc vào ngày <strong className="text-foreground">{lastLabel}</strong>.</p>
+              {canApply ? (
+                <>
+                  {monthChanges && (
+                    <p>Giữ ngày {formatISODateVN(date)} sẽ ghi nhận hóa đơn đầu tiên vào kỳ <strong className="text-foreground">{currentMonth.slice(5)}/{currentMonth.slice(0, 4)}</strong> thay vì kỳ {lastLabel.slice(3)}.</p>
+                  )}
+                  <p>Vui lòng chọn lại đúng ngày cuối tháng và kiểm tra số tiền sau khi đổi ngày.</p>
+                </>
+              ) : (
+                <p>Ngày này nằm ngoài thời hạn hợp đồng. Vui lòng kiểm tra lại kỳ tính tiền.</p>
+              )}
+            </div>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel type="button">Giữ nguyên</AlertDialogCancel>
+          {canApply && (
+            <AlertDialogAction type="button" onClick={() => {
+              form.setValue("end_billing_date", lastDay, { shouldDirty: true, shouldTouch: true, shouldValidate: true });
+            }}>
+              Chọn {lastLabel}
+            </AlertDialogAction>
+          )}
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
