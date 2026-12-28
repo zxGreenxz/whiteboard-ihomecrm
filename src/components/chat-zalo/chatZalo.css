@@ -580,9 +580,8 @@
 
 /* ===== Phần riêng của app, không có trong bản vẽ ===== */
 
-/* Lớp nổi (bảng trượt, hộp, menu, màn trọn) nằm ngoài khung trang nên phải tự mang lớp gốc .cz. --ban-phim là phần
-   màn hình bị bàn phím điện thoại che. */
-.cz.lop { position: fixed; inset: 0 0 var(--ban-phim, 0px); z-index: 50; width: auto; height: auto; background: none; }
+/* Lớp nổi (bảng trượt, hộp, menu, màn trọn) nằm ngoài khung trang nên phải tự mang lớp gốc .cz. */
+.cz.lop { position: fixed; inset: 0; z-index: 50; width: auto; height: auto; background: none; }
 .cz .man:focus { outline: 0; }
 .cz .dau-man { flex: none; }
 .cz .dau-man.nen-trang { margin-top: calc(var(--dinh) * -1); padding-top: var(--dinh); border-bottom: 1px solid var(--ke); background: #fff; }

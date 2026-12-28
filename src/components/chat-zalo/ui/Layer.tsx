@@ -2,13 +2,14 @@
 // tại chỗ bấm. Tất cả nằm ngoài khung trang (portal) nên tự mang lớp gốc `.cz`, thiếu lớp này là mất hết màu và cỡ chữ.
 import {
   createContext, useCallback, useContext, useLayoutEffect, useRef, useState,
-  type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject,
+  type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject,
 } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { ChevronLeft, X, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { usePhoneViewport } from '@/hooks/use-mobile';
-import { useKeyboardInset } from '@/hooks/useKeyboardInset';
+import { useKeyboardFrame } from '@/hooks/useKeyboardFrame';
+import { useBackLevel } from '@/hooks/chat-zalo/backLevels';
 import Ic from './Ic';
 import type { MenuAt } from './menuAt';
 
@@ -40,7 +41,7 @@ export function Layer({
   open, onClose, label, className, style, backdrop = 'dim', locked, initialFocus, onBox, onKeyDown, children,
 }: LayerProps) {
   const phone = usePhoneViewport();
-  const covered = useKeyboardInset();
+  useBackLevel(open && phone, () => { if (!locked) onClose(); });
   const box = useRef<HTMLDivElement | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const setBox = useCallback((node: HTMLDivElement | null) => { box.current = node; onBox?.(node); }, [onBox]);
@@ -78,15 +79,22 @@ export function Layer({
   return (
     <Dialog.Root open={open} onOpenChange={next => { if (!next) onClose(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay
-          className={clsx('cz lop', phone ? 'dt' : 'mt')}
-          style={covered ? { '--ban-phim': `${covered}px`, '--day': '0px' } as CSSProperties : undefined}
-          onContextMenu={backdrop === 'clear' ? event => event.preventDefault() : undefined}
-        >
+        <Backdrop phone={phone} onContextMenu={backdrop === 'clear' ? event => event.preventDefault() : undefined}>
           {backdrop === 'none' ? content : <div className={clsx('che', backdrop === 'clear' && 'trong')}>{content}</div>}
-        </Dialog.Overlay>
+        </Backdrop>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+/** Khung trùm màn hình, co theo phần còn nhìn thấy khi bàn phím mở. Tách riêng để lớp đang đóng khỏi phải theo dõi bàn phím. */
+function Backdrop({ phone, ...rest }: { phone: boolean } & ComponentProps<'div'>) {
+  const frame = useKeyboardFrame();
+  return (
+    <Dialog.Overlay
+      className={clsx('cz lop', phone ? 'dt' : 'mt', phone && frame && 'go-phim')}
+      style={frame ? { top: frame.top, bottom: frame.bottom, '--day': '0px' } as CSSProperties : undefined} {...rest}
+    />
   );
 }
 
