@@ -19,7 +19,8 @@ const data = vi.hoisted(() => {
     ['201', { roomId: '201', roomName: '201', buildingName: 'Mẫu', kind: 'active', invoiceState: 'none' }],
     ['202', { roomId: '202', roomName: '202', buildingName: 'Mẫu', kind: 'vacant', reason: 'Hết hạn HĐ', vacantSince: '2025-01-01' }],
   ]);
-  return { phone: false, parts, notes, rows, empty: [], buildings: [{ id: 'b', organization_id: 'o', name: 'Mẫu' }] };
+  const pending = new Map<string, { roomId: string; month: string; kind: string }>();
+  return { phone: false, parts, notes, rows, pending, empty: [], buildings: [{ id: 'b', organization_id: 'o', name: 'Mẫu' }] };
 });
 vi.mock('@/hooks/use-mobile', () => ({ usePhoneViewport: () => data.phone }));
 vi.mock('@/hooks/usePersistedState', () => ({
@@ -29,14 +30,20 @@ vi.mock('@/hooks/usePersistedState', () => ({
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'o' }) }));
 vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => ({ isSuccess: true, data: data.buildings }) }));
 vi.mock('@/hooks/useAccrualReport', () => ({ useAccrualMonthReport: () => ({
-  data: { rows: data.rows, totalIncome: 640000, totalExpense: 0 },
+  data: { rows: data.pending.size ? data.rows.map(r => ({ ...r, debtInvoiceMonth: undefined })) : data.rows,
+    totalIncome: 640000, totalExpense: 0 },
 }) }));
 vi.mock('@/hooks/useProfitPostLock', () => ({
   useProfitPostLockReport: ({ accrual }: { accrual: unknown }) => ({ accrual, entries: [], warnings: [], count: 0 }),
 }));
-vi.mock('@/hooks/useReports', () => ({ useVacantRoomNotes: () => ({ data: data.notes }) }));
+vi.mock('@/hooks/useReports', () => ({ useVacantRoomNotes: () => ({ data: data.pending.size ? new Map([['ended:old', {
+  kind: 'ended_unsettled', roomId: '201', roomName: '201', contractId: 'old', endedOn: '2025-01-08', missingTermination: true,
+}]]) : data.notes }) }));
 vi.mock('@/hooks/useInvoiceAmountParts', () => ({ useInvoiceAmountParts: () => ({ data: data.parts }) }));
-vi.mock('@/hooks/useProfitReportInvoices', () => ({ useProfitReportInvoices: () => ({}) }));
+vi.mock('@/hooks/useProfitReportInvoices', () => ({ useProfitReportInvoices: () => ({ data: { monthly: new Map([
+  ['invoice201', { contractId: 'old', month: '2025-01' }], ['invoice202', { contractId: 'other', month: '2025-01' }],
+]) } }) }));
+vi.mock('@/hooks/useProfitPendingReturns', () => ({ useProfitPendingReturns: () => ({ data: data.pending }) }));
 vi.mock('@/hooks/useInvoices', () => ({ useInvoice: () => ({}) }));
 vi.mock('@/hooks/useFeeConfigMatrix', () => ({ useFeeConfigMatrix: () => ({}) }));
 vi.mock('@/hooks/useProfitCashReport', () => ({ useProfitCashReport: () => ({ stats: {} }) }));
@@ -69,7 +76,21 @@ vi.mock('@/components/reports/ProfitPostLockNotice', () => ({ default: () => nul
 vi.mock('@/components/reports/ProfitAlertsMobile', () => ({ default: () => null }));
 vi.mock('@/components/reports/ProfitRowFilters', () => ({ ProfitFilterBar: () => null, ProfitRowSearchInput: () => null }));
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); data.pending.clear(); });
+it.each([true, false])('bên hoá đơn đã tách cột chỉ có một nhãn chờ đúng hợp đồng, không còn cảnh báo chưa thanh lý (điện thoại %s)', phone => {
+  data.phone = phone;
+  data.pending.set('old', { roomId: '201', month: '2025-01', kind: 'EARLY_RETURN' });
+  data.pending.set('other', { roomId: '202', month: '2025-02', kind: 'FORFEIT' });
+  render(<MemoryRouter><ProfitDistributionReport /></MemoryRouter>);
+  const label = screen.getByText('Trả Phòng - Trả phòng trước hạn - Chờ Quyết Toán');
+  const rows = screen.getAllByTestId(phone ? 'profit-mobile-row-income' : 'profit-income-row');
+  expect(rows).toHaveLength(2);
+  const invoice = rows.find(row => row.contains(label))!;
+  expect(within(invoice).getByText('201')).toBeTruthy();
+  expect(within(invoice).getAllByTestId('income-part-cell')).toHaveLength(4);
+  expect(screen.queryByText(/chưa thanh lý|Bỏ cọc|Còn hợp đồng/)).toBeNull();
+});
+
 it.each([true, false])('đã tách cột vẫn hiện tháng nợ, phòng chưa có hoá đơn và ngày trống (điện thoại %s)', phone => {
   data.phone = phone;
   render(<MemoryRouter><ProfitDistributionReport /></MemoryRouter>);

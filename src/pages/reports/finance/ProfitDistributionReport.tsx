@@ -11,6 +11,9 @@ import type { IncomeExpenseFilters } from "@/hooks/useIncomeExpenses";
 import { useProfitCashReport } from "@/hooks/useProfitCashReport";
 import { useInvoice } from "@/hooks/useInvoices";
 import { useProfitReportInvoices } from "@/hooks/useProfitReportInvoices";
+import { useProfitPendingReturns } from "@/hooks/useProfitPendingReturns";
+import { withPendingReturns, type ReturnRow } from "@/lib/profitPendingReturns";
+import { PendingReturnLabel } from "@/components/reports/PendingReturnLabel";
 import PaymentsSummaryDialog from "@/components/invoices/PaymentsSummaryDialog";
 import InvoiceDetailModal from "@/components/invoices/InvoiceDetailModal";
 import IncomeExpenseForm, {
@@ -100,7 +103,7 @@ const fmtDay = (iso?: string | null): string => {
 };
 
 // Dòng đã chuẩn hoá cho 1 bên (thu HOẶC chi) của sổ phân bổ.
-interface DisplayRow {
+interface DisplayRow extends ReturnRow {
   key: string;
   monthLabel: string;
   description: string;
@@ -612,6 +615,7 @@ function ProfitDistributionDesktop() {
       if (note.kind === "ended_unsettled") {
         all.push({
           key: `ended-${note.contractId ?? note.roomId}`,
+          endedNote: note,
           monthLabel,
           description: endedUnsettledNoteText(note),
           buildingName: note.buildingName,
@@ -769,6 +773,12 @@ function ProfitDistributionDesktop() {
   const invoiceTotals = reportInvoices?.totals;
   const firstInvoiceDetails = reportInvoices?.firstDetails;
   const rentPeriods = reportInvoices?.rentPeriods;
+  const returns = useProfitPendingReturns(scopeReady ? selectedOrganizationId : null, scopeIds);
+  const pending = returns.isError ? undefined : returns.data;
+  const incomeWithReturns = useMemo(
+    () => withPendingReturns(shownIncomeRows, ym, reportInvoices?.monthly, pending, isLiquidationRow),
+    [shownIncomeRows, ym, reportInvoices?.monthly, pending],
+  );
 
   // Tách tiền phòng / điện / nước / PDV của khoản thu theo hoá đơn (chủ chốt 25/10/2026 — như Quyết toán vận
   // hành; server chia và xét phiếu nào được tách). Không gửi: dòng thanh lý / bỏ cọc (nhóm riêng), dòng gồm khoản
@@ -938,7 +948,7 @@ function ProfitDistributionDesktop() {
   //  ghi chú thuần ("Trống N ngày … — Thanh lý HĐ" chứa "thanh ly" nhưng KHÔNG phải khoản thanh lý) và
   //  phiếu chi (vd chi hoàn cọc khi thanh lý) giữ đúng tên của nó.
   const displayDescription = (r: DisplayRow, side: "income" | "expense"): string =>
-    profitReportRowDescription(
+    r.pendingReturn && r.endedNote ? endedUnsettledNoteText(r.endedNote, true) : profitReportRowDescription(
       { isNote: !!r.isNote, side, typeName: r.typeName, description: r.description, debtInvoiceMonth: r.debtInvoiceMonth },
       { invoice: r.invoiceId ? invoiceTotals?.get(r.invoiceId)?.titleParts : null, month: mm || 1 },
     );
@@ -951,14 +961,14 @@ function ProfitDistributionDesktop() {
     amount: r.amount,
     isNote: r.isNote,
     room: r.roomName,
-    texts: [displayDescription(r, side), r.description, r.voucherCode, r.typeName, r.roomName, r.buildingName],
+    texts: [displayDescription(r, side), r.pendingReturn, r.pendingReturn && r.endedNote ? null : r.description, r.voucherCode, r.typeName, r.roomName, r.buildingName],
   });
   const incomeView = useMemo(
-    () => filterProfitRows(shownIncomeRows, viewRowOf("income"),
+    () => filterProfitRows(incomeWithReturns, viewRowOf("income"),
       { search: rowSearch.income, categories: catPick.income }, incomeParts),
     // displayDescription chỉ đọc invoiceTotals + tháng
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [shownIncomeRows, rowSearch.income, catPick.income, incomeParts, invoiceTotals, mm],
+    [incomeWithReturns, rowSearch.income, catPick.income, incomeParts, invoiceTotals, mm],
   );
   const expenseView = useMemo(
     () => filterProfitRows(displayExpenseRows, viewRowOf("expense"),
@@ -1229,7 +1239,7 @@ function ProfitDistributionDesktop() {
               const sub = subParts(r, side, hasTag);
               const parts = table ? incomeParts?.get(r.key) : undefined;
               // Khi đã tách cột, vẫn cần phân biệt thu nợ cũ và hoá đơn tháng đầu.
-              const showMain = !parts || !!fd || !!r.debtInvoiceMonth;
+              const showMain = !parts || !!fd || !!r.debtInvoiceMonth || !!r.pendingReturn;
               // giảm trừ / nợ cũ: ngay dưới tổng tiền, chỉ số gọn (chủ nhắn 26/10/2026)
               const adjust = parts ? invoiceAdjustmentsText(parts) : "";
               const invTitle = displayDescription(r, side) + (r.roomName ? ` — ${r.roomName}` : "");
@@ -1302,6 +1312,7 @@ function ProfitDistributionDesktop() {
                     style={parts ? { ...spanBelow, gridRow: 2 } : table ? spanCells : undefined}>
                     <div className="ph-row__desc">
                       {displayDescription(r, side)}
+                      {r.pendingReturn && <> <PendingReturnLabel text={r.pendingReturn} /></>}
                       {fd && <span className="ph-inline ph-inline--first">HĐ tháng đầu</span>}
                       {r.isMissingInvoice && <span className="ph-inline ph-inline--alert">Còn hợp đồng</span>}
                       {r.isMissingExpense && <span className="ph-inline ph-inline--soft"> (chưa có phiếu)</span>}
@@ -1761,6 +1772,7 @@ function ProfitDistributionDesktop() {
         </div>
 
         {/* Sổ 2 cột: Thu | Chi */}
+        {showThu && returns.isError && <p role="alert">Chưa tải được trạng thái trả phòng chờ quyết toán.</p>}
         <ProfitCommissionChecks key={`${selectedOrganizationId}:${ym}:${scopeIds.join(',')}:${roomId}`}
           organizationId={selectedOrganizationId} buildingIds={scopeIds} month={ym}
           roomId={roomId === 'all' ? null : roomId} enabled={scopeReady} hold={loading} />
@@ -1885,6 +1897,7 @@ function ProfitDistributionDesktop() {
             key={lifecycleRoom.id}
             roomId={lifecycleRoom.id}
             roomName={lifecycleRoom.name}
+            pendingReturns={pending}
             initialYear={yyyy || now.getFullYear()}
             alignAfter={lifecycleRoom.anchor}
             onClose={() => setLifecycleRoom(null)}

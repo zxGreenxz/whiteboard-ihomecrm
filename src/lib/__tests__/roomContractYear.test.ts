@@ -289,7 +289,7 @@ describe('RPC mới — A1: hoá đơn thanh lý trả bằng cọc chỉ hiện
     const d = detailA(caThanhLy());
     expect(titles(d)).toEqual([
       'Thu cọc', 'Ký hợp đồng & nhận phòng',
-      'Tiền phòng tháng đầu tiên – 05/2026', 'Tiền phòng tháng cuối – 09/2026',
+      'Tiền phòng tháng đầu tiên – 05/2026', 'Tiền phòng – 09/2026',
       'Thanh lý trước hạn', 'Trừ vào cọc khi thanh lý', 'Chưa hoàn cọc cho khách',
     ]);
     const tru = rowOf(d, 'Trừ vào cọc khi thanh lý');
@@ -361,7 +361,7 @@ describe('RPC mới — A1: hoá đơn thanh lý trả bằng cọc chỉ hiện
     expect(rowOf(d, 'Khách trả thêm khi thanh lý')).toMatchObject({
       sub: 'Phiếu thu PT-GIA-06 · hoá đơn kỳ 10/2026', amt: '300.000 đ', note: 'Đã thu',
     });
-    expect(rowOf(d, 'Tiền phòng tháng cuối – 09/2026').note).toBe('Đã thu 3.000.000 đ · cấn trừ 400.000 đ');
+    expect(rowOf(d, 'Tiền phòng – 09/2026').note).toBe('Đã thu 3.000.000 đ · cấn trừ 400.000 đ');
   });
 
   it('HĐ chuyển phòng: phiếu cấn cọc gồm hoá đơn phòng khác ⇒ ghi rõ phần đó', () => {
@@ -405,7 +405,7 @@ describe('RPC mới — A1: hoá đơn thanh lý trả bằng cọc chỉ hiện
       ],
     });
     const d = detailA(p);
-    expect(titles(d)).toEqual(expect.arrayContaining(['Tiền phòng tháng cuối – 10/2026', 'Phí phạt thanh lý – 10/2026']));
+    expect(titles(d)).toEqual(expect.arrayContaining(['Tiền phòng – 10/2026', 'Phí phạt thanh lý – 10/2026']));
     expect(rowOf(d, 'Tiền phòng – 09/2026').sub).toBe('Hoá đơn kỳ 09/2026 · thu ngày 10/09/2026');
     expect(rowOf(d, 'Phí phạt thanh lý – 10/2026').sub).toBe('Hoá đơn kỳ 10/2026 · thu ngày 06/10/2026');
   });
@@ -624,6 +624,31 @@ describe('RPC mới — B1/B2: phòng · cả HĐ · hoàn tiền (F3)', () => {
     expect(d.balances.landRows.find((r) => r.label === 'Trong đó trả ngoài sổ tiền')?.value).toBe('300.000 đ');
   });
 
+  it('bỏ cọc chỉ hiện một lần khoản phạt đã cấn trọn bằng cọc, giữ phụ thu và các số tổng', () => {
+    const p = payload({
+      contracts: [hd('A', { status: 'TERMINATED', startDate: '2026-01-01', endDate: '2026-12-31',
+        money: tien({ issued: 1_200_000, offset: 1_000_000, invoiceCount: 2 }) })],
+      segments: [seg('A', '2026-01-01', '2026-06-30')],
+      events: [
+        ev('TERMINATION_REQUESTED', '2026-06-30', 'A', 0, { status: 'COMPLETED', type: 'FORFEIT' }),
+        hdon('phat', '2026-06', '2026-06-30', 1_000_000, { kind: 'SETTLEMENT', penalty: 1_000_000 }),
+        can('phat', '2026-06', '2026-06-30', 1_000_000, { kind: 'SETTLEMENT', via: 'FORFEIT', penalty: 1_000_000 }),
+        hdon('them', '2026-06', '2026-06-30', 200_000, { kind: 'SETTLEMENT', outstanding: 200_000 }),
+      ],
+    });
+    const before = detailA(p);
+    expect(titles(before)).toContain('Phí phạt thanh lý – 06/2026');
+    const mismatch = detailA({ ...p, events: [...p.events,
+      ev('DEPOSIT_FORFEIT_POSTED', '2026-06-30', 'A', 800_000, { code: 'PC-KHAC' })] });
+    expect(titles(mismatch)).toContain('Phí phạt thanh lý – 06/2026');
+    const d = detailA({ ...p, events: [...p.events,
+      ev('DEPOSIT_FORFEIT_POSTED', '2026-06-30', 'A', 1_000_000, { code: 'PC-GIA-10', voucherId: 'v10' })] });
+    expect(titles(d)).not.toContain('Phí phạt thanh lý – 06/2026');
+    expect(rowOf(d, 'Cọc chuyển thành doanh thu')).toMatchObject({ amt: '1.000.000 đ', sub: 'Phiếu PC-GIA-10' });
+    expect(rowOf(d, 'Thu thêm khi thanh lý – 06/2026').note).toBe('Chưa thu');
+    expect(d.kpis).toEqual(before.kpis);
+  });
+
   it('bỏ cọc: dòng "Cọc chuyển thành doanh thu" nói phần cấn hoá đơn và phạt', () => {
     const p = payload({
       contracts: [hd('A', { status: 'TERMINATED', startDate: '2026-01-01', endDate: '2026-12-31', money: tien({ issued: 1_000_000, offset: 1_000_000, invoiceCount: 1 }) })],
@@ -637,6 +662,7 @@ describe('RPC mới — B1/B2: phòng · cả HĐ · hoàn tiền (F3)', () => {
     });
     const d = detailA(p);
     expect(d.kind).toBe('forfeit');
+    expect(titles(d)).toContain('Phạt + thu thêm khi thanh lý – 06/2026');
     expect(rowOf(d, 'Cọc chuyển thành doanh thu').sub).toBe('Phiếu PC-GIA-10 · cấn hoá đơn 1.000.000 đ (gồm phạt 500.000 đ)');
     expect(titles(d)).not.toContain('Trừ vào cọc khi thanh lý');
   });

@@ -7,7 +7,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {
   rpc: async (name: string, args: unknown) => { mocks.calls.push([name, args]); return mocks.reply; },
 } }));
 
-type Options = { queryKey: unknown[]; enabled: boolean; queryFn: () => Promise<{ totals: Map<string, Record<string, unknown>>;
+type Options = { queryKey: unknown[]; enabled: boolean; queryFn: () => Promise<{ monthly: Map<string, unknown>; totals: Map<string, Record<string, unknown>>;
   firstDetails: Map<string, Record<string, unknown>>; rentPeriods: Map<string, Record<string, unknown>> }> };
 const options = (scope: Parameters<typeof invoiceQueryOptions>[0]) => invoiceQueryOptions(scope) as unknown as Options;
 const contract = { id: 'c1', start_billing_date: '2026-10-12', total_deposit: 3_000_000, deposit_paid: 1_000_000 };
@@ -27,6 +27,13 @@ it('theo tháng: một lệnh cho cả công ty, khoá không phụ thuộc danh
   expect(mocks.calls).toEqual([['profit_report_invoices_v1', { p_organization_id: 'org1', p_month: '2026-10' }]]);
   expect([...out.totals.keys()]).toEqual(['i1', 'i2']);
   expect(out.totals.get('i1')).toMatchObject({ total_amount: 5_000_000, paid_amount: 4_500_000, remaining_amount: 500_000 });
+});
+
+it('chỉ ghép hợp đồng cho hoá đơn tháng có quyền đọc, không lấy ngày phát hành làm kỳ', async () => {
+  mocks.reply.data = [{ ...duThang, issue_date: '2026-09-30' }, { ...duThang, id: 'fee', kind: 'SETTLEMENT' },
+    { ...duThang, id: 'hidden', contract: null }];
+  const out = await options({ invoiceIds: ['i2', 'fee', 'hidden'] }).queryFn();
+  expect([...out.monthly]).toEqual([['i2', { contractId: 'c1', month: '2026-10' }]]);
 });
 
 it('hoá đơn tháng đầu: tiền phòng trước, cọc sau; chỉ hoá đơn không đủ ngày có kỳ', async () => {

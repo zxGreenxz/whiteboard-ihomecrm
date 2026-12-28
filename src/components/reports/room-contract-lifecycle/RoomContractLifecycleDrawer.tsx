@@ -18,6 +18,8 @@ import { InlineSkeleton, LoadingState } from '@/components/loading/LoadingState'
 import { useRoomCashLifecycle } from '@/hooks/useRoomCashLifecycle';
 import { useContractLifecycle } from '@/hooks/useContractLifecycle';
 import { useRoomContractExtras } from '@/hooks/useRoomContractExtras';
+import { pendingReturnLabel, type PendingReturn } from '@/lib/profitPendingReturns';
+import { PendingReturnLabel } from '../PendingReturnLabel';
 import { vnTodayISO } from '@/lib/vnDate';
 import {
   END_LABEL, buildContractDetail, buildRoomYear,
@@ -99,6 +101,7 @@ function useAlignedLeft(anchor: HTMLElement | null | undefined): number | null {
 
 interface Props {
   roomId: string;
+  pendingReturns?: ReadonlyMap<string, PendingReturn>;
   roomName: string;
   /** Năm mở đầu — năm của kỳ báo cáo đang xem. */
   initialYear: number;
@@ -107,11 +110,12 @@ interface Props {
   alignAfter?: HTMLElement | null;
 }
 
-export default function RoomContractLifecycleDrawer({ roomId, roomName, initialYear, onClose, alignAfter }: Props) {
+export default function RoomContractLifecycleDrawer({ roomId, roomName, pendingReturns, initialYear, onClose, alignAfter }: Props) {
   const alignedLeft = useAlignedLeft(alignAfter);
   const todayISO = vnTodayISO();
   const [year, setYear] = useState(initialYear);
   const [sel, setSel] = useState<string | null>(null);
+  const pending = sel ? pendingReturns?.get(sel) : undefined;
 
   const { selectedOrganizationId } = useOrganization();
   const room = useRoomCashLifecycle(roomId);
@@ -385,6 +389,7 @@ export default function RoomContractLifecycleDrawer({ roomId, roomName, initialY
                     </div>
                     <div className="rcl-events">
                       {detail.events.map((e, i) => {
+                        const label = e.billingMonth && pendingReturnLabel(pending, roomId, e.billingMonth);
                         const prev = detail.events[i - 1];
                         const next = detail.events[i + 1];
                         return (
@@ -397,7 +402,9 @@ export default function RoomContractLifecycleDrawer({ roomId, roomName, initialY
                               <div style={{ flex: 1, background: !next ? 'transparent' : next.kind === 'future' ? '#dce3df' : '#cfe6d9' }} />
                             </div>
                             <div className="rcl-ev__main">
-                              <div className="rcl-ev__title" style={{ fontWeight: ['in', 'out', 'now', 'forfeit', 'transfer'].includes(e.kind) ? 700 : 600 }}>{e.title}</div>
+                              <div className="rcl-ev__title" style={{ fontWeight: ['in', 'out', 'now', 'forfeit', 'transfer'].includes(e.kind) ? 700 : 600 }}>
+                                {e.title}{label && <> <PendingReturnLabel text={label} /></>}
+                              </div>
                               <div className="rcl-ev__sub">{e.sub}</div>
                             </div>
                             <div className="rcl-ev__amt">

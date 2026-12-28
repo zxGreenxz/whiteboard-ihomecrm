@@ -571,9 +571,9 @@ export const activeRoomNoteText = (note: VacantRoomNote): string =>
     : 'Chưa có hoá đơn tháng này';
 
 /** Chữ ghi chú HĐ kết thúc giữa tháng mà chưa thanh lý xong (desktop + mobile dùng chung). */
-export const endedUnsettledNoteText = (note: VacantRoomNote): string => {
+export const endedUnsettledNoteText = (note: VacantRoomNote, pendingReturn = false): string => {
   const hd = note.contractNumber ? `HĐ ${note.contractNumber}` : 'HĐ';
   const why = note.missingTermination ? 'chưa thanh lý' : 'thanh lý chưa xong, chưa có hoá đơn cuối';
   const owe = (note.finalInvoiceRemaining ?? 0) > 0 ? ` · còn phải thu ${vnd(note.finalInvoiceRemaining ?? 0)}` : '';
-  return `${hd} kết thúc ${ddmm(note.endedOn)} — ${why}${owe}`;
+  return `${hd} kết thúc ${ddmm(note.endedOn)}${pendingReturn ? '' : ' — ' + why}${owe}`;
 };
