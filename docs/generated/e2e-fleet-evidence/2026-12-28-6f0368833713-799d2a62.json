@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "6f0368833713e59497f96fabf24895596a022ec1",
+  "fleetTree": "8317b361ae4482d3b3f3cb768aba987819b26ca8",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "6f0368833713e59497f96fabf24895596a022ec1",
+  "actor": {
+    "gitUser": "Codex",
+    "agent": "codex"
+  },
+  "reportSha256": "2cf8c76e23fbcc2ad66c16a134f01cd160b885ee812ea30238c1dc3e1e354281",
+  "runner": {
+    "node": "v24.18.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "799d2a62-3386-4242-b05d-a63bcd958708",
+  "startedAt": "2026-12-28T13:05:36.872Z",
+  "completedAt": "2026-12-28T13:09:07.982Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/contract-moveout-deferred.spec.ts",
+      "tests": 1,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/profit-hub-redesign.spec.ts",
+      "tests": 3,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/contract-return-note.spec.ts",
+      "tests": 9,
+      "passed": 9,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}
