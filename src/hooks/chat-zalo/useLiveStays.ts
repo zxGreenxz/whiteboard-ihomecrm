@@ -7,6 +7,7 @@ import { currentContract, LIVE_CONTRACT, stayOf, type StayContract } from './use
 
 /** Mã khách nằm trong đường dẫn khi hỏi, nên chia nhỏ để đường dẫn không quá dài. */
 const IDS_PER_READ = 150;
+const REREAD_MS = 10 * 60_000;
 type Stays = ReadonlyMap<string, LiveStay | null>;
 const NONE: Stays = new Map();
 
@@ -21,8 +22,9 @@ export function useLiveStays(conversations: ZaloConversation[], orgId: string | 
     queryKey: ['zalo', 'live-stays', orgId, ids],
     meta: { label: 'phòng của khách trong danh sách chat', errorDisplay: 'inline' },
     enabled: !!orgId && ids.length > 0,
-    // Trang mở cả ngày thì thẻ vẫn đổi theo khi khách dời hay trả phòng.
-    refetchInterval: 10 * 60_000,
+    // Trang mở cả ngày thì thẻ vẫn đổi theo khi khách dời hay trả phòng. Tab đang ẩn thì không đọc, nên quay lại mà quá hạn là đọc ngay.
+    refetchInterval: REREAD_MS,
+    refetchOnWindowFocus: ({ state }) => Date.now() - state.dataUpdatedAt >= REREAD_MS,
     placeholderData: previous => previous,
     queryFn: async (): Promise<Stays> => {
       const rentals = new Map<string, StayContract[]>(ids.map(id => [id, []]));

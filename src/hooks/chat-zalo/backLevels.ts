@@ -4,8 +4,8 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
 const KEY = 'czLevels';
-/** Trình duyệt lùi xong mà không báo (hiếm) thì sau chừng này coi như đã lùi. */
-const STUCK_MS = 800;
+/** Trình duyệt lùi xong mà không báo (hiếm) thì sau chừng này coi như đã lùi. Máy yếu có lúc báo muộn, chờ ít quá thì cuộc vừa mở bị lùi mất. */
+const STUCK_MS = 2000;
 
 const levels: { close: () => void }[] = [];
 /** Chỉ trang Chat Zalo trên điện thoại mới giữ lịch sử; hộp mở lẻ ở nơi khác thì không đụng tới. */

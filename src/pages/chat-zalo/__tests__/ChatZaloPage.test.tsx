@@ -294,6 +294,39 @@ describe('gắn hồ sơ khách', () => {
     await waitFor(() => expect(within(row('Chị Hoa')).getByText('101 - 950NK')).toBeTruthy());
   });
 
+  it('gắn nhầm rồi gắn lại khách cũ: đang chờ đọc thì không hiện tên người vừa gắn nhầm', async () => {
+    db.tables.customers!.push({ id: 'kh-hoa', full_name: 'Khách Hoa', phone: '0900000111', status_v2: 'RENTING', organization_id: 'cty', contract_customers: [] });
+    db.answers.zalo_link_conversation = ({ p_customer_id }) => { linked = String(p_customer_id); return chat('hoa', 'Chị Hoa', 1, { customer_id: linked }); };
+    open();
+    const pick = async (name: string) => {
+      press('Đổi hoặc tháo hồ sơ');
+      fireEvent.change(await screen.findByLabelText('Tìm khách theo tên, số điện thoại, số phòng'), { target: { value: name } });
+      fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^Gắn hồ sơ ${name}`) }));
+    };
+    expect(await within(profile()).findByText('Khách Hoa')).toBeTruthy();
+    await pick('Khách Mới');
+    expect(await within(profile()).findByText('Khách Mới')).toBeTruthy();
+    db.answers.zalo_get_crm_summary = () => new Promise(() => undefined);
+    await pick('Khách Hoa');
+    await waitFor(() => expect(within(profile()).queryByText('Khách Mới')).toBeNull());
+    expect(within(profile()).queryByText('HD-MOI')).toBeNull();
+  });
+
+  it('tháo hồ sơ thì thẻ và hợp đồng mất ngay dù danh sách chưa tải lại được, kể cả khi trước đó đã mở một nhóm', async () => {
+    db.tables.zalo_conversations!.push(chat('nhom', 'Hội sale', 5, { thread_type: 'group' }));
+    db.answers.zalo_unlink_conversation = () => { db.broken.add('zalo_conversations'); return chat('hoa', 'Chị Hoa', 1, { customer_id: null, lead_id: null }); };
+    open();
+    await waitFor(() => expect(inList('Hội sale')).toBe(true));
+    fireEvent.click(row('Hội sale'));
+    await waitFor(() => expect(talk('Hội sale')).toBeTruthy());
+    await calm();
+    fireEvent.click(row('Chị Hoa'));
+    expect(await within(profile()).findByText('HD-MAU')).toBeTruthy();
+    press('Đổi hoặc tháo hồ sơ'); press('Tháo'); press('Tháo hồ sơ');
+    expect(await within(profile()).findByText('Chưa có hồ sơ khách')).toBeTruthy();
+    expect(within(profile()).queryByText('HD-MAU')).toBeNull(); expect(within(row('Chị Hoa')).queryByText('302 - 32PVC')).toBeNull();
+  });
+
   it('người khác vừa đổi khách mà danh sách ở đây còn cũ: không để hợp đồng của khách trước dưới tên khách mới', async () => {
     linked = 'kh-moi';
     open();

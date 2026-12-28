@@ -59,7 +59,8 @@ export function useZaloCrmSummary(conv: ZaloConversation) {
       if (error) throw error;
       const stored = (data ?? {}) as unknown as ZaloCrmSummary;
       // Người khác vừa đổi hồ sơ mà danh sách chưa kịp tải lại thì hợp đồng vừa đọc là của khách trước, không để dưới tên khách mới.
-      if (!rental || stored.customer?.id !== customerId) return stored;
+      // Không có tên khách là người đang xem chưa được mở hồ sơ cư dân, hợp đồng thì vẫn xem được như trước.
+      if (!rental || (stored.customer && stored.customer.id !== customerId)) return stored;
       // Mã hợp đồng và mã phòng lưu ở cuộc chat có thể bỏ trống hoặc là của lần thuê trước.
       const { rooms: room, ...contract } = rental;
       return { ...stored, contract, room: room ? { ...room, building_name: room.buildings?.name } : undefined, stay: stayOf(rental) };
@@ -74,7 +75,8 @@ function showLink(qc: QueryClient, row: { id: string }) {
   qc.setQueriesData<ZaloConversation[]>({ queryKey: QK.conversations },
     list => Array.isArray(list) ? list.map(conv => conv.id === changed.id ? changed : conv) : list);
   void qc.invalidateQueries({ queryKey: QK.conversations });
-  void qc.invalidateQueries({ queryKey: ['zalo', 'crm', changed.id] });
+  // Bỏ hẳn bản đã đọc chứ không đọc lại: đọc lại lúc này thì khách mới nằm vào chỗ của khách trước, gắn trở lại là hiện nhầm người.
+  qc.removeQueries({ queryKey: ['zalo', 'crm', changed.id] });
 }
 
 export function useLinkConversation() {
