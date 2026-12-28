@@ -139,8 +139,8 @@ describe("dòng việc vừa ghi hiện ngay", () => {
       await tick(1000);
       return result;
     };
-    for (const [id, place] of [["a", "t2"], ["a", null], ["b", "t1"]] as const)
-      expect(await send(id, place), `${id} ${place}`).toMatchObject({ code: "JOB_MOVED" });
+    for (const [id, place, now] of [["a", "t2", "t1"], ["a", null, "t1"], ["b", "t1", null]] as const)
+      expect(await send(id, place), `${id} ${place}`).toMatchObject({ code: "JOB_MOVED", building_id: now });
     expect(server.rows.map((row) => row.status)).toEqual(["IN_PROGRESS", "IN_PROGRESS"]);
     expect(await send("a", "t1")).toMatchObject({ id: "a", status: "COMPLETED" });
     expect(await send("b", null)).toMatchObject({ id: "b", status: "COMPLETED" });

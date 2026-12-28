@@ -156,9 +156,10 @@ export default function TaskCompleteDialog({
         completion_address: result.address,
       });
     } catch (error) {
-      if ((error as { code?: string } | null)?.code === "JOB_MOVED") {
-        // Biết toà mới rồi mới mở lại nút: ảnh sau tính cho toà đó, và toà đó cần FULL thì câu hỏi hiện ra.
-        await facts.refetch();
+      const moved = error as { code?: string; building_id?: string | null } | null;
+      if (moved?.code === "JOB_MOVED") {
+        // Máy chủ đã báo toà mới: ảnh sau tính cho toà đó, và câu hỏi FULL tính lại từ đầu cho toà đó.
+        question.moved(moved.building_id ?? null);
         setSavedPhoto(null);
         setOutcomeMessage("Chưa hoàn thành: việc vừa chuyển sang tòa khác. Hãy chụp lại ảnh tại tòa mới.");
       } else {
@@ -380,7 +381,7 @@ export default function TaskCompleteDialog({
       <JobCaptureCamera
         key={job.id}
         open={open && cameraOpen}
-        photoScope={'complete:' + job.id + (shotFor ? ':' + shotFor : '')}
+        photoScope={`complete:${job.id}:${shotFor ?? 'none'}`}
         pathForPhoto={uid => jobPhotoPath(uid, job.id)}
         onOpenChange={setCameraOpen}
         building={site}

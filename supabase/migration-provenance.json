@@ -1,6 +1,6 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-28T08:01:31.462Z",
+  "generatedAt": "2026-12-28T08:54:26.691Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
@@ -17094,11 +17094,12 @@
       "version": "20261228051919",
       "name": "full_toi_da_3_ngay",
       "scheme": "timestamp14",
-      "sha256": "4e9eb332c8d58ba4d440c8ec80407239e085871c448303720074ccb7409f14c2",
+      "sha256": "5a39f1b7def4eaec222fed25217041e2939f7923f31f4d4b2955fc040a8b0b7a",
       "state": "unknown",
       "evidence": [],
       "missingObjects": [
         "function:app_private.full_cycle_due_v1",
+        "function:app_private.full_ticket_follow_due_v1",
         "function:app_private.salary_holiday_removed_v1",
         "trigger:public.salary_holidays.z30_salary_holiday_removed"
       ]

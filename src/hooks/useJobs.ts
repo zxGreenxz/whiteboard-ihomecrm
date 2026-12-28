@@ -261,7 +261,7 @@ export const useCompleteJob = (options: { silent?: boolean } = {}) => {
   return useMutation({
     mutationFn: async (input: {
       id: string;
-      /** Toà của việc lúc mở máy ảnh. Có truyền (kể cả null) thì chỉ ghi khi việc vẫn ở đúng toà đó, không thì báo JOB_MOVED. */
+      /** Toà của việc lúc mở máy ảnh. Có truyền (kể cả null) thì chỉ ghi khi việc vẫn ở đúng toà đó, không thì báo JOB_MOVED kèm toà mới. */
       building_id?: string | null;
       /** Mốc bấm nút chụp trên máy NV — chỉ để đối chiếu, KHÔNG tính lương. */
       completion_captured_at: string;
@@ -303,7 +303,7 @@ export const useCompleteJob = (options: { silent?: boolean } = {}) => {
         if (place !== undefined && error.code === "PGRST116") {
           const { data: now } = await supabase.from("jobs").select("status, building_id").eq("id", input.id).maybeSingle();
           if (now?.status === "IN_PROGRESS" && now.building_id !== place)
-            throw Object.assign(new Error("Việc vừa chuyển sang tòa khác."), { code: "JOB_MOVED" });
+            throw Object.assign(new Error("Việc vừa chuyển sang tòa khác."), { code: "JOB_MOVED", building_id: now.building_id });
         }
         throw error;
       }

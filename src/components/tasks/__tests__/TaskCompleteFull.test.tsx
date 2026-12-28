@@ -114,9 +114,10 @@ beforeEach(() => {
     if (table !== "inspection_sessions") return chain({ data: table === "jobs" ? h.facts : [], error: null });
     return chain(h.sessions ? { data: h.sessions, error: null } : { data: null, error: { message: "mất mạng" } });
   });
-  // Như useCompleteJob: chỉ ghi khi việc vẫn ở đúng toà lúc mở máy ảnh.
+  // Như useCompleteJob: chỉ ghi khi việc vẫn ở đúng toà lúc mở máy ảnh, không thì báo toà mới.
   h.complete.mockImplementation(async (input: { building_id: string | null }) => {
-    if (input.building_id !== h.facts.building_id) throw Object.assign(new Error("chuyển toà"), { code: "JOB_MOVED" });
+    const { building_id } = h.facts;
+    if (input.building_id !== building_id) throw Object.assign(new Error("chuyển toà"), { code: "JOB_MOVED", building_id });
   });
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
 });
@@ -149,6 +150,8 @@ function holdRoute() {
   return (rows: unknown[]) => act(async () => answer(rows));
 }
 const completions = () => h.rpc.mock.calls.filter(([fn]) => fn === "complete_job_v1").length;
+const camera = () => screen.getByText("Dùng ảnh thử");
+const later = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
 describe("toà đến hạn FULL", () => {
   it("chưa chọn thì chưa bấm xong được; chọn để sau thì xong như cũ", async () => {
@@ -376,15 +379,86 @@ describe("số liệu đổi hoặc về chậm", () => {
     expect(h.complete.mock.calls.map(([input]) => input.building_id)).toEqual([TOA, TOA_KHAC]);
   });
 
+  it.each([["đọc lại việc bị lỗi", true], ["đọc lại việc chưa về", false]])(
+    "việc chuyển toà mà %s: theo toà máy chủ vừa báo, không kẹt nút", async (_name, fails) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      h.facts = facts({ source_kind: "OWNER" });
+      h.route = async () => [DUE, { ...row(TOA_KHAC, "Toà Hai", "mandatory_full", 3), latitude: 20.5 }];
+      open();
+      await question();
+      fireEvent.click(button("Để sau"));
+      fireEvent.click(button("Chụp ảnh & hoàn thành"));
+      h.facts = facts({ source_kind: "OWNER", building_id: TOA_KHAC });
+      const read = h.from.getMockImplementation()!;
+      h.from.mockImplementation((table: string) =>
+        table === "jobs" ? chain(fails ? { data: null, error: { message: "mất mạng" } } : new Promise(() => {})) : read(table));
+      fireEvent.click(camera());
+      expect((await screen.findByRole("alert")).textContent).toContain("việc vừa chuyển sang tòa khác");
+      expect(button("Huỷ").disabled).toBe(false);
+      await later(4100);
+      expect((await question()).textContent).toContain("Toà Hai");
+      fireEvent.click(button("Để sau"));
+      fireEvent.click(button("Chụp ảnh & hoàn thành"));
+      expect(camera().dataset).toMatchObject({ lat: "20.5", scope: `complete:${JOB}:${TOA_KHAC}` });
+      fireEvent.click(camera());
+      await finished();
+    });
+
+  it("phiếu chưa có toà, chụp ảnh quá 4 giây rồi chủ mới gắn toà đến hạn: chưa hoàn thành, toà đó vẫn phải chọn", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    h.facts = facts({ source_kind: "OWNER", building_id: null });
+    const answer = holdRoute();
+    open({ ...(job as object), building_id: null, buildings: null } as never);
+    await waitFor(() => expect(client.getQueryData(["job-rule-facts", JOB])).toBeTruthy());
+    await waitFor(() => expect(button("Chụp ảnh & hoàn thành").disabled).toBe(false));
+    fireEvent.click(button("Chụp ảnh & hoàn thành"));
+    // Khoá riêng cho việc không có toà, không trùng ảnh do bản cũ của app còn giữ.
+    expect(camera().dataset.scope).toBe(`complete:${JOB}:none`);
+    await later(4100);
+    h.facts = facts({ source_kind: "OWNER" });
+    fireEvent.click(camera());
+    await waitFor(() => expect(reading()).toBeTruthy());
+    expect(button("Chụp ảnh & hoàn thành").disabled).toBe(true);
+    await answer([DUE]);
+    expect((await question()).textContent).toContain("Toà Một đến hạn kiểm tra FULL hôm nay.");
+    expect(button("Chụp ảnh & hoàn thành").disabled).toBe(true);
+    fireEvent.click(button("Để sau"));
+    fireEvent.click(button("Chụp ảnh & hoàn thành"));
+    fireEvent.click(camera());
+    await finished();
+    expect(h.complete.mock.calls.map(([input]) => input.building_id)).toEqual([null, TOA]);
+  });
+
+  it("phiếu mở đã quá 4 giây, app đọc lại thấy việc vừa có toà: đợi hạn của toà đó, tối đa thêm 4 giây", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    h.facts = facts({ building_id: null });
+    const answer = holdRoute();
+    open({ ...(job as object), building_id: null } as never);
+    await waitFor(() => expect(button("Xác nhận xong").disabled).toBe(false));
+    await later(4100);
+    h.facts = facts();
+    await act(async () => { await client.invalidateQueries({ queryKey: ["job-rule-facts"] }); });
+    await waitFor(() => expect(button("Xác nhận xong").disabled).toBe(true));
+    await later(4000);
+    expect(button("Xác nhận xong").disabled).toBe(false);
+    await answer([DUE]);
+    await waitFor(() => expect(client.getQueryData<unknown[]>(["v5-my-missions"])).toHaveLength(1));
+    noQuestion();
+  });
+
   it("việc có bước chụp chuyển toà lúc đang xem lại ảnh: ảnh đó không tính cho toà mới", async () => {
     h.facts = facts({}, { photo_required: true });
     h.route = async () => [];
     open();
     fireEvent.click(await screen.findByRole("button", { name: "Chụp ảnh" }));
-    expect(screen.getByText("Dùng ảnh thử").dataset.lat).toBe("10.5");
+    const { lat, scope } = { ...camera().dataset };
+    expect(lat).toBe("10.5");
     h.facts = facts({ building_id: TOA_KHAC, updated_at: "2026-12-18T01:30:00.000Z" }, { photo_required: true });
     await act(async () => { await client.invalidateQueries({ queryKey: ["job-rule-facts"] }); });
-    await waitFor(() => expect(screen.getByText("Dùng ảnh thử").dataset.lat).toBe(""));
+    await waitFor(() => expect(camera().dataset.lat).toBe(""));
+    // Ảnh lưu tạm mang bản việc lúc mở máy ảnh: mở lại phiếu ở toà mới không nhận nhầm ảnh toà cũ.
+    expect(camera().dataset.scope).toBe(scope);
+    expect(scope).toContain("2026-12-18T01:00:00.000Z");
     fireEvent.click(screen.getByText("Dùng ảnh thử"));
     expect((await screen.findByRole("alert")).textContent).toContain("Việc vừa chuyển sang tòa khác. Hãy chụp lại ảnh tại tòa mới.");
     expect(button("Xác nhận xong").disabled).toBe(true);

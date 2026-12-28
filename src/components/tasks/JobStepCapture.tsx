@@ -52,19 +52,19 @@ export default function JobStepCapture({
   const [taken, setTaken] = useState<(TakenPhoto & { place: string | null })[]>([]);
   const photos = taken.filter((p) => p.place === place);
   const moved = taken.length > 0 && photos.length === 0;
-  const [camera, setCamera] = useState<{ step: string | null; place: string | null } | null>(null);
+  const [camera, setCamera] = useState<{ step: string | null; place: string | null; version: string } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [unknown, setUnknown] = useState(false);
   const missing = photosMissing(slots, photos);
   const busy = complete.isPending;
 
   const captured = (result: JobCaptureResult, stored: { path: string; url: string }) => {
-    const shot = camera ?? { step: null, place };
+    const { step, place: at } = camera ?? { step: null, place };
     setCamera(null);
     setMessage(null);
     setTaken((prev) => [
       ...prev,
-      { ...stored, ...shot, capturedAt: result.capturedAt, lat: result.lat, lng: result.lng },
+      { ...stored, step, place: at, capturedAt: result.capturedAt, lat: result.lat, lng: result.lng },
     ]);
   };
 
@@ -163,7 +163,7 @@ export default function JobStepCapture({
                   <button
                     type="button"
                     disabled={busy || unknown}
-                    onClick={() => setCamera({ step: slot.key, place })}
+                    onClick={() => setCamera({ step: slot.key, place, version: facts.updated_at })}
                     className={btn + " mt-2 w-full border bg-white text-slate-900"}
                   >
                     <Camera className="size-4" aria-hidden="true" />
@@ -199,7 +199,7 @@ export default function JobStepCapture({
         building={site}
         geofenceEnabled={geofence?.enabled ?? true}
         radiusM={geofence?.radiusM ?? 70}
-        photoScope={JSON.stringify(['step', job.id, facts.updated_at, camera?.step])}
+        photoScope={JSON.stringify(['step', job.id, camera?.version, camera?.step])}
         pathForPhoto={uid => jobPhotoPath(uid, job.id)}
         onCaptured={captured}
       />

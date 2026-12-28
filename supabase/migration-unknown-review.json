@@ -1352,25 +1352,30 @@
       ]
     },
     "supabase/migrations/20261228051919_full_toi_da_3_ngay.sql": {
-      "sha256": "4e9eb332c8d58ba4d440c8ec80407239e085871c448303720074ccb7409f14c2",
+      "sha256": "5a39f1b7def4eaec222fed25217041e2939f7923f31f4d4b2955fc040a8b0b7a",
       "missingObjects": [
         "function:app_private.full_cycle_due_v1",
+        "function:app_private.full_ticket_follow_due_v1",
         "function:app_private.salary_holiday_removed_v1",
         "trigger:public.salary_holidays.z30_salary_holiday_removed"
       ],
       "ketLuan": "chua-ap-dung-cho-y",
-      "lyLe": "Hạn kiểm tra FULL tối đa 3 ngày cho đội vận hành, chủ chốt 28/12/2026. File thêm một hàm tính hạn chỉ đọc, thêm một trigger dời phiếu khi chủ xoá ngày nghỉ của iHome, và thay thân bảy hàm đang chạy, có chốt md5 trước và sau. Đã chạy thử trên TEST trong ROLLBACK và bằng PGlite theo từng người; đọc production 28/12 thấy bảy thân cũ đúng md5 đã rà. Đang chờ forward lane trên production.",
+      "lyLe": "Hạn kiểm tra FULL tối đa 3 ngày cho đội vận hành, chủ chốt 28/12/2026. File thêm một hàm tính hạn chỉ đọc, một hàm dời phiếu kiểm tra nhà theo hạn mới, một trigger gọi hàm đó khi chủ xoá ngày nghỉ của iHome, và thay thân bảy hàm đang chạy, có chốt md5 trước và sau. Đã chạy thử trên TEST, gồm ca hai kết nối cùng giữ một phiếu, và bằng PGlite theo từng người; đọc production 28/12 thấy bảy thân cũ đúng md5 đã rà. Đang chờ forward lane trên production.",
       "bangChung": [
         {
-          "duong_dan": "supabase/migrations/20261228051919_full_toi_da_3_ngay.sql:58",
+          "duong_dan": "supabase/migrations/20261228051919_full_toi_da_3_ngay.sql:59",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.full_cycle_due_v1(p_org uuid, p_last_full date)"
         },
         {
-          "duong_dan": "supabase/migrations/20261228051919_full_toi_da_3_ngay.sql:88",
+          "duong_dan": "supabase/migrations/20261228051919_full_toi_da_3_ngay.sql:89",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.inspection_full_interval_v1(p_org uuid, p_user uuid, p_day date)"
         },
         {
-          "duong_dan": "supabase/migrations/20261228051919_full_toi_da_3_ngay.sql:531",
+          "duong_dan": "supabase/migrations/20261228051919_full_toi_da_3_ngay.sql:441",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.full_ticket_follow_due_v1(p_org uuid, p_now timestamptz)"
+        },
+        {
+          "duong_dan": "supabase/migrations/20261228051919_full_toi_da_3_ngay.sql:562",
           "trich_doan": "CREATE TRIGGER z30_salary_holiday_removed AFTER DELETE ON public.salary_holidays"
         },
         {
