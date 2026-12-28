@@ -584,8 +584,8 @@ function ManagerDay({ archive }: { archive: boolean }) {
                     <div className="flex items-center gap-3">
                       <Sun className="h-9 w-9 text-amber-500" />
                       <div className="font-semibold">
-                        Hôm nay chưa có ngày công. Hãy hoàn thành việc hoặc kiểm
-                        tra tòa trong danh sách.
+                        Hôm nay chưa có ngày công. Hãy hoàn thành việc hoặc chọn
+                        một tòa trong Xếp tuyến để kiểm tra.
                       </div>
                     </div>
                   </div>

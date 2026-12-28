@@ -226,7 +226,7 @@ test('hạn FULL 3 ngày: ngoài chỉ hiện toà bắt buộc, báo vướng g
   await loginAt(page);
   const full = (index: number, name: string, bucket: number, days: number, last: string, label: string) =>
     mission(index, name, bucket, days, 0, 10.7, 106.7, {full_interval_days:3,last_full_date:last,priority_label:label});
-  const later = full(1, 'A12', 3, 1, '2026-07-20', 'fresh');
+  const later = full(1, 'A12', 3, 1, '2026-07-20', 'full_later');
   const due = full(2, 'B34', 0, 3, '2026-07-18', 'mandatory_full');
   const late = full(3, 'C56', 0, 4, '2026-07-17', 'mandatory_full');
   const notes: {building:string;note:string}[]=[];
@@ -241,7 +241,7 @@ test('hạn FULL 3 ngày: ngoài chỉ hiện toà bắt buộc, báo vướng g
     expect(p.op).toBe('read');
     await fulfillJson(route,{today:p.date,who:p.who,owner:false,members:[],contacts:[],items:[],rules:[],confirmed:null,summary:null,followups:[],full_notes:notes});
   });
-  await page.route(RPC('get_my_day_summary'),route=>fulfillJson(route,{...summary,today:{...summary.today,status:'ticked',tick_source:'JOB'},pending_checks:[{building_id:due.building_id,building_name:due.building_name}]}));
+  await page.route(RPC('get_my_day_summary'),route=>fulfillJson(route,{...summary,today:{...summary.today,status:'pending_check',tick_source:null},pending_checks:[{building_id:due.building_id,building_name:due.building_name}]}));
   await page.route(RPC('v5_route_candidates_self'),route=>fulfillJson(route,[late,due,later]));
   await page.route('**/rest/v1/inspection_sessions?*',route=>fulfillJson(route,[]));
   await page.goto(APP_URL+'/my-day');

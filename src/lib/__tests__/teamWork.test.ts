@@ -29,7 +29,7 @@ const route = (
 });
 const records = [
   route(0, "mandatory_full", 4),
-  { ...route(3, "fresh", 1), full_open: true },
+  { ...route(3, "full_later", 1), full_open: true },
   route(3, "full_upcoming", 2),
   route(4, "checked_today", 0),
 ];
@@ -74,6 +74,22 @@ describe("Theo dõi đội trên Hôm nay", () => {
   it("ngày nghỉ: toà đến hạn chờ ngày làm, FULL đang dở vẫn hiện", () => {
     const rest = [route(2, "due_soon", 4), ...records.slice(1)];
     expect(workVisits(rest, true).map((v) => v.id)).toEqual(["1", "0"]);
+  });
+  it("kiểm nhanh còn nợ hiện cả khi toà chưa đến hạn và ngày nghỉ; toà bắt buộc vẫn báo FULL, toà đã kiểm không báo nợ", () => {
+    const owed = [
+      { ...route(0, "mandatory_full", 3), quick_due: true },
+      { ...route(3, "full_later", 1), quick_due: true },
+      { ...route(3, "full_upcoming", 2), quick_due: true, full_open: true },
+      { ...route(4, "checked_today", 0), quick_due: true, full_open: true },
+    ];
+    const details = [
+      ["3", "FULL bắt buộc"],
+      ["1", "Kiểm nhanh sau thu tiền"],
+      ["2", "FULL đang làm dở"],
+      ["0", "Đã kiểm tra FULL"],
+    ];
+    expect(workVisits(owed, false).map((v) => [v.id, v.detail])).toEqual(details);
+    expect(workVisits(owed.slice(1), true).map((v) => [v.id, v.detail])).toEqual(details.slice(1));
   });
   it("công ty chưa dùng hạn FULL bắt buộc giữ danh sách gợi ý như cũ", () => {
     const old = [route(0, "full_overdue", 8), route(1, "visit_due", 4), route(2, "due_soon", 2), route(3, "fresh", 1)];

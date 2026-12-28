@@ -24,31 +24,35 @@ export function journeyLink(userId: string, day: string, exchange = false) {
   return "/my-day/nguoi/" + userId + "/hanh-trinh?" + search.toString();
 }
 
+/** Việc người đó còn dở ở toà không nằm trong FULL bắt buộc hôm nay: hiện cả khi toà chưa đến hạn và trong ngày nghỉ. */
+export function openVisit(item: StaffRouteItem): string | undefined {
+  if (item.priority_bucket === 4 || fullAction(item)) return;
+  return item.full_open ? "FULL đang làm dở" : item.quick_due ? "Kiểm nhanh sau thu tiền" : undefined;
+}
+
 // Cùng quy tắc với Hôm nay. Một dấu GPS, phiếu xong hoặc kiểm nhanh không thay cho FULL.
 export function workVisits(items: readonly StaffRouteItem[], sunday: boolean) {
   return items.flatMap((item) => {
     const full = fullAction(item);
     const done = item.priority_bucket === 4;
-    // FULL đang dở vẫn nằm trong danh sách của người đó, kể cả toà chưa đến hạn và ngày nghỉ.
-    const started = !done && !full && !!item.full_open;
+    const open = openVisit(item);
     if (
       !done &&
       !full &&
-      !started &&
+      !open &&
       (sunday || item.priority_bucket < 0 || item.priority_bucket > 2)
     )
       return [];
     const detail =
       full?.label ??
+      open ??
       (done
         ? "Đã kiểm tra FULL"
-        : started
-          ? "FULL đang làm dở"
-          : item.priority_bucket === 0
-            ? "Đến hạn FULL"
-            : item.priority_bucket === 1
-              ? "Nên ghé hôm nay"
-              : "Sắp đến nhịp");
+        : item.priority_bucket === 0
+          ? "Đến hạn FULL"
+          : item.priority_bucket === 1
+            ? "Nên ghé hôm nay"
+            : "Sắp đến nhịp");
     return [
       {
         id: item.building_id,

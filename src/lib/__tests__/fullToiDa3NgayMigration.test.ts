@@ -140,14 +140,25 @@ CREATE TABLE public.rooms(id uuid DEFAULT gen_random_uuid(), building_id uuid, d
 CREATE TABLE public.contracts(room_id uuid, status text, deleted_at timestamptz, end_date date);
 CREATE TABLE public.job_types(id uuid, organization_id uuid, on_site boolean);
 CREATE TABLE public.jobs(id uuid DEFAULT gen_random_uuid(), building_id uuid, organization_id uuid, assignee_id uuid, job_type_id uuid, status text,
-  deadline timestamptz, completion_time timestamptz, system_close_reason text, held_reason text);
+  deadline timestamptz, completion_time timestamptz, system_close_reason text, held_reason text, source_kind text, user_id uuid, title text, created_at timestamptz);
+CREATE TABLE public.job_sources(organization_id uuid, source_type text, job_id uuid, state text, meta jsonb);
+CREATE TABLE public.job_deadline_changes(id uuid DEFAULT gen_random_uuid(), organization_id uuid, job_id uuid, seq int, old_deadline timestamptz, new_deadline timestamptz, reason_group text,
+  reason_text text, actor_id uuid, kind text, status text, owner_decision text, created_at timestamptz DEFAULT now());
+CREATE TABLE public.organization_timezones(organization_id uuid, timezone text);
+CREATE TABLE public.salary_attendance_day(user_id uuid, work_date date, status text, evidence jsonb);
+CREATE TABLE public.salary_monthly(organization_id uuid, user_id uuid, period_month date, locked_at timestamptz, paid numeric);
+CREATE TABLE app_private.work_results(org uuid, person uuid, day date, job uuid, result text);
+CREATE TABLE app_private.work_scores(org uuid, person uuid, day date, reply text);
+CREATE TABLE app_private.work_weeks(org uuid, monday date);
 CREATE TABLE public.profiles(id uuid, full_name text);
 CREATE TABLE public.inspection_sessions(id uuid DEFAULT gen_random_uuid(), building_id uuid, user_id uuid, session_date date, type text, status text,
   started_at timestamptz DEFAULT now(), ended_at timestamptz);
 CREATE TABLE app_private.full_visit_notes(organization_id uuid, actor uuid, building_id uuid, work_day date, early boolean, note text);
-CREATE TABLE app_private.day_plans(id uuid, organization_id uuid, assignee uuid, title text);
+CREATE TABLE app_private.day_plans(id uuid, organization_id uuid, assignee uuid, title text, author uuid, starts date, first_min int, freq text,
+  stopped_from date, paused_from date, created_at timestamptz);
 CREATE FUNCTION app_private.day_due_v1(app_private.day_plans,date) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
-CREATE TABLE app_private.day_actions(organization_id uuid, plan uuid, work_day date, state text);
+CREATE TABLE app_private.day_actions(organization_id uuid, plan uuid, work_day date, state text, job_id uuid, sender uuid, recipient uuid,
+  job_completed timestamptz, happened timestamptz, seq bigint);
 CREATE TABLE public.income_expenses(id uuid, organization_id uuid, user_id uuid, building_id uuid, room_id uuid, deleted_at timestamptz,
   collect_geofence_status text, created_at timestamptz, payment_collection_id uuid, reversal_of_income_expense_id uuid);
 CREATE TABLE public.invoices(id uuid, organization_id uuid, building_id uuid, room_id uuid);
@@ -165,7 +176,9 @@ CREATE FUNCTION public.staff_day_team_v1(p_date date, p_org uuid) RETURNS jsonb 
   SET search_path TO 'pg_catalog','public','app_private' SET plan_cache_mode TO 'force_generic_plan' AS $function$${THAN_DOI}$function$;
 CREATE FUNCTION public.staff_period_report_v1(p_from date, p_to date, p_org uuid) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
   SET search_path TO 'pg_catalog','public','app_private' AS $function$${THAN_BAO_CAO}$function$;
-CREATE FUNCTION app_private.staff_day_events_v1(uuid,date,uuid[]) RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '[]'::jsonb $$;
+CREATE FUNCTION app_private.staff_day_events_v1(uuid,date,uuid[]) RETURNS jsonb LANGUAGE sql STABLE AS
+  $$ SELECT COALESCE(jsonb_agg(jsonb_build_object('kind', CASE status WHEN 'open' THEN 'session_open' ELSE 'session_done' END, 'building_id', building_id)), '[]')
+     FROM public.inspection_sessions WHERE user_id=$1 AND session_date=$2 $$;
 REVOKE ALL ON FUNCTION public.staff_period_report_v1(date,date,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.staff_period_report_v1(date,date,uuid) TO authenticated;
 `);
@@ -177,6 +190,12 @@ GRANT EXECUTE ON FUNCTION public.staff_period_report_v1(date,date,uuid) TO authe
     ["20261218103059_nguon_kiem_tra_nha_den_han", "app_private.inspection_due_buildings_v1("],
     ["20261223024715_tuyen_va_quyen_nhanh_hon", "public.v5_route_candidates("],
     ["20261109042700_staff_day_xem_theo_nguoi_v1", "app_private.staff_day_route_items_v1("],
+    ["20260731061000_org_timezone_today", "app_private.org_timezone_v1("],
+    ["20261218103057_bo_sinh_viec_lich_su_doi_han", "app_private.job_deadline_shift_v1("],
+    ["20261218103057_bo_sinh_viec_lich_su_doi_han", "app_private.job_deadline_on_day_v1("],
+    ["20261218103101_nghi_phep_giu_viec_va_hop_chu", "app_private.job_holiday_shift_v1("],
+    ["20261220021257_dong_bo_kpi_hom_nay", "app_private.work_items_v1("],
+    ["20261220021257_dong_bo_kpi_hom_nay", "app_private.work_outcomes_v1("],
   ]) await db.exec(ham(tep, dau));
 
   // Mỗi nhóm 13 toà: FULL lần trước từ 17/12 tới 28/12, một nửa có thêm lần nữa quanh năm mới, một toà chưa từng FULL.
@@ -277,7 +296,7 @@ describe("tuyến và việc máy giao", () => {
           const mong = {
             nhom, mau: nhom === 0 ? "red" : "green", ky: full && den ? cach(den, full) : 3,
             nhan: ({ 0: "mandatory_full", 2: "due_soon", 4: "checked_today" } as Record<number, string>)[nhom]
-              ?? (lam && den! <= ngayLamTu(cong(d, 1), nghi) ? "full_upcoming" : "fresh"),
+              ?? (lam && den! <= ngayLamTu(cong(d, 1), nghi) ? "full_upcoming" : "full_later"),
           };
           nhan.add(r.priority_label);
           const thay = { nhom: r.priority_bucket, mau: r.color, ky: r.full_interval_days, nhan: r.priority_label };
@@ -285,7 +304,7 @@ describe("tuyến và việc máy giao", () => {
         }
       }
     expect(sai).toEqual([]);
-    expect([...nhan].sort()).toEqual(["checked_today", "due_soon", "fresh", "full_upcoming", "mandatory_full"]);
+    expect([...nhan].sort()).toEqual(["checked_today", "due_soon", "full_later", "full_upcoming", "mandatory_full"]);
   });
 
   it("toà bắt buộc trên tuyến đúng bằng toà máy giao việc, kể cả toà chưa giao; toà loại trừ không có việc", () => {
@@ -313,20 +332,96 @@ describe("tuyến và việc máy giao", () => {
   });
 });
 
+describe("phiếu kiểm tra nhà khi chủ bỏ ngày nghỉ", () => {
+  const VIEC = id(5, 1);
+  /** Phiếu máy giao sáng ngày `han` cho lần FULL `full`; giữa trưa chủ đổi lịch nghỉ thành `nghi` rồi máy quét. */
+  async function quet(full: string, han: string, nghi: Nghi, { cty = CTY, ai = A, doiTay = "", trua = han } = {}) {
+    await datLich(nghi);
+    await db.exec(`DELETE FROM public.job_deadline_changes; DELETE FROM public.job_sources; DELETE FROM public.jobs WHERE source_kind='SYSTEM';
+      INSERT INTO public.jobs(id,organization_id,assignee_id,user_id,status,source_kind,deadline,created_at)
+        VALUES ('${VIEC}','${cty}','${ai}','${ai}','IN_PROGRESS','SYSTEM','${han} 23:59:59.999+07','${han} 00:15+07');
+      INSERT INTO public.job_sources VALUES ('${cty}','INSPECTION_DUE','${VIEC}','OPEN','{"last_full":"${full}"}');`);
+    if (doiTay) await db.exec(`INSERT INTO public.job_deadline_changes(organization_id,job_id,seq,kind,status) VALUES ('${cty}','${VIEC}',1,'${doiTay}','APPLIED')`);
+    const truocQuet = await chamNgay(han, ai, cty);
+    const so = async () => (await db.query<{ n: number }>(`SELECT app_private.job_holiday_shift_v1('${cty}','${trua} 12:15+07') n`)).rows[0].n;
+    const lan = [await so(), await so()];
+    await db.exec(`UPDATE public.job_deadline_changes SET created_at='${trua} 12:15+07'`);
+    const { rows } = await db.query<{ d: string }>(`SELECT (deadline AT TIME ZONE 'Asia/Ho_Chi_Minh')::text d FROM public.jobs WHERE id='${VIEC}'`);
+    return { lan, han: rows[0].d, truocQuet };
+  }
+  /** Kết quả máy chấm cho phiếu đó trong ngày. */
+  const chamNgay = async (d: string, ai = A, cty = CTY) =>
+    (await db.query<{ result: string }>(`SELECT result FROM app_private.work_outcomes_v1('${cty}','${ai}','${d}') WHERE job='${VIEC}'`)).rows.map((r) => r.result);
+
+  it("hạn của kỳ lùi ra sau thì phiếu theo hạn mới; làm đúng hạn mới không bị tính bỏ việc", async () => {
+    expect(hanDung("2027-03-01", khaiSom("2027-03-04"))).toBe("2027-03-03");
+    const kq = await quet("2027-03-01", "2027-03-03", {});
+    expect(kq).toEqual({ lan: [1, 0], han: "2027-03-04 23:59:59.999", truocQuet: ["ABANDONED"] });
+    expect(await chamNgay("2027-03-03")).toEqual([]);
+    const { rows } = await db.query("SELECT kind, status, reason_group, reason_text FROM public.job_deadline_changes");
+    expect(rows).toEqual([{ kind: "HOLIDAY_SHIFT", status: "APPLIED", reason_group: "HOLIDAY",
+      reason_text: "Công ty bỏ ngày nghỉ, hạn kiểm tra FULL chuyển từ 03/03/2027 sang 04/03/2027." }]);
+    await db.exec(`UPDATE public.jobs SET status='COMPLETED', completion_time='2027-03-04 10:00+07' WHERE id='${VIEC}'`);
+    expect(await chamNgay("2027-03-04")).toEqual(["DONE"]);
+  });
+
+  it("phiếu luôn trùng hạn trên tuyến sau lượt quét, dù bỏ ngày nghỉ nào", async () => {
+    let doi = 0;
+    for (const cum of [["2027-03-04"], ["2027-03-03", "2027-03-04"], ["2027-03-08", "2027-03-09", "2027-03-10"], ["2027-03-06", "2027-03-12"]])
+      for (let k = 0; k < 14; k++) {
+        const full = cong("2027-02-25", k), cu = khaiSom(...cum), han = hanDung(full, cu);
+        for (const bo of cum) {
+          const moi = khaiSom(...cum.filter((d) => d !== bo)), dung = hanDung(full, moi);
+          const kq = await quet(full, han, moi);
+          expect(kq.han.slice(0, 10), `${full} bỏ ${bo}`).toBe(dung > han ? dung : han);
+          doi += kq.lan[0];
+        }
+      }
+    expect(doi).toBeGreaterThan(5);
+  });
+
+  it("không đụng phiếu đã dời tay, phiếu quá hạn, phiếu theo luật cũ và công ty khác", async () => {
+    for (const doiTay of ["POSTPONE", "OWNER_SET", "LEAVE_DEFER"])
+      expect(await quet("2027-03-01", "2027-03-03", {}, { doiTay }), doiTay).toMatchObject({ lan: [0, 0], han: "2027-03-03 23:59:59.999" });
+    expect((await quet("2027-03-01", "2027-03-03", {}, { trua: "2027-03-04" })).lan).toEqual([0, 0]);
+    expect((await quet("2027-03-01", "2027-03-08", {}, { ai: NGOAI })).lan).toEqual([0, 0]);
+    expect((await quet("2027-03-01", "2027-03-03", {}, { cty: CTY2, ai: KHAC })).lan).toEqual([0, 0]);
+  });
+
+  it("khai nghỉ đúng ngày hạn vẫn dời như trước, trùng hạn trên tuyến", async () => {
+    const nghi = { "2027-03-04": "2027-03-04" };
+    expect(await quet("2027-03-01", "2027-03-04", nghi)).toMatchObject({ lan: [1, 0], han: hanDung("2027-03-01", nghi) + " 23:59:59.999" });
+  });
+});
+
 describe("số đếm cho chủ", () => {
-  it("chủ vẫn thấy FULL đang dở ở toà chưa đến hạn, kể cả tạm dừng", async () => {
-    const [dangLam, coMat, khac, nhanh, homQua] = [1, 2, 3, 4, 5].map((n) => id(2, n));
+  it("chủ thấy việc còn dở ở toà chưa đến hạn: FULL kể cả tạm dừng, kiểm nhanh còn nợ; người ngoài đội giữ dòng cũ", async () => {
+    const [dangLam, coMat, khac, nhanh, homQua, noThu] = [1, 2, 3, 4, 5, 7].map((n) => id(2, n));
+    const ngoai = id(2, 27), daFull = [id(2, 6), id(2, 32)]; // toà đầu của NGOAI; hai toà đã FULL đúng 30/12 trong dữ liệu chung
     await datLich({});
     await db.exec(`BEGIN; SELECT set_config('test.today','2026-12-30',true);
       INSERT INTO public.inspection_sessions(building_id,user_id,session_date,type,status) VALUES
         ('${dangLam}','${A}','2026-12-30','FULL','open'), ('${coMat}','${A}','2026-12-30','FULL','presence'), ('${khac}','${B}','2026-12-30','FULL','open'),
-        ('${nhanh}','${A}','2026-12-30','QUICK','open'), ('${homQua}','${A}','2026-12-29','FULL','open')`);
-    const { rows } = await db.query<{ r: (Dong & { full_open: boolean; visited_today: boolean })[] }>(
-      `SELECT app_private.staff_day_route_items_v1('${A}','2026-12-30',ARRAY(SELECT id FROM public.buildings)) r`);
+        ('${nhanh}','${A}','2026-12-30','QUICK','open'), ('${homQua}','${A}','2026-12-29','FULL','open'), ('${ngoai}','${NGOAI}','2026-12-30','FULL','open');
+      INSERT INTO public.salary_attendance_day VALUES
+        ('${A}','2026-12-30','pending_check','[{"kind":"pending_check","building_id":"${noThu}"},{"kind":"khac","building_id":"${homQua}"}]'),
+        ('${A}','2026-12-29','pending_check','[{"kind":"pending_check","building_id":"${homQua}"}]')`);
+    type Tuyen = (Dong & { full_open?: boolean; quick_due?: boolean; visited_today: boolean })[];
+    const doc = async (ai: string) => (await db.query<{ r: Tuyen }>(
+      `SELECT app_private.staff_day_route_items_v1('${ai}','2026-12-30',ARRAY(SELECT id FROM public.buildings)) r`)).rows[0].r;
+    const cuaA = await doc(A), cuaNgoai = await doc(NGOAI);
+    // Đã có ngày công thì không còn nợ kiểm nhanh, giống pending_checks ở màn của người đó.
+    await db.exec(`UPDATE public.salary_attendance_day SET status='ticked'`);
+    const daCong = await doc(A);
     await db.exec("ROLLBACK");
-    expect(rows[0].r).toHaveLength(13);
-    expect(rows[0].r.filter((r) => r.full_open).map((r) => r.building_id).sort()).toEqual([dangLam, coMat].sort());
-    expect(rows[0].r.every((r) => r.visited_today === false)).toBe(true);
+    const toa = (r: Tuyen, dk: (x: Tuyen[number]) => unknown) => r.filter(dk).map((x) => x.building_id).sort();
+    expect(cuaA).toHaveLength(13);
+    expect(toa(cuaA, (r) => r.full_open)).toEqual([dangLam, coMat].sort());
+    expect(toa(cuaA, (r) => r.quick_due)).toEqual([nhanh, noThu].sort());
+    expect(toa(cuaA, (r) => r.visited_today)).toEqual([dangLam, coMat, nhanh, daFull[0]].sort());
+    expect(toa(daCong, (r) => r.quick_due)).toEqual([nhanh]);
+    expect(toa(cuaNgoai, (r) => r.visited_today)).toEqual([ngoai, daFull[1]].sort());
+    expect(cuaNgoai.some((r) => "full_open" in r || "quick_due" in r)).toBe(false);
   });
 
   it("ghé toà không làm mất FULL bắt buộc khỏi số còn phải làm", async () => {
@@ -369,6 +464,12 @@ describe("số đếm cho chủ", () => {
     expect(await tre(["2027-01-04", "2027-01-08"], "2027-01-10", nghi)).toBe(0);
     expect(await tre(["2027-01-04"], "2027-01-08", nghi)).toBe(0);
     expect(await tre(["2027-01-04"], "2027-01-09", nghi)).toBe(1);
+  });
+
+  it("nghỉ dài hơn một tháng: báo cáo riêng ngày ghi trễ và báo cáo cả kỳ cùng ra một lần", async () => {
+    const nghi = khaiSom(...Array.from({ length: 41 }, (_, i) => cong("2027-02-02", i)));
+    expect(hanDung("2027-02-01", nghi)).toBe("2027-03-15");
+    for (const tu of ["2027-02-01", "2027-03-16"]) expect(await tre(["2027-02-01"], "2027-03-16", nghi, tu), tu).toBe(1);
   });
 
   it("ranh giới ngày bắt đầu: hạn cũ bị đẩy tới đúng ngày bắt đầu, kiểm hôm đó không bị ghi trễ", async () => {

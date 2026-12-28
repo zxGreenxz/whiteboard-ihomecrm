@@ -1,7 +1,7 @@
 import { JobMaterials } from "./JobMaterials";
 import { JobAttachmentLink } from "./JobAttachmentLink";
 import { QueryRegion } from '@/components/errors/QueryRegion';
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Dialog,
@@ -79,12 +79,16 @@ export default function TaskCompleteDialog({
   const [outcomeMessage, setOutcomeMessage] = useState<string | null>(null);
   const [outcomeBlocked, setOutcomeBlocked] = useState(false);
   const [inspecting, setInspecting] = useState<Mission | null>(null);
-  // Đợt 2a: công tắc bật ⇒ việc máy giao / loại việc có bước bấm Xong qua máy chủ. Công tắc tắt ⇒ chỉ đọc việc có toà, để hỏi FULL.
+  // Đợt 2a: công tắc bật ⇒ việc máy giao / loại việc có bước bấm Xong qua máy chủ. Công tắc tắt vẫn đọc việc, để hỏi FULL.
   const switches = useWorkSwitches();
-  const readFacts = open && (switches.postpone || !!job?.building_id);
-  const facts = useJobFacts(job?.id, readFacts);
+  const facts = useJobFacts(job?.id, open);
   const serverMode = switches.postpone ? (facts.data ? needsServerComplete(facts.data) : null) : false;
-  const question = useFullQuestion(job, open, { ...facts, on: readFacts });
+  const question = useFullQuestion(job, open, facts);
+  // Máy ảnh gọi lại hàm nhận ảnh của lúc bấm gửi; ảnh tải xong thì phải xét câu hỏi đang hiện, không phải của lúc bấm.
+  const latest = useRef(question);
+  useEffect(() => {
+    latest.current = question;
+  });
 
   useEffect(() => {
     if (open) {
@@ -134,9 +138,9 @@ export default function TaskCompleteDialog({
   // Đây là con đường DUY NHẤT để hoàn thành: chưa chụp ảnh thì không xong được.
   const handleCaptured = async (result: JobCaptureResult, { url }: { url: string }) => {
     if (finished || outcomeBlocked || processing) return;
-    // Câu hỏi hiện ra sau khi đã mở máy ảnh (chủ vừa đổi toà của việc): chưa chọn thì chưa hoàn thành.
-    if (question.ask && question.now === null) {
-      setOutcomeMessage("Chưa hoàn thành việc. Chọn kiểm tra FULL luôn hay để sau rồi chụp lại ảnh.");
+    // Câu hỏi chỉ hiện ra lúc này khi chủ vừa chuyển việc sang toà khác: chưa chọn thì chưa hoàn thành, và ảnh phải chụp ở toà mới.
+    if (latest.current.locked) {
+      setOutcomeMessage("Chưa hoàn thành: việc vừa chuyển sang tòa khác. Chọn kiểm tra FULL luôn hay để sau, rồi chụp lại ảnh tại tòa mới.");
       return;
     }
     setProcessing(true);
@@ -372,7 +376,7 @@ export default function TaskCompleteDialog({
         photoScope={'complete:' + job.id}
         pathForPhoto={uid => jobPhotoPath(uid, job.id)}
         onOpenChange={setCameraOpen}
-        building={job.buildings}
+        building={question.ask?.mission ?? job.buildings}
         geofenceEnabled={geofence?.enabled ?? true}
         radiusM={geofence?.radiusM ?? 70}
         onCaptured={handleCaptured}

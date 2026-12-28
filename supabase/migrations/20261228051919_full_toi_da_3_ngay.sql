@@ -18,13 +18,16 @@
 -- SỬA
 --   app_private.full_cycle_due_v1            MỚI, nguồn hạn duy nhất của đội vận hành.
 --   app_private.inspection_full_interval_v1, app_private.inspection_due_buildings_v1   nguồn máy giao việc «kiểm tra nhà».
---   public.v5_route_candidates               toà chưa đến hạn luôn ở nhóm 3; nhãn full_upcoming = hạn không quá ngày làm kế tiếp.
---   app_private.staff_day_route_items_v1     thêm khoá full_open: người đó đang có FULL dở ở toà này (màn chủ).
+--   public.v5_route_candidates               toà chưa đến hạn luôn ở nhóm 3: full_upcoming = hạn không quá ngày làm kế tiếp,
+--                                            full_later = hạn xa hơn.
+--   app_private.staff_day_route_items_v1     thêm khoá full_open, quick_due: phiên còn dở và kiểm nhanh còn nợ (màn chủ).
+--   app_private.job_holiday_shift_v1         xoá ngày nghỉ sau khi máy đã giao phiếu kiểm tra nhà thì phiếu theo hạn mới.
 --   public.staff_day_team_v1                 due_remaining: đã ghé toà không xoá FULL bắt buộc (Hermes đọc số này).
 --   public.staff_period_report_v1            full_late_cycles: kỳ mới đếm khi qua hạn mới, kỳ cũ giữ cách đếm sang ngày 7.
 --
 -- KHÔNG ĐỔI: chữ ký, cột trả về, quyền gọi hàm, touch_sla_days và báo cáo ghé, cách tính công và lương.
--- CHẠY LẠI: vô hại. LÙI: đặt lại thân trước bản này (20261223024715, 20261218103059, 20261109042700; hai hàm vá thì đổi ngược đoạn thay).
+-- CHẠY LẠI: vô hại. LÙI: đặt lại thân trước bản này (20261223024715, 20261218103059, 20261109042700, 20261218103101; hai hàm vá
+--   thì đổi ngược đoạn thay).
 -- =====================================================================
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -33,10 +36,11 @@ DO $requires$
 DECLARE r record; than text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.v5_route_candidates(uuid)', 'ba1d71722635d3bbd6d834b2726561a0', 'a369ee0f424658c872850b06a9fb65f4'),
+    ('public.v5_route_candidates(uuid)', 'ba1d71722635d3bbd6d834b2726561a0', 'ca213bffe5dbfaf946cded9f8dbe9614'),
     ('app_private.inspection_full_interval_v1(uuid,uuid,date)', 'b2dc7b43d2d9470d33cdc62c1b583d13', 'f2480fa2fbcb7f61deaf97c7ca4ca215'),
     ('app_private.inspection_due_buildings_v1(uuid,date)', '42c048224249ce872dda84e4b0dc1a1b', '43cdb8e4bdd820a32d3561ee60f73da2'),
-    ('app_private.staff_day_route_items_v1(uuid,date,uuid[])', 'dc9f5122c31bb5ae85696c318d37fab2', '4fffc67ac5527738e0772b2906ea0cf5')
+    ('app_private.staff_day_route_items_v1(uuid,date,uuid[])', 'dc9f5122c31bb5ae85696c318d37fab2', '2777ffe6f9f00f726ac6ebb8759ed75c'),
+    ('app_private.job_holiday_shift_v1(uuid,timestamptz)', '6706759e921e55abd5ded9970cab2059', '99b6a180339b420a63ce129b479d64bc')
   ) AS t(ham, cu, moi) LOOP
     SELECT md5(replace(p.prosrc, chr(13), '')) INTO than FROM pg_catalog.pg_proc p WHERE p.oid = to_regprocedure(r.ham);
     IF than IS NULL OR than NOT IN (r.cu, r.moi) THEN
@@ -358,6 +362,7 @@ BEGIN
       WHEN p.bucket=0 THEN CASE WHEN p.last_full_date IS NULL THEN 'never_full' ELSE 'full_overdue' END
       -- App hỏi «kiểm tra FULL luôn hay để sau» khi đóng một việc tại toà mang nhãn này hoặc mandatory_full.
       WHEN p.bucket=3 AND p.last_full_date + p.full_days <= v_next_workday THEN 'full_upcoming'
+      WHEN p.bucket=3 AND v_cycle THEN 'full_later'
       WHEN p.bucket=1 THEN 'visit_due'
       WHEN p.bucket=2 THEN 'due_soon'
       WHEN p.bucket=4 THEN 'checked_today'
@@ -391,7 +396,7 @@ $function$;
 REVOKE ALL ON FUNCTION public.v5_route_candidates(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.v5_route_candidates(uuid) TO service_role;
 
--- 4. Tuyến gửi cho màn chủ. Thân cũ (20261109042700), thêm khoá full_open.
+-- 4. Tuyến gửi cho màn chủ. Thân cũ (20261109042700), thêm hai khoá full_open và quick_due.
 CREATE OR REPLACE FUNCTION app_private.staff_day_route_items_v1(p_user uuid, p_today date, p_buildings uuid[])
 RETURNS jsonb
 LANGUAGE sql
@@ -404,14 +409,22 @@ AS $fn$
     FROM jsonb_array_elements(app_private.staff_day_events_v1(p_user, p_today, p_buildings)) e
     WHERE e->>'kind' IN ('session_open', 'session_done', 'job_done')
       AND e->>'building_id' IS NOT NULL
-  ), dang_do AS (
-    -- FULL hôm nay chưa xong, kể cả tạm dừng: chủ vẫn thấy lượt đang dở ở toà chưa đến hạn.
-    SELECT s.building_id FROM public.inspection_sessions s
-    WHERE s.user_id = p_user AND s.session_date = p_today AND s.type = 'FULL' AND s.status IN ('open', 'presence')
+  ), con_do AS (
+    -- Đội vận hành: việc còn dở hôm nay ở toà chưa đến hạn cũng phải hiện cho chủ như ở màn của người đó. Gồm phiên chưa
+    -- xong (kể cả FULL tạm dừng) và kiểm nhanh còn nợ sau thu tiền (cùng nguồn với pending_checks của get_my_day_summary).
+    SELECT s.building_id, s.type = 'FULL' AS la_full FROM public.inspection_sessions s
+    WHERE s.user_id = p_user AND s.session_date = p_today AND s.status IN ('open', 'presence')
+    UNION ALL
+    SELECT (e->>'building_id')::uuid, false FROM public.salary_attendance_day a, jsonb_array_elements(a.evidence) e
+    WHERE a.user_id = p_user AND a.work_date = p_today AND a.status = 'pending_check' AND e->>'kind' = 'pending_check'
+  ), doi AS (
+    SELECT p_user IN (SELECT app_private.staff_day_member_ids_v1('aaaa0000-0000-4000-8000-000000000001'::uuid, p_today)) AS trong_doi
   )
   SELECT COALESCE(jsonb_agg(
-    (to_jsonb(c) - 'ordinality') || jsonb_build_object('visited_today', c.building_id IN (SELECT building_id FROM visited),
-      'full_open', c.building_id IN (SELECT building_id FROM dang_do))
+    (to_jsonb(c) - 'ordinality') || jsonb_build_object('visited_today', c.building_id IN (SELECT building_id FROM visited))
+      || CASE WHEN (SELECT trong_doi FROM doi) THEN jsonb_build_object(
+        'full_open', EXISTS (SELECT 1 FROM con_do d WHERE d.building_id = c.building_id AND d.la_full),
+        'quick_due', EXISTS (SELECT 1 FROM con_do d WHERE d.building_id = c.building_id AND NOT d.la_full)) ELSE '{}'::jsonb END
     ORDER BY ord
   ), '[]'::jsonb)
   FROM public.v5_route_candidates(p_user) WITH ORDINALITY AS c
@@ -419,7 +432,73 @@ AS $fn$
   WHERE c.building_id = ANY (p_buildings);
 $fn$;
 
--- 5. Hai hàm còn lại vá trên thân đang chạy (thân này do nhiều bản vá ghép thành, không có trọn vẹn trong kho).
+-- 5. Dời hạn việc máy giao theo lịch nghỉ. Thân cũ (20261218103101), thêm vòng cho phiếu kiểm tra nhà khi ngày nghỉ bị xoá.
+CREATE OR REPLACE FUNCTION app_private.job_holiday_shift_v1(p_org uuid, p_now timestamptz)
+RETURNS integer
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $fn$
+DECLARE
+  v_tz constant text := app_private.org_timezone_v1(p_org);
+  v_day constant date := (p_now AT TIME ZONE app_private.org_timezone_v1(p_org))::date;
+  r record;
+  v_next date;
+  v_n integer := 0;
+BEGIN
+  FOR r IN
+    SELECT j.id, j.deadline, (j.deadline AT TIME ZONE v_tz)::date AS d
+      FROM public.jobs j
+     WHERE j.organization_id = p_org
+       AND j.status = 'IN_PROGRESS'
+       AND j.source_kind = 'SYSTEM'
+       AND j.deadline >= (v_day::timestamp AT TIME ZONE v_tz)
+       AND j.deadline < ((v_day + 400)::timestamp AT TIME ZONE v_tz)
+     ORDER BY j.id
+       FOR UPDATE OF j SKIP LOCKED
+  LOOP
+    IF NOT COALESCE(app_private.org_is_workday_v1(p_org, r.d), true) THEN
+      v_next := app_private.org_next_workday_v1(p_org, r.d);
+      IF v_next IS NOT NULL AND v_next > r.d THEN
+        IF app_private.job_deadline_shift_v1(
+             r.id, app_private.job_deadline_on_day_v1(p_org, r.deadline, v_next), 'HOLIDAY_SHIFT', NULL, 'HOLIDAY',
+             'Hạn rơi ngày nghỉ ' || to_char(r.d, 'DD/MM/YYYY') || ', máy dời sang ' || to_char(v_next, 'DD/MM/YYYY') || '.') THEN
+          v_n := v_n + 1;
+        END IF;
+      END IF;
+    END IF;
+  END LOOP;
+
+  -- Đội vận hành: hạn FULL được kéo về trước ngày nghỉ. Chủ xoá ngày nghỉ đó sau khi máy đã giao phiếu thì hạn của kỳ lùi ra
+  -- sau; phiếu chưa ai dời tay phải đi theo, nếu không người làm đúng hạn mới vẫn bị tính bỏ việc. Phiếu theo luật cũ luôn có
+  -- hạn muộn hơn full_cycle_due_v1 nên không bị đụng tới.
+  FOR r IN
+    SELECT j.id, j.deadline, (j.deadline AT TIME ZONE v_tz)::date AS d,
+           app_private.full_cycle_due_v1(p_org, (s.meta->>'last_full')::date) AS han
+      FROM public.job_sources s
+      JOIN public.jobs j ON j.id = s.job_id
+     WHERE p_org = 'aaaa0000-0000-4000-8000-000000000001'::uuid
+       AND s.organization_id = p_org AND s.source_type = 'INSPECTION_DUE' AND s.state = 'OPEN'
+       AND j.status = 'IN_PROGRESS'
+       AND j.deadline >= (v_day::timestamp AT TIME ZONE v_tz)
+       AND NOT EXISTS (SELECT 1 FROM public.job_deadline_changes c WHERE c.job_id = j.id AND c.kind <> 'HOLIDAY_SHIFT')
+     ORDER BY j.id
+       FOR UPDATE OF j SKIP LOCKED
+  LOOP
+    IF r.han > r.d THEN
+      IF app_private.job_deadline_shift_v1(
+           r.id, app_private.job_deadline_on_day_v1(p_org, r.deadline, r.han), 'HOLIDAY_SHIFT', NULL, 'HOLIDAY',
+           'Công ty bỏ ngày nghỉ, hạn kiểm tra FULL chuyển từ ' || to_char(r.d, 'DD/MM/YYYY') || ' sang ' || to_char(r.han, 'DD/MM/YYYY') || '.') THEN
+        v_n := v_n + 1;
+      END IF;
+    END IF;
+  END LOOP;
+  RETURN v_n;
+END
+$fn$;
+
+-- 6. Hai hàm còn lại vá trên thân đang chạy (thân này do nhiều bản vá ghép thành, không có trọn vẹn trong kho).
 DO $va$
 DECLARE r record; than text; ddl text; n int;
 BEGIN
@@ -432,7 +511,7 @@ $moi$        WHERE (r->>'priority_bucket')::int IN (0, 1)
           -- Ghé toà không thay cho FULL bắt buộc. Xem ngày cũ thì đếm như trước, vì tuyến luôn là của hôm nay.
           AND ((v_date = v_today AND r->>'priority_label'='mandatory_full') OR NOT (r->>'visited_today')::boolean)
 $moi$]]),
-    ('public.staff_period_report_v1(date,date,uuid)', 'b9b5fcfa48ec65cd5ca02b164cc6af1d', '43642a35f917c58e01ff6be09ad3591a', ARRAY[
+    ('public.staff_period_report_v1(date,date,uuid)', 'b9b5fcfa48ec65cd5ca02b164cc6af1d', 'fe15c7ef733dc0166d5b207c97242dd9', ARRAY[
 ARRAY[$cu$          SELECT count(DISTINCT (s.building_id,s.session_date))
           FROM public.inspection_sessions s
           WHERE s.type='FULL' AND s.status='passed' AND s.building_id=ANY(v_buildings)
@@ -443,7 +522,7 @@ $moi$          SELECT count(DISTINCT (s.building_id,s.session_date))
           CROSS JOIN LATERAL (SELECT CASE WHEN s.session_date+7 < date '2026-12-29' THEN s.session_date+6
             ELSE app_private.full_cycle_due_v1(v_org,s.session_date) END AS han) h
           WHERE s.type='FULL' AND s.status='passed' AND s.building_id=ANY(v_buildings)
-            AND s.session_date>=greatest(p_from,date '2026-12-18')-40
+            AND s.session_date>=greatest(p_from,date '2026-12-18')-100
 $moi$],
 ARRAY[$cu$            AND s.session_date+7 BETWEEN greatest(p_from,date '2026-12-18') AND v_to
 $cu$,

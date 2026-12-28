@@ -29,7 +29,7 @@ Trên màn hình chính điện thoại, màn này là ô **Hôm nay** (nhóm **
 **Bước 1**: Tại màn hình chính điện thoại, ấn ô **Hôm nay**. Đầu trang có nút quay lại, tiêu đề **Ngày hôm nay của tôi** và nút **Xin phép (còn n)** ở góc phải. Lần đầu khi chế độ lương mới bật, trang hiện khung **Cách tính lương mới (v5) — 1 phút để hiểu**; đọc rồi ấn **Tôi đã hiểu**.
 
 **Bước 2**: Đọc khối trạng thái trên cùng:
-- **Hôm nay chưa có ngày công — con đường ngắn nhất bên dưới 👇** kèm lối tắt **Kiểm tra <toà>** tới toà cần kiểm tra trước;
+- **Hôm nay chưa có ngày công**: hoàn thành một việc thật hoặc kiểm tra một toà để có công. Toà nào chưa đến hạn thì vào **Xếp tuyến**, ấn **Kiểm tra sớm**;
 - **Hôm nay đã có ngày công ✅ (nguồn)** kèm số tiền ngày TẠM TÍNH và chuỗi ngày;
 - ngày nghỉ phép, đơn nghỉ đang chờ duyệt, hoặc Chủ nhật (ngày nghỉ của bạn) có câu riêng.
 
@@ -58,7 +58,7 @@ Nếu điện thoại không bắt được vị trí dù đã ra chỗ thoáng,
 | Nút / Khối | Công dụng |
 |---|---|
 | **Xin phép (còn n)** | Mở ô **Xin nghỉ phép có lương**: chọn **Từ ngày** và **Đến ngày** (nghỉ một ngày thì chọn cùng một ngày), ghi **Lý do** nếu muốn rồi ấn **Gửi đơn**. Một đơn nghỉ được nhiều ngày (tối đa 31 ngày lịch); Chủ nhật và ngày lễ của công ty không tính. Số dư phép phải đủ cho mọi ngày trong đơn, không đủ thì cả đơn không gửi và màn hình báo còn đủ bao nhiêu ngày. Ngày phép được duyệt là ngày trung tính — chuỗi được bắc cầu. |
-| **Kiểm tra <toà>** | Lối tắt mở phiên kiểm tra nhà cho toà cần kiểm tra trước. |
+| **Bắt đầu FULL** | Mở phiên kiểm tra FULL cho toà đến hạn trong danh sách việc. |
 | **check nhanh 3–5 phút** | Phiên **check nhanh** sau khi vừa thu tiền tại toà — nhẹ hơn kiểm tra đầy đủ. |
 | **Xếp tuyến** | Sắp thứ tự ghé các toà, tối ưu theo vị trí, mở Google Maps theo chặng; xem hạn FULL từng toà và **Kiểm tra sớm**. |
 | **Tất cả →** | Mở trang **Công việc** để xem toàn bộ việc được giao. |

@@ -16,7 +16,11 @@ export function fullDueDate(stop: Pick<FullStop, "last_full_date" | "full_interv
   return stop.last_full_date ? addDays(stop.last_full_date, stop.full_interval_days) : null;
 }
 
-export function fullDueText(stop: Pick<FullStop, "last_full_date" | "full_interval_days">): string {
+export function fullDueText(
+  stop: Pick<FullStop, "last_full_date" | "full_interval_days"> & { checked_today?: boolean; reason?: string | null },
+): string {
+  // Vừa FULL xong trên máy này (showPassedInspection để trống reason): kỳ mới dài mấy ngày do máy chủ tính, chưa về thì chưa nêu.
+  if (stop.checked_today && !stop.reason) return "Đang cập nhật hạn FULL mới";
   const due = fullDueDate(stop);
   return due ? "Hạn FULL: " + dayTitle(due) : "Chưa từng kiểm tra FULL";
 }
@@ -46,16 +50,18 @@ export function fullAskReason(stop: FullStop): string | null {
   return "đến hạn kiểm tra FULL " + (left === 0 ? "hôm nay" : dayTitle(due));
 }
 
-/** Tuyến này máy chủ tính cho đúng ngày `day`? (mỗi dòng tự mang ngày: lần FULL cuối + số ngày từ đó.) */
-export function routeReadOn(rows: readonly Pick<FullStop, "last_full_date" | "days_since_full">[], day: string): boolean {
-  return rows.every((row) => !row.last_full_date || row.days_since_full == null || addDays(row.last_full_date, row.days_since_full) === day);
-}
-
-/** Đang FULL dở ở toà khác thì hỏi trước: máy chủ sẽ tạm dừng phiên đó khi mở toà này. */
+/**
+ * Đang FULL dở ở toà khác thì hỏi trước: máy chủ sẽ tạm dừng phiên đó khi mở toà này. `sessions` để trống là chưa đọc được
+ * phiên nào đang chạy: vẫn hỏi, không tự tạm dừng mà người dùng không biết.
+ */
 export function confirmLeaveFull(
-  sessions: readonly { type: string; paused?: boolean; building_id: string; building_name: string | null }[],
+  sessions: readonly { type: string; paused?: boolean; building_id: string; building_name: string | null }[] | undefined,
   buildingId: string,
 ): boolean {
+  if (!sessions) return window.confirm(
+    "Chưa xem được bạn có đang FULL dở ở tòa khác hay không. Nếu có, phiên đó sẽ tạm dừng: ảnh đã nộp được giữ, " +
+    "khi quay lại cần kiểm tra đủ 10 phút. Tiếp tục?",
+  );
   const active = sessions.find((s) => s.type === "FULL" && !s.paused && s.building_id !== buildingId);
   return !active || window.confirm(
     "Chuyển tòa sẽ tạm dừng FULL tại " + (active.building_name ?? "tòa trước") +

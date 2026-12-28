@@ -289,7 +289,8 @@ function ReferenceMission({ mission, onStartInspection }: Pick<SortableMissionPr
         )}
         <MissionVisitHistory mission={mission} />
       </div>
-      {!completed && (
+      {/* Hai nhãn này chỉ máy chủ của đội theo hạn FULL bắt buộc mới trả. */}
+      {(mission.priority_label === "full_upcoming" || mission.priority_label === "full_later") && (
         <Button size="sm" variant="outline" className="h-9 shrink-0" onClick={() => onStartInspection(mission)}>
           Kiểm tra sớm
         </Button>

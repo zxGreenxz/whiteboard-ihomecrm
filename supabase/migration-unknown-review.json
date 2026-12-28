@@ -1352,19 +1352,19 @@
       ]
     },
     "supabase/migrations/20261228051919_full_toi_da_3_ngay.sql": {
-      "sha256": "379c8c1f4ae5c27c2aaf96d2725cb0ba3cf179deaf0edaa71f267adcbaa8f5e8",
+      "sha256": "aa8ea8c35c282fa464bd21f08a0f9b973d3ac8e1b72dffd9ffca884f31104e58",
       "missingObjects": [
         "function:app_private.full_cycle_due_v1"
       ],
       "ketLuan": "chua-ap-dung-cho-y",
-      "lyLe": "Hạn kiểm tra FULL tối đa 3 ngày cho đội vận hành, chủ chốt 28/12/2026. File thêm một hàm tính hạn chỉ đọc và thay thân năm hàm đang chạy, có chốt md5 trước và sau. Đã chạy thử trên TEST trong ROLLBACK và bằng PGlite theo từng người; đọc production 28/12 thấy sáu thân cũ đúng md5 đã rà. Đang chờ forward lane trên production.",
+      "lyLe": "Hạn kiểm tra FULL tối đa 3 ngày cho đội vận hành, chủ chốt 28/12/2026. File thêm một hàm tính hạn chỉ đọc và thay thân bảy hàm đang chạy, có chốt md5 trước và sau. Đã chạy thử trên TEST trong ROLLBACK và bằng PGlite theo từng người; đọc production 28/12 thấy bảy thân cũ đúng md5 đã rà. Đang chờ forward lane trên production.",
       "bangChung": [
         {
-          "duong_dan": "supabase/migrations/20261228051919_full_toi_da_3_ngay.sql:52",
+          "duong_dan": "supabase/migrations/20261228051919_full_toi_da_3_ngay.sql:56",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.full_cycle_due_v1(p_org uuid, p_last_full date)"
         },
         {
-          "duong_dan": "supabase/migrations/20261228051919_full_toi_da_3_ngay.sql:82",
+          "duong_dan": "supabase/migrations/20261228051919_full_toi_da_3_ngay.sql:86",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.inspection_full_interval_v1(p_org uuid, p_user uuid, p_day date)"
         },
         {

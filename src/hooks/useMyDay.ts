@@ -113,7 +113,7 @@ export function useMyDaySummary() {
   });
 }
 
-export function useMyMissions(enabled = true) {
+export function useMyMissions(enabled = true, staleTime = 60_000) {
   return useQuery({
     queryKey: ["v5-my-missions"],
     enabled,
@@ -127,7 +127,7 @@ export function useMyMissions(enabled = true) {
       if (!Array.isArray(data)) throw new TypeError("Chưa tải được danh sách tòa cần kiểm tra.");
       return data as Mission[];
     },
-    staleTime: 60_000,
+    staleTime,
   });
 }
 
@@ -355,10 +355,11 @@ export interface OpenInspectionSession {
   photos_count: number;
   building_name: string | null;
 }
-export function useMyOpenInspections(today?: string, userId?: string) {
+export function useMyOpenInspections(today?: string, userId?: string, staleTime = 60_000) {
   return useQuery({
     queryKey: ["v5-open-inspections", today, userId],
     enabled: !!today && !!userId,
+    staleTime,
     refetchOnWindowFocus: true,
     queryFn: async (): Promise<OpenInspectionSession[]> => {
       // Bảng v5 chưa có trong types generated → cast (RLS vẫn chỉ trả phiên của mình)

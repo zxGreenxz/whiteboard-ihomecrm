@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Hoàn thành việc tại toà đến hạn FULL: phải chọn «Kiểm tra FULL luôn» hay «Để sau» rồi mới bấm xong được. Toà lấy từ bản việc
-// đọc lại lúc mở, hạn lấy từ tuyến của chính người bấm; mạng chậm thì cho qua, không giữ việc.
+// Hoàn thành việc tại toà đến hạn FULL: phải chọn «Kiểm tra FULL luôn» hay «Để sau» rồi mới bấm xong được. Toà, hạn và phiên
+// đang chạy đều đọc lại lúc mở phiếu, không quyết theo số cũ trong máy; mạng chậm thì cho qua, không giữ việc.
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -14,18 +14,26 @@ const h = vi.hoisted(() => ({
   complete: vi.fn(),
   facts: {} as Record<string, unknown>,
   route: (() => Promise.resolve([])) as () => Promise<unknown>,
-  sessions: [] as Record<string, unknown>[],
+  /** null = đọc phiên bị lỗi. */
+  sessions: [] as Record<string, unknown>[] | null,
   finish: null as unknown,
+  /** Ảnh đang tải lên: máy ảnh chờ xong mới gọi lại, bằng hàm của lúc bấm gửi. */
+  upload: undefined as Promise<void> | undefined,
+  postpone: true,
 }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: h.rpc, from: h.from } }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: { id: "nguoi-gia" } }) }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => true }));
 vi.mock("@/hooks/useJobs", () => ({ useCompleteJob: () => ({ mutateAsync: h.complete }) }));
 vi.mock("@/components/tasks/JobCaptureCamera", () => ({
-  default: ({ open, onOpenChange, onCaptured }: { open: boolean; onOpenChange: (v: boolean) => void; onCaptured: (v: unknown, stored: unknown) => void }) =>
+  default: ({ open, building, onOpenChange, onCaptured }: {
+    open: boolean; building?: { latitude?: number | null } | null; onOpenChange: (v: boolean) => void; onCaptured: (v: unknown, stored: unknown) => void;
+  }) =>
     open ? (
       <button
-        onClick={() => {
+        data-lat={building?.latitude ?? ""}
+        onClick={async () => {
+          await h.upload;
           onCaptured(
             { file: new File(["x"], "anh.jpg"), lat: 10.5, lng: 106.5, distanceM: 3, status: "ok", address: null, capturedAt: "2026-12-18T02:00:00.000Z" },
             { path: "nguoi-gia/jobs/viec/anh.jpg", url: "https://kho.gia/anh.jpg" },
@@ -88,16 +96,20 @@ beforeEach(() => {
   h.route = async () => [DUE];
   h.sessions = [];
   h.finish = null;
+  h.upload = undefined;
+  h.postpone = true;
   h.rpc.mockImplementation(async (fn: string) => {
     if (fn === "get_org_work_settings_v1")
-      return { data: { organization_id: ORG, settings: { flags: { postpone: true }, postpone_max: 3, postpone_window_days: 5 } }, error: null };
+      return { data: { organization_id: ORG, settings: { flags: { postpone: h.postpone }, postpone_max: 3, postpone_window_days: 5 } }, error: null };
     if (fn === "v5_route_candidates_self") return { data: await h.route(), error: null };
     if (fn === "complete_job_v1")
       return h.finish ? { data: null, error: h.finish } : { data: { job_id: JOB, status: "COMPLETED", updated_at: "2026-12-18T02:01:00.000Z" }, error: null };
     return { data: { enabled: true, radius_m: 70 }, error: null };
   });
-  h.from.mockImplementation((table: string) =>
-    chain({ data: table === "jobs" ? h.facts : table === "inspection_sessions" ? h.sessions : [], error: null }));
+  h.from.mockImplementation((table: string) => {
+    if (table !== "inspection_sessions") return chain({ data: table === "jobs" ? h.facts : [], error: null });
+    return chain(h.sessions ? { data: h.sessions, error: null } : { data: null, error: { message: "mất mạng" } });
+  });
   h.complete.mockResolvedValue({});
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
 });
@@ -119,6 +131,15 @@ const question = () => screen.findByRole("region", { name: "Kiểm tra FULL" });
 const noQuestion = () => expect(screen.queryByRole("region", { name: "Kiểm tra FULL" })).toBeNull();
 const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
 const finished = () => screen.findByText("Đã hoàn thành công việc");
+const reading = () => screen.queryByText("Đang xem hạn kiểm tra FULL của toà…");
+/** Tuyến máy đã đọc trước khi mở phiếu, còn «mới» theo hạn nhớ 60 giây của app. */
+const cacheRoute = (rows: unknown[], at = Date.now() - 1_000) => client.setQueryData(["v5-my-missions"], rows, { updatedAt: at });
+/** Máy chủ chưa trả tuyến cho tới khi gọi hàm nhận về. */
+function holdRoute() {
+  let answer = (_rows: unknown[]) => {};
+  h.route = () => new Promise((resolve) => { answer = resolve; });
+  return (rows: unknown[]) => act(async () => answer(rows));
+}
 const completions = () => h.rpc.mock.calls.filter(([fn]) => fn === "complete_job_v1").length;
 
 describe("toà đến hạn FULL", () => {
@@ -187,11 +208,37 @@ describe("toà đến hạn FULL", () => {
     expect(screen.queryByRole("dialog", { name: /^FULL Toà Một/ })).toBeNull();
     ask.mockRestore();
   });
+
+  it("không đọc được phiên đang chạy: vẫn hỏi, và báo trước khi mở FULL", async () => {
+    h.sessions = null;
+    const ask = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    open();
+    await question();
+    fireEvent.click(button("Kiểm tra FULL luôn"));
+    fireEvent.click(button("Xác nhận xong"));
+    await finished();
+    await waitFor(() => expect(button("Bắt đầu kiểm tra FULL Toà Một").disabled).toBe(false));
+    fireEvent.click(button("Bắt đầu kiểm tra FULL Toà Một"));
+    expect(ask.mock.calls[0][0]).toContain("Chưa xem được bạn có đang FULL dở ở tòa khác hay không.");
+    expect(screen.queryByRole("dialog", { name: /^FULL Toà Một/ })).toBeNull();
+    fireEvent.click(button("Bắt đầu kiểm tra FULL Toà Một"));
+    expect(await screen.findByRole("dialog", { name: /^FULL Toà Một/ })).toBeTruthy();
+    ask.mockRestore();
+  });
+
+  it("phiếu trong danh sách chưa có toà nhưng chủ vừa gắn toà: đọc lại việc rồi hỏi, kể cả khi công tắc Dời đang tắt", async () => {
+    h.postpone = false;
+    open({ ...(job as object), building_id: null } as never);
+    expect((await screen.findByRole("button", { name: "Chụp ảnh & hoàn thành" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(reading()).toBeNull(); // chưa biết toà nào thì chưa nói đang xem hạn
+    expect((await question()).textContent).toContain("Toà Một đến hạn kiểm tra FULL hôm nay.");
+    expect(button("Chụp ảnh & hoàn thành").disabled).toBe(true);
+  });
 });
 
 describe("không hỏi", () => {
   it.each([
-    ["toà chưa đến hạn", {}, {}, [row(TOA, "Toà Một", "fresh", 1)], []],
+    ["toà chưa đến hạn", {}, {}, [row(TOA, "Toà Một", "full_later", 1)], []],
     ["toà đã FULL hôm nay", {}, {}, [row(TOA, "Toà Một", "checked_today", 0)], []],
     ["toà không thuộc tuyến của mình", {}, {}, [row(TOA_KHAC, "Toà Hai", "mandatory_full", 3)], []],
     ["việc làm từ xa", {}, { on_site: false }, [DUE], []],
@@ -213,7 +260,7 @@ describe("không hỏi", () => {
 describe("số liệu đổi hoặc về chậm", () => {
   it("chủ vừa đổi toà của việc: hỏi theo toà mới, không theo toà trên phiếu cũ", async () => {
     h.facts = facts({ building_id: TOA_KHAC });
-    h.route = async () => [row(TOA, "Toà Một", "fresh", 1), row(TOA_KHAC, "Toà Hai", "mandatory_full", 5)];
+    h.route = async () => [row(TOA, "Toà Một", "full_later", 1), row(TOA_KHAC, "Toà Hai", "mandatory_full", 5)];
     open();
     expect((await question()).textContent).toContain("Toà Hai đã quá hạn kiểm tra FULL 2 ngày.");
   });
@@ -231,33 +278,116 @@ describe("số liệu đổi hoặc về chậm", () => {
     expect(button("Xác nhận xong").disabled).toBe(true);
   });
 
-  it("tuyến trong máy là của hôm qua thì đợi bản mới rồi mới quyết", async () => {
-    const yesterday = addDays(today, -1);
-    client.setQueryData(["v5-my-missions"], [row(TOA, "Toà Một", "fresh", 2, yesterday)], { updatedAt: Date.now() - 120_000 });
-    let answer = (_rows: unknown[]) => {};
-    h.route = () => new Promise((resolve) => { answer = resolve; });
+  it("chọn kiểm tra luôn rồi việc chuyển sang toà chưa đến hạn: xong việc không mời mở FULL toà nào", async () => {
+    h.route = async () => [DUE, row(TOA_KHAC, "Toà Hai", "full_later", 1)];
+    open();
+    await question();
+    fireEvent.click(button("Kiểm tra FULL luôn"));
+    h.finish = { code: "PT409", message: "Việc vừa đổi ở nơi khác." };
+    h.facts = facts({ building_id: TOA_KHAC, updated_at: "2026-12-18T01:30:00.000Z" });
+    fireEvent.click(button("Xác nhận xong"));
+    await waitFor(noQuestion);
+    h.finish = null;
+    await waitFor(() => expect(button("Xác nhận xong").disabled).toBe(false));
+    fireEvent.click(button("Xác nhận xong"));
+    await finished();
+    expect(screen.queryByRole("button", { name: /Bắt đầu kiểm tra FULL/ })).toBeNull();
+  });
+
+  it("việc chuyển toà lúc ảnh đang tải lên: chưa hoàn thành, hỏi theo toà mới và chụp lại ở đó", async () => {
+    h.facts = facts({ source_kind: "OWNER" });
+    h.route = async () => [DUE, { ...row(TOA_KHAC, "Toà Hai", "mandatory_full", 3), latitude: 20.5 }];
+    let uploaded = () => {};
+    h.upload = new Promise((resolve) => { uploaded = resolve; });
+    open();
+    await question();
+    fireEvent.click(button("Để sau"));
+    fireEvent.click(button("Chụp ảnh & hoàn thành"));
+    expect(screen.getByText("Dùng ảnh thử").dataset.lat).toBe("10.5");
+    fireEvent.click(screen.getByText("Dùng ảnh thử"));
+    h.facts = facts({ source_kind: "OWNER", building_id: TOA_KHAC });
+    await act(async () => { await client.invalidateQueries({ queryKey: ["job-rule-facts"] }); });
+    await waitFor(async () => expect((await question()).textContent).toContain("Toà Hai"));
+    await act(async () => uploaded());
+    expect((await screen.findByRole("alert")).textContent).toContain("việc vừa chuyển sang tòa khác");
+    expect(h.complete).not.toHaveBeenCalled();
+
+    h.upload = undefined;
+    fireEvent.click(button("Để sau"));
+    fireEvent.click(button("Chụp ảnh & hoàn thành"));
+    expect(screen.getByText("Dùng ảnh thử").dataset.lat).toBe("20.5"); // đo khoảng cách tới toà mới
+    fireEvent.click(screen.getByText("Dùng ảnh thử"));
+    await finished();
+    expect(h.complete).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["đọc từ hôm qua", [row(TOA, "Toà Một", "full_later", 2, addDays(today, -1))], 86_400_000],
+    ["vừa đọc hôm nay, báo chưa đến hạn", [row(TOA, "Toà Một", "full_later", 1)], 1_000],
+    ["vừa đọc hôm nay, rỗng", [], 1_000],
+    ["vừa đọc hôm nay, chỉ có toà chưa từng FULL", [row(TOA_KHAC, "Toà Hai", "mandatory_full", null)], 1_000],
+  ])("tuyến trong máy %s: đợi bản mới rồi mới quyết", async (_name, rows, age) => {
+    cacheRoute(rows, Date.now() - age);
+    const answer = holdRoute();
     open();
     await screen.findByRole("button", { name: "Xác nhận xong" });
-    expect(screen.getByText("Đang xem hạn kiểm tra FULL của toà…")).toBeTruthy();
+    await waitFor(() => expect(reading()).toBeTruthy());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
     expect(button("Xác nhận xong").disabled).toBe(true);
-    await act(async () => answer([DUE]));
+    await answer([DUE]);
     expect((await question()).textContent).toContain("hôm nay");
+    expect(button("Xác nhận xong").disabled).toBe(true);
+  });
+
+  it("đóng phiếu rồi mở lại ngay: đọc lại tuyến, không dùng bản vừa đọc", async () => {
+    h.route = async () => [row(TOA, "Toà Một", "full_later", 1)];
+    const phieu = (mo: boolean) => <TaskCompleteDialog open={mo} onOpenChange={onOpenChange} onSuccess={onSuccess} job={job} />;
+    const { rerender } = render(phieu(true), { wrapper: wrap });
+    await waitFor(() => expect(button("Xác nhận xong").disabled).toBe(false));
+    rerender(phieu(false));
+    h.route = async () => [DUE];
+    rerender(phieu(true));
+    await question();
+    expect(button("Xác nhận xong").disabled).toBe(true);
+  });
+
+  it.each([
+    ["thật ra vừa tạm dừng", [{ id: "p", building_id: TOA, type: "FULL", status: "open", photos_count: 1, reqs: { full_paused: true }, buildings: null }]],
+    ["mà đọc lại bị lỗi", null],
+  ])("phiên trong máy báo đang FULL chính toà đó, %s: vẫn hỏi", async (_name, sessions) => {
+    client.setQueryData(["v5-open-inspections", today, "nguoi-gia"],
+      [{ id: "p", building_id: TOA, building_name: null, type: "FULL", status: "open", paused: false, photos_count: 1 }], { updatedAt: Date.now() - 1_000 });
+    h.sessions = sessions;
+    open();
+    await question();
+    expect(button("Xác nhận xong").disabled).toBe(true);
   });
 
   it("mạng chậm quá 4 giây thì cho xong, số liệu về sau không khoá lại", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    let answer = (_rows: unknown[]) => {};
-    h.route = () => new Promise((resolve) => { answer = resolve; });
+    const answer = holdRoute();
     open();
     await screen.findByRole("button", { name: "Xác nhận xong" });
     expect(button("Xác nhận xong").disabled).toBe(true);
     await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
     expect(button("Xác nhận xong").disabled).toBe(false);
-    await act(async () => answer([DUE]));
+    await answer([DUE]);
     await waitFor(() => expect(client.getQueryData<unknown[]>(["v5-my-missions"])).toHaveLength(1));
     noQuestion();
     expect(button("Xác nhận xong").disabled).toBe(false);
   });
+
+  it.each([["hôm nay", 1_000, true], ["hôm qua", 86_400_000, false]])(
+    "mạng chậm quá 4 giây mà máy có tuyến đọc %s: chỉ hỏi theo bản của hôm nay", async (_name, age, asks) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      cacheRoute([DUE], Date.now() - age);
+      holdRoute();
+      open();
+      await screen.findByRole("button", { name: "Xác nhận xong" });
+      await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+      expect(button("Xác nhận xong").disabled).toBe(asks);
+      expect(!!screen.queryByRole("region", { name: "Kiểm tra FULL" })).toBe(asks);
+    });
 
   it("toà vừa được FULL ở máy khác thì mở khoá ngay", async () => {
     open();

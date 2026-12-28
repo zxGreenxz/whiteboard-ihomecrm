@@ -336,8 +336,8 @@ Sidebar mục "Bảng lương" với **nhân viên** mở trang này ở **TAB M
 
 ### 5.3. `/my-day` — "Ngày hôm nay của tôi" ([MyDayPage](src/pages/my-day/MyDayPage.tsx), V5 S3)
 
-Màn trung tâm vòng lặp V5 phía nhân viên, mobile-first (desktop bó 480px), tile "Hôm nay ☀️" trên Home launcher. **Gain-framing tuyệt đối**: không màu đỏ, không chữ "mất/trừ", mọi số tiền là "TẠM TÍNH". Dữ liệu 1 round-trip `get_my_day_summary()` + `v5_daily_missions_self()` ([useMyDay](src/hooks/useMyDay.ts)):
-1. **Khối A** — trạng thái ngày: đã tick (nguồn gì, +day_rate, chuỗi 🔥) / nghỉ phép / chưa có → gợi ý kiểm tra toà điểm cao nhất.
+Màn trung tâm vòng lặp V5 phía nhân viên, mobile-first (desktop bó 480px), tile "Hôm nay ☀️" trên Home launcher. **Gain-framing**: không chữ "mất/trừ", mọi số tiền là "TẠM TÍNH"; chữ đỏ chỉ dùng cho FULL bắt buộc. Dữ liệu 1 round-trip `get_my_day_summary()` + `v5_route_candidates_self()` ([useMyDay](src/hooks/useMyDay.ts)):
+1. **Khối A** — trạng thái ngày: đã tick (nguồn gì, +day_rate, chuỗi 🔥) / nghỉ phép / chưa có.
 2. **Khối D** — nhắc treo "check nhà sau khi thu tiền" per toà → mở phiên QUICK 3–5 phút.
 3. **Khối B** — toà đến hạn FULL (đội vận hành iHome, xem [27](27-viec-cua-quan-ly-va-diem-danh-gps.md#hạn-kiểm-tra-full-của-đội-vận-hành)); công ty khác còn có toà nên ghé và sắp đến nhịp. Đủ mọi toà kèm hạn nằm trong **Xếp tuyến**.
 4. **Khối C** — việc đang mở của tôi (link `/tasks`).
