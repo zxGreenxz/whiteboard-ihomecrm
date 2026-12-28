@@ -36,7 +36,7 @@ class IntentTests(unittest.TestCase):
             ("Xem sức khỏe hôm nay", scope("steps", "sleep", "heart_rate")),
             ("nhịp tim của tôi", scope("heart_rate")),
             ("hôm qua tôi có tập gì không", scope("sports", ago=1)),
-            ("mức hồi phục, tải tập", scope("recovery", "training_load")),
+            ("mức hồi phục, tải tập hôm nay", scope("recovery", "training_load")),
             ("HRV khi ngủ đêm qua", scope("sleep_hrv")),
             ("HRV đêm qua", scope("sleep_hrv")),
             ("Giấc ngủ hôm qua", scope("sleep", ago=1)),
@@ -59,12 +59,12 @@ class IntentTests(unittest.TestCase):
 
     def test_explicit_metrics_preserve_source_order_and_precision(self):
         self.assertQuestions([
-            ("Số bước, nhịp tim và giấc ngủ", scope("steps", "heart_rate", "sleep")),
-            ("Stress, cân nặng", scope("stress", "weight")),
+            ("Xem số bước, nhịp tim và giấc ngủ", scope("steps", "heart_rate", "sleep")),
+            ("Stress, cân nặng của anh", scope("stress", "weight")),
             ("Kết quả kiểm tra sức khỏe của tôi", scope("health_check")),
             ("Các giai đoạn giấc ngủ tối qua?", scope("sleep_stages")),
-            ("Tổng thời gian ngủ trong ngày", scope("daily_sleep")),
-            ("Biểu đồ nhịp tim và diễn biến stress", scope("heart_rate_series", "stress_series")),
+            ("Tổng thời gian ngủ trong ngày hôm nay", scope("daily_sleep")),
+            ("Biểu đồ nhịp tim và diễn biến stress COROS", scope("heart_rate_series", "stress_series")),
             ("Hôm qua mức phục hồi, thể lực", scope("recovery", "fitness", ago=1)),
             ("Xem lịch tập COROS hôm nay", scope("training_schedule")),
             ("Trên COROS hôm nay tôi có lịch tập gì?", scope("training_schedule")),
@@ -79,9 +79,9 @@ class IntentTests(unittest.TestCase):
             ("Xem bước chân của tôi trên ứng dụng Mi Fitness hôm qua", mi("steps", ago=1)),
             ("Mi Fitness, xem nhịp tim khi nghỉ", mi("resting_heart_rate")),
             ("Vòng tay Xiaomi hôm nay đo được bao nhiêu bước?", mi("steps")),
-            ("Xiaomi Smart Band 11, SpO2 và nhịp thở", mi("oxygen", "respiration")),
-            ("Xiaomi Mi Band 11, nhịp tim khi nghỉ", mi("resting_heart_rate")),
-            ("Xem kcal, quãng đường từ Mi Band 11", mi("energy", "distance")),
+            ("Xiaomi Smart Band, SpO2 và nhịp thở", mi("oxygen", "respiration")),
+            ("Xiaomi Mi Band, nhịp tim khi nghỉ", mi("resting_heart_rate")),
+            ("Xem kcal, quãng đường từ Mi Band", mi("energy", "distance")),
             ("Hôm qua tôi đốt được bao nhiêu calo trên Xiaomi?", mi("energy", ago=1)),
             ("Trên Xiaomi, tôi đã đi bao nhiêu km?", mi("distance")),
             ("Nhịp tim, giấc ngủ và cân nặng trên Mi Fitness", mi("heart_rate", "sleep", "weight")),
@@ -91,11 +91,18 @@ class IntentTests(unittest.TestCase):
         self.refuse("Xem tải tập Xiaomi", "Xem lịch tập Mi Fitness", "Nhịp tim và stress của Xiaomi",
                     "Google Fit số bước", "Cân nặng của Apple Watch", "kcal trên CRM", "nhịp thở của người khác")
         # These two formerly unsupported requests have a single-field COROS projection.
-        for question, group, selection in (("nhịp thở", "health_check", "respiration"),
+        for question, group, selection in (("nhịp thở của anh", "health_check", "respiration"),
                                             ("COROS kcal", "steps", "energy")):
             result = parse_question(question, TODAY)
             self.assertEqual(result, scope(group))
             self.assertEqual(select_fields(question, result), {group: selection})
+
+    def test_band_generation_is_numeric_and_does_not_identify_a_specific_device(self):
+        for model in ("Mi Band", "Xiaomi Mi Band", "Xiaomi Smart Band"):
+            for number in ("1", "99", "123"):
+                line = f"{model} {number}, số bước"
+                self.assertEqual(parse_question(line, TODAY), scope("steps", source="mi_fitness"))
+            self.refuse(f"{model} A, số bước", f"{model} 2a, số bước", f"{model} 2/3, số bước")
 
     def test_seven_dates_cross_a_year_and_avoid_calendar_ambiguity(self):
         self.assertQuestions([
@@ -205,10 +212,10 @@ class IntentTests(unittest.TestCase):
             ("Xem các pha ngủ đêm qua cho anh", scope("sleep_stages"), {}),
             ("hrv của anh hôm nay", scope("sleep_hrv"), {}),
             ("Chỉ số HRV hôm nay của tôi bao nhiêu?", scope("sleep_hrv"), {}),
-            ("HRV khi ngủ, nhịp tim nghỉ", scope("sleep_hrv", "heart_rate"), rest),
+            ("HRV khi ngủ, nhịp tim nghỉ hôm nay", scope("sleep_hrv", "heart_rate"), rest),
             ("vo2max của anh bao nhiêu", scope("fitness"), maximum),
             ("Nay chỉ số VO₂ max của mình là bao nhiêu?", scope("fitness"), maximum),
-            ("Mức độ hồi phục và tải tập", scope("recovery", "training_load"), {}),
+            ("Mức độ hồi phục và tải tập hôm nay", scope("recovery", "training_load"), {}),
             ("Cho anh biết thể lực hôm nay!", scope("fitness"), {}),
             ("hôm qua anh đốt bao nhiêu calo", scope("steps", ago=1), energy),
             ("Hôm nay anh tiêu hao được bao nhiêu kcal?", scope("steps"), energy),
@@ -232,11 +239,11 @@ class IntentTests(unittest.TestCase):
             ("Hôm qua tôi nặng bao nhiêu kg?", scope("weight", ago=1), {}),
             ("Mi Fitness hôm nay tôi đi được bao nhiêu bước?", mi("steps"), {}),
             ("Nay anh đốt bao nhiêu calo trên Xiaomi?", mi("energy"), {}),
-            ("Mi Band 11, SpO2 và nhịp thở hôm qua", mi("oxygen", "respiration", ago=1), {}),
+            ("Mi Band, SpO2 và nhịp thở hôm qua", mi("oxygen", "respiration", ago=1), {}),
             ("Nhịp tim nghỉ của tôi trên Mi Fitness", mi("resting_heart_rate"), {}),
             ("Xiaomi, anh đi được bao nhiêu km hôm qua?", mi("distance", ago=1), {}),
             ("HRV trên Mi Fitness hôm nay", mi("sleep_hrv"), {}),
-            ("SpO2, calo và VO2max", scope("health_check", "steps", "fitness"), {**oxygen, **energy, **maximum}),
+            ("Xem SpO2, calo và VO2max", scope("health_check", "steps", "fitness"), {**oxygen, **energy, **maximum}),
         ]
         self.assertEqual(len(examples), 52)
         for text, expected, fields in examples:
@@ -298,8 +305,37 @@ class IntentTests(unittest.TestCase):
         for name in ("health_check", "steps", "heart_rate", "heart_rate_series", "sports"):
             self.assertIsNone(parse_followup("Còn tối qua?", TODAY, scope(name)))
 
+    def test_unscoped_labels_and_unsupported_questions_cannot_read_or_inherit_a_scope(self):
+        for line in (
+            "tuần này anh ngủ thế nào", "tuần này anh tập mấy buổi", "7 ngày qua anh ngủ mấy tiếng",
+            "hôm nay sức khỏe anh sao rồi", "dem qua anh ngu may tieng", "lịch tập coros ngày mai",
+            "Tuần trước, mình đã tập bao nhiêu buổi?", "Giấc ngủ tuần này", "Xem lịch tập COROS ngày mai",
+            "Hermes ơi, đêm qua anh ngủ thế nào trong 7 ngày qua?", "Tôi ngủ bao lâu tuần này?",
+            "stress", "QUÃNG ĐƯỜNG?", "nhịp thở", "số bước", "nhịp tim", "giấc ngủ",
+            "SpO₂", "VO₂ max", "Biểu đồ stress", "HRV khi ngủ", "Tổng thời gian ngủ trong ngày",
+            "Mức độ hồi phục và tải tập", "Số bước, nhịp tim và giấc ngủ", "Stress, cân nặng", "so buoc",
+            "Số bước nhé", "Hermes ơi, HRV? 😊",
+        ):
+            with self.subTest(line=line):
+                self.assertIsNone(parse_question(line, TODAY))
+                self.assertIsNone(parse_followup(line, TODAY, scope("sleep", ago=2)))
+                self.assertTrue(needs_clarification(line))
+        self.assertQuestions([
+            ("Stress hôm nay", scope("stress")), ("Quãng đường của anh", scope("steps")),
+            ("Stress trên COROS", scope("stress")), ("Xem nhịp tim", scope("heart_rate")),
+            ("Cho tôi xem HRV", scope("sleep_hrv")), ("Đọc quãng đường giúp mình", scope("steps")),
+        ])
+
     def test_unqualified_numbers_and_other_domains_never_enter_health(self):
         for text in (
+            "Tuần này anh nên tập nặng hay nhẹ?", "Hôm nay có nên tập nặng không?",
+            "Anh có nên tập nhẹ ngày mai", "Tư vấn lịch tập COROS ngày mai",
+            "Nhắc anh xem lịch tập COROS ngày mai", "Dời lịch tập COROS ngày mai",
+            "Tuần này CRM có mấy phòng ngủ", "7 ngày qua anh giao mấy việc ở CRM?",
+            "Khách nói dem qua anh ngu may tieng", "Tuần này anh Nam ngủ thế nào?",
+            "Tuần này anh tập mấy buổi và báo cáo CRM", "Hôm nay sức khỏe anh Nam sao rồi?",
+            "Nhân viên stress", "Quãng đường đi làm", "Số bước trong quy trình CRM",
+            "Đọc lịch tập của nhóm trên COROS ngày mai", "Khách có bao nhiêu phòng ngủ tuần này?",
             "Tất cả chỉ số", "Tất cả chỉ số hôm nay giúp anh", "tất cả chỉ số hôm nay",
             "Đọc tất cả các chỉ số hôm qua", "đọc số liệu hôm nay", "Các chỉ số của tôi",
             "Tất cả chỉ số Xiaomi", "Xem Xiaomi hôm qua", "Gợi ý mua đồng hồ COROS",

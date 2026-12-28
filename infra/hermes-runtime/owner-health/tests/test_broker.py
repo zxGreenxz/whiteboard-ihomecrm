@@ -74,7 +74,7 @@ class Broker(unittest.IsolatedAsyncioTestCase):
     async def admin(self, body):
         return await self.service.admin(body if type(body) is dict else {"op": body}, self.emit)
 
-    def line(self, text="số bước", **kw):
+    def line(self, text="số bước hôm nay", **kw):
         self.count += 1
         return dict(channel="app", session="f" * 64, event=f"{self.count:064x}", previous=None,
                     at=self.time, line=text) | kw
@@ -160,6 +160,17 @@ class Broker(unittest.IsolatedAsyncioTestCase):
             prior = first if reason == "wrong_parent" else event
             follow = self.line("Còn hôm qua?", previous=prior["event"])
             self.assertEqual((await self.service.ask(follow))["error"], "clarify")
+
+    async def test_bare_metrics_and_unsupported_periods_cannot_reuse_previous_data(self):
+        await self.link()
+        for channel in ("app", "zalo"):
+            first = self.line(channel=channel)
+            self.assertTrue((await self.service.ask(first))["ok"])
+            count = len(self.fake.calls)
+            for line in ("số bước", "stress", "quãng đường", "tuần này anh tập mấy buổi"):
+                result = await self.service.ask(self.line(line, channel=channel, previous=first["event"]))
+                self.assertEqual(result, {"ok":False, "error":"clarify"})
+            self.assertEqual(len(self.fake.calls), count)
 
     async def test_restart_reauth_and_retry(self):
         await self.link(save=True)

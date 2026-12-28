@@ -86,8 +86,9 @@ def check_tokens(token, origin, *, renewable=False):
     need("mcp.tools" in token.scopes and set(token.scopes)<=set(allowed)
          and len(token.scopes)==len(set(token.scopes)), "scope")
     if token.refresh_token is not None:
-        need(renewable and "offline_access" in token.scopes
-             and set(token.requested_scopes)==set(RENEWABLE_SCOPES)
+        # The issuer can grant a narrower access scope. An explicit renewal
+        # request and an actual refresh credential are both still required.
+        need(renewable and set(token.requested_scopes)==set(RENEWABLE_SCOPES)
              and token.refresh_token != token.access_token, "scope")
         scalar(token.refresh_token, 24576)
     scalar(token.access_token, 24576)

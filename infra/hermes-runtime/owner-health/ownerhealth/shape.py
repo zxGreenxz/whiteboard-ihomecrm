@@ -19,6 +19,16 @@ _SLEEP = {
 _STRICT = frozenset(("sports", "training_schedule"))
 _DAY_TOKEN = re.compile(r"(?<![0-9])(?:[0-9]{4}[-/.][0-9]{2}[-/.][0-9]{2}|[0-9]{8})(?![0-9])")
 
+# Only qualify a short caption inside one of these diagnostic groups. Use
+# fixed context words already recognized by both independent mask readers.
+_GROUPS = {
+    "heart_rate": "hr", "heart_rate_series": "hr", "stress": "stress", "stress_series": "stress",
+    "sleep_hrv": "hrv", "recovery": "recovery", "training_load": "training load", "fitness": "fitness",
+}
+_SHARED = frozenset(("Daily Health Data", "Daily Health Summary", "EvoLab"))
+_SHORT = frozenset(("average", "min", "max", "baseline", "status"))
+_SEPARATOR = re.compile(r"(?: / |\|)(?=[^:|]{1,49}:)")
+
 # Same closed vocabulary in the independent server and desktop readers.
 # A character class alone would also admit names and arbitrary account labels.
 _LABEL_WORDS = frozenset("""
@@ -70,7 +80,20 @@ def _value(raw):
     return value
 
 
-def _line(metric, row):
+def _paired(parts):
+    # A lone "Max" could be a name. Require two different closed captions
+    # on the same line unless a metric-specific section supplied the context.
+    labels = set()
+    for part in parts:
+        at = _CLOCK.match(part)
+        label, colon, value = part[at.end() if at else 0:].partition(":")
+        label = label.rstrip(" ").lower()
+        if colon and value.strip() and label in _SHORT:
+            labels.add(label)
+    return len(labels) >= 2
+
+
+def _line(metric, row, group=None):
     for heading in _HEADERS[metric]:
         if row.lower() == heading.lower():
             return _zeros(heading)
@@ -86,7 +109,7 @@ def _line(metric, row):
     if not colon or not label.isascii() or _PRIVATE.search(label.replace("_", " ")):
         return _UNKNOWN
     label = label.lower()
-    key = _zeros(label)
+    key = f"{group} / {label}" if group and label in _SHORT else _zeros(label)
     prefix = ("00:00 " if at else "") + key + ": "
     value = value.strip(" ").lower().replace("²", "2").replace("–", "-")
     if metric in _STRICT:
@@ -110,6 +133,9 @@ def mask(metric: str, day: date, text: str) -> list[str] | None:
         return None
     known = metric in ("sleep", "sports") and parse_reading(metric, day, text) is not None
     stamps = (day.isoformat(), day.isoformat().replace("-", ""))
+    group = _GROUPS.get(metric)
+    titles = {title.lower() for title in _HEADERS[metric] if title not in _SHARED}
+    in_group = False
     result = []
     for original in raw.split("\n"):
         row = original.strip(" ")
@@ -118,6 +144,7 @@ def mask(metric: str, day: date, text: str) -> list[str] | None:
         span = _range_title(metric, row) if metric not in _STRICT else None
         if span:
             title, _, _, count, noun = span
+            in_group = title.lower() in titles
             rendered = f"{title} — {_DATE} to {_DATE} ({_zeros(count)} {noun})"
         elif row.removeprefix("Date: ") in stamps:
             rendered = ("Date: " if row.startswith("Date: ") else "") + _DATE
@@ -133,11 +160,17 @@ def mask(metric: str, day: date, text: str) -> list[str] | None:
                 stamp[0] not in stamps for stamp in _DATE_LIKE.finditer(row))):
             return None
         elif len(result) < _LIMIT:
-            # Providers sometimes join two labelled measurements on one line.
+            # Do not split unit strings, activity layouts or unlabelled grids.
             parts = [row]
-            if metric not in _STRICT and row.count(": ") >= 2:
-                parts = re.split(r" / (?=[^:]{1,48}: )", row)
-            result.extend(_line(metric, part) for part in parts[:_LIMIT - len(result)])
+            if ":" not in row:
+                in_group = row.lower() in titles
+            elif metric not in _STRICT and row.count(":") >= 2:
+                parts = [p.strip(" ") for p in _SEPARATOR.split(row, maxsplit=_LIMIT)]
+            context = group if group and (in_group or _paired(parts)) else None
+            lines = [_line(metric, part, context) for part in parts[:_LIMIT - len(result)]]
+            if all(line == _UNKNOWN for line in lines):
+                in_group = False
+            result.extend(lines)
             continue
         else:
             continue

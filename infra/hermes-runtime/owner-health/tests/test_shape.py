@@ -7,12 +7,54 @@ import re
 import unittest
 
 from ownerhealth.shape import mask
+from ownerhealth.projection import project
 
 
 DAY = date(2024, 3, 1)
 
 
 class ShapeTests(unittest.TestCase):
+    def test_paired_modifiers_are_qualified_only_for_known_groups(self):
+        for metric in ("heart_rate", "heart_rate_series"):
+            for mark in (" | ", "|", " / "):
+                source = f"Average: 62 bpm{mark}Min: 48 bpm"
+                self.assertEqual(mask(metric, DAY, source), ["hr / average: 00 bpm", "hr / min: 00 bpm"])
+                self.assertIsNone(project(metric, DAY, f"{DAY}\n{source}"))
+        self.assertEqual(mask("heart_rate_series", DAY, "08:12 Average: 62 bpm | Min:48 bpm | MAX: 109 bpm"),
+                         ["00:00 hr / average: 00 bpm", "hr / min: 00 bpm", "hr / max: 000 bpm"])
+        self.assertEqual(mask("sleep_hrv", DAY, "Baseline: 41-82 ms | Status: Normal"),
+                         ["hrv / baseline: 00-00 ms", "hrv / status: normal"])
+
+    def test_specific_section_anchors_short_labels_but_generic_heading_does_not(self):
+        source = f"Sleep HRV Overview\n{DAY}\nBaseline: 48 ms\nStatus: Normal"
+        self.assertEqual(mask("sleep_hrv", DAY, source), [
+            "Sleep HRV Overview", "0000-00-00", "hrv / baseline: 00 ms", "hrv / status: normal"])
+        self.assertIsNone(project("sleep_hrv", DAY, source))
+        self.assertEqual(mask("stress_series", DAY, f"Stress Time Series — {DAY} to {DAY} (1 record)\nMin: 43")[-1],
+                         "stress / min: 00")
+        self.assertEqual(mask("heart_rate", DAY, "Heart Rate\nMax: 76 bpm\nOther Section\nMax: 82 bpm"),
+                         ["Heart Rate", "hr / max: 00 bpm", "chữ", "chữ"])
+        for title in ("Daily Health Data", "Daily Health Summary", "Other Section"):
+            self.assertEqual(mask("heart_rate", DAY, title + "\nMax: 62 bpm")[-1], "chữ")
+        for label in ("Average", "Min", "Max", "Baseline", "Status"):
+            self.assertEqual(mask("heart_rate", DAY, label + ": 62 bpm"), ["chữ"])
+        for metric in ("steps", "health_check", "sleep_stages"):
+            self.assertEqual(mask(metric, DAY, "Average: 62 bpm | Min: 48 bpm"), ["chữ", "chữ"])
+        for metric in ("sports", "training_schedule"):
+            self.assertEqual(mask(metric, DAY, "Average: 62 bpm | Min: 48 bpm"), ["chữ"])
+
+    def test_pipe_does_not_grant_unlisted_labels_or_bypass_limits(self):
+        self.assertEqual(mask("heart_rate", DAY, "Max: 62 bpm | Name: Nobody"), ["chữ", "chữ"])
+        text = ("Heart Rate\nAverage: 55 bpm | GPS: 10.02751,106.58942 | Min ID: 78 bpm | "
+                "Max: 80 Bearer private | Status: contact@example.invalid | Baseline: 60 Test")
+        rows = mask("heart_rate", DAY, text)
+        self.assertEqual(rows, ["Heart Rate", "hr / average: 00 bpm", "chữ", "chữ", "hr / max: chữ",
+                                "hr / status: chữ", "hr / baseline: 00 chữ"])
+        self.assertFalse(re.search("[1-9]", "\n".join(rows)))
+        text = " | ".join(["Average: 63 bpm", "Min: 51 bpm"] * 10)
+        self.assertEqual(mask("heart_rate", DAY, text), ["hr / average: 00 bpm", "hr / min: 00 bpm"] * 6)
+        self.assertIsNone(mask("heart_rate", DAY, text + " | Date: 2024-02-29"))
+
     def test_fixed_labels_units_and_zeroes_only(self):
         source = (f"Daily Health Data\n\n{DAY}\nSteps: 8,421 steps\nCalories: 540 kcal\n"
                   "Exercise Time: 1h 30min\nDistance: 3.42 km\nNew value: 91")

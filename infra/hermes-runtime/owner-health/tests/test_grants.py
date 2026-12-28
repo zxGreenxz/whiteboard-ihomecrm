@@ -140,20 +140,20 @@ class GrantRecovery(unittest.IsolatedAsyncioTestCase):
         for value, expected in (("No data available", "no_data"), ("--", "format"),
                                 ("unknown record", "format")):
             with patch("fake_coros._reading", return_value=value):
-                result = await self.service.ask(self.line("giấc ngủ"))
+                result = await self.service.ask(self.line("giấc ngủ hôm nay"))
                 self.assertEqual(result["missing"], {"sleep": expected})
                 self.assertFalse(result["results"])
         with patch("fake_coros._reading", side_effect=ValueError("do_not_expose")):
-            result = await self.service.ask(self.line("giấc ngủ"))
+            result = await self.service.ask(self.line("giấc ngủ hôm nay"))
             self.assertEqual(result["missing"], {"sleep": "error"})
             self.assertNotIn("do_not_expose", str(result))
         self.assertFalse(self.service.cache)
 
     async def test_a6_audit_and_ask_separated(self):
         await self.link()
-        a = self.line("nhịp tim")
+        a = self.line("nhịp tim hôm nay")
         await self.service.ask(a)
-        await self.service.ask(self.line("nhịp tim"))
+        await self.service.ask(self.line("nhịp tim hôm nay"))
         self.assertFalse((await self.service.ask({"op": "history"}))["ok"])
         history = (await self.admin("history"))["history"]
         self.assertEqual(history[0]["code"], "cached")

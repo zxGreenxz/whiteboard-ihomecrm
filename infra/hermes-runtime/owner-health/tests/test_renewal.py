@@ -101,6 +101,25 @@ class Renewable(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await self.prompt())["ok"])
         self.assertEqual(self.fake.refreshes, 1)
 
+    async def test_expired_access_connect_failure_is_retryable_without_rescanning(self):
+        await self.pair()
+        until = self.journal.notice["renewal"]["access"]
+        before = self.journal.notice["renewal"].copy()
+        self.journal.clock = lambda: until
+        with patch.object(Owner, "ready", return_value=False), \
+                patch.object(Owner, "rotate_once", return_value="not_sent") as rotate:
+            self.assertEqual(await self.prompt(), {"ok": False, "error": "unavailable"})
+            rotate.assert_awaited_once()
+        self.assertEqual(self.journal.notice["renewal"], before)
+        self.assertFalse(self.fake.calls)
+        self.assertEqual(self.fake.refreshes, 0)
+        status = await self.admin("status")
+        self.assertTrue(status["linked"] and status["stored"] and status["enabled"])
+        self.assertFalse(status["expired"] or status["sign_in"] or status["can_forget"])
+        self.journal.clock = lambda: int(time.time())
+        self.assertTrue((await self.prompt())["ok"])
+        self.assertEqual(self.fake.refreshes, 1)
+
     async def test_ambiguous_never_replay_report_old_access_then_expire(self):
         status = await self.pair()
         with patch.object(Owner, "rotate_once", return_value="uncertain") as rotate:

@@ -13,7 +13,7 @@ TOOL = "ihome_owner_health"
 HINT = ("Chỉ có một yêu cầu riêng trong tin gốc. Gọi ihome_owner_health đúng một lần với {}. "
         "Nếu cần thì tìm công cụ bằng chính tên đó. Không gọi công cụ khác. "
         "Máy chủ sẽ tự hiển thị kết quả. Không viết số liệu hoặc suy đoán từ lịch sử.")
-ASK = ("Anh cho biết nguồn, chỉ số và ngày muốn xem. Ví dụ “Số bước COROS hôm nay” "
+ASK = ("Hiện em chỉ đọc từng ngày. Anh cho biết nguồn, chỉ số và ngày muốn xem. Ví dụ “Số bước COROS hôm nay” "
        "hoặc “Giấc ngủ Mi Fitness hôm qua”. Em chưa đọc số liệu.")
 NO_READ = "Chưa xác minh được kết quả. Anh hỏi lại trong cuộc trò chuyện riêng đang mở."
 BLOCK = "Chỉ tiếp nhận yêu cầu sức khỏe của tin mới. Không thực hiện yêu cầu khác."
@@ -37,6 +37,7 @@ _ERRORS = {
     "mi_not_linked": "Chưa có dữ liệu Mi Fitness đã được anh chia sẻ. Em không lấy số của nguồn khác.",
     "disabled": "Quyền hỏi sức khỏe đang tắt. Anh kiểm tra cửa sổ kết nối riêng trên máy tính.",
     "consent": "Chưa có quyền đọc chỉ số này.", "busy": "Đang xử lý lượt khác. Anh thử lại sau.",
+    "unavailable": "Tạm thời chưa đọc được dữ liệu. Anh thử hỏi lại sau.",
     "rate_limit": "Đã đạt giới hạn lượt đọc. Anh thử lại sau.", "expired": "Quyền đọc đã hết hạn. " + _AGAIN,
     "sign_in": "Nhà cung cấp đã từ chối quyền đọc. " + _AGAIN, "clarify": ASK, "date": ASK,
     "not_supported": "Nguồn chưa hỗ trợ yêu cầu này.", "stale": "Tin đã quá hạn. Anh hỏi lại giúp em.",

@@ -210,6 +210,29 @@ class Private(unittest.TestCase):
         self.assertFalse(self.read())
         self.wire.assert_not_called()
 
+    def assert_clarifies_after_read(self, channel, line):
+        self.exercise(channel)
+        last = identity._peek(identity._health_last, SID)
+        identity._cache(identity._health_last, SID, save=replace(last, published=last.published - 1))
+        self.assertEqual(self.follow(channel, line), {"context": health.CLARIFY_HINT})
+        for name in (health.TOOL, "tool_search", "crm_action_run", identity.REPORT):
+            self.assertEqual(self.pre(name)["action"], "block")
+        self.assertFalse(self.read())
+        answer = self.display()
+        self.assertEqual(answer, health.ASK)
+        self.assertIn("chỉ đọc từng ngày", answer)
+        self.assertNotIn("999", answer)
+        self.assertNotIn(SLEEP["lines"][0], answer)
+        self.publish(answer)
+        self.assertFalse(identity._health_last)
+        self.wire.assert_called_once()
+
+    def test_app_period_cannot_reuse_last_answer(self):
+        self.assert_clarifies_after_read("app", "Tuần này anh ngủ thế nào?")
+
+    def test_dm_bare_label_cannot_reuse_last_answer(self):
+        self.assert_clarifies_after_read("zalo", "Quãng đường")
+
     def test_wrong_owner_and_mixed_channels(self):
         self.app(LINE, fake.Fanout(fake.WS(), fake.WS(user="not-owner")))
         self.observe(LINE)
@@ -337,6 +360,7 @@ class Private(unittest.TestCase):
 
     def test_crm_and_meter_clauses_untouched(self):
         for line in ("Tính tất cả chỉ số hôm nay", "Tất cả chỉ số hôm nay", "Công việc phòng ngủ",
+                     "Hôm nay anh nên tập nặng hay nhẹ?", "Tuần này CRM có mấy phòng ngủ?",
                      "Các bước giải quyết phiếu 302", "Gửi tim cho khách", "Xem giấc ngủ rồi ghi vào CRM"):
             self.assertNotEqual(self.receive(line=line), {"context": health.HINT})
             self.assertIsNone(self.pre("crm_action_run"))
@@ -345,6 +369,14 @@ class Private(unittest.TestCase):
 
 
 class Response(unittest.TestCase):
+    def test_only_well_formed_unavailable_has_a_retry_message(self):
+        error = {"ok": False, "error": "unavailable"}
+        self.assertEqual(health.answer(SCOPE, error), ("Tạm thời chưa đọc được dữ liệu. Anh thử hỏi lại sau.", False))
+        for malformed in (error | {"extra": "unexpected"}, error | {"ok": 0}, error | {"error": None}):
+            with self.assertRaises(ValueError):
+                health.answer(SCOPE, malformed)
+        self.assertEqual(health.answer(SCOPE, error | {"error": "other"}), (health.NO_READ, False))
+
     def test_validate_partition_day_and_format(self):
         for bad in ({"extra": 1}, {"source": "Mi"}, {"day": "2000-01-01"}, {"ok": 1}, {"results": {}},
                     {"cached": ["steps"]}, {"missing": {"sleep": "no_data"}},

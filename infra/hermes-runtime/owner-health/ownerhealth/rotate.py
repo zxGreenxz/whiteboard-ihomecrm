@@ -47,7 +47,7 @@ def _acceptable(candidate, previous, data):
         }
         return (data.get("access_token") == candidate.access_token and
                 data.get("refresh_token", previous.refresh_token) == candidate.refresh_token and
-                set(candidate.scopes) == set(previous.scopes) and
+                set(candidate.scopes) <= set(previous.scopes) and
                 not candidate.expired and "error" not in data and
                 all(data.get(k, v) == v for k, v in expected.items()) and
                 not {"client", "client_secret", "authorization_server"}.intersection(data))
@@ -91,7 +91,10 @@ async def exchange(owner, previous, save):
         async with asyncio.timeout(HTTP_LIMIT):
             async with endpoint_client(owner.transport, once, observe=observe) as client:
                 issued_at = time.time()
-                async with client.stream("POST", url, data=form) as response:
+                # Leave time for TCP and TLS to fail as ConnectTimeout before
+                # the overall deadline. A timeout after sending stays ambiguous.
+                timeout = http.Timeout(HTTP_LIMIT, connect=4.0)
+                async with client.stream("POST", url, data=form, timeout=timeout) as response:
                     if response.status_code != 200:
                         return "uncertain"
                     data = await body_data(response)

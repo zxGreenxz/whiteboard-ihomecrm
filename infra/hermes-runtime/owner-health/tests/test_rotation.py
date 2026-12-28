@@ -87,6 +87,46 @@ class Rotation(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.fake.alive)
         self.assertEqual((self.fake.refreshes, self.fake.refresh_revokes, self.fake.access_revokes), (0, 1, 1))
 
+    async def test_narrower_authorization_can_renew_without_echoing_offline_access(self):
+        for scope in ("openid mcp.tools", "mcp.tools"):
+            with self.subTest(scope=scope):
+                self.fake = FakeCoros(separate_revoke=True)
+                token = self.fake._token
+
+                def short_response(params):
+                    data = token(params).json()
+                    return http.Response(200, json=data | {"scope": scope}, headers={"Cache-Control": "no-store"})
+
+                with patch.object(self.fake, "_token", side_effect=short_response):
+                    owner = await self.linked()
+                    record = owner.export()
+                    self.assertIsNotNone(grant_info(self.origin, record)[1])
+                    self.assertEqual(set(json.loads(record)["scopes"]), set(scope.split()))
+                    self.assertIsNone((await owner.auth.get_tokens()).refresh_token)
+                    owner.forget()
+                    self.saved.clear()
+                    self.assertEqual(await self.monitored().rotate_once(record, self.saved.append), "ok")
+                    restored = self.fresh()
+                    self.assertTrue(await restored.restore(self.saved[0]))
+                    self.assertIsNone((await restored.auth.get_tokens()).refresh_token)
+                    self.assertTrue(await restored.disconnect())
+                    self.assertEqual((self.fake.refreshes, self.fake.access_revokes, self.fake.refresh_revokes),
+                                     (1, 1, 1))
+
+    async def test_narrower_refresh_keeps_tools_and_cannot_expand_later(self):
+        old = await self.record()
+        for scope in ("openid mcp.tools", "mcp.tools"):
+            self.route = lambda req: http.Response(200, json=self.fake._reply(req).json() | {"scope": scope})
+            self.assertEqual(await self.monitored().rotate_once(old, self.saved.append), "ok")
+            old = self.saved[-1]
+            self.assertEqual(set(json.loads(old)["scopes"]), set(scope.split()))
+            self.assertIsNotNone(grant_info(self.origin, old)[1])
+        self.route = lambda req: http.Response(200, json=self.fake._reply(req).json() | {"scope": "mcp.tools openid"})
+        with self.assertRaisesRegex(Stop, "^invalid_rotation$"):
+            await self.monitored().rotate_once(old, self.saved.append)
+        self.assertEqual(json.loads(self.saved[-1])["extra"], {"blocked": True})
+        self.assertFalse(self.fake.alive)
+
     async def test_explicit_only_and_graceful_fallback(self):
         for requested, advertised, issued in ((False, True, True), (True, True, False), (True, False, False)):
             with self.subTest(requested=requested, advertised=advertised):
@@ -281,7 +321,8 @@ class Rotation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((self.fake.refresh_revokes, self.fake.access_revokes), (1, 1))
 
     async def test_semantic_violation_saved_then_revoked_never_followed(self):
-        for change in ({"scope": "openid mcp.tools offline_access other"}, {"scope": "mcp.tools"},
+        for change in ({"scope": "openid mcp.tools offline_access other"}, {"scope": "openid"},
+                       {"scope": "mcp.tools mcp.tools"}, {"scope": ""},
                        {"resource": self.origin + "/different"}, {"token_type": "other"},
                        {"expires_in": 0}, {"issuer": "https://other.invalid"},
                        {"iss": "https://other.invalid"}, {"client_id": "another"},

@@ -328,7 +328,15 @@ class Service:
                     self.account.forget()
                     self.account = None
             raise Stop("storage") from None
-        if changed:
+        if not changed:
+            # No credential was replaced. Only a proven pre-send failure
+            # restores the original ready state. A still-valid refresh grant
+            # is retryable on a later owner request, even after access expiry.
+            current = self.journal.notice["renewal"]
+            if (current["state"] == "ready" and not self.journal.expired
+                    and current["access"] <= self.journal.clock()):
+                raise Stop("unavailable")
+        else:
             if self.account:
                 self.account.forget()
                 self.account = None

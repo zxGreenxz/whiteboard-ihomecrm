@@ -60,8 +60,9 @@ _NAMES = {
     "vo2max": ("vo2max", "vo2 max", "chỉ số vo2max", "chỉ số vo2 max"),
 }
 _BY_NAME = {phrase: key for key, phrases in _NAMES.items() for phrase in phrases}
+_SLEEP_DURATION = r"(?:đã )?ngủ (?:được )?(?:bao lâu|mấy tiếng|bao nhiêu (?:giờ|tiếng|phút))"
 _QUESTIONS = (
-    ("sleep", r"(?:đã )?ngủ (?:được )?(?:bao lâu|mấy tiếng|bao nhiêu (?:giờ|tiếng|phút))"),
+    ("sleep", _SLEEP_DURATION),
     ("sleep", r"(?:có )?ngủ (?:có )?ngon (?:không|ko)"),
     ("recovery", r"(?:đã )?(?:hồi phục|phục hồi)(?: được)? (?:bao nhiêu|mấy) phần trăm"),
     ("steps", r"(?:(?:đã )?đi(?: bộ)?|đo|ghi nhận|đếm|bước) (?:được )?(?:bao nhiêu|mấy) bước(?: chân)?"),
@@ -77,7 +78,7 @@ _QUESTIONS = (
 _WHEN = (r"(?:nay|(?:(?<!trong )ngày )?hôm (?:nay|qua|kia)|(?:đêm|tối) (?:hôm )?qua|[1-6] ngày trước|cách đây [1-6] ngày"
          r"|(?:(?<!trong )ngày )?(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}/[0-9]{1,2}(?:/[0-9]{4})?))")
 _DEVICE = (r"(?:(?:trên|từ|theo|của) )?(?:(?:đồng hồ|vòng tay|ứng dụng|app) )?"
-           r"(?:coros|mi fitness|(?:xiaomi )?mi band(?: 11)?|xiaomi smart band(?: 11)?|xiaomi(?: mi fitness)?)")
+           r"(?:coros|mi fitness|(?:(?:xiaomi )?mi band|xiaomi smart band)(?: [0-9]+)?|xiaomi(?: mi fitness)?)")
 _ME = r"(?:tôi|mình|anh|tớ)"
 _READ = (rf"(?:em )?(?:(?:xem|đọc)(?: (?:giúp|cho|giùm|hộ) {_ME})?"
          rf"|cho {_ME} (?:xem|biết)|tóm tắt(?: cho {_ME})?)")
@@ -95,6 +96,14 @@ _EMOJI = (r"(?:(?:[😊😀🙂😁😄🤔😴💤💓❤💚💖💗👟👣�
           r"|[🚶🏃][🏻-🏿]?(?:\u200d[♂♀])?)\ufe0f?)")
 _PLAIN_STEPS = re.compile(r"(?:xem )?so buoc(?: chan)?(?: (hom nay|hom qua|hom kia|nay))?")
 _PLAIN_DAY = {"hom nay": "hôm nay", "hom qua": "hôm qua", "hom kia": "hôm kia", "nay": "nay"}
+_PLAIN_SLEEP = re.compile(r"(?:dem|toi) (?:hom )?qua (?:(?:toi|minh|anh|to) )?(?:da )?ngu "
+                          r"(?:duoc )?(?:bao lau|may tieng|bao nhieu (?:gio|tieng|phut))")
+# These qualifiers are stripped only for deciding when to ask, never to
+# construct a current-day read from a different requested period.
+_OTHER_PERIOD = (r"(?:(?:tuần|tháng) (?:này|trước|qua)|(?:trong )?[0-9]{1,2} ngày "
+                 r"(?:qua|gần đây|gần nhất|trước)|ngày mai|ban đêm|(?:trong )?(?:khi|lúc) ngủ)")
+_PERIOD_PREFIX = re.compile(rf"(?P<period>{_OTHER_PERIOD})(?:,? |\Z)")
+_PERIOD_SUFFIX = re.compile(rf"(?:^| )(?P<period>{_OTHER_PERIOD})\Z")
 
 
 def _line(text):
@@ -110,7 +119,8 @@ def _line(text):
         return ""
     value = re.sub(r"^hermes(?: ơi)?,? ", "", value.rstrip("?.! "))
     if plain := _PLAIN_STEPS.fullmatch(value):
-        return "số bước" + (" " + _PLAIN_DAY[plain[1]] if plain[1] else "")
+        read = "xem " if value.startswith("xem ") else ""
+        return read + "số bước" + (" " + _PLAIN_DAY[plain[1]] if plain[1] else "")
     return value
 
 
@@ -158,12 +168,12 @@ def _plan(source, requested):
     return groups, filters
 
 
-def _parts(text):
+def _parts(text, *, clarify=False):
     body = _line(text)
     fields = {}
     while body:
-        left = _PREFIX.match(body)
-        match = left or _SUFFIX.search(body)
+        left = _PREFIX.match(body) or (clarify and _PERIOD_PREFIX.match(body))
+        match = left or _SUFFIX.search(body) or (clarify and _PERIOD_SUFFIX.search(body))
         if not match:
             break
         key = match.lastgroup
@@ -196,6 +206,10 @@ def _question(text):
         return None
     else:
         requested = [_BY_NAME.get(part) for part in re.split(r", ?(?:và )?| và ", body)]
+        # Metric labels alone (even a list or a polite fragment) are not a
+        # private read request. A contextual "còn …" is checked separately.
+        if all(requested) and not {"when", "device", "me", "read", "help"} & fields.keys():
+            return None
         if requested == [None]:
             if fields.get("question") in ("như thế nào", "thế nào", "ra sao") and body in ("ngủ", "tập luyện"):
                 requested = ["sleep" if body == "ngủ" else "sports"]
@@ -222,8 +236,6 @@ def parse_question(text: str, today: date) -> dict | None:
 
 _RUN = re.compile(r"(?:(?:đã )?chạy(?: bộ)? (?:được )?(?:mấy|bao nhiêu) (?:km|ki-lô-mét|cây số)"
                   r"|(?:tổng )?quãng đường (?:đã )?chạy(?: bộ)?|số km (?:đã )?chạy)")
-_OTHER_PERIOD = (r"(?:(?:tuần|tháng) (?:này|trước|qua)|(?:trong )?[0-9]{1,2} ngày "
-                 r"(?:qua|gần đây|gần nhất|trước)|ngày mai|ban đêm|(?:trong )?(?:khi|lúc) ngủ)")
 
 
 def needs_clarification(text: str) -> bool:
@@ -239,7 +251,7 @@ def needs_clarification(text: str) -> bool:
                 or ("daily_sleep" in metrics and "sleep" in metrics)
                 or ("training_load" in metrics and when in
                     ("hôm qua", "hôm kia", "ngày hôm qua", "ngày hôm kia")))
-    parts = _parts(text)
+    parts = _parts(text, clarify=True)
     if not parts:
         return False
     body, fields = parts
@@ -249,11 +261,17 @@ def needs_clarification(text: str) -> bool:
         return bool({"when", "me", "device", "read"} & fields.keys() or "bộ" in body)
     if not body:
         return False
-    short = re.sub(rf"^(?:{_OTHER_PERIOD}) | (?:{_OTHER_PERIOD})\Z", "", body)
-    if short in _SUMMARY:
+    if body in _SUMMARY or _PLAIN_SLEEP.fullmatch(body) or re.fullmatch(rf"sức khỏe (?:của )?{_ME} sao", body):
         return True
+    if "period" in fields:
+        if body in _NAMES["training_schedule"]:
+            return fields.get("device", "").endswith("coros")
+        if (body == "ngủ" and fields.get("question") in ("như thế nào", "thế nào", "ra sao")
+                or re.fullmatch(_SLEEP_DURATION, body)
+                or re.fullmatch(r"(?:đã )?tập(?: luyện)? (?:được )?(?:mấy|bao nhiêu) buổi", body)):
+            return True
     # Includes unsupported source/metric pairs and colliding field filters.
-    items = re.split(r", ?(?:và )?| và | ?/ ?", short)
+    items = re.split(r", ?(?:và )?| và | ?/ ?", body)
     return all(name in _BY_NAME and _BY_NAME[name] != "training_schedule" for name in items)
 
 
