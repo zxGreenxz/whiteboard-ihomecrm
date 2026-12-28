@@ -38,6 +38,13 @@ export function freshDraft(now: Draft | null, rows: Record<string, ZaloAutomatio
   return now && JSON.stringify(now) === JSON.stringify(next) ? now : next;
 }
 
+/** Mỗi nick đang giữ bao nhiêu nơi nhận. */
+export function recipientsByNick(recipients: readonly string[], conversations: readonly ZaloConversation[]): Map<string, number> {
+  const chosen = new Set(recipients), counts = new Map<string, number>();
+  for (const { id, accountId } of conversations) if (accountId && chosen.has(id)) counts.set(accountId, (counts.get(accountId) ?? 0) + 1);
+  return counts;
+}
+
 /**
  * Chỉ gửi phần đã đổi. Lịch gửi là của cả công ty còn danh sách nơi nhận chia theo nick, nên phạm vi toà cũng chỉ gửi các
  * nhóm thuộc nick đang sửa.

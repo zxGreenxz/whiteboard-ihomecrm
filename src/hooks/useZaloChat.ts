@@ -710,7 +710,7 @@ export function useSaveAutomation() {
 export interface ZaloAutomationRun {
   id: string;
   kind: 'broadcast_vacant' | 'auto_reply';
-  mode: 'full' | 'compact' | 'event' | 'reply' | 'skipped' | 'off' | 'failed';
+  mode: 'full' | 'compact' | 'event' | 'reply' | 'skipped' | 'off' | 'failed' | 'stopped';
   reason: string | null;
   recipientsCount: number;
   messagesCount: number;

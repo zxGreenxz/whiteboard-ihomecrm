@@ -41,17 +41,15 @@ interface Props {
   batch: SentBatch & { queued: number | null };
   /** Chỉ đóng màn: lượt gửi vẫn khoá, mở lại thấy đúng kết quả này. */
   onClose: () => void;
-  /** Bấm «Tôi đã xem hết, đóng lại». Lượt gửi có hết khoá hay không là do nơi gọi quyết. */
+  /** Bấm «Tôi đã xem hết, đóng lại»: hết khoá, lần sau mở ra là lượt mới. */
   onDone: () => void;
   /** Máy chủ nói chắc chưa nơi nào được xếp hàng, nên làm lại ngay được. */
   onRestart: () => void;
   restart: string;
-  /** Câu nhắc ngay trên nút khi bấm «Tôi đã xem hết» mà lượt gửi vẫn khoá. */
-  note?: string;
   onOpenChat?: (id: string) => void;
 }
 
-export default function SendResult({ open, batch, onClose, onDone, onRestart, restart, note, onOpenChat }: Props) {
+export default function SendResult({ open, batch, onClose, onDone, onRestart, restart, onOpenChat }: Props) {
   const phone = usePhoneViewport();
   const field = useId();
   const { queued, recipients, body, code } = batch;
@@ -76,12 +74,9 @@ export default function SendResult({ open, batch, onClose, onDone, onRestart, re
         <p className="phu" style={{ marginTop: 10, fontSize: 12.5, overflowWrap: 'anywhere' }}>Mã lượt gửi trên máy này: {code}</p>
       </div>
       <div className={phone ? 'day-man' : 'cn'}>
-        {queued === 0 ? <button type="button" className="nut day" onClick={onRestart}>{restart}</button> : (
-          <>
-            {note && <p className="phu" style={{ marginBottom: 10, fontSize: 13 }}>{note}</p>}
-            <button type="button" className="nut day" onClick={onDone}>Tôi đã xem hết, đóng lại</button>
-          </>
-        )}
+        {queued === 0
+          ? <button type="button" className="nut day" onClick={onRestart}>{restart}</button>
+          : <button type="button" className="nut day" onClick={onDone}>Tôi đã xem hết, đóng lại</button>}
       </div>
     </Layer>
   );

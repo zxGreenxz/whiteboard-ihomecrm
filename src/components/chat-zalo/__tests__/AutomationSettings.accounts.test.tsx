@@ -1,21 +1,19 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ZaloAccount, ZaloConversation } from '../types';
 import AutomationSettingsDialog from '../automation/AutomationSettingsDialog';
 
-const { mutate } = vi.hoisted(() => ({ mutate: vi.fn() }));
+const { mutate, config } = vi.hoisted(() => ({ mutate: vi.fn(), config: { recipients: ['a-1', 'b-1'], schedule: { time: '08:48' } } }));
 vi.mock('@/hooks/useZaloChat', () => ({
   useZaloBroadcastBuildings: () => ({ data: [{ id: 'bld', name: 'Tòa ví dụ', code: 'ABC', address: '' }] }),
   useZaloAutomations: () => ({ data: { broadcastOn: true, autoReplyOn: false } }),
-  useZaloAutomationConfigs: () => ({ data: { broadcast_vacant: { enabled: true, config: {
-    recipients: ['a-1', 'b-1'], schedule: { time: '08:48' },
-  } } }, dataUpdatedAt: 1 }),
+  useZaloAutomationConfigs: () => ({ data: { broadcast_vacant: { enabled: true, config } }, dataUpdatedAt: 1 }),
   useSaveAutomation: () => ({ mutate, isPending: false }),
   useZaloAutomationRuns: () => ({ data: [] }),
 }));
 vi.mock('../SyncGroupsButton', () => ({ default: () => <button>Đồng bộ nhóm</button> }));
-afterEach(() => { cleanup(); mutate.mockClear(); });
+afterEach(() => { cleanup(); mutate.mockClear(); config.recipients = ['a-1', 'b-1']; });
 
 const accounts: ZaloAccount[] = [
   { id: 'a', name: 'Nick A', kind: 'personal', status: 'connected' },
@@ -25,8 +23,8 @@ const conversations = ['a-1', 'a-2', 'b-1'].map(id => ({
   id, name: id, threadId: 'thread-' + id, accountId: id.split('-')[0], isGroup: true, initials: 'N', tone: 'emerald', profile: {},
 })) as ZaloConversation[];
 
-const view = (account = accounts[0]) => (
-  <AutomationSettingsDialog key={account.id} account={account} open onOpenChange={() => {}} conversations={conversations} />
+const view = (over: Partial<Parameters<typeof AutomationSettingsDialog>[0]> = {}) => (
+  <AutomationSettingsDialog accounts={accounts} open onOpenChange={() => {}} conversations={conversations} {...over} />
 );
 const press = (name: string | RegExp, role = 'button') => fireEvent.click(screen.getByRole(role, { name }));
 
@@ -61,7 +59,7 @@ it('adds and removes daily slots without changing the selected groups or pacing'
 });
 
 it('shows this account’s groups and contributes only its changed recipient IDs to the company schedule', () => {
-  const { rerender } = render(view());
+  render(view());
   expect(screen.getByRole('button', { name: /^Lịch gửi\s*08:48$/ })).toBeTruthy();
   press(/^Người nhận/);
   expect(screen.getByText('Người nhận · Nick A')).toBeTruthy();
@@ -71,8 +69,10 @@ it('shows this account’s groups and contributes only its changed recipient IDs
   press('Lưu');
   expect(mutate.mock.calls[0][0]).toEqual({ kind: 'broadcast_vacant', accountId: 'a',
     add: ['a-2'], remove: [], changes: {}, expected: {} });
-  rerender(view(accounts[1]));
-  press(/^Người nhận/);
+  expect(screen.getByText('Người nhận · Nick A')).toBeTruthy();
+  const [, options] = mutate.mock.calls[0];
+  act(() => options.onSuccess({ enabled: true, config: { recipients: ['a-1', 'b-1', 'a-2'], schedule: { time: '08:48' } } }));
+  press(/^Nick B/, 'radio');
   expect(screen.getByText('Người nhận · Nick B')).toBeTruthy();
   expect(screen.queryByText('a-1')).toBeNull();
   press('Bỏ hết');
@@ -89,4 +89,42 @@ it('lưu tòa đã chọn cùng người nhận bằng một lần lưu', () => 
   press('Lưu');
   expect(mutate.mock.calls[0][0]).toMatchObject({ add: ['a-2'],
     changes: { groupBuildings: { 'thread-a-2': 'bld' } }, expected: { groupBuildings: { 'thread-a-2': null } } });
+});
+
+it('mở vào là nick đang có nhiều nơi nhận nhất, dù đang xem cuộc chat của nick khác, và không nhảy nick khi danh sách đổi', () => {
+  const more = [...conversations, { ...conversations[2]!, id: 'b-2', name: 'b-2', threadId: 'thread-b-2' }];
+  config.recipients = ['a-1', 'b-1', 'b-2'];
+  const { rerender } = render(view({ section: 'recipients', preferredId: 'a', conversations: more }));
+  expect(screen.getByText('Người nhận · Nick B')).toBeTruthy();
+  expect(screen.getAllByRole('radio').map(chip => chip.textContent)).toEqual(['Nick A1', 'Nick B2']);
+  press('Bỏ hết');
+  rerender(view({ section: 'recipients', preferredId: 'a', conversations: [...more].reverse() }));
+  expect(screen.getByText('Người nhận · Nick B')).toBeTruthy();
+});
+
+it('đang chọn dở nơi nhận thì hỏi lại trước khi sang nick khác: máy chủ chỉ nhận nơi thuộc nick đang lưu', () => {
+  render(view({ section: 'recipients' }));
+  press(/a-2/, 'checkbox');
+  press(/^Nick B/, 'radio');
+  press('Thôi, để vậy');
+  expect(screen.getByText('Đã chọn 2')).toBeTruthy();
+  press(/^Nick B/, 'radio');
+  press('Bỏ thay đổi');
+  expect(screen.getByText('Người nhận · Nick B')).toBeTruthy();
+  press(/^Nick A/, 'radio');
+  expect(screen.getByText('Đã chọn 1')).toBeTruthy();
+});
+
+it('chưa nick nào có nơi nhận thì mở nick đang xem; nick mất kết nối chỉ hiện khi còn giữ nơi nhận', () => {
+  const lost: ZaloAccount = { id: 'c', name: 'Nick C', kind: 'personal', status: 'disconnected' };
+  config.recipients = [];
+  const { unmount } = render(view({ section: 'recipients', preferredId: 'b', accounts: [...accounts, lost] }));
+  expect(screen.getByText('Người nhận · Nick B')).toBeTruthy();
+  expect(screen.queryByRole('radio', { name: /Nick C/ })).toBeNull();
+  unmount();
+  config.recipients = ['c-1'];
+  const kept = { ...conversations[0]!, id: 'c-1', name: 'c-1', threadId: 'thread-c-1', accountId: 'c' };
+  render(view({ section: 'recipients', preferredId: 'b', accounts: [...accounts, lost], conversations: [...conversations, kept] }));
+  expect(screen.getByText('Người nhận · Nick C')).toBeTruthy();
+  expect(screen.getAllByRole('radio')).toHaveLength(3);
 });

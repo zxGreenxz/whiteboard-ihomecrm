@@ -189,3 +189,9 @@ export interface ZaloAccount {
   qrData?: string | null;
   lastError?: string | null;
 }
+
+/** Đánh dấu hoặc bỏ dấu nhóm sale. */
+export interface GroupSaleAction {
+  toggle: (conversation: ZaloConversation) => void;
+  pending: boolean;
+}

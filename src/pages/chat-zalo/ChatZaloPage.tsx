@@ -121,13 +121,13 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
     return conversations.concat(directory.data.filter(conv => !recent.has(conv.id)));
   }, [conversations, needsDirectory, directory.data]);
   const places = useZaloRoomPlaces(everyone, orgId);
+  const searchable = useMemo(() => everyone.map(conv => searchableRoom(conv, conv.roomId ? places.get(conv.roomId) : undefined)), [everyone, places]);
   const accountConversations = useMemo(() => {
     const shown = new Set(selectedIds);
     // Cuộc chat không còn nick chỉ hiện khi đang xem mọi nick.
     const all = accounts.every(account => shown.has(account.id));
-    return everyone.filter(conv => conv.accountId ? shown.has(conv.accountId) : all)
-      .map(conv => searchableRoom(conv, conv.roomId ? places.get(conv.roomId) : undefined));
-  }, [everyone, accounts, selectedIds, places]);
+    return searchable.filter(conv => conv.accountId ? shown.has(conv.accountId) : all);
+  }, [searchable, accounts, selectedIds]);
   const sendable = useMemo(() => accountConversations.filter(conv => conv.accountId), [accountConversations]);
   const loading = nicks.query.isPending || convQuery.isPending || (needsDirectory && directory.isPending);
   const complete = !loading && !convQuery.isError && !(needsDirectory && directory.isError);
@@ -142,8 +142,9 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
   }, [accounts, places]);
 
   const { data: rawLabels } = labelsQuery;
-  const labels = useMemo(() => (rawLabels ?? []).filter(label => selectedIds.includes(label.accountId))
-    .map(label => ({ ...label, accountName: accounts.find(account => account.id === label.accountId)?.name })), [rawLabels, accounts, selectedIds]);
+  const allLabels = useMemo(() => (rawLabels ?? [])
+    .map(label => ({ ...label, accountName: accounts.find(account => account.id === label.accountId)?.name })), [rawLabels, accounts]);
+  const labels = useMemo(() => allLabels.filter(label => selectedIds.includes(label.accountId)), [allLabels, selectedIds]);
   const countedLabels = useMemo(() => complete ? countZaloLabels(labels, accountConversations) : labels, [complete, labels, accountConversations]);
   // Nhãn vừa bị gỡ hoặc thuộc nick không còn xem thì coi như không lọc theo nhãn.
   const labelKey = labels.some(label => zaloLabelKey(label) === selectedLabel) ? selectedLabel : null;
@@ -241,11 +242,10 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
   const automationProps = {
     automations, canManage: canManageAutomation, templateCount: templates?.length, onManageTemplates: manageTemplates,
     // Nơi nhận có thể thuộc nick đang không xem, nên đưa đủ mọi nick.
-    conversations,
+    conversations: searchable,
     onToggle: (key: 'broadcastOn' | 'autoReplyOn') => toggleAutomation({ kind: key === 'broadcastOn' ? 'broadcast_vacant' : 'auto_reply', enabled: !automations[key] }),
     onOpenSection: (section: AutomationSection) => setSettings({ open: true, section }),
   };
-  const settingsAccount = selectedAccounts.length === 1 ? selectedAccounts[0] : ownAccount;
 
   const banner = (from: typeof accounts, inline: boolean) => (
     <ZaloWorkerBanner status={nicks.worker} accounts={from} inline={inline} onOpenNicks={() => setNicksOpen(true)} onReconnect={reconnect} />
@@ -359,9 +359,11 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
 
         {phone && <AutomationScreen open={automationOpen} onClose={() => setAutomationOpen(false)} {...automationProps} />}
         <AutomationSettingsDialog
-          key={settingsAccount?.id} open={settings.open && canManageAutomation} onOpenChange={open => setSettings(now => ({ ...now, open }))}
+          open={settings.open && canManageAutomation} onOpenChange={open => setSettings(now => ({ ...now, open }))}
           section={settings.section} onSectionChange={section => setSettings({ open: true, section })}
-          account={settingsAccount} conversations={sendable} labels={labels} saleAction={actions.saleAction}
+          // Danh sách quá dài thì chỉ nick đang xem mới có đủ danh bạ và nhóm để chọn.
+          accounts={needsDirectory ? selectedAccounts : accounts} preferredId={ownAccount?.id ?? accountConversations[0]?.accountId}
+          conversations={searchable} labels={allLabels} saleAction={actions.saleAction}
         />
         {canManageTemplates && <TemplateManagerDialog open={templatesOpen} onOpenChange={setTemplatesOpen} />}
       </PlatesProvider>

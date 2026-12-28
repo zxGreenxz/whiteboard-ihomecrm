@@ -101,10 +101,10 @@ describe('dòng tin', () => {
     const { rerender, container } = render(<MessageList conv={conversation(many)} top={top} />);
     expect(screen.queryByText('Tin số 100')).toBeNull();
     expect(screen.getByText('Tin số 299')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: top.label })).toBeNull();
+    expect(screen.queryByText(top.label)).toBeNull();
     rerender(<MessageList conv={conversation(many)} top={top} term="tin so 5" currentId="m5" />);
     expect(container.querySelector('[data-tin="m5"] mark')?.textContent).toBe('Tin số 5');
-    fireEvent.click(screen.getByRole('button', { name: top.label }));
+    fireEvent.click(screen.getByText(top.label));
     expect(top.onClick).toHaveBeenCalledTimes(1);
   });
 

@@ -81,13 +81,13 @@ it('customer alone is not a tenant; a contract or room makes CRM available even 
 });
 
 it('changing a search to a different single result navigates to that result', async () => {
-  const navigate = vi.fn();
-  render(<ThreadSearchBar messages={[{ id: 'a', text: 'phòng một' }, { id: 'b', text: 'phòng hai' }]} onNavigate={navigate} onTerm={vi.fn()} onClose={vi.fn()} />);
+  const find = vi.fn();
+  render(<ThreadSearchBar messages={[{ id: 'a', text: 'phòng một' }, { id: 'b', text: 'phòng hai' }]} onFind={find} onClose={vi.fn()} />);
   const input = screen.getByRole('textbox');
   fireEvent.change(input, { target: { value: 'mot' } });
-  await waitFor(() => expect(navigate).toHaveBeenLastCalledWith('a'));
+  await waitFor(() => expect(find).toHaveBeenLastCalledWith({ term: 'mot', id: 'a' }));
   fireEvent.change(input, { target: { value: 'hai' } });
-  await waitFor(() => expect(navigate).toHaveBeenLastCalledWith('b'));
+  await waitFor(() => expect(find).toHaveBeenLastCalledWith({ term: 'hai', id: 'b' }));
 });
 
 it('loads the CRM card for a conversation linked only to a contract', () => {

@@ -1,11 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Building2, ChevronDown, Tag } from 'lucide-react';
-import type { GroupSaleAction } from '../GroupSaleButton';
 import LabelFilter from '../LabelFilter';
 import ZaloAvatar from '../ZaloAvatar';
 import { contactMatches, conversationHasLabel, zaloLabelKey } from '../conversationState';
 import { describeConversation } from '../roomTag';
-import type { ZaloConversation, ZaloLabel } from '../types';
+import type { GroupSaleAction, ZaloConversation, ZaloLabel } from '../types';
 import Ic from '../ui/Ic';
 import { PickRow, SearchBox } from '../ui/bits';
 import { useChatPlates } from '../ui/plates';

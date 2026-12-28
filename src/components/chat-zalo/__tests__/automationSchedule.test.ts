@@ -118,6 +118,10 @@ describe('một lượt trong nhật ký', () => {
     const failed = describeRun(run({ mode: 'failed', reason: 'ECONNRESET at socket 10.0.0.1' }));
     expect(failed).toMatchObject({ label: 'Lỗi', tone: 'loi' });
     expect(failed.reason).not.toContain('ECONNRESET');
+    expect(describeRun(run({ mode: 'failed', reason: 'Không đọc được danh sách phòng: timeout of 8000ms' })).reason).toBe('Không đọc được danh sách phòng nên chưa gửi.');
+    const partly = 'Chỉ xếp hàng được một phần (714 tin); còn 60 tin chưa xếp. Không tự chạy lại phần còn thiếu.';
+    expect(describeRun(run({ mode: 'failed', reason: partly })).reason).toBe(partly);
+    expect(describeRun(run({ mode: 'stopped', messagesCount: 0 }))).toMatchObject({ label: 'Đã dừng', tone: 'bo', title: 'Không gửi tin nào' });
   });
 
   it('đếm lượt hôm nay', () => {

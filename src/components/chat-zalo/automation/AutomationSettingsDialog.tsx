@@ -6,11 +6,11 @@ import {
 } from '@/hooks/useZaloChat';
 import { usePhoneViewport } from '@/hooks/use-mobile';
 import { actionErrorMessage } from '@/lib/actionFeedback';
-import type { GroupSaleAction } from '../GroupSaleButton';
 import SyncGroupsButton from '../SyncGroupsButton';
 import { chuanHoaAutoReply, chuanHoaBroadcast } from '../automationConfig';
 import type { CauHinhAutoReply, CauHinhBroadcast } from '../automationConfig';
-import type { ZaloAccount, ZaloConversation, ZaloLabel } from '../types';
+import type { GroupSaleAction, ZaloAccount, ZaloConversation, ZaloLabel } from '../types';
+import { Chip } from '../ui/bits';
 import Ic from '../ui/Ic';
 import { ChatScreen, ConfirmSheet } from '../ui/Layer';
 import AntiSpamFields from './AntiSpamFields';
@@ -19,7 +19,7 @@ import RecipientPicker from './RecipientPicker';
 import RunLog from './RunLog';
 import SchedulePlanner from './SchedulePlanner';
 import TemplateBuilder from './TemplateBuilder';
-import { broadcastPayload, freshDraft, isDirty, loadDraft, type Draft } from './draft';
+import { broadcastPayload, freshDraft, isDirty, loadDraft, recipientsByNick, type Draft } from './draft';
 import { runsHint } from './nhanCheDo';
 import { canReply } from './schedule';
 import { SECTION_ORDER, SECTIONS, sectionHints, type AutomationSection } from './sections';
@@ -28,8 +28,11 @@ import { FieldError, LoadFailed, Warning } from './uiChung';
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Nick đang chọn nơi nhận. Lịch và nội dung là của cả công ty, riêng nơi nhận chia theo nick. */
-  account?: ZaloAccount;
+  /** Các nick để chọn nơi nhận. Lịch và nội dung là của cả công ty, riêng nơi nhận chia theo nick. */
+  accounts: readonly ZaloAccount[];
+  /** Nick mở sẵn khi chưa nick nào có nơi nhận, ví dụ nick của cuộc chat đang xem. */
+  preferredId?: string;
+  /** Cuộc chat của mọi nick ở trên. */
   conversations: ZaloConversation[];
   /** Nhãn «Phân loại» đã gắn tên nick, để lọc nơi nhận. */
   labels?: ZaloLabel[];
@@ -41,12 +44,12 @@ interface Props {
 
 /** Cài đặt tự động hoá: hộp lớn có cột mục trên máy tính, mỗi mục là một màn trọn trên điện thoại. */
 export default function AutomationSettingsDialog({
-  open, onOpenChange, account, conversations, labels, saleAction, section, onSectionChange,
+  open, onOpenChange, accounts, preferredId, conversations, labels, saleAction, section, onSectionChange,
 }: Props) {
   const phone = usePhoneViewport();
   const configs = useZaloAutomationConfigs(open), { data, dataUpdatedAt } = configs;
   const runs = useZaloAutomationRuns(open);
-  const buildings = useZaloBroadcastBuildings(open && !!account);
+  const buildings = useZaloBroadcastBuildings(open && accounts.length > 0);
   const switches = useZaloAutomations().data;
   const save = useSaveAutomation(), saving = save.isPending;
 
@@ -54,7 +57,8 @@ export default function AutomationSettingsDialog({
   const current = section ?? ownSection;
   const [draft, setDraft] = useState<Draft | null>(null);
   const [problem, setProblem] = useState('');
-  const [leaving, setLeaving] = useState<AutomationSection | 'close' | null>(null);
+  /** Việc đang chờ người dùng quyết có bỏ phần chưa lưu hay không: sang mục khác, đổi nick hoặc đóng. */
+  const [leaving, setLeaving] = useState<{ go: () => void } | null>(null);
   // Tăng sau mỗi lần lưu hay bỏ thay đổi, để ô thêm giờ đang mở dở đóng lại.
   const [round, setRound] = useState(0);
 
@@ -64,8 +68,23 @@ export default function AutomationSettingsDialog({
     setDraft(null); setProblem(''); setLeaving(null);
   }, [open, data, dataUpdatedAt]);
 
-  const mine = useMemo(() => conversations.filter(conv => account && conv.accountId === account.id), [account, conversations]);
-  const myLabels = useMemo(() => labels?.filter(label => label.accountId === account?.id), [account, labels]);
+  // Mở vào là nick đang có nhiều nơi nhận nhất, rồi giữ nguyên: danh sách cuộc chat đổi thứ tự liên tục, đừng để nick nhảy theo.
+  const [nickId, setNickId] = useState<string>();
+  const fallback = accounts.find(item => item.id === preferredId) ?? accounts.find(item => item.status === 'connected') ?? accounts[0];
+  const account = accounts.find(item => item.id === nickId) ?? fallback, accountId = account?.id, fallbackId = fallback?.id;
+  useLayoutEffect(() => {
+    if (!open) { setNickId(undefined); return; }
+    if (!data || !conversations.length) return;
+    setNickId(now => {
+      if (now) return now;
+      const counts = recipientsByNick(loadDraft(data, 0).broadcast.recipients, conversations);
+      const [busiest] = accounts.filter(item => counts.has(item.id)).sort((a, b) => counts.get(b.id)! - counts.get(a.id)!);
+      return busiest?.id ?? fallbackId;
+    });
+  }, [open, data, conversations, accounts, fallbackId]);
+
+  const mine = useMemo(() => conversations.filter(conv => accountId && conv.accountId === accountId), [accountId, conversations]);
+  const myLabels = useMemo(() => labels?.filter(label => label.accountId === accountId), [accountId, labels]);
   const myIds = useMemo(() => new Set(mine.map(conv => conv.id)), [mine]);
 
   const dirty = !!draft && isDirty(draft);
@@ -87,14 +106,13 @@ export default function AutomationSettingsDialog({
   const discard = () => settle(now => (data && dataUpdatedAt > now.loadedAt ? loadDraft(data, dataUpdatedAt)
     : { ...now, broadcast: chuanHoaBroadcast(now.raw), reply: now.savedReply }));
 
-  const goTo = (target: AutomationSection | 'close') => {
-    if (target === 'close') { onOpenChange(false); return; }
-    setOwnSection(target);
-    onSectionChange?.(target);
+  const leave = (go: () => void) => {
+    if (saving) return;
+    if (dirty) setLeaving({ go }); else go();
   };
-  const leave = (target: AutomationSection | 'close') => {
-    if (target === current || saving) return;
-    if (dirty) setLeaving(target); else goTo(target);
+  const goTo = (target: AutomationSection) => {
+    if (target === current) return;
+    leave(() => { setOwnSection(target); onSectionChange?.(target); });
   };
 
   const submit = () => {
@@ -133,15 +151,26 @@ export default function AutomationSettingsDialog({
   const recipients = (broadcast: CauHinhBroadcast) => {
     if (!account) return null;
     const total = broadcast.recipients.length, chosen = broadcast.recipients.filter(id => myIds.has(id));
-    const note = `Mỗi nick Zalo chọn riêng.${total === chosen.length ? '' : ` Cả công ty đang có ${total} nơi nhận.`}`;
+    // Nick mất kết nối vẫn hiện khi còn giữ nơi nhận, để gỡ ra được.
+    const counts = recipientsByNick(broadcast.recipients, conversations);
+    const nicks = accounts.filter(item => item.id === accountId || item.status === 'connected' || counts.has(item.id));
+    // Nút của từng nick đã ghi số nơi; chỉ có một nút mà vẫn thiếu thì nói tổng, kẻo tưởng mất.
+    const note = nicks.length > 1 ? 'Mỗi nick Zalo chọn riêng.' : total > chosen.length ? `Cả công ty đang có ${total} nơi nhận.` : '';
     return (
       <>
-        {phone ? <p className="phu" style={{ marginBottom: 12 }}>{note}</p>
-          : <div className="nhom-ten" style={{ marginBottom: 12 }}>Người nhận · {account.name}<small>{note}</small></div>}
+        {!phone ? <div className="nhom-ten" style={{ marginBottom: 12 }}>Người nhận · {account.name}{note && <small>{note}</small>}</div>
+          : note && <p className="phu" style={{ marginBottom: 6 }}>{note}</p>}
+        {nicks.length > 1 && (
+          <div role="radiogroup" aria-label="Gửi bằng nick" style={{ display: 'flex', flexWrap: 'wrap', columnGap: 8, marginBottom: 12 }}>
+            {nicks.map(({ id, name }) => (
+              <Chip key={id} radio on={id === accountId} count={counts.get(id)} onClick={() => { if (id !== accountId) leave(() => setNickId(id)); }}>{name}</Chip>
+            ))}
+          </div>
+        )}
         {switches?.broadcastOn && !total && <Warning style={{ marginBottom: 12 }}>Đang bật mà chưa chọn ai nên không gửi cho nơi nào.</Warning>}
         <LoadFailed what="danh sách toà" sources={buildings.isError ? [buildings] : []} loadedAt={buildings.dataUpdatedAt} style={{ marginBottom: 12 }} />
         <RecipientPicker
-          conversations={mine} labels={myLabels} saleAction={saleAction}
+          key={accountId} conversations={mine} labels={myLabels} saleAction={saleAction}
           value={chosen} onChange={ids => setBroadcast(now => ({ recipients: [...now.recipients.filter(id => !myIds.has(id)), ...ids] }))}
           buildings={buildings.data} buildingDisabled={!buildings.data} groupBuildings={broadcast.groupBuildings}
           onBuildingChange={(thread, building) => setBroadcast(now => {
@@ -185,7 +214,7 @@ export default function AutomationSettingsDialog({
   ) : draft ? (
     <>
       <LoadFailed what="cài đặt" sources={configs.isError ? [configs] : []} loadedAt={dataUpdatedAt} style={{ marginBottom: 14 }} />
-      {needsNick && <Warning style={{ marginBottom: 14 }}>Chưa rõ đang làm với nick Zalo nào nên chưa lưu được. Chọn một nick, hoặc mở một cuộc trò chuyện của nick đó, rồi quay lại đây.</Warning>}
+      {needsNick && <Warning style={{ marginBottom: 14 }}>Chưa có nick Zalo nào nên chưa lưu được. Nối nick trước rồi quay lại đây.</Warning>}
       {form(draft)}
     </>
   ) : configs.isLoading ? <LoadingState label="cài đặt" variant="detail" rows={6} onRetry={() => void configs.refetch()} />
@@ -194,11 +223,11 @@ export default function AutomationSettingsDialog({
   // Đang lưu thì khoá phần sửa mà không đổi màu cả màn: lưu xong form nạp lại bản máy chủ trả về, gõ thêm lúc này là mất.
   const content = <div className="tdh" aria-busy={saving} {...(saving && { inert: '' })}>{body}</div>;
   const { label } = SECTIONS[current];
-  const close = () => leave('close');
+  const close = () => leave(() => onOpenChange(false));
   const confirm = (
     <ConfirmSheet
       open={open && leaving !== null} title="Chưa lưu thay đổi" body="Bạn vừa sửa phần này mà chưa lưu." confirm="Bỏ thay đổi"
-      onClose={() => setLeaving(null)} onConfirm={() => { discard(); setLeaving(null); if (leaving) goTo(leaving); }}
+      onClose={() => setLeaving(null)} onConfirm={() => { discard(); setLeaving(null); leaving?.go(); }}
     />
   );
 
@@ -236,7 +265,7 @@ export default function AutomationSettingsDialog({
         <div className="cot2">
           <nav className="muc-td" aria-label="Các phần cài đặt">
             {SECTION_ORDER.map(id => (
-              <button key={id} type="button" className={id === current ? 'chon' : undefined} aria-pressed={id === current} disabled={saving} onClick={() => leave(id)}>
+              <button key={id} type="button" className={id === current ? 'chon' : undefined} aria-pressed={id === current} disabled={saving} onClick={() => goTo(id)}>
                 <Ic icon={SECTIONS[id].icon} /><span className="gi">{SECTIONS[id].label}<small>{hint(id)}</small></span>
               </button>
             ))}

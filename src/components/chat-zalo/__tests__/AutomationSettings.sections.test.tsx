@@ -33,7 +33,7 @@ const rows = (broadcast: Record<string, unknown> = {}, reply: Record<string, unk
 
 const onOpenChange = vi.fn();
 type Props = Parameters<typeof AutomationSettingsDialog>[0];
-const dialog = (over: Partial<Props> = {}) => <AutomationSettingsDialog open onOpenChange={onOpenChange} account={account} conversations={conversations} {...over} />;
+const dialog = (over: Partial<Props> = {}) => <AutomationSettingsDialog open onOpenChange={onOpenChange} accounts={[account]} conversations={conversations} {...over} />;
 // `hidden` bỏ qua bước dò từng lớp cha của Testing Library, vốn chiếm phần lớn thời gian ở hộp nhiều nút như hộp này; phần nằm
 // sau hộp hỏi lại thì tự loại ra bằng aria-hidden.
 const find = (name: string | RegExp, role: string) => screen.queryAllByRole(role, { name, hidden: true }).filter(element => !element.closest('[aria-hidden="true"]'));
@@ -196,13 +196,13 @@ describe('lưu', () => {
     expect(screen.getByRole('dialog').querySelector('[inert]')).not.toBeNull();
   });
 
-  it('chưa rõ nick nào thì nói ra và không cho lưu phần gửi phòng trống', () => {
-    const { rerender } = render(dialog({ account: undefined }));
-    expect(screen.getByText(/Chưa rõ đang làm với nick Zalo nào/)).toBeTruthy();
+  it('chưa có nick nào thì nói ra và không cho lưu phần gửi phòng trống', () => {
+    const { rerender } = render(dialog({ accounts: [] }));
+    expect(screen.getByText(/Chưa có nick Zalo nào nên chưa lưu được/)).toBeTruthy();
     press(/^Có phòng mới/, 'switch');
     expect((screen.getByRole('button', { name: 'Lưu' }) as HTMLButtonElement).disabled).toBe(true);
-    rerender(dialog({ account: undefined, section: 'autoReply' }));
-    expect(screen.queryByText(/Chưa rõ đang làm với nick Zalo nào/)).toBeNull();
+    rerender(dialog({ accounts: [], section: 'autoReply' }));
+    expect(screen.queryByText(/Chưa có nick Zalo nào nên chưa lưu được/)).toBeNull();
   });
 });
 
@@ -309,7 +309,7 @@ describe('đồng bộ nhóm từ Zalo', () => {
     const { rerender } = render(dialog({ section: 'recipients' }));
     press(/^Đồng bộ nhóm/);
     expect(sync.mutate).toHaveBeenCalledOnce();
-    rerender(dialog({ section: 'recipients', account: { ...account, status: 'disconnected' } }));
+    rerender(dialog({ section: 'recipients', accounts: [{ ...account, status: 'disconnected' }] }));
     expect((screen.getByRole('button', { name: /^Đồng bộ nhóm/ }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/đang mất kết nối/)).toBeTruthy();
   });

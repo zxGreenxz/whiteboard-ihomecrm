@@ -1,8 +1,7 @@
 import { Bell, BellOff, Check, History, Link2, MessageSquareDot, Pin, PinOff, Search, Users } from 'lucide-react';
 import { usePhoneViewport } from '@/hooks/use-mobile';
 import { isUnread } from './conversationState';
-import type { GroupSaleAction } from './GroupSaleButton';
-import type { ZaloConversation } from './types';
+import type { GroupSaleAction, ZaloConversation } from './types';
 import { ChatMenu, MenuRow, type MenuAt } from './ui/Layer';
 import { PersonName } from './ui/bits';
 import { useChatPlates } from './ui/plates';

@@ -1,5 +1,5 @@
 // Gửi hàng loạt: chọn nơi nhận, soạn tin, xem lại rồi mới gửi. Điện thoại là hai màn nối nhau, máy tính là một hộp hai cột.
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Building2, Check, ChevronRight, Loader2, TriangleAlert, X } from 'lucide-react';
 import clsx from 'clsx';
 import { usePhoneViewport } from '@/hooks/use-mobile';
@@ -23,7 +23,6 @@ interface Props {
   conversations: ZaloConversation[];
   labels: ZaloLabel[];
   accounts?: ZaloAccount[];
-  initialMessage?: string;
   sending?: boolean;
   onSend: (ids: string[], body: string) => Promise<number>;
   /** Mẫu tin đang dùng, để bấm là có sẵn nội dung. Bỏ trống thì không có hàng «Dùng mẫu tin». */
@@ -42,12 +41,10 @@ const PREVIEW = 30;
 // Đặt kết quả ngoài form để đóng/mở hộp hoặc đổi nick không làm mất cảnh báo gửi trùng.
 export default function BroadcastDialog(props: Props) {
   const { open, onOpenChange, onSend, accounts, sending, onOpenChat } = props;
-  const [fresh, setFresh] = useState(false);
-  useEffect(() => { if (!open) setFresh(false); }, [open]);
   const [batch, setBatch] = useState<SentBatch | null>(null);
   const submitting = useRef(false);
   const close = () => onOpenChange(false);
-  const startOver = () => { setFresh(true); setBatch(null); };
+  const startOver = () => setBatch(null);
   const submit = async (request: SentBatch) => {
     if (submitting.current || batch || sending) return;
     submitting.current = true;
@@ -71,9 +68,8 @@ export default function BroadcastDialog(props: Props) {
     return (
       <SendResult
         open={open} batch={{ ...batch, queued: batch.queued }} onClose={close}
-        // Xem hết rồi đóng thì đợt vẫn khoá: chỉ khi máy chủ nói chắc chưa nơi nào được xếp hàng mới soạn lại ngay được.
-        onDone={close} note="Mở lại «Gửi hàng loạt» sẽ vẫn thấy kết quả này tới khi bạn rời trang Chat Zalo, để không gửi trùng."
-        onRestart={startOver} restart="Soạn lại từ đầu" onOpenChat={onOpenChat && (id => { close(); onOpenChat(id); })}
+        // Đóng bằng dấu X thì đợt vẫn khoá, mở lại vẫn thấy kết quả. Nói là đã xem hết mới được soạn đợt mới, và bắt đầu từ trang trắng.
+        onDone={() => { startOver(); close(); }} onRestart={startOver} restart="Soạn lại từ đầu" onOpenChat={onOpenChat && (id => { close(); onOpenChat(id); })}
       />
     );
   }
@@ -91,12 +87,12 @@ export default function BroadcastDialog(props: Props) {
   return open ? (
     <Composer
       key={accounts?.map(a => JSON.stringify([a.id, a.zaloUid ?? null])).sort().join(',')}
-      {...props} initialMessage={fresh ? '' : props.initialMessage} submit={submit}
+      {...props} submit={submit}
     />
   ) : null;
 }
 
-function Composer({ conversations, accounts, labels, templates, initialMessage, onOpenChange, submit }: Props & { submit: (batch: SentBatch) => void }) {
+function Composer({ conversations, accounts, labels, templates, onOpenChange, submit }: Props & { submit: (batch: SentBatch) => void }) {
   const phone = usePhoneViewport();
   const { plate } = useChatPlates();
   const field = useId();
@@ -108,7 +104,7 @@ function Composer({ conversations, accounts, labels, templates, initialMessage, 
   const [page, setPage] = useState(0);
   const [writing, setWriting] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [message, setMessage] = useState(initialMessage || '');
+  const [message, setMessage] = useState('');
   const [checked, setChecked] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const total = selected.size;

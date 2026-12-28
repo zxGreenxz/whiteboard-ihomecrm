@@ -17,8 +17,16 @@ const MODES: Record<string, ModeLabel> = {
   reply: { label: 'Trả lời' },
   skipped: { label: 'Bỏ lượt', tone: 'bo' },
   off: { label: 'Nghỉ', tone: 'bo' },
+  stopped: { label: 'Đã dừng', tone: 'bo' },
   failed: { label: 'Lỗi', tone: 'loi' },
 };
+
+/** Lượt lỗi: câu chương trình gửi tự viết thì giữ nguyên văn, còn câu báo lỗi của máy thì người dùng đọc không được gì. */
+function whyFailed(reason: string | null): string {
+  if (reason && /^(Chỉ xếp hàng được|Chưa xác nhận được tin|Cần đối soát tin|Đợt gửi đã hết|Tự dừng đợt)/.test(reason)) return reason;
+  if (reason?.startsWith('Không đọc được danh sách phòng')) return 'Không đọc được danh sách phòng nên chưa gửi.';
+  return 'Lượt này chưa xong. Xem lại kết nối của nick Zalo, vẫn lỗi thì báo quản trị viên.';
+}
 
 export function describeRun({ id, kind, mode, reason, recipientsCount, messagesCount, createdAt }: ZaloAutomationRun) {
   const at = new Date(createdAt), sent = messagesCount > 0, reply = kind === 'auto_reply';
@@ -31,8 +39,7 @@ export function describeRun({ id, kind, mode, reason, recipientsCount, messagesC
     messages: messagesCount,
     places: sent ? `${recipientsCount} nơi` : reply ? 'Không trả lời' : 'Không gửi',
     title: sent ? `${recipientsCount} nơi nhận` : reply ? 'Không trả lời' : 'Không gửi tin nào',
-    // Lý do giữ nguyên văn. Riêng lượt lỗi có thể mang câu báo lỗi của máy chủ, người dùng đọc không được gì.
-    reason: mode === 'failed' ? 'Lượt này chưa xong. Xem lại kết nối của nick Zalo, vẫn lỗi thì báo quản trị viên.' : reason || 'Không ghi lý do.',
+    reason: mode === 'failed' ? whyFailed(reason) : reason || 'Không ghi lý do.',
   };
 }
 

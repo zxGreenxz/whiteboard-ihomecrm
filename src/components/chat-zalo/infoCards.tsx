@@ -4,7 +4,6 @@ import { TriangleAlert } from 'lucide-react';
 import { useSlowFlag } from '@/components/loading/LoadingState';
 import { friendlyError } from '@/lib/friendlyError';
 import Ic from './ui/Ic';
-import { MONO } from './zaloTheme';
 
 /** Một dòng tên và giá trị trong khối trắng. Giá trị dài thì xuống dòng, tên luôn hiện đủ. */
 export function InfoLine({ label, children }: { label: string; children: ReactNode }) {
@@ -58,5 +57,3 @@ export function ReadError({ what, error, stale, onRetry, style }: ReadErrorProps
     </div>
   );
 }
-
-export const mono = (extra?: CSSProperties): CSSProperties => ({ fontFamily: MONO, ...extra });
