@@ -179,17 +179,18 @@ export default function Composer({
     addFiles(pasted);
   };
 
-  // Tệp và tin thoại ở lại ô soạn tới khi gửi xong. Bị từ chối thì còn nguyên để gửi lại, kèm tin đã chọn trả lời lúc bấm Gửi;
-  // không rõ kết quả thì để riêng phần đó ra.
+  // Tệp và tin thoại ở lại ô soạn tới khi gửi xong. Bị từ chối thì còn nguyên để gửi lại; không rõ kết quả thì để riêng phần đó ra.
   const sendMedia = async (run: () => Promise<unknown>, sent: Partial<Outgoing>, fallback: string) => {
-    const { reply: chosen } = drafts.get(conversationId);
+    const { text: typed, reply: chosen } = drafts.get(conversationId);
+    // Chữ còn lại thì vẫn trả lời tin đã chọn lúc bấm Gửi. Không có chữ thì để nguyên tin vừa chọn thêm: ảnh, tin thoại không trích được tin.
+    const answer = typed.trim() ? { reply: chosen } : {};
     update({ sending: true, error: '' });
     try {
       await run();
     } catch (error) {
       const known = error instanceof ZaloMediaSendError ? error : null;
-      update(now => known?.outcomeUnknown ? { ...withoutSent(now, sent), sending: false, doubt: inDoubt(now.doubt, sent) }
-        : { sending: false, reply: chosen, error: known?.message ?? actionErrorMessage(error, fallback) });
+      update(now => known?.outcomeUnknown ? { ...withoutSent(now, sent), ...!sent.text && answer, sending: false, doubt: inDoubt(now.doubt, sent) }
+        : { ...answer, sending: false, error: known?.message ?? actionErrorMessage(error, fallback) });
       return false;
     }
     update(now => ({ ...withoutSent(now, sent), sending: false }));

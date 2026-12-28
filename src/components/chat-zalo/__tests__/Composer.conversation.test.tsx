@@ -232,6 +232,18 @@ describe('mẫu tin và nhắc tên', () => {
     expect(input().value).toBe('');
   });
 
+  it('chữ có nhắc tên còn ở lại sau khi ảnh đi trước chưa rõ kết quả thì vẫn nhắc đúng người đã chọn', async () => {
+    const files = vi.fn().mockRejectedValue(new ZaloMediaSendError('x', true)), text = vi.fn(async () => undefined);
+    const { container } = open({ files, text }, conversation('N', { isGroup: true }), { members: { 7: { name: 'Nam' }, 8: { name: 'Nam' } } });
+    choose(container, photo('a.png'));
+    type('@na');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Nam' })[1]!);
+    enter();
+    await waitFor(() => dismiss());
+    enter();
+    expect(text).toHaveBeenCalledExactlyOnceWith(expect.anything(), { body: '@Nam', mentions: [{ uid: '8', pos: 0, len: 4 }], reply: null });
+  });
+
   it('mới gõ mỗi dấu @ mà bấm Enter thì không vô tình nhắc cả nhóm', () => {
     const text = vi.fn(async () => undefined);
     open({ text }, conversation('N', { isGroup: true }), { members: { 9: { name: 'Chị Hoa' } } });
@@ -572,10 +584,10 @@ describe('nhiều lượt gửi chồng nhau', () => {
     choose(container, photo('a.png'));
     type('Chú thích'); enter();
     act(() => drafts.update('A', ({ text }) => ({ text: `${text}\nLink phòng trống` })));
+    answer();
     await files.fail(new ZaloMediaSendError('x', true));
     expect(input().value).toBe('Chú thích');
     expect(screen.getByAltText('a.png')).toBeTruthy();
-    answer();
     expect(answering()).toBeNull();
     dismiss();
     expect(input().value).toBe('Link phòng trống');
@@ -712,6 +724,7 @@ describe('tin đang trả lời', () => {
     answer();
     choose(container, photo('a.png'));
     type('Em sửa xong rồi ạ'); enter();
+    answer('m10', 'Còn phòng trống không em');
     await files.fail(new ZaloMediaSendError('x', true));
     expect(text).not.toHaveBeenCalled();
     dismiss();
@@ -733,6 +746,17 @@ describe('tin đang trả lời', () => {
     await files.done(1);
     expect(text).toHaveBeenLastCalledWith(expect.anything(), quoting('m9'));
   });
+
+  it.each(sends.slice(0, 2).flatMap(([name, go]) => [{ name, go, first: 'trả lời một tin' }, { name, go, first: 'chưa trả lời ai' }]))(
+    'gửi mỗi $name khi $first mà hỏng: tin chọn thêm lúc đang tải vẫn là tin sẽ trả lời', async ({ go, first }) => {
+      const media = held(), text = vi.fn(async () => undefined);
+      const { container, drafts } = open({ files: media.send, voice: media.send, text });
+      if (first === 'trả lời một tin') answer('m9', 'Vòi nước bị rò em ơi');
+      await go(container);
+      answer('m10', 'Còn phòng trống không em');
+      await media.fail(new ZaloMediaSendError('Mới tải được 0 trong 1 tệp'));
+      expect(drafts.get('A').reply?.messageId).toBe('m10');
+    });
 
   it('ảnh có chú thích chưa gửi được thì vẫn là chú thích, không thành câu trả lời cho tin chọn thêm lúc đang tải', async () => {
     const files = held();

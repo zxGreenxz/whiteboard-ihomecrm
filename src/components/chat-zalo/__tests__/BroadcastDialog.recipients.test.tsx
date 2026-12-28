@@ -435,8 +435,8 @@ it('một nhóm hay một người mà hai nick cùng thấy thì chỉ nhận m
 });
 
 it('nick mất kết nối: không liệt kê nơi của nick đó và nói còn thiếu mấy nơi; đang chọn mà mất thì chặn gửi', () => {
-  const props = { ...propsFor(2), accounts: [nick('account-a', 'Nick A'), nick('account-b', 'Joey', 'disconnected')] };
-  props.conversations.push(conv('3', 'Nhóm 3', { accountId: 'account-b' }));
+  const props = { ...propsFor(1), accounts: [nick('account-a', 'Nick A'), nick('account-b', 'Joey', 'disconnected')] };
+  props.conversations.push(conv('2', 'Lan - 5 - 405PVB', { workBuilding: '405PVB' }), conv('3', 'Nhóm 3', { accountId: 'account-b' }));
   const ui = render(<BroadcastDialog {...props} />);
   expect(screen.getByText('Nick Joey đang mất kết nối nên 1 nơi của nick này chưa gửi được.')).toBeTruthy();
   expect(screen.queryByText('Nhóm 3')).toBeNull();
@@ -445,7 +445,7 @@ it('nick mất kết nối: không liệt kê nơi của nick đó và nói còn
   confirm();
   expect(sendButton(2)).toHaveProperty('disabled', false);
   ui.rerender(<BroadcastDialog {...props} accounts={[nick('account-a', 'Nick A', 'error'), nick('account-b', 'Joey', 'disconnected')]} />);
-  expect(screen.getByRole('alert').textContent).toContain('2 nơi đã chọn không còn nhắn được nữa: Nhóm 1, Nhóm 2.');
+  expect(screen.getByRole('alert').textContent).toContain('2 nơi đã chọn không còn nhắn được nữa: Nhóm 1, Lan (5 - 405PVB).');
   expect(sendButton(2)).toHaveProperty('disabled', true);
 
   // Chưa có danh sách nick thì chưa biết nick nào mất, cứ hiện đủ.
