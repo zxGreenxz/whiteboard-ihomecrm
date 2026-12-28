@@ -142,9 +142,8 @@ export default function TaskCompleteDialog({
   const handleCaptured = async (result: JobCaptureResult, { url }: { url: string }) => {
     if (finished || outcomeBlocked || processing) return;
     // Từ lúc mở máy ảnh, việc đã đổi toà (có khi đã quay về toà cũ với hạn FULL khác), hoặc chính toà này vừa phải hỏi FULL.
-    // Việc không có toà thì không có gì để hỏi; nếu vừa được gắn toà thì câu ghi hoàn thành báo lại.
     const { turn, locked } = questionNow.current;
-    if (turn !== shot.turn || (locked && shot.building)) {
+    if (turn !== shot.turn || locked) {
       setOutcomeMessage(turn === shot.turn
         ? "Chưa hoàn thành: hãy chọn kiểm tra FULL luôn hay để sau, rồi chụp lại ảnh."
         : "Chưa hoàn thành: việc vừa đổi tòa trong lúc chụp. Hãy chụp lại ảnh.");

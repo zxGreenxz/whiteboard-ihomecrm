@@ -76,15 +76,6 @@ export function useFullQuestion(
 
   const onSite = place?.job_type?.on_site !== false && place?.job_type?.system_key !== "kiem_tra_nha";
   const check = !!turn && !!building && onSite;
-  // Mỗi lượt đợi tối đa WAIT_MS; việc vừa đổi từ làm từ xa sang làm tại toà thì mới bắt đầu phải đọc, nên đợi lại từ đầu.
-  const wait = turn && `${turn.id}:${check}`;
-  const [expired, setExpired] = useState<string | null>(null);
-  useEffect(() => {
-    if (!wait) return;
-    const timer = setTimeout(() => setExpired(wait), WAIT_MS);
-    return () => clearTimeout(timer);
-  }, [wait]);
-  const late = !!wait && expired === wait;
   const route = useMyMissions(check, turn?.id);
   const openSessions = useMyOpenInspections(today, check ? user?.id : undefined, turn?.id);
   // Đang đọc lại hoặc đọc lại hỏng thì coi như chưa biết: bản trước đó có thể thiếu phiên vừa mở ở máy khác.
@@ -98,8 +89,18 @@ export function useFullQuestion(
 
   // Đọc được hay hỏng đều tính là xong lượt đọc.
   const placed = !facts.on || (!!current && Math.max(facts.dataUpdatedAt, facts.errorUpdatedAt) >= current.at);
-  const read = placed && (!check || route.isFetched) && (!reason || !user || openSessions.isFetched);
-  const waiting = open && !!jobId && !(turn && (late || read));
+  const read = placed && (!check || !route.isPending) && (!reason || !user || !openSessions.isPending);
+  // Chỉ đợi lần đọc đầu của mỗi lượt, tối đa WAIT_MS: từ đó về sau đọc lại không khoá nút, ảnh đang tải không bị bỏ oan. Việc vừa
+  // đổi từ làm từ xa sang làm tại toà thì mới bắt đầu cần hạn, nên đợi lại từ đầu.
+  const wait = turn && `${turn.id}:${check}`;
+  const [settled, setSettled] = useState<string | null>(null);
+  useEffect(() => {
+    if (!wait) return;
+    if (read) return setSettled(wait);
+    const timer = setTimeout(() => setSettled(wait), WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [wait, read]);
+  const waiting = open && !!jobId && !(turn && (turn.free || read || settled === wait));
   // Đang đọc lại thì theo bản gần nhất, khỏi chớp câu hỏi với người đang FULL chính toà này.
   const running = openSessions.data?.some((s) => s.building_id === building && s.type === "FULL" && !s.paused);
   const ask = turn && !turn.free && !waiting && mission && reason && !running ? { mission, reason } : null;

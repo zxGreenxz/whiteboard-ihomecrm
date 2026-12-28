@@ -392,6 +392,35 @@ describe("quay lại tab trong vòng 60 giây", () => {
     expect(button("Xác nhận xong").disabled).toBe(false);
   });
 
+  it.each([
+    ["đã cho qua vì không đọc được hạn, quay lại thì đọc được", false],
+    ["đã chọn «Để sau» theo bản trong máy, quay lại thì tuyến đọc còn treo", true],
+  ])("ảnh đang tải lên, %s: ảnh đó vẫn dùng được", async (_name, asked) => {
+    h.facts = facts({ source_kind: "OWNER" });
+    h.route = failing;
+    if (asked) cacheRoute([DUE]);
+    const read = h.from.getMockImplementation()!;
+    h.from.mockImplementation((table: string) => (table === "inspection_sessions" && !asked ? chain(new Promise(() => {})) : read(table)));
+    let uploaded = () => {};
+    h.upload = new Promise((resolve) => { uploaded = resolve; });
+    open();
+    if (asked) {
+      await question();
+      fireEvent.click(button("Để sau"));
+    }
+    await waitFor(() => expect(button("Chụp ảnh & hoàn thành").disabled).toBe(false));
+    fireEvent.click(button("Chụp ảnh & hoàn thành"));
+    fireEvent.click(camera());
+    if (asked) holdRoute();
+    else h.route = async () => [row(TOA, "Toà Một", "full_upcoming", 2)];
+    await back();
+    if (!asked) await routeArrived();
+    expect(button("Chụp ảnh & hoàn thành").disabled).toBe(false);
+    await act(async () => uploaded());
+    await finished();
+    expect(h.complete).toHaveBeenCalledOnce();
+  });
+
   it("không đọc được tuyến nhưng máy còn bản của hôm nay: FULL toà này vừa tạm dừng thì hỏi lại", async () => {
     cacheRoute([DUE]);
     h.route = failing;
@@ -933,6 +962,80 @@ describe("số liệu đổi hoặc về chậm", () => {
     await answer([DUE]);
     await question();
     expect(button("Xác nhận xong").disabled).toBe(true);
+  });
+
+  it("đã cho qua vì mạng chậm, việc đổi sang làm từ xa rồi đổi lại trong lúc ảnh đang tải lên: ảnh đó vẫn dùng được", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    h.facts = facts({ source_kind: "OWNER" });
+    holdRoute();
+    let uploaded = () => {};
+    h.upload = new Promise((resolve) => { uploaded = resolve; });
+    open();
+    await screen.findByRole("button", { name: "Chụp ảnh & hoàn thành" });
+    await later(4100);
+    fireEvent.click(button("Chụp ảnh & hoàn thành"));
+    fireEvent.click(camera());
+    await reread(TOA, { source_kind: "OWNER", job_type: { ...facts().job_type, on_site: false } });
+    await later(4100);
+    await reread(TOA, { source_kind: "OWNER" });
+    await later(100);
+    expect(button("Chụp ảnh & hoàn thành").disabled).toBe(false);
+    await act(async () => uploaded());
+    await finished();
+    expect(h.complete).toHaveBeenCalledOnce();
+  });
+
+  it("việc làm từ xa vừa đổi thành làm tại toà, lần đọc phiên trước đó bị lỗi: đợi đọc lại phiên, đang FULL chính toà đó thì không chớp câu hỏi", async () => {
+    h.facts = facts({}, { on_site: false });
+    h.route = async () => { throw new TypeError("Failed to fetch"); };
+    h.sessions = null;
+    open();
+    await waitFor(() => expect(button("Xác nhận xong").disabled).toBe(false));
+    h.route = async () => [DUE];
+    let answer = (_result: unknown) => {};
+    const read = h.from.getMockImplementation()!;
+    h.from.mockImplementation((table: string) => (table === "inspection_sessions" ? chain(new Promise((resolve) => { answer = resolve; })) : read(table)));
+    await reread(TOA);
+    await routeArrived();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    noQuestion();
+    expect(button("Xác nhận xong").disabled).toBe(true);
+    await act(async () => answer({ error: null, data: [{ id: "p", building_id: TOA, type: "FULL", status: "open", photos_count: 1, reqs: null, buildings: null }] }));
+    await waitFor(() => expect(button("Xác nhận xong").disabled).toBe(false));
+    noQuestion();
+  });
+
+  it("việc làm từ xa mà lúc mở phiếu đọc hạn bị lỗi, bấm xong mới biết vừa đổi thành làm tại toà: đọc hạn lại rồi hỏi", async () => {
+    h.facts = facts({}, { on_site: false });
+    h.route = async () => { throw new TypeError("Failed to fetch"); };
+    open();
+    await waitFor(() => expect(button("Xác nhận xong").disabled).toBe(false));
+    h.finish = { code: "PT409", message: "Việc vừa đổi ở nơi khác." };
+    h.facts = facts({ updated_at: "2026-12-18T01:30:00.000Z" });
+    const answer = holdRoute();
+    fireEvent.click(button("Xác nhận xong"));
+    await screen.findByText("Việc vừa đổi ở nơi khác.");
+    await waitFor(() => expect(client.getQueryData<{ updated_at: string }>(["job-rule-facts", JOB])?.updated_at).toContain("01:30"));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(button("Xác nhận xong").disabled).toBe(true);
+    await answer([row(TOA, "Toà Một", "full_upcoming", 2)]);
+    await question();
+    expect(button("Xác nhận xong").disabled).toBe(true);
+    expect(completions()).toBe(1);
+  });
+
+  it("máy ảnh đang mở, việc làm từ xa vừa đổi thành làm tại toà, lần đọc hạn trước đó bị lỗi: ảnh đó không hoàn thành được việc", async () => {
+    h.facts = facts({ source_kind: "OWNER" }, { on_site: false });
+    h.route = async () => { throw new TypeError("Failed to fetch"); };
+    open();
+    await waitFor(() => expect(button("Chụp ảnh & hoàn thành").disabled).toBe(false));
+    fireEvent.click(button("Chụp ảnh & hoàn thành"));
+    h.route = async () => [DUE];
+    await reread(TOA, { source_kind: "OWNER" });
+    await question();
+    fireEvent.click(camera());
+    expect((await screen.findByRole("alert")).textContent).toContain("hãy chọn kiểm tra FULL luôn hay để sau, rồi chụp lại ảnh");
+    expect(h.complete).not.toHaveBeenCalled();
   });
 
   it("mạng chậm quá 4 giây thì cho xong, số liệu về sau không khoá lại", async () => {
