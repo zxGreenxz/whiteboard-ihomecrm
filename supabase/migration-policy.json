@@ -837,7 +837,7 @@
         "sha256": "47873a1e137abce2a4d2b76b45fa06941c3d27248656942f232aa54542d4d8b1",
         "appliedEvidencePath": "docs/generated/schema-change-evidence/20261227032038_phong_trong_cong_khai_rut_gon.json"
       },
-      "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/actions/runs/50718210285/job/156504382263",
+      "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/actions/runs/52225018825/job/161499820872",
       "lop": "phép đo replay đơn lẻ gặp thân hàm đã được migration sau thay (ghim md5 chéo)",
       "why": "Sau các đợt bổ sung cọc (#499, #502), kiểm tra khi chạy lại dừng ở get_sale_room_inventory_v1. Bản ảnh phòng trống #675 cập nhật cả ba hàm đọc. Trong vòng lặp tiền kiểm của file 034429, get_public_available_rooms đứng trước bảng Sale nên nay dừng tại đây. Đã đối chiếu thân ba hàm sau hai lần chạy trên fixture với production và ghim đúng SQLSTATE cùng thông báo, giữ nguyên file lịch sử. Ngày 28/12/2026 «Phòng trống» đợt 3 (20261227032038, #598) thay thân get_public_available_rooms (bỏ cụm quản lý, rút gọn phòng đã thuê; md5 82cc6bfe… ⇒ 18bfaefb…), nên câu dừng đổi theo thân đang chạy; đo lại bằng check-forward-migration-idempotent --file trên production ngay sau khi áp.",
       "heQua": "Ghim file gốc, SQLSTATE, thông báo chứa md5 của get_public_available_rooms và biên nhận backup của bản 20261227032038 (thân đang chạy). Kiểm thử đối chiếu cả ba thân hàm. Khi thay đổi tiếp, phải xác minh lại chốt đầu tiên và các hàm liên quan.",

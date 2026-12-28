@@ -901,16 +901,20 @@ describe('định nghĩa sống của link công khai («Phòng trống» đợt
     expect(rutGonSql).toMatch(/REVOKE ALL ON FUNCTION public\.get_public_available_rooms\(text\) FROM PUBLIC;\nGRANT EXECUTE ON FUNCTION public\.get_public_available_rooms\(text\) TO anon, authenticated, service_role;/);
   });
 
-  // Áp file này lên production làm câu dừng khi chạy lại 20261125034429 đổi md5 (82cc6bfe… ⇒ thân của file này). Mục miễn trừ
-  // trong migration-policy.json phải ghim đúng câu mới và trỏ sang file này; đổi thân lần sau thì ca này đỏ trước khi main đỏ.
+  // Áp file này lên production làm câu dừng khi chạy lại 20261125034429 đổi md5 (82cc6bfe… ⇒ thân của file này); mục miễn trừ
+  // trong migration-policy.json phải ghim đúng câu mới và trỏ sang file này. Ca chạy trên database thử nên chỉ bắt mục policy bị
+  // sửa sai ngay trên máy; lượt đo production là job security-gates của main (check-forward-migration-idempotent).
   it('chạy lại 20261125034429 trên thân đợt 3 dừng ở tiền kiểm đúng câu ghim trong migration-policy.json', async () => {
     const policy = JSON.parse(readFileSync('supabase/migration-policy.json', 'utf8')) as {
       idempotencyExceptions: { file: string; sha256: string; expectedSqlState: string; expectedMessage: string;
-        supersededBy?: { file: string; sha256: string } }[];
+        supersededBy?: { file: string; sha256: string; appliedEvidencePath?: string } }[];
     };
     const entry = policy.idempotencyExceptions.find(e => e.file === '20261125034429_sale_phong_theo_cong_ty.sql')!;
     expect(entry.supersededBy).toEqual(expect.objectContaining({ file: '20261227032038_phong_trong_cong_khai_rut_gon.sql',
-      sha256: createHash('sha256').update(readFileSync(RUT_GON_FILE, 'utf8'), 'utf8').digest('hex') }));
+      sha256: createHash('sha256').update(readFileSync(RUT_GON_FILE, 'utf8'), 'utf8').digest('hex'),
+      appliedEvidencePath: 'docs/generated/schema-change-evidence/20261227032038_phong_trong_cong_khai_rut_gon.json' }));
+    expect(JSON.parse(readFileSync('docs/generated/schema-change-evidence/20261227032038_phong_trong_cong_khai_rut_gon.json', 'utf8')))
+      .toMatchObject({ file: 'supabase/migrations/20261227032038_phong_trong_cong_khai_rut_gon.sql', sha256: entry.supersededBy!.sha256, environment: 'prod' });
     expect(entry.expectedMessage).toContain(`(md5 ${bodyMd5(rutGonSql)})`);
     const preflight = /DO \$truoc\$[\s\S]*?\$truoc\$;/.exec(sql)![0];
     await expect(live.exec(preflight)).rejects.toMatchObject({ code: entry.expectedSqlState, message: entry.expectedMessage });
