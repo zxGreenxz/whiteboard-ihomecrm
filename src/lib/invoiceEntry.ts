@@ -597,8 +597,14 @@ export function diffEntryValues(v: InvoiceEntryValues, base: InvoiceEntryValues)
   };
 }
 
-/** Chỉ số điện theo đúng hai số lẻ máy chủ giữ: tiền, sổ chỉ số và phép so «đã ghi chưa» cùng dùng một số. */
-export const roundReading = (value: number): number => Math.round(Number((value * 100).toPrecision(15))) / 100;
+/**
+ * Chỉ số điện theo đúng hai số lẻ máy chủ giữ: tiền, sổ chỉ số và phép so «đã ghi chưa» cùng dùng một số. Dời dấu phẩy trên chữ số đã gõ,
+ * vì nhân 100 thì 1201.975 thành 120197,4999…. Số quá nhỏ viết dạng 1e-7 không dời được như vậy, làm tròn kiểu nào cũng ra 0.
+ */
+export const roundReading = (value: number): number => {
+  const cents = Number(`${value}e2`);
+  return Math.round(Number.isNaN(cents) ? value * 100 : cents) / 100;
+};
 
 export const formatVnd = (n: number): string =>
   new Intl.NumberFormat('vi-VN').format(Math.round(n || 0));

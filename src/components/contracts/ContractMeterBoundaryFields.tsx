@@ -15,13 +15,12 @@ interface Props {
   allowMissing?: boolean;
   disabled?: boolean;
   initialValue?: MeterBoundaryInput | null;
-  onChange: (value: MeterBoundaryInput | null) => void;
-  /** Người dùng tự sửa ô giờ đo. Ô này điền sẵn giờ hiện tại nên giá trị trong ô chưa chắc là giờ họ gõ. */
-  onTimeTyped?: () => void;
+  /** `timeTyped`: người dùng đã tự sửa ô giờ đo. Ô này điền sẵn giờ hiện tại nên giá trị trong ô chưa chắc là giờ họ gõ. */
+  onChange: (value: MeterBoundaryInput | null, timeTyped: boolean) => void;
 }
 
 /** Physical readings only. Never default an unknown reading to zero or another tenant's reading. */
-export function ContractMeterBoundaryFields({ roomId, allowMissing = false, disabled = false, initialValue, onChange, onTimeTyped }: Props) {
+export function ContractMeterBoundaryFields({ roomId, allowMissing = false, disabled = false, initialValue, onChange }: Props) {
   const id = useId();
   const query = useMeters(roomId);
   const meters = useMemo(() => (query.data ?? []).filter(meter => meter.status === 'ACTIVE'), [query.data]);
@@ -30,15 +29,16 @@ export function ContractMeterBoundaryFields({ roomId, allowMissing = false, disa
     ? Object.fromEntries(initialValue.readings.map(row => [row.meterId, String(row.reading)])) : {});
   const [measuredAt, setMeasuredAt] = useState(() => localDateTime(initialValue?.state === 'VERIFIED' && initialValue.readings[0]
     ? new Date(initialValue.readings[0].measuredAt) : new Date()));
+  const [timeTyped, setTimeTyped] = useState(false);
   useEffect(() => {
-    if (missing && allowMissing) { onChange({ state: 'MISSING', reason: MISSING_REASON }); return; }
+    if (missing && allowMissing) { onChange({ state: 'MISSING', reason: MISSING_REASON }, timeTyped); return; }
     const date = new Date(measuredAt);
     if (query.isPending || query.isError || !Number.isFinite(date.getTime()) || date.getTime() > Date.now()
       || meters.some(meter => !readings[meter.id]?.trim() || !Number.isFinite(Number(readings[meter.id])) || Number(readings[meter.id]) < 0)) {
-      onChange(null); return;
+      onChange(null, timeTyped); return;
     }
-    onChange({ state: 'VERIFIED', readings: meters.map(meter => ({ meterId: meter.id, reading: Number(readings[meter.id]), measuredAt: date.toISOString() })) });
-  }, [allowMissing, missing, measuredAt, meters, readings, query.isPending, query.isError, onChange]);
+    onChange({ state: 'VERIFIED', readings: meters.map(meter => ({ meterId: meter.id, reading: Number(readings[meter.id]), measuredAt: date.toISOString() })) }, timeTyped);
+  }, [allowMissing, missing, measuredAt, timeTyped, meters, readings, query.isPending, query.isError, onChange]);
 
   return <fieldset disabled={disabled} className="space-y-3 rounded-md border p-3">
     <legend className="px-1 text-sm font-medium">Chỉ số điện, nước khi bàn giao</legend>
@@ -57,7 +57,7 @@ export function ContractMeterBoundaryFields({ roomId, allowMissing = false, disa
               onChange={event => setReadings(previous => ({ ...previous, [meter.id]: event.target.value }))} />
           </div>)}
           {!!meters.length && <div className="space-y-1"><Label htmlFor={`${id}-measured`}>Thời điểm đo thực tế</Label>
-            <Input id={`${id}-measured`} type="datetime-local" value={measuredAt} onChange={event => { setMeasuredAt(event.target.value); onTimeTyped?.(); }} /></div>}
+            <Input id={`${id}-measured`} type="datetime-local" value={measuredAt} onChange={event => { setMeasuredAt(event.target.value); setTimeTyped(true); }} /></div>}
         </>}
       <p className="text-xs text-muted-foreground">Ghi số trên đồng hồ đã kiểm tra cho lần bàn giao này. Chưa biết thì để trống; số 0 chỉ dùng khi đồng hồ thực tế bằng 0.</p>
     </>}

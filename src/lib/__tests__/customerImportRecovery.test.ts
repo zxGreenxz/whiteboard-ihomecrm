@@ -69,7 +69,7 @@ describe('nhập khách Excel', () => {
     io.server.failNext('customers', 'read', 'drop-before');
     const create = vi.fn(async (row: Row) => ({ id: row.client_id }));
     const { thrown } = await runImport(rowsAB(), create);
-    expect(thrown).toMatchObject({ outcome: 'failure', message: expect.stringMatching(/mất kết nối lúc đối chiếu\. Chưa gửi gì/) });
+    expect(thrown).toMatchObject({ outcome: 'failure', message: expect.stringMatching(/mất kết nối hoặc máy chủ chưa trả lời lúc đối chiếu\. Chưa gửi gì/) });
     expect(create).not.toHaveBeenCalled();
     expect(localStorage.getItem(key)).not.toBeNull();
   });
@@ -80,6 +80,20 @@ describe('nhập khách Excel', () => {
     const offline = async () => { throw new TypeError('Load failed'); };
     await expect(settleLegacyPending(site, offline)).resolves.toBeNull();
     await expect(settleLegacyPending(site, offline, { required: true })).rejects.toMatchObject({ outcome: 'failure' });
+    expect(localStorage.getItem(key)).not.toBeNull();
+  });
+
+  // Codex soát lượt 5 (29/12/2026): cổng trung gian trả 502 thì lỗi chỉ có câu báo, không có mã, nên không nhận ra bằng câu mất mạng.
+  it.each([
+    ['cổng trung gian trả 502', 'dừng', { message: 'Bad Gateway' }],
+    ['câu trả lời không đọc được', 'dừng', new Error('Chưa đọc được khách quanh giờ kẹt.')],
+    ['máy chủ từ chối rõ câu tra', 'làm tiếp', { code: '42501', message: 'permission denied for table customers' }],
+  ])('còn dấu cũ có thể trùng khách mà %s: %s', async (_name, then, failure) => {
+    const site = { namespace: 'customer-create', businessKey: 'create' };
+    const key = seedLegacyPending({ ...site, userId: 'actor', organizationId: 'org-a' }, new Date(Date.now() - 30 * 60_000), ['c-old']);
+    const check = settleLegacyPending(site, async () => { throw failure; }, { required: true });
+    if (then === 'dừng') await expect(check).rejects.toMatchObject({ outcome: 'failure', message: expect.stringContaining('Chưa gửi gì') });
+    else await expect(check).resolves.toBeNull();
     expect(localStorage.getItem(key)).not.toBeNull();
   });
 

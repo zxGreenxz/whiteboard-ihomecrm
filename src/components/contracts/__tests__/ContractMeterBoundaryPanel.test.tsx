@@ -4,14 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ContractMeterBoundaryPanel } from '../ContractMeterBoundaryPanel';
 
 const meter = '00000000-0000-4000-8000-000000000005';
-const state = vi.hoisted(() => ({ set: null as Record<string, unknown> | null, entered: null as unknown, mutateAsync: vi.fn() }));
+const state = vi.hoisted(() => ({ set: null as Record<string, unknown> | null, entered: null as unknown, timeTyped: false, mutateAsync: vi.fn() }));
 vi.mock('@/hooks/useContractMeterBoundaries', () => ({
   useContractMeterBoundaries: () => ({ isPending: false, isError: false, data: state.set }),
   useReviseContractMeterBoundaries: () => ({ isPending: false, mutateAsync: state.mutateAsync }),
 }));
-// Bộ ô nhập số: bấm một nút là nhập xong `state.entered`; nút kia là người dùng có tự sửa ô giờ đo.
-vi.mock('../ContractMeterBoundaryFields', () => ({ ContractMeterBoundaryFields: ({ onChange, onTimeTyped }: { onChange: (value: unknown) => void; onTimeTyped: () => void }) => <>
-  <button type="button" onClick={() => onChange(state.entered)}>Nhập số</button><button type="button" onClick={onTimeTyped}>Gõ giờ</button></> }));
+// Bộ ô nhập số: bấm một nút là nhập xong `state.entered`, kèm việc người dùng có tự sửa ô giờ đo không.
+vi.mock('../ContractMeterBoundaryFields', () => ({ ContractMeterBoundaryFields: ({ onChange }: { onChange: (value: unknown, timeTyped: boolean) => void }) =>
+  <button type="button" onClick={() => onChange(state.entered, state.timeTyped)}>Nhập số</button> }));
 
 const set = (overrides: Record<string, unknown>) => ({
   id: '00000000-0000-4000-8000-000000000009', revision: 3, state: 'MISSING', history: [], effective_on: '2026-09-28',
@@ -187,7 +187,7 @@ describe('nhập số mới mà mất phản hồi', () => {
   const row = (reading: number) => ({ id: 'r1', meter_id: meter, meter_code: 'E1', meter_type: 'ELECTRICITY', reading, measured_at: '2026-09-28T03:00:00+00:00', evidence: null });
   const typed = (reading: number, measuredAt = '2026-09-28T03:00:00.000Z') => ({ state: 'VERIFIED', readings: [{ meterId: meter, reading, measuredAt, evidence: null }] });
   const panel = () => <ContractMeterBoundaryPanel contractId="contract" roomId="room" canEdit exit={{ state: 'FINALIZED', current_kind: 'EARLY_RETURN' }} />;
-  const enter = (value: unknown) => { state.entered = value; fireEvent.click(screen.getByRole('button', { name: 'Nhập số' })); };
+  const enter = (value: unknown, timeTyped = false) => { Object.assign(state, { entered: value, timeTyped }); fireEvent.click(screen.getByRole('button', { name: 'Nhập số' })); };
   const explain = (text: string) => fireEvent.change(screen.getByLabelText('Lý do bổ sung / sửa'), { target: { value: text } });
   const press = () => fireEvent.click(screen.getByRole('button', { name: 'Lưu chỉ số đã kiểm tra' }));
   /** Mốc đang ghi 1.800; nhập 1.890, máy chủ ghi thành phiên bản 4 «Cần đối soát» nhưng trả lời không về tới máy. */
@@ -237,17 +237,17 @@ describe('nhập số mới mà mất phản hồi', () => {
     const written = { ...row(1890), measured_at: WRITTEN, evidence: 'Ảnh đồng hồ', settlement_reading: 1800 };
     state.set = set({ state: 'REVIEW', revision: 4, readings: [written] });
     view.rerender(panel());
-    explain('Đọc lại đồng hồ lúc 10 giờ'); enter(typed(1890, measuredAt));
-    if (timeTyped) fireEvent.click(screen.getByRole('button', { name: 'Gõ giờ' }));
+    explain('Đọc lại đồng hồ lúc 10 giờ'); enter(typed(1890, measuredAt), timeTyped);
     press();
     fireEvent.click(await screen.findByRole('button', { name: 'Đã đối soát, giữ số này' }));
     return { view, written };
   };
   const confirmReconcile = async () => {
+    const before = state.mutateAsync.mock.calls.length;
     fireEvent.change(screen.getByLabelText('Đã đối soát thế nào'), { target: { value: 'Đã thu thêm 90 kWh' } });
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đã đối soát' }));
-    await vi.waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(2));
-    return state.mutateAsync.mock.calls[1][0].boundary.readings;
+    await vi.waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(before + 1));
+    return state.mutateAsync.mock.calls[before][0].boundary.readings;
   };
   const newTimeShown = () => !!screen.queryByText(/^Giờ đo sẽ đổi theo lần nhập vừa rồi/);
   it.each([
@@ -258,6 +258,17 @@ describe('nhập số mới mà mất phản hồi', () => {
     await reconcileSameNumber(measuredAt, timeTyped);
     expect(newTimeShown()).toBe(evidence === null);
     expect(await confirmReconcile()).toEqual([{ meterId: meter, reading: 1890, measuredAt: evidence ? WRITTEN : measuredAt, evidence }]);
+  });
+  // Codex soát lượt 5 (29/12/2026): nút Hủy chỉ đóng phần nhập, giờ đã gõ vẫn bị mang sang lần đối soát ngay sau đó.
+  it('gõ số và giờ khác rồi bấm Hủy, sau đó giữ số đang ghi: không lấy giờ đã hủy, bằng chứng còn nguyên', async () => {
+    state.set = set({ state: 'REVIEW', revision: 4, readings: [{ ...row(1890), measured_at: WRITTEN, evidence: 'Ảnh đồng hồ' }] });
+    render(panel());
+    fireEvent.click(screen.getByRole('button', { name: 'Bổ sung / sửa chỉ số' }));
+    enter(typed(1900, '2026-09-28T04:00:00.000Z'), true);
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Đã đối soát, giữ số này' }));
+    expect(newTimeShown()).toBe(false);
+    expect(await confirmReconcile()).toEqual([{ meterId: meter, reading: 1890, measuredAt: WRITTEN, evidence: 'Ảnh đồng hồ' }]);
   });
   it('đã gõ giờ đo, sửa thêm lần nữa thì lần mở sau không mang giờ gõ của lần trước', async () => {
     await reconcileSameNumber('2026-09-28T04:00:00.000Z', true);

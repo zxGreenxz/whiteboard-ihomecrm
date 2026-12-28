@@ -118,7 +118,7 @@ function pendingMatches(table: ClientCreateTable, userId: string, organizationId
   return [...liveEntries(memoryKey(table, userId, organizationId), Date.now())].reverse().filter(entry => score(entry) > 0).sort((a, b) => score(b) - score(a));
 }
 
-const asChoice = (entry?: UnconfirmedCreate): ClientIdChoice =>
+const asChoice = (entry?: Omit<UnconfirmedCreate, 'at'>): ClientIdChoice =>
   entry ? { id: entry.id, reused: true, prints: entry.prints, matchKeys: entry.matchKeys } : { id: crypto.randomUUID(), reused: false };
 
 /** Chọn mã cho lần tạo này theo bộ nhớ: dùng lại mã của lần gửi chưa rõ khớp nhất, không có thì mã mới. */
@@ -129,8 +129,13 @@ export function pickClientId(table: ClientCreateTable, userId: string, organizat
 /** Dòng trên máy chủ so với thứ đang tạo: đúng hẳn, mới có phần đầu (các dòng con chưa ghi), hay là thứ khác. */
 type SavedMatch = boolean | 'part';
 
-/** Lệnh của mã này còn có thể tới máy chủ: đang gửi, hoặc mới đứt kết nối chưa quá 2 phút (cùng ngưỡng với dấu «chờ đối chiếu»). */
-const mayStillLand = (entry: UnconfirmedCreate) => entry.lostAt === undefined || Math.abs(Date.now() - entry.lostAt) < PENDING_SETTLE_MS;
+interface CreateScope { table: ClientCreateTable; userId: string; organizationId: string; operation: string }
+
+/**
+ * Lệnh của mã này còn có thể tới máy chủ: đang gửi, hoặc mới đứt kết nối chưa quá 2 phút (cùng ngưỡng với dấu «chờ đối chiếu»). Mã đã
+ * rời bộ nhớ trong lúc đang hỏi máy chủ là lần lưu khác vừa gửi xong nó, nên cũng tính.
+ */
+const mayStillLand = (entry?: UnconfirmedCreate) => entry?.lostAt === undefined || Math.abs(Date.now() - entry.lostAt) < PENDING_SETTLE_MS;
 
 /**
  * Chọn mã khi NHIỀU lần gửi chưa rõ cùng khớp (khoá được gộp qua các lần sửa nên có thể giao nhau). Khoá chính chỉ chặn được bản ghi
@@ -140,7 +145,9 @@ const mayStillLand = (entry: UnconfirmedCreate) => entry.lostAt === undefined ||
  * - chưa có thì chọn trong các mã mới có phần đầu (dòng tới trễ là cộng tồn, còn đầu phiếu tới trễ chỉ là phiếu rỗng), rồi mới tới mã chưa có gì.
  *   Lệnh còn có thể tới trễ thì phải dùng lại ĐÚNG mã của nó. Có từ hai lệnh như thế thì gửi mã nào cũng có thể ra hai bản: dừng và dặn đợi.
  */
-async function settleClientId<T extends Row>(table: ClientCreateTable, entries: readonly UnconfirmedCreate[], matchKeys: readonly string[], operation: string, isSaved: (row: T) => SavedMatch | Promise<SavedMatch>): Promise<ClientIdChoice> {
+async function settleClientId<T extends Row>({ table, userId, organizationId, operation }: CreateScope, entries: readonly UnconfirmedCreate[], matchKeys: readonly string[], isSaved: (row: T) => SavedMatch | Promise<SavedMatch>): Promise<ClientIdChoice> {
+  // Xét TRƯỚC khi hỏi: lệnh cũ tới nơi trong lúc đang đọc thì kết quả đọc không có nó, dù đọc xong thì nó đã quá hạn.
+  const lateAtStart = entries.filter(mayStillLand);
   const checked = await Promise.all(entries.map(async entry => {
     const read = await readRecordById<T>(table, entry.id);
     const own = entry.matchKeys.some(key => isEntryKey(key) && matchKeys.includes(key));
@@ -149,15 +156,24 @@ async function settleClientId<T extends Row>(table: ClientCreateTable, entries: 
   const pick = (state: SavedMatch | 'missing' | 'unreadable', own = false) => checked.find(item => item.state === state && (item.own || !own));
   const known = pick(false, true) ?? pick('unreadable', true) ?? pick(true) ?? pick('unreadable') ?? pick(false);
   if (known?.state === 'unreadable') throw unknownOutcome(operation, known.entry.id, undefined);
-  const late = checked.filter(item => (item.state === 'missing' || item.state === 'part') && mayStillLand(item.entry));
+  // Xét lại theo bộ nhớ lúc này: lần lưu khác chạy chồng lên có thể vừa chọn một mã. Từ đây tới lúc nhớ mã được chọn không có bước chờ nào.
+  const latest = (entry: UnconfirmedCreate) => unconfirmed.get(memoryKey(table, userId, organizationId))?.find(item => item.id === entry.id);
+  const late = checked.filter(item => (item.state === 'missing' || item.state === 'part') && (lateAtStart.includes(item.entry) || mayStillLand(latest(item.entry))));
+  const use = (picked: UnconfirmedCreate) => {
+    const { id, matchKeys: keys, prints } = latest(picked) ?? picked;
+    const entry = { id, matchKeys: keys, prints };
+    rememberUnconfirmed(table, userId, organizationId, entry);
+    return asChoice(entry);
+  };
   // Nhận bản ghi của lần khác trong khi lệnh của CHÍNH lần nhập này còn trên đường thì bản ghi của nó tới sau mà không ai được báo.
-  if (known && !(known.state === true && late.some(item => item.own))) return asChoice(known.entry);
+  if (known && !(known.state === true && late.some(item => item.own))) return use(known.entry);
   const open = pick('part') ? 'part' : 'missing';
   const racing = late.filter(item => item.state === open);
   if (known || racing.length > 1) {
     throw new FinancialWorkflowError(`Chưa ${operation}: lần lưu trước vừa mất kết nối và có thể còn đang tới máy chủ. Chưa gửi thêm gì để khỏi tạo trùng. Đợi khoảng 2 phút rồi bấm lưu lại.`, 'failure', []);
   }
-  return asChoice((racing[0] ?? pick(open))?.entry ?? entries[0]);
+  const chosen = racing[0] ?? pick(open);
+  return chosen ? use(chosen.entry) : asChoice();
 }
 
 /**
@@ -324,7 +340,7 @@ export async function createWithClientMemory<T extends Row>(input: CreateWithMem
   // Chỉ chờ khi phải hỏi máy chủ: không khớp hoặc khớp một lần thì chọn và nhớ mã ngay, để hai lần bấm liền nhau dùng chung một mã.
   const choice: ClientIdChoice = input.clientId ? { id: input.clientId, reused: false }
     : earlier.length < 2 ? asChoice(earlier[0])
-      : await settleClientId<T>(table, earlier, matchKeys, input.operation, row => samePerson(input.personOf(row as unknown as Record<string, unknown>), input.person));
+      : await settleClientId<T>(input, earlier, matchKeys, row => samePerson(input.personOf(row as unknown as Record<string, unknown>), input.person));
   const print = payloadFingerprint(input.payload);
   let prints = [...(choice.prints ?? []), print];
   rememberUnconfirmed(table, userId, organizationId, { id: choice.id, matchKeys: joinMatchKeys(choice, matchKeys), prints });
@@ -404,7 +420,7 @@ export async function createRecordOnce<T extends Row>(input: CreateRecordOnceInp
   const { table, userId, organizationId } = input;
   const earlier = pendingMatches(table, userId, organizationId, input.matchKeys);
   const choice = earlier.length < 2 ? asChoice(earlier[0])
-    : await settleClientId<T>(table, earlier, input.matchKeys, input.operation, row => (input.isSaved ?? input.sameAs)(row as unknown as Record<string, unknown>));
+    : await settleClientId<T>(input, earlier, input.matchKeys, row => (input.isSaved ?? input.sameAs)(row as unknown as Record<string, unknown>));
   let matchKeys = joinMatchKeys(choice, input.matchKeys);
   let prior = choice.reused;
   if (matchKeys.length) rememberUnconfirmed(table, userId, organizationId, { id: choice.id, matchKeys });

@@ -6,7 +6,7 @@
 // tạo kế tiếp để đối chiếu gần đúng (nơi gọi tự tra bản ghi quanh giờ kẹt và so với thứ đang tạo), rồi gỡ.
 import { getSessionUser } from './authSession';
 import { financialPending, pendingHasSettled, type FinancialPendingRecord, type FinancialPendingScope, type FinancialPendingStore } from './financialPending';
-import { FinancialWorkflowError, hasUnconfirmedResponse } from './financialWorkflowError';
+import { FinancialWorkflowError, hasUnconfirmedResponse, isKnownRejectionCode } from './financialWorkflowError';
 
 export interface LegacyPendingSite {
   /** Namespace của bản trước, khai trong sổ `pendingStrategies.ts`. */
@@ -24,8 +24,8 @@ export interface LegacyPendingOptions {
    */
   organizationId?: string;
   /**
-   * Bản ghi sắp tạo có thể trùng đúng bản ghi của lần kẹt: CÒN dấu mà mất mạng lúc tra thì ném lời báo «chưa gửi gì» thay vì cho
-   * tạo tiếp. Máy chủ từ chối rõ câu tra thì vẫn làm tiếp như không có dấu, vì lần nào tra cũng sẽ như vậy.
+   * Bản ghi sắp tạo có thể trùng đúng bản ghi của lần kẹt: CÒN dấu mà chưa tra được thì ném lời báo «chưa gửi gì» thay vì cho tạo tiếp.
+   * Chỉ khi máy chủ từ chối rõ câu tra (có mã lỗi) thì mới làm tiếp như không có dấu, vì lần nào tra cũng sẽ như vậy.
    */
   required?: boolean;
 }
@@ -59,8 +59,9 @@ export async function settleLegacyPending<T>(
   let decided: { verdict: T } | undefined;
   try { decided = { verdict: await decide(pending, { userId: scope.userId, organizationId: scope.organizationId }) }; }
   catch (error) {
-    if (options.required && hasUnconfirmedResponse(error)) {
-      throw new FinancialWorkflowError('Máy này còn giữ một lần tạo chưa rõ kết quả từ bản cũ mà mất kết nối lúc đối chiếu. Chưa gửi gì. Kiểm tra mạng rồi bấm lại.', 'failure', [], error);
+    // Cổng trung gian trả 502 thì lỗi chỉ có câu «Bad Gateway», không có mã: vẫn là chưa tra được.
+    if (options.required && (hasUnconfirmedResponse(error) || !isKnownRejectionCode((error as { code?: unknown } | null)?.code))) {
+      throw new FinancialWorkflowError('Máy này còn giữ một lần tạo chưa rõ kết quả từ bản cũ mà mất kết nối hoặc máy chủ chưa trả lời lúc đối chiếu. Chưa gửi gì. Kiểm tra mạng rồi bấm lại.', 'failure', [], error);
     }
   }
   if (!decided) return null;

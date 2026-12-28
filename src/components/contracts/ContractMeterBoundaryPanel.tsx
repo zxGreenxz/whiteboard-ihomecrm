@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useContractMeterBoundaries, useReviseContractMeterBoundaries } from '@/hooks/useContractMeterBoundaries';
 import type { ContractMeterBoundarySet, MeterBoundaryInput } from '@/lib/contractMeterBoundaries';
 import type { ContractExitCase } from '@/lib/contractExitCases';
@@ -58,6 +58,7 @@ export function ContractMeterBoundaryPanel({ contractId, roomId, canEdit, exit }
   const [mode, setMode] = useState<'idle' | 'edit' | 'reconcile'>('idle');
   const [boundary, setBoundary] = useState<MeterBoundaryInput | null>(null);
   const [timeTyped, setTimeTyped] = useState(false);
+  const enter = useCallback((next: MeterBoundaryInput | null, typed: boolean) => { setBoundary(next); setTimeTyped(typed); }, []);
   const [reason, setReason] = useState('');
   // Bộ số người dùng thấy lúc bấm «Đã đối soát» (`seen`, `base`) và bộ sẽ gửi (`send`): mốc đổi sau lúc đó thì không gửi.
   const [confirming, setConfirming] = useState<{ seen: string; base: EnteredReadings; send: EnteredReadings } | null>(null);
@@ -84,7 +85,8 @@ export function ContractMeterBoundaryPanel({ contractId, roomId, canEdit, exit }
   const payload = mode !== 'reconcile' ? boundary : settled || changedMeanwhile ? null : confirming?.send ?? null;
   const content = JSON.stringify({ setId: value.id, reason: reason.trim(), boundary: payload });
   const open = (next: 'edit' | 'reconcile') => {
-    const typed = timeTyped && boundary?.state === 'VERIFIED' ? boundary.readings : [];
+    // Chỉ lấy giờ của lần nhập đang mở: đã bấm Hủy thì thứ gõ lúc đó không còn dùng.
+    const typed = mode === 'edit' && timeTyped && boundary?.state === 'VERIFIED' ? boundary.readings : [];
     setConfirming(next === 'reconcile' && current
       ? { seen, base: current, send: withTypedTime(current, row => typed.find(item => item.meterId === row.meterId)?.measuredAt) } : null);
     setBoundary(null); setTimeTyped(false); setReason(''); setNotice(null); request.current = null; setMode(next);
@@ -140,7 +142,7 @@ export function ContractMeterBoundaryPanel({ contractId, roomId, canEdit, exit }
     </p>}
     {newTime && <p className="text-muted-foreground">Giờ đo sẽ đổi theo lần nhập vừa rồi: {new Date(newTime).toLocaleString('vi-VN')}.</p>}
     {mode !== 'idle' && <div className="space-y-3">
-      {mode === 'edit' && <ContractMeterBoundaryFields roomId={roomId} disabled={revise.isPending} onChange={setBoundary} onTimeTyped={() => setTimeTyped(true)} />}
+      {mode === 'edit' && <ContractMeterBoundaryFields roomId={roomId} disabled={revise.isPending} onChange={enter} />}
       <div className="space-y-1"><Label htmlFor={`meter-reason-${contractId}`}>{mode === 'reconcile' ? 'Đã đối soát thế nào' : 'Lý do bổ sung / sửa'}</Label>
         <Input id={`meter-reason-${contractId}`} value={reason} disabled={revise.isPending} onChange={event => setReason(event.target.value)} /></div>
       {settled && <p role="alert" className="text-amber-700">Chỉ số này không còn chờ đối soát, có thể do lần bấm trước đã lưu. Bấm Hủy để xem trạng thái hiện tại.</p>}

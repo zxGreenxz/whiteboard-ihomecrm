@@ -71,6 +71,18 @@ function lateArrivalBeforeNextInsert(table: string, late: Row[]) {
     return { ...real, insert: (value: unknown) => { io.intercept = undefined; io.server.rows[table] = [...rows(table), ...late.map(row => ({ ...row }))]; return real.insert(value); } };
   };
 }
+/** Máy chủ vừa đọc xong dòng của phiếu `parentId` mà câu trả lời chưa về tới máy thì `arrive` xảy ra. */
+function whileReadingLinesOf(parentId: unknown, arrive: () => void) {
+  io.intercept = name => {
+    if (name !== 'material_purchase_items') return undefined;
+    const real = io.server.from(name) as { select: () => { eq: (column: string, value: unknown) => PromiseLike<unknown> } };
+    return { select: () => ({ eq: async (column: string, value: unknown) => {
+      const reply = await real.select().eq(column, value);
+      if (value === parentId) { io.intercept = undefined; arrive(); }
+      return reply;
+    } }) };
+  };
+}
 /** Lệnh chèn kế tiếp vào `table` tới máy chủ và đã ghi, phản hồi mất, lần đọc lại ngay sau đó cũng hỏng: kết quả chưa rõ. */
 function lostResponse(table: string) {
   io.server.failNext(table, 'insert', 'drop-after');
@@ -344,12 +356,12 @@ describe('tạo phiếu nhập (material-purchase, khoá create)', () => {
 
   // Codex soát lượt 4 (29/12/2026): hai phiếu mới có đầu, dòng của cả hai còn trên đường. Bản trước ghi dòng vào phiếu của nháp này; dòng
   // của phiếu kia tới sau là cộng tồn hai lần (18 thay vì 14).
+  const dropLines = async (input: typeof purchase) => {
+    io.server.failNext('material_purchase_items', 'insert', 'drop-before');
+    io.server.failNext('material_purchase_items', 'read', 'drop-before');
+    expectRetryable(await createPurchase()(input).catch(failure => failure));
+  };
   it('hai phiếu đều có dòng vừa mất kết nối: dặn đợi, chưa ghi dòng nào; dòng cũ tới trễ rồi bấm lại vẫn cộng tồn một lần', async () => {
-    const dropLines = async (input: typeof purchase) => {
-      io.server.failNext('material_purchase_items', 'insert', 'drop-before');
-      io.server.failNext('material_purchase_items', 'read', 'drop-before');
-      expectRetryable(await createPurchase()(input).catch(failure => failure));
-    };
     await dropLines(purchase);
     const late = lastPayload('material_purchase_items');
     await dropLines({ ...edited, draft: 'nhap-2' });
@@ -360,6 +372,21 @@ describe('tạo phiếu nhập (material-purchase, khoá create)', () => {
     io.server.rows.material_purchase_items.push(...late.map(row => ({ ...row })));
     waitItOut();
     await createPurchase()({ ...purchase, draft: 'nhap-2' });
+    expect(stock('m-1')).toBe(14);
+  });
+
+  // Codex soát lượt 5 (29/12/2026): xét hạn 2 phút sau khi đọc xong thì dòng vừa tới bị coi là không tới nữa, và dòng mới ghi vào phiếu rỗng.
+  it('dòng của phiếu trước tới đúng lúc đang đọc lại, đọc xong thì vừa quá 2 phút: nhận phiếu ấy, tồn cộng một lần', async () => {
+    await dropLines({ ...edited, draft: 'nhap-2' });
+    waitItOut();
+    await dropLines(purchase);
+    const late = lastPayload('material_purchase_items');
+    const lostAt = Date.now();
+    vi.setSystemTime(lostAt + 119_000);
+    whileReadingLinesOf(late[0].purchase_id, () => { io.server.rows.material_purchase_items.push(...late.map(row => ({ ...row }))); vi.setSystemTime(lostAt + 121_000); });
+    await createPurchase()({ ...purchase, draft: 'nhap-2' });
+    expect(io.intercept).toBeUndefined();
+    expect(linesOf(late[0].purchase_id)).toHaveLength(2);
     expect(stock('m-1')).toBe(14);
   });
 
