@@ -91,7 +91,7 @@ it('chùm ảnh chỉ gửi lại ảnh chưa tới, chú thích đã đi cùng 
 });
 
 it('ảnh chuyển tiếp thì chuyển tiếp lại từ tin gốc và ẩn luôn dòng chú thích cũ', async () => {
-  mock.jobs = [forwarded]; mock.rows = [row('a'), row('b'), row('chu', { status: 'sent' })];
+  mock.jobs = [forwarded]; mock.rows = [row('a'), row('b'), row('chu')];
   await run({ messages: [failed('a'), failed('b')] });
   expect(mock.forward).toHaveBeenCalledWith({ sourceMessageIds: ['g1', 'g2'], conversationIds: ['c1'], requestId: 'a' });
   expect(hidden()).toEqual(['a', 'b', 'chu']);
@@ -103,6 +103,24 @@ it('bấm ở dòng chú thích thì cả chùm ảnh còn lỗi cùng đi lại
   expect(mock.forward).toHaveBeenCalledWith({ sourceMessageIds: ['g1', 'g2'], conversationIds: ['c1'], requestId: 'a' });
   expect(sent('zalo_send_message')).toEqual([]);
   expect(hidden()).toEqual(['a', 'b', 'chu']);
+});
+
+it.each([
+  ['chú thích đã xoá', row('a'), row('b'), row('chu', { hidden_at: 'hôm qua' })], ['chú thích đã tới nơi', row('a'), row('b'), row('chu', { status: 'sent' })],
+  ['một ảnh đã xoá', row('a', { hidden_at: 'hôm qua' }), row('b'), row('chu')],
+])('ảnh chuyển tiếp có chú thích mà %s: nói rõ, không gửi gì, không ẩn gì', async (_name, ...rows) => {
+  mock.jobs = [forwarded]; mock.rows = rows;
+  await expect(run({ messages: [failed('b')] })).rejects.toThrow('không gửi lại riêng phần còn lại được');
+  expect(mock.forward).not.toHaveBeenCalled();
+  expect(mock.rpc).not.toHaveBeenCalled();
+});
+
+it('ảnh chuyển tiếp không có chú thích mà một ảnh đã xoá thì chỉ chuyển tiếp lại ảnh còn lại', async () => {
+  const { caption: _caption, caption_message_id: _id, ...payload } = forwarded.payload;
+  mock.jobs = [{ ...forwarded, payload: { ...payload, message_ids: ['a', 'b'] } }]; mock.rows = [row('a', { hidden_at: 'hôm qua' }), row('b')];
+  await run({ messages: [failed('b')] });
+  expect(mock.forward).toHaveBeenCalledWith({ sourceMessageIds: ['g2'], conversationIds: ['c1'], requestId: 'a' });
+  expect(hidden()).toEqual(['b']);
 });
 
 it('ảnh chuyển tiếp đã tới, chỉ chú thích lỗi, thì gửi lại mỗi chú thích', async () => {
@@ -156,6 +174,20 @@ it('không còn việc gửi cũ, hoặc tin do Tự động hoá gửi, thì n�
   mock.jobs = [{ message_id: 'm1', payload: { type: 'text', body: 'Phòng trống hôm nay', tu_dong: true }, result: null, last_error: 'x' }];
   await expect(run({ messages: [failed('m1')] })).rejects.toThrow('Tự động hoá');
   expect(mock.rpc).not.toHaveBeenCalled();
+});
+
+it('Zalo chưa nhận chuyển tiếp lại thì nói lý do, ảnh lỗi còn nguyên để bấm lại', async () => {
+  mock.jobs = [forwarded]; mock.rows = [row('a'), row('b'), row('chu')];
+  mock.forward.mockResolvedValue({ recipients: [{ conversation_id: 'c1', status: 'rejected', error: 'Tài khoản Zalo chưa kết nối' }] });
+  await expect(run({ messages: [failed('a')] })).rejects.toThrow('Tài khoản Zalo chưa kết nối');
+  expect(hidden()).toEqual([]);
+});
+
+it('người khác vừa gửi lại đúng chùm ảnh này: máy chủ báo trùng mã thì chỉ ẩn ảnh cũ, không báo lỗi', async () => {
+  mock.jobs = [album]; mock.rows = [row('a'), row('b'), row('c')];
+  mock.rpc.mockImplementationOnce(async () => ({ data: null, error: { code: '23505', message: 'duplicate key value' } }));
+  await expect(run({ messages: [failed('a'), failed('b'), failed('c')] })).resolves.toBe('sent');
+  expect(hidden()).toEqual(['a', 'b', 'c']);
 });
 
 it('máy chủ từ chối thì giữ nguyên tin lỗi để bấm lại', async () => {

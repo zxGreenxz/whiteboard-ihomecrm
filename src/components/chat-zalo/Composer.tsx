@@ -9,7 +9,7 @@ import type { ZaloTemplateItem } from '@/hooks/useZaloChat';
 import { actionErrorMessage } from '@/lib/actionFeedback';
 import { friendlyError } from '@/lib/friendlyError';
 import { isZaloSendRejected } from '@/lib/zaloActionFeedback';
-import { inDoubt, stack, useChatDraft, withoutSent, type ChatDrafts, type Outgoing, type ReplyTarget } from './chatDrafts';
+import { giveBack, inDoubt, useChatDraft, withoutSent, type ChatDrafts, type Outgoing, type ReplyTarget } from './chatDrafts';
 import AttachmentTray from './composer/AttachmentTray';
 import EmojiPicker from './composer/EmojiPicker';
 import MentionBar from './composer/MentionBar';
@@ -50,6 +50,8 @@ interface Props {
 type Panel = 'templates' | 'emoji' | 'sticker';
 const NOBODY: MentionPerson[] = [];
 const MIN_HEIGHT = 44, MAX_HEIGHT = 112;
+/** Đếm số tin chữ đã bấm gửi, để tin bị từ chối về đúng thứ tự. */
+let turns = 0;
 /** Vài chữ đầu của tin, để câu báo lỗi nói rõ đang nói tin nào. */
 const brief = (body: string) => { const letters = [...body]; return letters.length > 40 ? `${letters.slice(0, 40).join('').trimEnd()}…` : body; };
 
@@ -191,15 +193,19 @@ export default function Composer({
   };
 
   // Chữ rời ô soạn ngay khi bấm gửi. Bị từ chối thì trả lại, đứng trước phần có thêm trong lúc chờ, kèm những người đã nhắc.
-  const sendText = async (body: string, mentions: Mention[]) => {
-    const { reply: quoted } = drafts.get(conversationId);
-    update(now => ({ ...withoutSent(now, { text: body }), reply: null }));
+  const sendText = async (body: string, mentions: Mention[], quoted: ReplyTarget | null) => {
+    const turn = ++turns;
+    update(now => ({ ...withoutSent(now, { text: body }), reply: now.reply === quoted ? null : now.reply }));
     try {
       await onSend({ body, mentions, reply: quoted });
     } catch (error) {
-      update(now => !isZaloSendRejected(error) ? { doubt: inDoubt(now.doubt, { text: body, reply: quoted }) } : {
-        text: stack(body, now.text), picked: pickAgain(now.picked, body, mentions), reply: now.reply ?? quoted,
-        error: `Chưa gửi được «${brief(body)}». ${friendlyError(error).description}`,
+      update(now => {
+        if (!isZaloSendRejected(error)) return { doubt: inDoubt(now.doubt, { text: body, reply: quoted }) };
+        const { above, ...back } = giveBack(now, { turn, text: body });
+        return {
+          ...back, picked: pickAgain(now.picked, body, mentions, above, people), reply: now.reply ?? quoted,
+          error: `Chưa gửi được «${brief(body)}». ${friendlyError(error).description}`,
+        };
       });
     }
   };
@@ -217,7 +223,9 @@ export default function Composer({
       const done = await sendMedia(() => onSendFiles(now.kind, sent.files.map(({ file }) => file), sent.text), sent, 'Chưa gửi được tệp');
       if (!done || sent.text) return;
     }
-    if (body) await sendText(body, mentions);
+    // Chữ đi sau tệp vẫn trả lời tin đã chọn lúc bấm Gửi. Tin chọn thêm trong lúc chờ tệp là để dành cho tin sau.
+    if (body) await sendText(body, mentions, now.reply);
+    else update(latest => latest.reply === now.reply ? { reply: null } : {});
   };
   const sendVoice = async (blob: Blob, durationMs: number, mime: string) => {
     const now = drafts.get(conversationId);
@@ -254,7 +262,7 @@ export default function Composer({
     if (slash !== null) write('');
     else if (matches.length) setIgnored(text);
     else if (panel) { setPanel(null); input.current?.focus(); }
-    else if (reply && !locked) update({ reply: null });
+    else if (reply && !frozen) update({ reply: null });
   };
 
   const shownPanel = locked ? null : slash !== null ? 'templates' : panel;
@@ -314,7 +322,7 @@ export default function Composer({
         </div>
       )}
       {draft.error && <p className="canh dai" role="alert">{draft.error}</p>}
-      {reply && <ReplyBar reply={reply.quote} onCancel={locked ? undefined : () => update({ reply: null })} />}
+      {reply && <ReplyBar reply={reply.quote} onCancel={frozen ? undefined : () => update({ reply: null })} />}
       <AttachmentTray items={files} frozen={frozen} onAdd={() => photoInput.current?.click()} onRemove={index => update(now => ({ files: now.files.filter((_, at) => at !== index), error: '' }))} />
       {recording ? <VoiceRecorder sending={sending} locked={locked} onSend={(...clip) => void sendVoice(...clip)} onClose={() => setRecording(false)} /> : (
         <>

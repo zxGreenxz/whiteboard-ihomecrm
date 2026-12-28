@@ -47,9 +47,9 @@ export function pickPerson(picked: PickedPeople, { name, uid }: MentionPerson, b
   return new Map(picked).set(name, uids);
 }
 
-/** Nhớ lại những người đã nhắc trong chữ vừa trả về ô soạn. Chữ ấy đứng trước phần đang soạn nên họ cũng xếp trước. */
-export const pickAgain = (picked: PickedPeople, body: string, mentions: readonly Mention[]): PickedPeople =>
-  mentions.reduceRight((all, { uid, pos, len }) => pickPerson(all, { uid, name: body.slice(pos + 1, pos + len) }, '', []), picked);
+/** Nhớ lại những người đã nhắc trong chữ vừa trả về ô soạn. `above` là những dòng đứng trên chữ ấy; người nhắc ở phần dưới thì xếp sau. */
+export const pickAgain = (picked: PickedPeople, body: string, mentions: readonly Mention[], above: string, people: readonly MentionPerson[]): PickedPeople =>
+  mentions.reduceRight((all, { uid, pos, len }) => pickPerson(all, { uid, name: body.slice(pos + 1, pos + len) }, above, people), picked);
 
 /** Những người được nhắc trong tin sắp gửi. Trùng tên mà gõ tay, không chọn từ gợi ý, thì thôi không nhắc ai. */
 export function readMentions(text: string, people: readonly MentionPerson[], picked: PickedPeople): Mention[] {

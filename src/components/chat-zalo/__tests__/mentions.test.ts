@@ -57,7 +57,13 @@ describe('hai người trùng tên trong một tin', () => {
 
   it('chữ được trả về đứng trước phần đang soạn thì người trong đó cũng đứng trước', () => {
     const returned = 'Nhờ @Nam', typing = pick(new Map(), '8', '');
-    const picked = pickAgain(typing, returned, [{ uid: '7', pos: 4, len: 4 }]);
+    const picked = pickAgain(typing, returned, [{ uid: '7', pos: 4, len: 4 }], '', twins);
     expect(uids(`${returned}\n@Nam xem luôn`, picked)).toEqual(['7', '8']);
+  });
+
+  it('chữ trả về đứng dưới một tin trả về trước: người trong đó xếp sau tin trên, trước phần đang soạn', () => {
+    const above = '@Nam Anh với @Nam', typing = pick(pick(new Map(), '9', ''), '7', '@Nam Anh với ');
+    const picked = pickAgain(typing, '@Nam ơi', [{ uid: '8', pos: 0, len: 4 }], above, twins);
+    expect(uids(`${above}\n@Nam ơi`, picked)).toEqual(['9', '7', '8']);
   });
 });

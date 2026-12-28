@@ -11,9 +11,14 @@ export interface PendingFile {
 /** Tin được trả lời: mã để máy chủ trích đúng tin, kèm phần trích để hiện ra. */
 export interface ReplyTarget { messageId: string; quote: ZaloReply }
 
+/** Chữ của một tin bị từ chối. `turn` là thứ tự bấm gửi. */
+interface Refused { turn: number; text: string }
+
 /** Những gì đang soạn dở trong một cuộc chat. */
 export interface ChatDraft {
   text: string;
+  /** Những tin bị từ chối đã trả về đầu ô soạn. */
+  refused: readonly Refused[];
   picked: PickedPeople;
   reply: ReplyTarget | null;
   files: PendingFile[];
@@ -38,11 +43,11 @@ export interface ChatDrafts {
   dispose: () => void;
 }
 
-const EMPTY: ChatDraft = { text: '', picked: new Map(), reply: null, files: [], kind: 'image', sending: false, error: '', doubt: null };
+const EMPTY: ChatDraft = { text: '', refused: [], picked: new Map(), reply: null, files: [], kind: 'image', sending: false, error: '', doubt: null };
 const previews = (draft: ChatDraft) => [...draft.files, ...draft.doubt?.files ?? []].flatMap(({ previewUrl }) => previewUrl ?? []);
 
 /** Ghép hai đoạn chữ, mỗi đoạn đứng riêng dòng. */
-export const stack = (above: string, below: string): string => [above, below].filter(part => part.trim()).join('\n');
+const stack = (above: string, below: string): string => [above, below].filter(part => part.trim()).join('\n');
 
 /**
  * Những gì còn lại khi một lượt gửi đã đi. Trong lúc chờ, chữ khác có thể được trả lại ở trên hoặc chèn thêm ở dưới, luôn thành
@@ -56,6 +61,18 @@ export function withoutSent(now: ChatDraft, { text: words = '', files = [], repl
     text, picked: empty ? EMPTY.picked : now.picked, reply: empty && now.reply === reply ? null : now.reply,
     files: now.files.filter(file => !files.includes(file)),
   };
+}
+
+/**
+ * Trả chữ bị từ chối về đầu ô soạn, trên phần có thêm trong lúc chờ. Nhiều tin cùng bị từ chối thì đứng theo thứ tự đã gửi; phần
+ * trả về trước đó mà người dùng đã sửa thì coi là chữ mới. `above` là những dòng đứng trên chữ vừa trả.
+ */
+export function giveBack({ text, refused }: ChatDraft, returned: Refused): Pick<ChatDraft, 'text' | 'refused'> & { above: string } {
+  const lines = (items: readonly Refused[]) => items.map(item => item.text).join('\n');
+  const top = refused.length && `${text}\n`.startsWith(`${lines(refused)}\n`) ? refused : [];
+  const at = top.filter(({ turn }) => turn < returned.turn).length;
+  const all = [...top.slice(0, at), returned, ...top.slice(at)];
+  return { text: stack(lines(all), top.length ? text.slice(lines(top).length + 1) : text), refused: all, above: lines(all.slice(0, at)) };
 }
 
 /** Để riêng một lượt gửi chưa rõ kết quả. Nhiều lượt cùng chưa rõ thì hiện chung. */

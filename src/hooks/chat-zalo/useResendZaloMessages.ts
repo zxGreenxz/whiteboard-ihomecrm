@@ -75,11 +75,14 @@ async function sendAgain(conversationId: string, { payload, ids }: FailedJob, lo
   if (payload.kind === 'forward_media') {
     const sources = texts(payload.source_message_ids).filter((_, index) => lost.has(ids[index] ?? ''));
     if (!sources.length) { await sendText(text(payload.caption)); return [...lost]; }
+    // Máy chủ tự dựng lại chú thích từ tin gốc, nên có chú thích thì phải gửi lại nguyên cả việc: thiếu một phần là khách nhận
+    // lại chú thích đã xoá, hoặc nhận ảnh mà mất chú thích.
+    if (payload.caption_message_id && !ids.every(id => lost.has(id))) {
+      throw new ZaloActionFailureError('Tin này có phần đã xoá hoặc đã tới nơi nên không gửi lại riêng phần còn lại được. Bạn soạn tin mới giúp.');
+    }
     const { recipients: [receipt] } = await forward({ sourceMessageIds: sources, conversationIds: [conversationId], requestId: first });
     if (receipt?.status !== 'queued') throw new ZaloActionFailureError(receipt?.error ?? 'Zalo chưa nhận gửi lại tin này.');
-    // Máy chủ tự gửi kèm chú thích mới, nên tin chú thích cũ cũng phải ẩn.
-    const caption = text(payload.caption_message_id);
-    return caption ? [...new Set([...lost, caption])] : [...lost];
+    return [...lost];
   }
   if (payload.type === 'text') { await sendText(text(payload.body), payload); return [...lost]; }
   const { error } = await supabase.rpc('zalo_send_media', {
@@ -89,7 +92,8 @@ async function sendAgain(conversationId: string, { payload, ids }: FailedJob, lo
     p_caption: lost.has(first) ? text(payload.body) || undefined : undefined,
     p_sticker: payload.sticker ?? undefined,
   });
-  if (error) throw error;
+  // Trùng mã: người khác vừa bấm gửi lại đúng việc này, tin mới đã xếp hàng rồi.
+  if (error && error.code !== '23505') throw error;
   return [...lost];
 }
 
