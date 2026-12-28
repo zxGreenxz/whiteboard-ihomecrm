@@ -14,7 +14,8 @@ async function transfer() {
   const env = isolated(process.env);
   const config = execFileSync(join(env.SystemRoot, 'System32/OpenSSH/ssh.exe'),
     ['-G', '-T', '-o', 'BatchMode=yes', '-o', 'ForwardAgent=no', '-o', 'ClearAllForwardings=yes', 'ihome-vps'],
-    { encoding: 'utf8', windowsHide: true, timeout: 7000, env, stdio: ['ignore', 'pipe', 'ignore'] });
+    { encoding: 'utf8', windowsHide: true, timeout: 7000,
+      env: configEnvironment(process.env), stdio: ['ignore', 'pipe', 'ignore'] });
   const header = verifiedHeader(config, docVault());
   const child = spawn(join(env.LOCALAPPDATA, 'Programs', 'Python', 'Python312', 'python.exe'),
     ['-I', '-B', '-X', 'utf8', join(here, 'ssh_worker.py')], {
@@ -40,6 +41,14 @@ export function verifiedHeader(config, record) {
 export function isolated(source) {
   return Object.fromEntries(['SystemRoot', 'USERPROFILE', 'LOCALAPPDATA', 'TEMP', 'TMP', 'HOMEDRIVE', 'HOMEPATH']
     .filter(key => source[key]).map(key => [key, source[key]]));
+}
+
+// Windows OpenSSH requires ProgramData even when only expanding an alias.
+// Scope it to ssh -G. The Python worker keeps its original environment.
+export function configEnvironment(source) {
+  const env = isolated(source);
+  if (source.ProgramData) env.ProgramData = source.ProgramData;
+  return env;
 }
 
 export function connectPipes(child, owner, header) {
