@@ -38,6 +38,9 @@ for (const width of [390, 1366]) {
         },
       });
     });
+    // TEST không chạy chương trình giữ phiên Zalo nên trang báo đúng là mọi nick mất kết nối: giả nhịp tim của nó.
+    await page.route('**/rest/v1/rpc/zalo_worker_status_v1', route =>
+      route.fulfill({ json: { online: true, heartbeat_at: new Date().toISOString(), seconds_since: 5 } }));
     const opened: string[] = [];
     page.on('request', request => { if (/\/rpc\/zalo_(mark_read|send_seen)/.test(request.url())) opened.push(request.url()); });
     await page.goto('/chat-zalo');
