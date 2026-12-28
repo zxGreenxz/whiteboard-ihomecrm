@@ -34128,6 +34128,10 @@ export type Database = {
         Returns: boolean
       }
       work_ai_pending_photos_v1: { Args: { p_org: string }; Returns: number }
+      work_ai_photo_wake_v1: {
+        Args: { p_instance_id: string; p_org_ids?: string[] }
+        Returns: number
+      }
       work_ai_unread_v1: { Args: { p_org: string }; Returns: number }
       work_ai_zalo_contacts_v1: {
         Args: {

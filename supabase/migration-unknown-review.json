@@ -1350,56 +1350,6 @@
           "trich_doan": "describe('zalo_worker_send_facts_v1', () => {"
         }
       ]
-    },
-    "supabase/migrations/20261227153010_tin_hieu_tuc_thi_ihome.sql": {
-      "sha256": "6dc3d042a09366b110e59db69027fcee549c76c360431c34cccf1c7d070d9e29",
-      "missingObjects": [
-        "table:app_private.sale_deposit_bell_retry",
-        "function:app_private.rt_bell_enabled_v1",
-        "function:app_private.sale_deposit_bell_write_v1",
-        "function:app_private.sale_deposit_bell_v1",
-        "function:app_private.sale_deposit_bell_retry_v1"
-      ],
-      "ketLuan": "chua-ap-dung-cho-y",
-      "lyLe": "Bản Realtime cho giấy cọc, tiền vào, ảnh và camera đang chờ kiểm tra trên PR trước khi áp qua migrate:forward. Tệp đã qua hai lượt trên Supabase TEST và chạy thử trong giao dịch hoàn tác trên đích. Chưa ghi schema production. Gỡ hồ sơ tạm này khi có biên nhận áp dụng.",
-      "bangChung": [
-        {
-          "duong_dan": "supabase/migrations/20261227153010_tin_hieu_tuc_thi_ihome.sql:36",
-          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.rt_bell_enabled_v1(p_org uuid,p_user uuid,p_kind text)"
-        },
-        {
-          "duong_dan": "supabase/migrations/20261227153010_tin_hieu_tuc_thi_ihome.sql:52",
-          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.sale_deposit_bell_retry ("
-        },
-        {
-          "duong_dan": "supabase/migrations/20261227153010_tin_hieu_tuc_thi_ihome.sql:63",
-          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.sale_deposit_bell_write_v1(p_id uuid,p_org uuid,p_user uuid)"
-        },
-        {
-          "duong_dan": "supabase/migrations/20261227153010_tin_hieu_tuc_thi_ihome.sql:80",
-          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.sale_deposit_bell_v1()"
-        },
-        {
-          "duong_dan": "supabase/migrations/20261227153010_tin_hieu_tuc_thi_ihome.sql:129",
-          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.sale_deposit_bell_retry_v1()"
-        },
-        {
-          "duong_dan": "supabase/migrations/20261227153010_tin_hieu_tuc_thi_ihome.sql:173",
-          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.bank_rec_incoming_notice_v1()"
-        },
-        {
-          "duong_dan": "supabase/migrations/20261227153010_tin_hieu_tuc_thi_ihome.sql:244",
-          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.work_ai_photo_signal_v1()"
-        },
-        {
-          "duong_dan": "supabase/migrations/20261227153010_tin_hieu_tuc_thi_ihome.sql:270",
-          "trich_doan": "CREATE OR REPLACE FUNCTION public.work_ai_photo_wake_v1(p_instance_id uuid,p_org_ids uuid[] DEFAULT NULL)"
-        },
-        {
-          "duong_dan": "supabase/migrations/20261227153010_tin_hieu_tuc_thi_ihome.sql:311",
-          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.network_link_snapshot_bell_v1()"
-        }
-      ]
     }
   }
 }
