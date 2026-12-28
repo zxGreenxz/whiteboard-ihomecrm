@@ -94,13 +94,30 @@ const SELECT_TRIGGER: Record<InvoiceEntryVariant, string> = {
   mobile: 'ien-in',
 };
 
+/** Chỉ số điện hộp này đã gửi cho một kỳ mà hoá đơn của kỳ chưa tạo xong. */
+interface SentReading {
+  meterId: string;
+  /** Số mới nhất của công tơ lúc đó, số đầu trên màn, và số đầu có phải do người dùng tự sửa không. */
+  latest?: number; previous: number; edited: boolean;
+  /** Tiền điện gõ tay, nếu có. */
+  electric?: number;
+  /** Số cuối chắc chắn đã vào sổ chỉ số; số cuối của lần gửi sau đó còn chưa rõ. */
+  saved?: number; unsure?: number;
+}
 /**
- * Kết quả lần lưu gần nhất, giữ riêng theo hợp đồng và tháng; hợp đồng hoặc tháng khác lập bình thường. `reading`: chỉ số điện của kỳ
- * đã đi trước lệnh tạo hoá đơn (`edited`: số đầu do người dùng tự sửa). `locked`: hoá đơn có thể đã tạo nên chỉ được đối chiếu. Hai thứ này còn thì đóng hộp mở lại vẫn thấy.
- * `seen`: đã chọn lại đúng kỳ đó và máy chủ đã có hoá đơn của kỳ, nên thôi nhắc ở kỳ khác.
+ * Kết quả lần lưu gần nhất, giữ riêng theo hợp đồng và tháng; hợp đồng hoặc tháng khác lập bình thường. `locked`: hoá đơn có thể đã tạo
+ * nên chỉ được đối chiếu. `reading` hoặc `locked` còn thì đóng hộp mở lại vẫn thấy. `seen`: đã chọn lại đúng kỳ đó và máy chủ đã có hoá
+ * đơn của kỳ, nên thôi nhắc ở kỳ khác.
  */
-interface SaveNotice { label?: string; seen?: boolean; reading?: { saved: boolean; previous: number; edited: boolean; current: number }; message?: string | null; invoiceId?: string; locked?: boolean }
+interface SaveNotice { label?: string; seen?: boolean; reading?: SentReading; message?: string | null; invoiceId?: string; locked?: boolean }
 const saveKeyOf = (contractId: string, month: string) => `${contractId}|${month}`;
+const sentReadingNote = ({ meterId, saved, unsure }: SentReading, currentMeter: string | null) => {
+  // Lần ghi sau chỉ đọc sổ của công tơ đang gắn, nên số của công tơ trước phải tự xem.
+  const [book, next] = currentMeter && currentMeter !== meterId
+    ? ['sổ chỉ số của công tơ trước', 'mở sổ đó để xem lại'] : ['sổ chỉ số', 'máy kiểm lại trước khi ghi lần sau'];
+  return (saved === undefined ? '' : `Đã ghi số cuối ${saved.toLocaleString('vi-VN')} vào ${book}. `)
+    + (unsure === undefined ? '' : `Chưa rõ số cuối ${unsure.toLocaleString('vi-VN')} đã vào ${book} chưa; ${next}. `);
+};
 
 /**
  * Tạo hoá đơn lẻ cho một hợp đồng — dùng bộ nhập liệu chung với "Sửa hoá đơn".
@@ -115,8 +132,8 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
   const [roomGiven, setRoomGiven] = useState(!!startRoom);
   const [meter, setMeter] = useState<{
     id: string | null;
-    /** Số cuối của lần ghi gần nhất và hợp đồng đã đọc nó: vừa đổi hợp đồng thì công tơ của hợp đồng trước còn nằm lại một nhịp. */
-    latest?: { contractId: string; reading: number };
+    /** Số cuối của lần ghi gần nhất lúc đọc công tơ. */
+    latest?: number;
     onCreated?: ComponentProps<typeof QuickElectricMeter>['onCreated'];
   } | null>(null);
   const [meterDialogOpen, setMeterDialogOpen] = useState(false);
@@ -258,15 +275,23 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
   const meterRoomId = selectedContract?.room_id;
   const meterId = meter?.id ?? null;
   const meterLoading = !!meterRoomId && !meter && !meterError;
+  const written = saveNotice?.reading;
   // Hộp này đã gửi chỉ số của hợp đồng này ở kỳ khác thì số mới nhất đã khác lúc mở hộp: đổi kỳ là đọc lại công tơ.
-  const rereadFor = Object.entries(saveNotices).some(([key, item]) => item.reading && key !== saveKey && key.startsWith(saveKeyOf(watchedContractId, ''))) ? watchedBillingMonth : '';
+  const rereadFor = Object.entries(saveNotices).some(([key, item]) => item.reading && key !== saveKey && key.startsWith(saveKeyOf(watchedContractId, ''))) ? saveKey : '';
   useEffect(() => {
     setMeter(null);
     setMeterError(null);
     setMeterDialogOpen(false);
-    const contractId = selectedContract?.id;
-    if (!open || !meterRoomId || !contractId) return;
+    if (!open || !meterRoomId) return;
 
+    // Đã gửi chỉ số thì số cuối và tiền điện gõ tay đi theo đúng kỳ của nó, kẻo hoá đơn kỳ này mang tiền của kỳ kia. Hợp đồng chưa gửi gì
+    // thì đổi kỳ không chạy lại đoạn này, nên thứ người dùng đang gõ còn nguyên.
+    const restoreTyped = (sent?: SentReading) => {
+      setValue('current_reading', sent?.unsure ?? sent?.saved ?? null);
+      setValue('electric_overridden', sent?.electric !== undefined);
+      setValue('electric_amount', sent?.electric ?? 0);
+    };
+    restoreTyped(written);
     let active = true;
     const loadElectricMeter = async () => {
       try {
@@ -281,13 +306,17 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
         if (!active) return;
 
         const [existing] = financialReadRows(meters);
+        const sent = written && written.meterId === existing?.id ? written : undefined;
+        // Phòng đã thay công tơ: số của công tơ trước không dùng cho công tơ này.
+        if (written && !sent) restoreTyped();
         if (existing === undefined) {
+          seed({ prev_reading: 0, prev_reading_overridden: false });
           setMeter({
             id: null,
             onCreated: created => {
               // Có thể đã đổi hợp đồng hoặc đóng form trong lúc lưu công tơ.
               if (!active) return;
-              setMeter({ id: created.id, latest: { contractId, reading: created.initial_reading } });
+              setMeter({ id: created.id, latest: created.initial_reading });
               seed({ prev_reading: created.initial_reading });
             },
           });
@@ -295,7 +324,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
         }
         const { data: readings, error: readingsError } = await supabase
           .from('meter_readings')
-          .select('id, current_reading, reading_date, created_at')
+          .select('id, current_reading, reading_date, created_at, settlement_month, reading_code')
           .eq('meter_id', existing.id)
           .eq('status', 'APPROVED')
           .is('deleted_at', null)
@@ -305,28 +334,28 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
           .limit(50);
         if (readingsError) throw readingsError;
         if (!active) return;
-        const latest = pickLatestReading(financialReadRows(readings));
-        const previous = financialReadNumber(latest ? latest.current_reading : existing.initial_reading ?? 0);
-        setMeter({ id: existing.id, latest: { contractId, reading: previous } });
-        seed({ prev_reading: previous });
+        const rows = financialReadRows(readings);
+        const newest = pickLatestReading(rows);
+        const latest = financialReadNumber(newest ? newest.current_reading : existing.initial_reading ?? 0);
+        setMeter({ id: existing.id, latest });
+        // Số còn chưa rõ mà sổ có đúng số đó trong đúng kỳ này thì nó đã ghi.
+        const landed = sent?.unsure !== undefined && rows.some(row => row.settlement_month === watchedBillingMonth
+          && !/^(CPH|TLY)/.test(row.reading_code ?? '') && Number(row.current_reading) === sent.unsure);
+        if (landed) setSaveNotices(all => ({ ...all, [saveKey]: { ...all[saveKey], reading: { ...sent, saved: sent.unsure, unsure: undefined } } }));
+        // Kỳ đã ghi chỉ số thì số đầu là số lúc gửi: lấy số vừa ghi làm số đầu thì tiền điện chỉ còn phần dư ra. Chưa ghi mà sổ chưa có gì
+        // mới thì cũng trả lại số lúc gửi. Còn lại lấy số mới nhất, không mang theo số đầu tự sửa kẻo tính điện hai lần.
+        const kept = sent && (landed || sent.saved !== undefined || sent.latest === latest) ? sent : undefined;
+        seed({ prev_reading: kept ? kept.previous : latest, prev_reading_overridden: !!kept?.edited });
       } catch {
         if (active) setMeterError('Chưa tải được công tơ hoặc chỉ số điện. Chọn lại hợp đồng để tải lại trước khi tạo hoá đơn.');
       }
     };
     void loadElectricMeter();
     return () => { active = false; };
+    // `written` và tháng không nằm trong danh sách: gửi xong ở đúng kỳ đang mở thì các ô trên màn đã là số vừa gửi. Đổi sang kỳ khác, hoặc
+    // đổi về kỳ này, thì `rereadFor` đổi theo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, selectedOrganizationId, selectedContract?.id, meterRoomId, buildingIdOfContract, seed, rereadFor]);
-
-  // Số đầu đi theo kỳ. Kỳ đã ghi chỉ số mà chưa có hoá đơn (`recorded`) thì số đầu là số lúc ghi: lấy số vừa ghi làm số đầu thì tiền điện
-  // chỉ còn phần dư ra. Kỳ khác lấy số mới nhất, không mang theo số đầu tự sửa của kỳ kia kẻo tính điện hai lần.
-  const written = saveNotice?.reading;
-  const latestReading = meter?.latest?.contractId === watchedContractId ? meter.latest.reading : undefined;
-  const recorded = written && latestReading !== undefined && (written.saved || latestReading === written.current) ? written : undefined;
-  const startReading = recorded ? recorded.previous : latestReading;
-  const startEdited = !!recorded?.edited;
-  useEffect(() => {
-    if (startReading !== undefined) seed({ prev_reading: startReading, prev_reading_overridden: startEdited });
-  }, [meter, startReading, startEdited, seed]);
 
   // useInvoiceEntry tự tính nước theo số người hiện tại và giữ ô đã sửa tay.
   // Khi bảng giá đến muộn chỉ đổi phí tự điền, kể cả khi người dùng vừa gõ 0.
@@ -549,8 +578,14 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
     const label = `phòng ${selectedContract.room?.name ?? ''}, kỳ ${monthLabel(data.billing_month)}`;
     const report = (next: SaveNotice) => setSaveNotices(all => ({ ...all, [saveKey]: { ...all[saveKey], label, ...next } }));
     const settled = (key = saveKey) => { support.clear(key); setSaveNotices(({ [key]: _done, ...rest }) => rest); };
-    const readingSent = (saved: boolean) => report({ reading: { saved,
-      previous: Number(data.prev_reading) || 0, edited: !!data.prev_reading_overridden, current: Number(data.current_reading) || 0 } });
+    const readingSent = (saved: boolean) => {
+      if (!meterId || data.current_reading == null) return;
+      report({ reading: {
+        meterId, latest: meter?.latest, previous: data.prev_reading || 0, edited: !!data.prev_reading_overridden,
+        electric: data.electric_overridden ? data.electric_amount || 0 : undefined,
+        ...(saved ? { saved: data.current_reading } : { saved: written?.meterId === meterId ? written.saved : undefined, unsure: data.current_reading }),
+      } });
+    };
     try {
     const roomData = selectedContract.room;
     const buildingId = roomData?.building_id || '';
@@ -563,7 +598,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
       return;
     }
     // Hỏi cả khi lần bấm trước chưa gửi được: giữa hai lần bấm số cuối có thể đã bị xoá hoặc sửa.
-    if (!confirmedZeroElectric && !reconcileRequired && !sourcesUnavailable) {
+    if (!confirmedZeroElectric && !reconcileRequired && !sourcesUnavailable && !existingInvoice) {
       const reason = zeroElectricReason({
         hasMeter: !!meterId,
         form: 'single',
@@ -594,10 +629,16 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
       previous_debt_sources: previousDebtBreakdown?.priorRows || data.previous_debt_overridden ? [] : debtSources, items,
     };
     try {
-      const prepared = await support.prepare(invoiceFormData, { readbackOnly: reconcileRequired || sourcesUnavailable });
+      const prepared = await support.prepare(invoiceFormData, { readbackOnly: reconcileRequired || sourcesUnavailable || !!existingInvoice });
       if (prepared.saved) {
         toast({ title: 'Đã tìm thấy hóa đơn đã lưu', description: `Hóa đơn ${prepared.saved.invoice_number || prepared.saved.id} — kỳ ${prepared.saved.billing_month}.` });
         settled(prepared.target); handleClose(); return;
+      }
+      if (existingInvoice) {
+        // Lần bấm trước không tạo được hoá đơn nào, và hoá đơn đang có của kỳ sẽ chặn nó nếu nó tới trễ: thôi đối chiếu lần đó.
+        support.clear();
+        report({ locked: false, message: `Kỳ này đã có hoá đơn ${existingInvoice.invoice_number || existingInvoice.id} do lượt khác tạo. Lần bấm này chưa ghi thêm gì.` });
+        return;
       }
       if (reconcileRequired || sourcesUnavailable) {
         report({ message: 'Chưa xác minh được lần lưu trước hoặc dữ liệu nguồn. Đối chiếu trước khi lưu tiếp.' });
@@ -686,7 +727,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
     const receipt=await createMutation.mutateAsync(invoiceFormData);
     settled();
     if(readingWarn) {
-      report({ locked: true, invoiceId: receipt.id, ...(written?.saved ? { reading: written } : {}),
+      report({ locked: true, invoiceId: receipt.id, ...(written?.saved !== undefined ? { reading: written } : {}),
         message: `Đã tạo ${invoiceLabel(receipt)} nhưng chưa ghi xong chỉ số điện. ${readingWarn} Mở hoá đơn và sổ chỉ số để đối chiếu; không tạo lại hoá đơn.` });
       return;
     }
@@ -861,8 +902,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
         {support.checking && <InlineSkeleton label="hỗ trợ của tháng và các khoản thu" width="14rem" />}
         {meterError && <p role="alert" className="text-destructive">{meterError}</p>}
         {(written || saveNotice?.message) && <p role="alert" className="text-destructive">
-          {written && (written.saved || recorded ? `Đã ghi chỉ số điện ${written.previous.toLocaleString('vi-VN')} → ${written.current.toLocaleString('vi-VN')}. `
-            : 'Chưa rõ chỉ số điện đã lưu chưa; máy kiểm lại trước khi ghi lần sau. ')}{saveNotice?.message}
+          {written && sentReadingNote(written, meterId)}{saveNotice?.message}
         </p>}
         {saveNotice?.invoiceId && <a className="underline" href={`/invoices/${saveNotice.invoiceId}`}>Mở hoá đơn đã lưu</a>}
         {otherLocked.length > 0 && <p className="text-sm text-amber-800">Còn lần lưu cần đối chiếu: {otherLocked.join('; ')}. Chọn đúng hợp đồng và kỳ đó để xem.</p>}

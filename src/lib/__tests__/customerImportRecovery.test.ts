@@ -10,6 +10,7 @@ vi.mock('@/lib/authSession', () => ({ getSessionUser: async () => ({ id: 'actor'
 
 import { importCustomerBatch } from '../customerImportOutcome';
 import { FinancialWorkflowError } from '../financialWorkflow';
+import { settleLegacyPending } from '../legacyPendingExit';
 
 type Row = { full_name: string; phone: string; client_id?: string; id_image_urls?: string[] };
 type Report = { successRows: { id: string }[]; partialRows: unknown[]; unknownRows: { name: string; reason: string }[]; failRows: { name: string; reason: string }[]; skippedRows?: { name: string; id: string }[]; retryRows?: Row[] };
@@ -59,6 +60,26 @@ describe('nhập khách Excel', () => {
       expect(thrown).toMatchObject({ outcome: 'failure', message: expect.stringMatching(/Chưa gửi gì\. .*tải lại trang/) });
     } finally { vi.doUnmock('../legacyPendingExit'); }
     expect(create).not.toHaveBeenCalled();
+    expect(localStorage.getItem(key)).not.toBeNull();
+  });
+
+  // Codex soát lượt 4 (29/12/2026): phần đối chiếu nạp được nhưng bước đọc khách mất mạng thì cũng chưa biết lượt kẹt đã tạo những ai.
+  it('còn dấu cũ mà mất mạng lúc đọc khách để đối chiếu: nói rõ, chưa nhập dòng nào, dấu để nguyên', async () => {
+    const key = seedLegacyPending({ namespace: 'customer-import', userId: 'actor', organizationId: 'org-a', businessKey: 'batch' }, new Date(Date.now() - 30 * 60_000), ['c-old']);
+    io.server.failNext('customers', 'read', 'drop-before');
+    const create = vi.fn(async (row: Row) => ({ id: row.client_id }));
+    const { thrown } = await runImport(rowsAB(), create);
+    expect(thrown).toMatchObject({ outcome: 'failure', message: expect.stringMatching(/mất kết nối lúc đối chiếu\. Chưa gửi gì/) });
+    expect(create).not.toHaveBeenCalled();
+    expect(localStorage.getItem(key)).not.toBeNull();
+  });
+
+  it('nơi dấu cũ không quyết định gì (không khai required) mà mất mạng lúc đối chiếu: làm tiếp như không có dấu, dấu để nguyên', async () => {
+    const site = { namespace: 'residence-ct01', businessKey: 'create' };
+    const key = seedLegacyPending({ ...site, userId: 'actor', organizationId: 'org-a' }, new Date(Date.now() - 30 * 60_000), ['c-old']);
+    const offline = async () => { throw new TypeError('Load failed'); };
+    await expect(settleLegacyPending(site, offline)).resolves.toBeNull();
+    await expect(settleLegacyPending(site, offline, { required: true })).rejects.toMatchObject({ outcome: 'failure' });
     expect(localStorage.getItem(key)).not.toBeNull();
   });
 

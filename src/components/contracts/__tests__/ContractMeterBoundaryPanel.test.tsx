@@ -9,9 +9,9 @@ vi.mock('@/hooks/useContractMeterBoundaries', () => ({
   useContractMeterBoundaries: () => ({ isPending: false, isError: false, data: state.set }),
   useReviseContractMeterBoundaries: () => ({ isPending: false, mutateAsync: state.mutateAsync }),
 }));
-// Bộ ô nhập số: bấm một nút là nhập xong `state.entered`.
-vi.mock('../ContractMeterBoundaryFields', () => ({ ContractMeterBoundaryFields: ({ onChange }: { onChange: (value: unknown) => void }) =>
-  <button type="button" onClick={() => onChange(state.entered)}>Nhập số</button> }));
+// Bộ ô nhập số: bấm một nút là nhập xong `state.entered`; nút kia là người dùng có tự sửa ô giờ đo.
+vi.mock('../ContractMeterBoundaryFields', () => ({ ContractMeterBoundaryFields: ({ onChange, onTimeTyped }: { onChange: (value: unknown) => void; onTimeTyped: () => void }) => <>
+  <button type="button" onClick={() => onChange(state.entered)}>Nhập số</button><button type="button" onClick={onTimeTyped}>Gõ giờ</button></> }));
 
 const set = (overrides: Record<string, unknown>) => ({
   id: '00000000-0000-4000-8000-000000000009', revision: 3, state: 'MISSING', history: [], effective_on: '2026-09-28',
@@ -95,9 +95,9 @@ describe('bấm lại sau khi mất phản hồi', () => {
   const reading = { id: 'r1', meter_id: meter, meter_code: 'E1', meter_type: 'ELECTRICITY', reading: 1890, measured_at: '2026-09-28T16:59:59+00:00', evidence: 'Chỉ số chốt' };
   const press = () => fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đã đối soát' }));
   const panel = () => <ContractMeterBoundaryPanel contractId="contract" roomId="room" canEdit exit={{ state: 'FINALIZED', current_kind: 'EARLY_RETURN' }} />;
-  const firstPress = async (failure: unknown, after: Record<string, unknown> = { state: 'REVIEW', readings: [reading] }) => {
+  const firstPress = async (failure: unknown, after: Record<string, unknown> = { state: 'REVIEW', readings: [reading] }, settlement?: number) => {
     state.mutateAsync.mockRejectedValueOnce(failure);
-    state.set = set({ state: 'REVIEW', revision: 3, readings: [reading] });
+    state.set = set({ state: 'REVIEW', revision: 3, readings: [{ ...reading, ...(settlement === undefined ? {} : { settlement_reading: settlement }) }] });
     const view = render(panel());
     fireEvent.click(screen.getByRole('button', { name: 'Đã đối soát, giữ số này' }));
     fireEvent.change(screen.getByLabelText('Đã đối soát thế nào'), { target: { value: 'Đã thu thêm 7 kWh' } });
@@ -161,11 +161,15 @@ describe('bấm lại sau khi mất phản hồi', () => {
     expect(screen.getByRole('button', { name: 'Xác nhận đã đối soát' })).toHaveProperty('disabled', true);
     expect(screen.getByText(/Chỉ số vừa được sửa trong lúc bạn đang đối soát/)).toBeTruthy();
   });
-  it('mốc đã sang «Đã kiểm tra»: sửa lý do rồi bấm nữa thì không gửi thêm yêu cầu mới', async () => {
-    await firstPress({ message: 'TypeError: Load failed', details: '', hint: '', code: '' }, { state: 'VERIFIED', readings: [reading] });
+  // Đối soát xong thì máy chủ thôi trả số chốt (soát lượt 4): đừng báo là có người vừa sửa số.
+  it('mốc đã sang «Đã kiểm tra»: nói ngay là không còn chờ đối soát, không gửi thêm yêu cầu mới', async () => {
+    await firstPress({ message: 'TypeError: Load failed', details: '', hint: '', code: '' }, { state: 'VERIFIED', readings: [reading] }, 1890);
+    expect(screen.getByRole('alert').textContent).toContain('không còn chờ đối soát');
+    expect(screen.queryByText(/Chỉ số vừa được sửa/)).toBeNull();
     fireEvent.change(screen.getByLabelText('Đã đối soát thế nào'), { target: { value: 'Đã thu thêm 8 kWh' } });
+    expect(screen.getByRole('button', { name: 'Xác nhận đã đối soát' })).toHaveProperty('disabled', true);
     press();
-    expect((await screen.findByRole('alert')).textContent).toContain('không còn chờ đối soát');
+    await act(async () => { await Promise.resolve(); });
     expect(state.mutateAsync).toHaveBeenCalledTimes(1);
   });
   it('máy chủ từ chối rõ vì mốc vừa đổi: bấm lại là yêu cầu mới, không mắc kẹt ở phiên bản cũ', async () => {
@@ -226,20 +230,54 @@ describe('nhập số mới mà mất phản hồi', () => {
     await vi.waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(2));
     expect(state.mutateAsync.mock.calls[1][0]).toMatchObject({ expectedRevision: 5, boundary: { readings: [{ reading: 1890 }] } });
   });
-  it.each([
-    ['khác giờ đang ghi: ghi giờ vừa nhập, bỏ bằng chứng của giờ cũ', '2026-09-28T04:00:00.000Z', null],
-    ['trùng giờ đang ghi: giữ nguyên bằng chứng', '2026-09-28T03:00:00.000Z', 'Ảnh đồng hồ'],
-  ])('đối soát sau khi nhập lại cùng số, giờ đo %s', async (_name, measuredAt, evidence) => {
+  const WRITTEN = '2026-09-28T03:00:30.000Z';
+  /** Mốc đang ghi 1.890 lúc 03:00:30 kèm bằng chứng; người dùng nhập lại 1.890 rồi sang bước đối soát. */
+  const reconcileSameNumber = async (measuredAt: string, timeTyped: boolean) => {
     const view = await loseReply();
-    state.set = set({ state: 'REVIEW', revision: 4, readings: [{ ...row(1890), evidence: 'Ảnh đồng hồ' }] });
+    const written = { ...row(1890), measured_at: WRITTEN, evidence: 'Ảnh đồng hồ', settlement_reading: 1800 };
+    state.set = set({ state: 'REVIEW', revision: 4, readings: [written] });
     view.rerender(panel());
-    explain('Đọc lại đồng hồ lúc 10 giờ'); enter(typed(1890, measuredAt)); press();
+    explain('Đọc lại đồng hồ lúc 10 giờ'); enter(typed(1890, measuredAt));
+    if (timeTyped) fireEvent.click(screen.getByRole('button', { name: 'Gõ giờ' }));
+    press();
     fireEvent.click(await screen.findByRole('button', { name: 'Đã đối soát, giữ số này' }));
-    expect(!!screen.queryByText(/^Giờ đo sẽ đổi theo lần nhập vừa rồi/)).toBe(evidence === null);
+    return { view, written };
+  };
+  const confirmReconcile = async () => {
     fireEvent.change(screen.getByLabelText('Đã đối soát thế nào'), { target: { value: 'Đã thu thêm 90 kWh' } });
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đã đối soát' }));
     await vi.waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(2));
-    expect(state.mutateAsync.mock.calls[1][0].boundary.readings).toEqual([{ meterId: meter, reading: 1890, measuredAt, evidence }]);
+    return state.mutateAsync.mock.calls[1][0].boundary.readings;
+  };
+  const newTimeShown = () => !!screen.queryByText(/^Giờ đo sẽ đổi theo lần nhập vừa rồi/);
+  it.each([
+    ['gõ khác giờ đang ghi: ghi giờ vừa gõ, bỏ bằng chứng của giờ cũ', '2026-09-28T04:00:00.000Z', true, null],
+    ['gõ đúng phút đang ghi: giữ nguyên giờ và bằng chứng', '2026-09-28T03:00:00.000Z', true, 'Ảnh đồng hồ'],
+    ['chỉ là giờ điền sẵn, không gõ: giữ nguyên giờ và bằng chứng', '2026-09-28T04:00:00.000Z', false, 'Ảnh đồng hồ'],
+  ])('đối soát sau khi nhập lại cùng số, giờ đo %s', async (_name, measuredAt, timeTyped, evidence) => {
+    await reconcileSameNumber(measuredAt, timeTyped);
+    expect(newTimeShown()).toBe(evidence === null);
+    expect(await confirmReconcile()).toEqual([{ meterId: meter, reading: 1890, measuredAt: evidence ? WRITTEN : measuredAt, evidence }]);
+  });
+  it('đã gõ giờ đo, sửa thêm lần nữa thì lần mở sau không mang giờ gõ của lần trước', async () => {
+    await reconcileSameNumber('2026-09-28T04:00:00.000Z', true);
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Bổ sung / sửa chỉ số' }));
+    explain('Nhập lại'); enter(typed(1890, '2026-09-28T05:00:00.000Z')); press();
+    fireEvent.click(await screen.findByRole('button', { name: 'Đã đối soát, giữ số này' }));
+    expect(newTimeShown()).toBe(false);
+  });
+  it.each([
+    ['chỉ số chốt trên hoá đơn đổi: vẫn theo giờ đã gõ', { settlement_reading: 1850 }, { measuredAt: '2026-09-28T04:00:00.000Z', evidence: null }],
+    ['số bị người khác sửa: theo hẳn bản của họ', { reading: 1895, evidence: 'Ảnh mới' }, { reading: 1895, measuredAt: WRITTEN, evidence: 'Ảnh mới' }],
+    ['giờ đo bị người khác sửa: theo hẳn bản của họ', { measured_at: '2026-09-28T02:00:00.000Z', evidence: 'Ảnh mới' }, { measuredAt: '2026-09-28T02:00:00.000Z', evidence: 'Ảnh mới' }],
+  ])('đã gõ giờ đo rồi mốc đổi, bấm «Đối soát theo số mới»: %s', async (_name, change, expected) => {
+    const { view, written } = await reconcileSameNumber('2026-09-28T04:00:00.000Z', true);
+    state.set = set({ state: 'REVIEW', revision: 5, readings: [{ ...written, ...change }] });
+    view.rerender(panel());
+    fireEvent.click(screen.getByRole('button', { name: 'Đối soát theo số mới' }));
+    expect(newTimeShown()).toBe(expected.evidence === null);
+    expect(await confirmReconcile()).toEqual([{ meterId: meter, reading: 1890, ...expected }]);
   });
   it('sửa sang số khác thì là yêu cầu mới, gửi bình thường', async () => {
     await loseReply();

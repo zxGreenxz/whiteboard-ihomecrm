@@ -598,7 +598,7 @@ export function diffEntryValues(v: InvoiceEntryValues, base: InvoiceEntryValues)
 }
 
 /** Chỉ số điện theo đúng hai số lẻ máy chủ giữ: tiền, sổ chỉ số và phép so «đã ghi chưa» cùng dùng một số. */
-export const roundReading = (value: number): number => Math.round(value * 100) / 100;
+export const roundReading = (value: number): number => Math.round(Number((value * 100).toPrecision(15))) / 100;
 
 export const formatVnd = (n: number): string =>
   new Intl.NumberFormat('vi-VN').format(Math.round(n || 0));

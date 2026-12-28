@@ -2,7 +2,7 @@
 // Đợt 4: tạo khách không còn khoá chung. Mỗi lần tạo mang mã khách do trình duyệt sinh; gửi lại dùng đúng mã đó nên
 // máy chủ (khoá chính) không cho ra khách thứ hai. Một lần kẹt chỉ liên quan đúng khách đó.
 import { renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeRecordServer, pendingKeys, seedLegacyPending, type FakeRecordServer } from './fakeRecordServer';
 
 const io = vi.hoisted(() => ({ server: undefined as unknown as FakeRecordServer }));
@@ -30,6 +30,9 @@ const create = (): CreateFn => {
 };
 const an = { full_name: 'Khách An', phone: '0900000001' };
 const binh = { full_name: 'Khách Bình', phone: '0900000002' };
+/** Quá 2 phút kể từ lần mất mạng: lệnh cũ không còn đường tới máy chủ. */
+const waitItOut = () => { vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 3 * 60_000 }); };
+afterEach(() => { vi.useRealTimers(); });
 const customerInserts = () => io.server.inserts.filter(item => item.table === 'customers').map(item => item.payload as Record<string, unknown>);
 
 beforeEach(async () => {
@@ -257,15 +260,48 @@ describe('tạo khách: hai lần gửi còn chưa rõ có thông tin trùng nha
     await lose(mutate, { full_name: 'Khách Bình', entryKey: 'form-2' }, 'drop-before');
     await lose(mutate, { full_name: 'Khách An', entryKey: 'form-1' }, 'drop-before');
     // Form 1 sửa thành Bình: mã của form 1 được ghi, mất phản hồi. Từ đây hai mã cùng mang tên Bình.
+    waitItOut();
     await lose(mutate, { full_name: 'Khách Bình', entryKey: 'form-1' }, 'drop-after');
     await expect(mutate({ full_name: 'Khách Bình', entryKey: 'form-3' })).resolves.toMatchObject({ replayed: true });
     expect(names()).toEqual(['Khách Bình']);
+  });
+
+  // Codex soát lượt 4 (29/12/2026): form 1 sửa An thành Bình trong khi lệnh tạo Bình của form 2 còn trên đường. Bản trước đọc thấy
+  // chưa có Bình rồi gửi bằng mã của form 1; lệnh của form 2 tới sau ra Bình thứ hai.
+  it('hai lệnh vừa đứt đều có thể tới trễ: dặn đợi, chưa gửi gì, không khoá form; lệnh cũ tới rồi bấm lại vẫn một khách', async () => {
+    const mutate = create();
+    await lose(mutate, { full_name: 'Khách Bình', entryKey: 'form-2' }, 'drop-before');
+    const [late] = customerInserts();
+    await lose(mutate, { full_name: 'Khách An', entryKey: 'form-1' }, 'drop-before');
+    const sent = customerInserts().length;
+    const error = await mutate({ full_name: 'Khách Bình', entryKey: 'form-1' }).catch((reason: unknown) => reason);
+    expect(error).toMatchObject({ outcome: 'failure', message: expect.stringMatching(/Chưa gửi thêm gì.*Đợi khoảng 2 phút/) });
+    expect(recordWriteBlocked(error)).toBe(false);
+    expect(customerInserts()).toHaveLength(sent);
+    io.server.rows.customers = [{ ...late }];
+    waitItOut();
+    await expect(mutate({ full_name: 'Khách Bình', entryKey: 'form-1' })).resolves.toMatchObject({ replayed: true, customer: { id: late.id } });
+    expect(names()).toEqual(['Khách Bình']);
+  });
+
+  it('form này đã tạo An, form khác đã tạo Bình, cả hai mất phản hồi; sửa An thành Bình kèm xe: báo An trước, chưa gắn xe vào Bình', async () => {
+    const mutate = create();
+    await lose(mutate, form1, 'drop-after');
+    await lose(mutate, form2('Khách Bình'), 'drop-after');
+    const [first, second] = customerInserts().map(row => String(row.id));
+    const edited = { ...form2('Khách Bình'), entryKey: 'form-1', vehicles: [{ vehicle_type: 'MOTORBIKE', vehicle_name: 'Vision', license_plate: '59A1-00001' }] };
+    await expect(mutate(edited)).rejects.toMatchObject({ outcome: 'failure', recordIds: [first] });
+    expect(io.server.rows.vehicles ?? []).toEqual([]);
+    await expect(mutate(edited)).resolves.toMatchObject({ replayed: true, customer: { id: second } });
+    expect(io.server.rows.vehicles).toMatchObject([{ customer_id: second }]);
+    expect(names()).toEqual(['Khách An', 'Khách Bình']);
   });
 
   it('chưa hỏi được máy chủ mã nào đã ghi: không gửi lệnh tạo, không khoá form; có mạng bấm lại là nhận đúng khách', async () => {
     const mutate = create();
     await lose(mutate, { full_name: 'Khách Bình', entryKey: 'form-2' }, 'drop-before');
     await lose(mutate, { full_name: 'Khách An', entryKey: 'form-1' }, 'drop-before');
+    waitItOut();
     await lose(mutate, { full_name: 'Khách Bình', entryKey: 'form-1' }, 'drop-after');
     const sent = customerInserts().length;
     io.server.failNext('customers', 'read', 'drop-before');
@@ -403,6 +439,27 @@ describe('tạo khách: dấu khoá chung của bản trước còn trong trình
     finally { vi.doUnmock('@/lib/legacyPendingExit'); }
     expect(customerInserts()).toEqual([]);
     expect(localStorage.getItem(key)).not.toBeNull();
+  });
+
+  // Codex soát lượt 4: nạp được phần đối chiếu nhưng mất mạng lúc tra khách quanh giờ kẹt thì cũng chưa biết gì về lần kẹt.
+  it('còn dấu cũ mà mất mạng lúc đối chiếu: nói rõ, chưa gửi gì, dấu để nguyên; có mạng bấm lại thì đối chiếu xong mới tạo', async () => {
+    const key = seedLegacyPending(legacyScope, new Date(Date.now() - 10 * 60_000));
+    io.server.failNext('customers', 'read', 'drop-before');
+    await expect(create()(binh)).rejects.toMatchObject({ outcome: 'failure', message: expect.stringMatching(/Chưa gửi gì\. Kiểm tra mạng/) });
+    expect(customerInserts()).toEqual([]);
+    expect(localStorage.getItem(key)).not.toBeNull();
+    await expect(create()(binh)).resolves.toMatchObject({ customer: { full_name: 'Khách Bình' } });
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  it('máy chủ từ chối rõ câu đối chiếu: vẫn tạo được, vì lần nào tra cũng sẽ như vậy', async () => {
+    seedLegacyPending(legacyScope, new Date(Date.now() - 10 * 60_000));
+    const from = io.server.from;
+    const refused: Record<string, unknown> = {};
+    for (const step of ['select', 'eq', 'is', 'gte', 'lte', 'order']) refused[step] = () => refused;
+    refused.limit = async () => { io.server.from = from; return { data: null, error: { code: '42501', message: 'permission denied' } }; };
+    io.server.from = table => (table === 'customers' ? refused : from(table));
+    await expect(create()(binh)).resolves.toMatchObject({ customer: { full_name: 'Khách Bình' } });
   });
 
   it.each([['không có dấu', false], ['dấu chưa đủ 2 phút', true]])('%s: không nạp phần đối chiếu, nên rớt mạng lúc bấm Lưu không dính tới nó', async (_name, young) => {

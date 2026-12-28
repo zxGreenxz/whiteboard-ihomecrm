@@ -7,7 +7,7 @@
 // Đặt tồn theo kiểm kê là phép CỘNG DỒN (một phiếu IN/OUT theo phần chênh): mỗi lần bấm đọc tồn hiện tại trên máy chủ rồi
 // tính lại phần chênh, không bao giờ gửi lại số chênh cũ, không dùng số tồn của màn.
 import { renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeRecordServer, seedLegacyPending, pendingKeys, type FakeRecordServer } from './fakeRecordServer';
 
 type Row = Record<string, unknown>;
@@ -105,6 +105,10 @@ const createUsage = (): Run => { const { result } = renderHook(() => useCreateMa
 const purchase = { purchase_date: '2026-11-26', supplier_id: null, notes: 'nhập tháng', draft: 'nhap-1', items: [{ material_id: 'm-1', quantity: 4, unit_price: 120 }, { material_id: 'm-2', quantity: 2, unit_price: 50 }] };
 const adjustment = { adjustment_date: '2026-11-26', type: 'IN', reason: 'tìm thấy thừa', draft: 'kiem-1', items: [{ material_id: 'm-1', quantity: 3 }] };
 const usage = { usage_date: '2026-11-26', notes: 'xuất sửa', draft: 'xuat-1', items: [{ material_id: 'm-1', quantity: 2, unit_cost_at_usage: 100 }] };
+
+/** Quá 2 phút kể từ lần mất mạng: lệnh cũ không còn đường tới máy chủ. */
+const waitItOut = () => { vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 3 * 60_000 }); };
+afterEach(() => { vi.useRealTimers(); });
 
 beforeEach(() => {
   io.server = fakeRecordServer();
@@ -332,8 +336,53 @@ describe('tạo phiếu nhập (material-purchase, khoá create)', () => {
     io.server.failNext('material_purchase_items', 'read', 'drop-before');
     expectRetryable(await createPurchase()({ ...edited, draft: 'nhap-2' }).catch(failure => failure));
     expect(headers()).toHaveLength(2);
+    waitItOut();
     await createPurchase()({ ...purchase, draft: 'nhap-2' });
     expect(linesOf(headers()[1].id)).toHaveLength(0);
+    expect(stock('m-1')).toBe(14);
+  });
+
+  // Codex soát lượt 4 (29/12/2026): hai phiếu mới có đầu, dòng của cả hai còn trên đường. Bản trước ghi dòng vào phiếu của nháp này; dòng
+  // của phiếu kia tới sau là cộng tồn hai lần (18 thay vì 14).
+  it('hai phiếu đều có dòng vừa mất kết nối: dặn đợi, chưa ghi dòng nào; dòng cũ tới trễ rồi bấm lại vẫn cộng tồn một lần', async () => {
+    const dropLines = async (input: typeof purchase) => {
+      io.server.failNext('material_purchase_items', 'insert', 'drop-before');
+      io.server.failNext('material_purchase_items', 'read', 'drop-before');
+      expectRetryable(await createPurchase()(input).catch(failure => failure));
+    };
+    await dropLines(purchase);
+    const late = lastPayload('material_purchase_items');
+    await dropLines({ ...edited, draft: 'nhap-2' });
+    const sent = insertsInto('material_purchase_items').length;
+    const error = await createPurchase()({ ...purchase, draft: 'nhap-2' }).catch(failure => failure);
+    expect(error).toMatchObject({ outcome: 'failure', message: expect.stringMatching(/Chưa gửi thêm gì.*Đợi khoảng 2 phút/) });
+    expect(insertsInto('material_purchase_items')).toHaveLength(sent);
+    io.server.rows.material_purchase_items.push(...late.map(row => ({ ...row })));
+    waitItOut();
+    await createPurchase()({ ...purchase, draft: 'nhap-2' });
+    expect(stock('m-1')).toBe(14);
+  });
+
+  // Giờ đứt kết nối phải được ghi ở mọi chỗ dừng, không thì câu «đợi 2 phút» lặp mãi tới khi tải lại trang.
+  it.each([
+    ['đầu phiếu không tới máy chủ', async (input: typeof purchase) => {
+      io.server.failNext('material_purchases', 'insert', 'drop-before');
+      io.server.failNext('material_purchases', 'read', 'drop-before');
+      expectRetryable(await createPurchase()(input).catch(failure => failure));
+    }, 0],
+    ['dòng bị từ chối mà chưa gỡ được phiếu tạm', async (input: typeof purchase) => {
+      rejectNextInsert('material_purchase_items', { code: '23514', message: 'unit_price check raw SQL' });
+      io.server.failNext('material_purchases', 'delete', 'drop-before');
+      expect(await createPurchase()(input).catch(failure => failure)).toMatchObject({ outcome: 'failure', message: expect.stringContaining('chưa gỡ được') });
+    }, 2],
+  ])('hai lần gửi dở dang (%s), quá 2 phút bấm lại: lưu được, không bắt đợi nữa', async (_name, fail, left) => {
+    await fail(purchase);
+    await fail({ ...edited, draft: 'nhap-2' });
+    expect(headers()).toHaveLength(left);
+    await expect(createPurchase()({ ...purchase, draft: 'nhap-2' })).rejects.toMatchObject({ message: expect.stringContaining('Đợi khoảng 2 phút') });
+    waitItOut();
+    await createPurchase()({ ...purchase, draft: 'nhap-2' });
+    expect(headers()).toHaveLength(Math.max(left, 1));
     expect(stock('m-1')).toBe(14);
   });
 

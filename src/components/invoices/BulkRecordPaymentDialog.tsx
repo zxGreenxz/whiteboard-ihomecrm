@@ -657,6 +657,9 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
 
   const handleSubmit = async () => {
     if (submitting || submittingRef.current) return;
+    // «Vẫn thu tiếp» chỉ dùng cho đúng lần bấm này, kể cả khi lần này không gửi được gì: lần sau dò lại từ đầu.
+    const agreedTwice = bulkDupAckRef.current;
+    bulkDupAckRef.current = null;
     const timing = startCollectionTiming('bulk');
     if (!validateBeforeSubmit()) return;
     const selected = rows.filter(
@@ -688,9 +691,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
           return;
         }
       }
-      // «Vẫn thu tiếp» chỉ dùng cho đúng lần gửi này: lần gửi sau (sau khi mất mạng) dò lại từ đầu.
-      const duplicateConfirmed = bulkDupAckRef.current === ackKey;
-      bulkDupAckRef.current = null;
+      const duplicateConfirmed = agreedTwice === ackKey;
       if (!duplicateConfirmed) {
         const dupLines = await findBulkDuplicates(selected);
         if (dupLines === 'unavailable') return;

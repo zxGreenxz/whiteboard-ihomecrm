@@ -19,4 +19,12 @@ describe('physical handover fields',()=>{
     fireEvent.change(screen.getByRole('spinbutton'),{target:{value:''}});
     await waitFor(()=>expect(changed).toHaveBeenLastCalledWith(null));
   });
+  // Codex soát lượt 4 (29/12/2026): ô giờ đo điền sẵn giờ hiện tại, nên chỉ báo «đã gõ giờ» khi người dùng sửa đúng ô đó.
+  it('chỉ báo đã gõ giờ đo khi người dùng sửa ô giờ',async()=>{
+    const timeTyped=vi.fn();render(<ContractMeterBoundaryFields roomId="room-a" onChange={vi.fn()} onTimeTyped={timeTyped} />);
+    fireEvent.change(screen.getByRole('spinbutton'),{target:{value:'120'}});
+    expect(timeTyped).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Thời điểm đo thực tế'),{target:{value:'2026-09-28T11:00'}});
+    expect(timeTyped).toHaveBeenCalledTimes(1);
+  });
 });

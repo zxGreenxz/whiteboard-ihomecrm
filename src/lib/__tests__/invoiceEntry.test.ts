@@ -32,6 +32,8 @@ function values(overrides: Partial<InvoiceEntryValues> = {}): InvoiceEntryValues
 
 it('chỉ số điện tròn hai số lẻ như máy chủ; ô đang gõ sai vẫn là «không phải số»', () => {
   expect([1251.123, 1251.125, 1251.12, 1251, 0].map(roundReading)).toEqual([1251.12, 1251.13, 1251.12, 1251, 0]);
+  // Số lẻ thứ ba là 5: máy chủ làm tròn lên. Nhân 100 theo dấu phẩy động ra 120197,49999999999 nên phải khử sai số trước.
+  expect([1201.975, 1.005, 8.345, 99999999.995].map(roundReading)).toEqual([1201.98, 1.01, 8.35, 100000000]);
   expect(roundReading(Number.NaN)).toBeNaN();
 });
 

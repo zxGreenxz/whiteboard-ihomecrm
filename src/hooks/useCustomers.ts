@@ -232,7 +232,7 @@ export type CreateCustomerInput = CustomerFormData & { clientId?: string; entryK
 async function checkLegacyCustomerPending(matchKeys: readonly string[]): Promise<void> {
   const exit=await loadLegacyPendingExit('customer-create','create');if(!exit)return;
   const {settleLegacyPending}=exit;
-  const settled = await settleLegacyPending({namespace:'customer-create',businessKey:'create'}, (pending, context) => legacyCustomerCandidates(pending, context));
+  const settled = await settleLegacyPending({namespace:'customer-create',businessKey:'create'}, (pending, context) => legacyCustomerCandidates(pending, context), {required:true});
   const match = settled?.verdict.find(candidate => personMatchKeys({name:candidate.full_name,phone:candidate.phone,idNumber:candidate.id_number}).some(key => matchKeys.includes(key)));
   if (match) throw new FinancialAlreadyRecordedError(`Có thể khách hàng ${match.full_name || ''} đã được tạo ở lần gửi trước bị kẹt (mã ${match.id}). Mở danh sách khách để kiểm tra; bấm lưu lại nếu vẫn muốn tạo thêm.`.replace(/\s+/g, ' '), [match.id]);
 }

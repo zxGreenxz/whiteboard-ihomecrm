@@ -186,6 +186,36 @@ it('BẬT, đã chọn «Vẫn thu tiếp» mà mất mạng trước khi gửi:
   expect(JSON.stringify(sent()[0][1])).not.toContain('duplicate_confirmed');
 });
 
+// Codex soát lượt 4 (29/12/2026): đồng ý đúng lúc công nợ đang đọc lỗi thì chưa gửi gì, nên lời đồng ý không được để dành.
+it('BẬT, bấm «Vẫn thu tiếp» khi công nợ vừa đọc lại lỗi: chưa gửi gì, đọc được rồi bấm lại thì dò và hỏi lại', async () => {
+  let fail = false;
+  h.rpc.mockImplementation(async (name: string) => {
+    if (name === flags) return activeFlag;
+    if (name === debts) return fail ? offline() : activeDebts;
+    if (name === 'contract_receipt_status_v1') return { data: { duplicate: true } };
+    if (name === collect) return offline();
+    throw new Error(name);
+  });
+  const client = open();
+  await screen.findByLabelText('Tiền khách đưa *');
+  fireEvent.click(submit());
+  const agree = await screen.findByRole('button', { name: 'Vẫn thu tiếp' });
+  fail = true;
+  await act(() => client.invalidateQueries({ queryKey: ['contract-collection-debts'] }));
+  await screen.findByText(/^Chưa đọc đủ công nợ/);
+  fireEvent.click(agree);
+  fail = false;
+  fireEvent.click(await screen.findByRole('button', { name: 'Thử lại' }));
+  await waitFor(() => expect(submit().disabled).toBe(false));
+  const called = (rpc: string) => h.rpc.mock.calls.filter(([name]) => name === rpc);
+  expect(called('contract_receipt_status_v1')).toHaveLength(1);
+  fireEvent.click(submit());
+  fireEvent.click(await screen.findByRole('button', { name: 'Vẫn thu tiếp' }));
+  await waitFor(() => expect(called(collect)).toHaveLength(1));
+  expect(called('contract_receipt_status_v1')).toHaveLength(2);
+  expect(JSON.stringify(called(collect)[0][1])).toContain('duplicate_confirmed');
+});
+
 it('BẬT, đọc lại nợ lỗi giữ số đã gõ và khoá ghi tới khi thử lại thành công', async () => {
   let fail = false;
   h.rpc.mockImplementation(async (name: string) => {

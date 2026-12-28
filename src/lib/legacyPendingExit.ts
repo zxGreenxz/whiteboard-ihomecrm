@@ -6,6 +6,7 @@
 // tạo kế tiếp để đối chiếu gần đúng (nơi gọi tự tra bản ghi quanh giờ kẹt và so với thứ đang tạo), rồi gỡ.
 import { getSessionUser } from './authSession';
 import { financialPending, pendingHasSettled, type FinancialPendingRecord, type FinancialPendingScope, type FinancialPendingStore } from './financialPending';
+import { FinancialWorkflowError, hasUnconfirmedResponse } from './financialWorkflowError';
 
 export interface LegacyPendingSite {
   /** Namespace của bản trước, khai trong sổ `pendingStrategies.ts`. */
@@ -22,6 +23,11 @@ export interface LegacyPendingOptions {
    * dùng) hoặc mã công ty đích của bản ghi. Không khai thì dùng công ty đang chọn như đợt 4.
    */
   organizationId?: string;
+  /**
+   * Bản ghi sắp tạo có thể trùng đúng bản ghi của lần kẹt: CÒN dấu mà mất mạng lúc tra thì ném lời báo «chưa gửi gì» thay vì cho
+   * tạo tiếp. Máy chủ từ chối rõ câu tra thì vẫn làm tiếp như không có dấu, vì lần nào tra cũng sẽ như vậy.
+   */
+  required?: boolean;
 }
 
 export interface LegacyPendingContext { userId: string; organizationId: string }
@@ -30,7 +36,7 @@ export interface LegacyPendingContext { userId: string; organizationId: string }
  * Có dấu khoá chung cũ ở `site` thì gọi `decide` (đọc máy chủ, trả điều nơi gọi cần biết), gỡ đúng dấu đó, rồi trả
  * `{pending, verdict}`. Trả `null` và để nguyên dấu khi: không có dấu; dấu chưa «kết thúc» (chưa đủ 2 phút, lượt cũ có
  * thể còn chạy ở một tab mở bản trước); hoặc `decide` hỏng. Trong cả ba trường hợp nơi gọi làm tiếp như không có dấu,
- * vì dấu này không còn là khoá của bản ghi nào.
+ * vì dấu này không còn là khoá của bản ghi nào (trừ `options.required`).
  */
 export async function settleLegacyPending<T>(
   site: LegacyPendingSite,
@@ -51,7 +57,12 @@ export async function settleLegacyPending<T>(
   try { pending = store.read(scope); } catch { /* Dấu hỏng dạng hoặc kho không đọc được. */ }
   if (!pending || !pendingHasSettled(pending, options.now?.() ?? new Date())) return null;
   let decided: { verdict: T } | undefined;
-  try { decided = { verdict: await decide(pending, { userId: scope.userId, organizationId: scope.organizationId }) }; } catch { /* Tra máy chủ hỏng. */ }
+  try { decided = { verdict: await decide(pending, { userId: scope.userId, organizationId: scope.organizationId }) }; }
+  catch (error) {
+    if (options.required && hasUnconfirmedResponse(error)) {
+      throw new FinancialWorkflowError('Máy này còn giữ một lần tạo chưa rõ kết quả từ bản cũ mà mất kết nối lúc đối chiếu. Chưa gửi gì. Kiểm tra mạng rồi bấm lại.', 'failure', [], error);
+    }
+  }
   if (!decided) return null;
   let cleared = false;
   try { cleared = store.clearConfirmed(scope, pending.attemptId); } catch { /* Không gỡ được dấu trong kho. */ }

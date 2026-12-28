@@ -1,4 +1,4 @@
-import { createRecordOnce, forgetUnconfirmed, rememberUnconfirmed, type CreateRecordOnceOutcome } from './clientRecordCreate';
+import { createRecordOnce, forgetUnconfirmed, markLost, rememberUnconfirmed, type CreateRecordOnceOutcome } from './clientRecordCreate';
 import { FinancialAlreadyRecordedError, FinancialWorkflowError, RepeatableWriteUnknownError, isConfirmedFinancialRejection, workflowErrorMessage } from './financialWorkflow';
 
 export function materialVoucherFailureMessage(error: unknown, operation: string): string {
@@ -201,11 +201,14 @@ export async function createMaterialVoucherOnce<T extends { id: string }>(input:
   // Cùng phiếu với lần bấm trước thì giữ cả khoá của lần đó: các dòng của nó có thể đã ghi.
   rememberUnconfirmed(headerTable, userId, organizationId, { id, matchKeys });
   const settle = () => { forgetUnconfirmed(headerTable, userId, organizationId, id); pendingLineIds.delete(`${lineTable}|${id}`); };
-  const unknown = (cause: unknown) => new RepeatableWriteUnknownError(
-    `lưu các dòng vật tư của ${voucherLabel(input.noun, headerRow, true)}`, cause,
-    [{ id, label: `${name} đã tạo, các dòng vật tư chưa xác nhận` }],
-    `Bấm lại: máy dùng lại đúng phiếu này (mã ${id}) và đúng các mã dòng đã gửi, nên không tạo phiếu thứ hai và không cộng tồn hai lần.`,
-  );
+  const unknown = (cause: unknown) => {
+    markLost(headerTable, userId, organizationId, id);
+    return new RepeatableWriteUnknownError(
+      `lưu các dòng vật tư của ${voucherLabel(input.noun, headerRow, true)}`, cause,
+      [{ id, label: `${name} đã tạo, các dòng vật tư chưa xác nhận` }],
+      `Bấm lại: máy dùng lại đúng phiếu này (mã ${id}) và đúng các mã dòng đã gửi, nên không tạo phiếu thứ hai và không cộng tồn hai lần.`,
+    );
+  };
   const differs = () => {
     settle();
     return new FinancialAlreadyRecordedError(`${name} đã được tạo ở lần bấm trước với các dòng vật tư khác bản đang nhập (mã ${id}). Mở phiếu đó để kiểm tra và sửa; bấm lưu lại nếu vẫn muốn tạo phiếu mới.`, [id]);
@@ -243,6 +246,7 @@ export async function createMaterialVoucherOnce<T extends { id: string }>(input:
       settle();
       throw new FinancialWorkflowError('Dòng vật tư bị từ chối; phiếu tạm đã gỡ. Giữ bản nháp, kiểm tra lỗi trước khi thử lại.', 'failure', [], failure);
     }
+    markLost(headerTable, userId, organizationId, id);
     throw new FinancialWorkflowError(`Dòng vật tư bị từ chối; chưa gỡ được ${voucherLabel(input.noun, headerRow, true)} tạm (mã ${id}) nên phiếu đó đang chưa có dòng vật tư nào (không làm đổi tồn kho). Sửa lại rồi bấm lưu: máy ghi các dòng vào đúng phiếu này.`, 'failure', [], failure);
   }
   // Mất phản hồi, biên nhận sai dạng, hay trùng mã dòng (lệnh cũ mang đúng các mã này đã ghi): đọc lại dòng của phiếu.

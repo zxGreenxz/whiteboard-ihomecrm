@@ -38,7 +38,7 @@ async function legacyImportCandidates():Promise<LegacyCandidate[]>{
    rows.push(...(byId as LegacyCandidate[]));
   }
   return rows;
- });
+ },{required:true});
  return settled?.verdict??[];
 }
 

@@ -92,6 +92,20 @@ it('retains existing decimal and signed-number rules when allowed by the field',
  fireEvent.change(input,{target:{value:'-1,25'}});expect(change).toHaveBeenLastCalledWith(-1.25);expect(screen.queryByRole('alert')).toBeNull();
 });
 
+// Hộp lập hoá đơn trả ô về số đã gõ của kỳ trước: ô phải hiện đúng số sắp gửi, kể cả khi trùng số người dùng gõ lần cuối.
+it.each([['NumberInput',NumberInput,'1190','1251'],['CurrencyInput',CurrencyInput,'1.190','1.251']] as const)('%s shows every value its parent sets, including the one typed last',(_name,Box,typed,other)=>{
+ const change=vi.fn();const {rerender}=render(<Box aria-label="Ô" value={0} onChange={change}/>);const input=screen.getByLabelText('Ô') as HTMLInputElement;
+ const outside=(value:number|undefined)=>{rerender(<Box aria-label="Ô" value={value} onChange={change}/>);return input.value;};
+ fireEvent.focus(input);fireEvent.change(input,{target:{value:typed}});fireEvent.blur(input);
+ expect(change).toHaveBeenLastCalledWith(1190);
+ expect(outside(1190)).toBe(typed);expect(outside(1251)).toBe(other);expect(outside(1190)).toBe(typed);
+ expect(outside(1251)).toBe(other);expect(outside(undefined)).toBe('');
+});
+it.each([['NumberInput',NumberInput],['CurrencyInput',CurrencyInput]] as const)('%s empties when its parent clears a number nobody typed',(_name,Box)=>{
+ const {rerender}=render(<Box aria-label="Ô" value={7}/>);
+ rerender(<Box aria-label="Ô" value={undefined}/>);expect((screen.getByLabelText('Ô') as HTMLInputElement).value).toBe('');
+});
+
 it('validates every RHF field and focuses an earlier missing field before a later malformed date',async()=>{
  const {useForm}=await import('react-hook-form');const {Form,FormField,FormItem,FormControl,FormMessage}=await import('../form');
  const {zodResolver}=await import('@hookform/resolvers/zod');const {z}=await import('zod');const {waitFor}=await import('@testing-library/react');

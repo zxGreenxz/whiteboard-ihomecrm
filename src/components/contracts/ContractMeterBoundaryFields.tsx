@@ -16,10 +16,12 @@ interface Props {
   disabled?: boolean;
   initialValue?: MeterBoundaryInput | null;
   onChange: (value: MeterBoundaryInput | null) => void;
+  /** Người dùng tự sửa ô giờ đo. Ô này điền sẵn giờ hiện tại nên giá trị trong ô chưa chắc là giờ họ gõ. */
+  onTimeTyped?: () => void;
 }
 
 /** Physical readings only. Never default an unknown reading to zero or another tenant's reading. */
-export function ContractMeterBoundaryFields({ roomId, allowMissing = false, disabled = false, initialValue, onChange }: Props) {
+export function ContractMeterBoundaryFields({ roomId, allowMissing = false, disabled = false, initialValue, onChange, onTimeTyped }: Props) {
   const id = useId();
   const query = useMeters(roomId);
   const meters = useMemo(() => (query.data ?? []).filter(meter => meter.status === 'ACTIVE'), [query.data]);
@@ -55,7 +57,7 @@ export function ContractMeterBoundaryFields({ roomId, allowMissing = false, disa
               onChange={event => setReadings(previous => ({ ...previous, [meter.id]: event.target.value }))} />
           </div>)}
           {!!meters.length && <div className="space-y-1"><Label htmlFor={`${id}-measured`}>Thời điểm đo thực tế</Label>
-            <Input id={`${id}-measured`} type="datetime-local" value={measuredAt} onChange={event => setMeasuredAt(event.target.value)} /></div>}
+            <Input id={`${id}-measured`} type="datetime-local" value={measuredAt} onChange={event => { setMeasuredAt(event.target.value); onTimeTyped?.(); }} /></div>}
         </>}
       <p className="text-xs text-muted-foreground">Ghi số trên đồng hồ đã kiểm tra cho lần bàn giao này. Chưa biết thì để trống; số 0 chỉ dùng khi đồng hồ thực tế bằng 0.</p>
     </>}
