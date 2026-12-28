@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ComponentType, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useBackLevels } from '@/hooks/chat-zalo/backLevels';
 import type { ZaloConversation, ZaloMessage } from '../types';
 
 // Dựng thật khung chat, ô soạn, khay ảnh, bảng mẫu tin, thanh nhắc tên. Không gọi Supabase, kho ảnh hay Zalo.
@@ -27,7 +29,7 @@ const templates = [
 ];
 
 /** Khung chat đổi được cuộc chat như ở trang thật: cùng chỗ trong cây giao diện, cùng kho bản nháp. */
-function open(sender: Partial<ChatSender> | null, first = conversation('A'), more: Partial<Parameters<typeof ChatThread>[0]> = {}) {
+function open(sender: Partial<ChatSender> | null, first = conversation('A'), more: Partial<Parameters<typeof ChatThread>[0]> = {}, wrapper?: ComponentType<{ children: ReactNode }>) {
   const drafts = createChatDrafts();
   const actor = sender && ({ text: vi.fn(async () => undefined), files: vi.fn(async () => undefined), voice: vi.fn(async () => undefined), sticker: vi.fn(), typing: vi.fn(), ...sender });
   const thread = (conv: ZaloConversation) => (
@@ -36,7 +38,7 @@ function open(sender: Partial<ChatSender> | null, first = conversation('A'), mor
       onBack={vi.fn()} onProfile={vi.fn()} searching={false} onSearching={vi.fn()} {...more}
     />
   );
-  const ui = render(thread(first));
+  const ui = render(thread(first), { wrapper });
   return { ...ui, drafts, go: (conv: ZaloConversation) => ui.rerender(thread(conv)) };
 }
 const input = () => screen.getByLabelText<HTMLTextAreaElement>('Nội dung tin nhắn');
@@ -177,6 +179,34 @@ describe('mẫu tin và nhắc tên', () => {
     expect(screen.getByRole('button', { name: 'Tất cả' })).toBeTruthy();
     enter();
     expect(text).toHaveBeenCalledWith(expect.anything(), { body: 'gửi về @', mentions: [], reply: null });
+  });
+});
+
+describe('bảng chọn trên điện thoại', () => {
+  const Host = ({ children }: { children: ReactNode }) => { useBackLevels(true); return <>{children}<button type="button">Ngoài</button></>; };
+  const openPhone = () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    open({}, undefined, {}, Host);
+    fireEvent.click(screen.getByRole('button', { name: 'Mẫu tin' }));
+    expect(screen.getByText('Nhắc tiền phòng')).toBeTruthy();
+  };
+
+  it('vuốt dòng tin thì bảng còn, chạm hẳn ra ngoài mới đóng', () => {
+    openPhone();
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Ngoài' }));
+    expect(screen.getByText('Nhắc tiền phòng')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Ngoài' }));
+    expect(screen.queryByText('Nhắc tiền phòng')).toBeNull();
+  });
+
+  it('nút quay lại của điện thoại đóng bảng, chữ đang soạn còn nguyên', async () => {
+    openPhone();
+    fireEvent.click(screen.getByText('Nhắc tiền phòng'));
+    fireEvent.click(screen.getByRole('button', { name: 'Emoji' }));
+    await waitFor(() => expect(window.history.state).toMatchObject({ czLevels: 1 }));
+    act(() => { window.history.back(); });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Emoji' }).getAttribute('aria-pressed')).toBe('false'));
+    expect(input().value).toBe(templates[0]!.body);
   });
 });
 

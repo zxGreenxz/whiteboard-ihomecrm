@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { BellOff, Ellipsis, Pin } from 'lucide-react';
 import clsx from 'clsx';
+import { spacedPhone } from '@/lib/vnPhone';
 import { isUnread } from './conversationState';
 import type { ZaloConversation } from './types';
 import Ic from './ui/Ic';
@@ -25,7 +26,7 @@ interface Props {
 /** Người trong danh bạ chưa nhắn: số điện thoại, tên trên Zalo nếu khác tên gợi nhớ. */
 function contactLine(conv: ZaloConversation, name: string) {
   const zaloName = conv.peerName && conv.peerName !== name && conv.peerName !== conv.name ? `Tên Zalo ${conv.peerName}` : '';
-  return [conv.phone, zaloName].filter(Boolean).join(' · ') || (conv.isGroup ? 'Nhóm Zalo' : 'Chưa có số điện thoại');
+  return [spacedPhone(conv.phone), zaloName].filter(Boolean).join(' · ') || (conv.isGroup ? 'Nhóm Zalo' : 'Chưa có số điện thoại');
 }
 
 /** Một dòng trong danh sách. Chạm hay bấm trái luôn là mở cuộc chat; menu chỉ mở bằng giữ tay, chuột phải hoặc nút ba chấm. */

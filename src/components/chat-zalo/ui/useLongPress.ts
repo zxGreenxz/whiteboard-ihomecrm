@@ -7,18 +7,23 @@ const DRIFT_PX = 8;
 /** Nhấc tay ra rồi, cú chạm thừa của trình duyệt tới trong khoảng này. */
 const RELEASE_MS = 400;
 
-/** Nuốt cú chạm sinh ra khi nhấc tay, để không vừa mở menu vừa bấm trúng dòng hay nút nằm ngay dưới ngón tay. */
+/**
+ * Nuốt cú chạm sinh ra khi nhấc tay, để không vừa mở menu vừa bấm trúng dòng hay nút nằm ngay dưới ngón tay. Cú chạm thừa
+ * không có lượt đặt tay riêng, nên hễ ngón tay đặt xuống lần nữa là thôi nuốt: bấm nhanh một việc trong menu vẫn ăn.
+ */
 function swallowNextClick() {
   const eat = (event: Event) => { event.preventDefault(); event.stopPropagation(); };
   const stop = () => {
     window.removeEventListener('pointerup', release, true);
     window.removeEventListener('pointercancel', release, true);
+    window.removeEventListener('pointerdown', stop, true);
     window.removeEventListener('click', eat, true);
   };
   const release = () => { window.setTimeout(stop, RELEASE_MS); };
   window.addEventListener('click', eat, true);
   window.addEventListener('pointerup', release, true);
   window.addEventListener('pointercancel', release, true);
+  window.addEventListener('pointerdown', stop, true);
   return stop;
 }
 

@@ -10,7 +10,7 @@ import type { ZaloTemplateItem } from '@/hooks/useZaloChat';
 import { formatISODateVN } from '@/lib/vnDate';
 import type { ChatDrafts, ReplyTarget } from './chatDrafts';
 import Composer, { type OutgoingText } from './Composer';
-import { hasCrmLink } from './conversationState';
+import { hasCustomerFile } from './conversationState';
 import ConversationMenu, { type ConversationActions } from './ConversationMenu';
 import { contractStay } from './contractStay';
 import { ReadError, TalkSkeleton, Waiting } from './infoCards';
@@ -75,7 +75,7 @@ export default function ChatThread({
 }: Props) {
   const phone = usePhoneViewport();
   const { name, tag } = useChatPlates().plate(conv);
-  const linked = hasCrmLink(conv);
+  const linked = hasCustomerFile(conv);
   const { data: crm } = useZaloCrmSummary(conv.id, linked);
   const [menuAt, setMenuAt] = useState<MenuAt | null>(null);
   const [found, setFound] = useState(NOTHING);

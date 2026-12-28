@@ -6,9 +6,10 @@ import {
 } from '@/hooks/chat-zalo/useZaloCrmProfile';
 import { usePhoneViewport } from '@/hooks/use-mobile';
 import { useZaloOrgId } from '@/hooks/useZaloChat';
+import { spacedPhone } from '@/lib/vnPhone';
 import { isZaloActionUnconfirmed, zaloActionErrorMessage } from '@/lib/zaloActionFeedback';
 import { STAY_TEXT } from './contractStay';
-import { hasCrmLink } from './conversationState';
+import { hasCustomerFile } from './conversationState';
 import { ReadError, Waiting } from './infoCards';
 import type { ChatTag } from './roomTag';
 import type { ZaloConversation } from './types';
@@ -38,7 +39,7 @@ export default function LinkCustomerDialog({ open, onOpenChange, conv }: Props) 
 
   const { id } = conv;
   const { name, tag } = plate(conv);
-  const linked = hasCrmLink(conv);
+  const linked = hasCustomerFile(conv);
   const failure = failures[id];
   const locked = link.isPending || unlink.isPending || isZaloActionUnconfirmed(failure);
   const close = () => { setAsking(false); onOpenChange(false); };
@@ -54,7 +55,7 @@ export default function LinkCustomerDialog({ open, onOpenChange, conv }: Props) 
         <ZaloAvatar url={conv.avatarUrl} initials={conv.initials} tone={conv.tone} size={phone ? 48 : 40} fontSize={phone ? 16 : 14} />
         <span style={{ minWidth: 0 }}>
           <b style={{ display: 'block', fontSize: phone ? 17 : 15.5 }}>{name}</b>
-          <span className="phu" style={{ display: 'block', fontSize: phone ? 14 : 13 }}>{conv.phone || 'Zalo không cho thấy số điện thoại'}</span>
+          <span className="phu" style={{ display: 'block', fontSize: phone ? 14 : 13 }}>{spacedPhone(conv.phone) || 'Zalo không cho thấy số điện thoại'}</span>
         </span>
       </div>
       {failure != null && (
@@ -136,7 +137,7 @@ function CustomerSearch({ suggest = '', inputRef, locked, sendingId, style, onPi
               <div key={hit.id} className="chon-dong">
                 <span className="gi">
                   <PersonName name={hit.full_name} tag={placeOf(hit)} />
-                  <span className="phu">{[hit.phone || 'Chưa có số', hit.stay && STAY_TEXT[hit.stay]].filter(Boolean).join(', ')}{code && <>, <span title={hit.id}>{code}</span></>}</span>
+                  <span className="phu">{[spacedPhone(hit.phone) || 'Chưa có số', hit.stay && STAY_TEXT[hit.stay]].filter(Boolean).join(', ')}{code && <>, <span title={hit.id}>{code}</span></>}</span>
                 </span>
                 <button
                   type="button" className="nut v2" style={{ minHeight: 44, padding: '0 18px' }} disabled={locked}

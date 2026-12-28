@@ -36,8 +36,9 @@ it('mở thêm liên hệ cuối danh bạ và hiển thị số đếm theo th�
   fireEvent.click(screen.getByText(/Xem thêm/));
   fireEvent.click(screen.getByText('Khách 100'));
   expect(props.onSelect).toHaveBeenCalledWith('100');
-  fireEvent.click(screen.getByRole('button', { name: 'Phân loại' }));
-  const row = screen.getByRole('button', { name: /Sale A/ });
+  // Đang có hơn trăm dòng: tìm theo chữ, đừng theo vai trò, kẻo máy chậm phải tính tên của từng nút trong mọi dòng.
+  fireEvent.click(screen.getByText('Phân loại'));
+  const row = screen.getByText('Sale A').closest('button')!;
   expect(within(row).getByText('101')).toBeTruthy();
   expect(within(row).getByText('Zalo A')).toBeTruthy();
   fireEvent.click(row);

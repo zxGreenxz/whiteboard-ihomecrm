@@ -1,6 +1,7 @@
 import { ZaloActionUnknownError, zaloActionErrorMessage } from '@/lib/zaloActionFeedback';
 import { notifyActionError } from '@/lib/actionFeedback';
 import { z as schema } from 'zod';
+import { localPhone } from '@/lib/vnPhone';
 import { chuHienThi, docThe, linkMediaAnToan } from '@/lib/zaloContent';
 import { chuCuocGoi, DA_BAT_MAY } from '../../worker/lib/call-summary.js';
 import messageNotices from '../../worker/lib/message-notices.json';
@@ -101,7 +102,7 @@ export function mapConv(r: any): ZaloConversation {
     online: !!r.is_online,
     headerTag: r.header_tag || { l: '', t: 'neutral' as TagKey },
     headerSub: r.header_sub || '',
-    phone: r.peer_phone || '',
+    phone: localPhone(r.peer_phone),
     day: fmtDay(r.last_message_at),
     profile,
     messages: [],
@@ -898,9 +899,9 @@ export function useBroadcast() {
     },
     onSuccess: (n, v) => {
       const total = v.conversationIds.length;
-      const message = `Đã xếp ${n}/${total} hội thoại vào hàng đợi gửi`;
+      const message = `Đã xếp ${n}/${total} nơi vào hàng chờ gửi`;
       if (n < total) {
-        toast.warning(message, { description: `${total - n} hội thoại chưa được xếp hàng. Kiểm tra quyền và trạng thái hội thoại; không gửi lại toàn bộ danh sách.` });
+        toast.warning(message, { description: `Còn ${total - n} nơi chưa vào hàng chờ. Mở từng cuộc chat để xem, đừng gửi lại cả danh sách.` });
       } else {
         toast.info(message);
       }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { UserRound } from 'lucide-react';
 import { copyTextWithFeedback } from '@/lib/clipboardFeedback';
+import { spacedPhone } from '@/lib/vnPhone';
 import { tenTrang } from '@/lib/zaloContent';
 import { contactPhone } from './messageText';
 import type { ZaloCard } from './types';
@@ -25,7 +26,7 @@ export default function ZaloCardView({ card, onMessagePhone }: Props) {
     const phone = contactPhone(card);
     const head = <>
       {photo ?? <span className="f trong-f"><Ic icon={UserRound} /></span>}
-      <span className="gi"><b>{card.title || 'Danh thiếp Zalo'}</b>{phone ? <span className="so">{phone}</span> : card.title && <span className="phu">Danh thiếp Zalo</span>}</span>
+      <span className="gi"><b>{card.title || 'Danh thiếp Zalo'}</b>{phone ? <span className="so">{spacedPhone(phone)}</span> : card.title && <span className="phu">Danh thiếp Zalo</span>}</span>
     </>;
     return (
       <div className="danh">

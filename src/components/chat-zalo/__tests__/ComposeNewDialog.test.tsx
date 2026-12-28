@@ -6,7 +6,7 @@ import ComposeNewDialog from '../ComposeNewDialog';
 import type { ZaloAccount, ZaloConversation } from '../types';
 
 const nick = (id: string, status: ZaloAccount['status'] = 'connected'): ZaloAccount => ({ id, name: `Nick ${id}`, kind: 'personal', status });
-const chat = { id: 'c1', accountId: 'b', name: 'Đông - 103 - 32PVC', phone: '+84 900 000 000', initials: 'Đ', tone: 'emerald', isGroup: false, profile: { kind: 'unknown' } } as unknown as ZaloConversation;
+const chat = { id: 'c1', accountId: 'b', name: 'Đông - 103 - 32PVC', phone: '0900000000', initials: 'Đ', tone: 'emerald', isGroup: false, profile: { kind: 'unknown' } } as unknown as ZaloConversation;
 const calls = { onOpenChange: vi.fn(), onStart: vi.fn(), onOpenExisting: vi.fn(), onReadPending: vi.fn() };
 const view = (props: Partial<Parameters<typeof ComposeNewDialog>[0]> = {}) =>
   <ComposeNewDialog open accounts={[nick('a'), nick('b'), nick('rot', 'error')]} conversations={[chat]} finding={false} {...calls} {...props} />;

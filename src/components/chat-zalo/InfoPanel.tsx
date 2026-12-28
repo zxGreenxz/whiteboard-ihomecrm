@@ -6,8 +6,9 @@ import { usePhoneViewport } from '@/hooks/use-mobile';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { copyTextWithFeedback } from '@/lib/clipboardFeedback';
 import { canUse } from '@/lib/permissionCheck';
+import { localPhone, spacedPhone } from '@/lib/vnPhone';
 import BrokerInfo from './BrokerInfo';
-import { conversationHasLabel, hasCrmLink, zaloLabelKey } from './conversationState';
+import { conversationHasLabel, hasCustomerFile, zaloLabelKey } from './conversationState';
 import CrmInfoCard from './CrmInfoCard';
 import type { GroupSaleAction } from './GroupSaleButton';
 import { InfoLine } from './infoCards';
@@ -88,7 +89,7 @@ function Profile({
   conv, phone, accountName, labels, onSearch, onHistory, onTogglePin, onToggleMute, saleAction, onLinkCrm, onSendVacantRooms,
 }: ProfileProps) {
   const { name, tag } = useChatPlates().plate(conv);
-  const linked = hasCrmLink(conv);
+  const linked = hasCustomerFile(conv);
   const { data: crm } = useZaloCrmSummary(conv.id, linked);
   const { data: permissions } = useMyPermissions();
   const number = conv.phone || crm?.customer?.phone;
@@ -103,13 +104,13 @@ function Profile({
         <div style={{ minWidth: 0 }}>
           <h1 style={{ overflowWrap: 'anywhere' }}>{name}</h1>
           {tag && <div style={{ marginTop: phone ? 6 : 5 }}><RoomTag tag={tag} large={phone} /></div>}
-          {number && <span className="so sdt" style={phone ? undefined : { fontSize: 14 }}>{number}</span>}
+          {number && <span className="so sdt" style={phone ? undefined : { fontSize: 14 }}>{spacedPhone(number)}</span>}
           {role && (phone || conv.isGroup) && <div className="phu" style={{ marginTop: phone ? 3 : 4, fontSize: 14 }}>{role}</div>}
         </div>
       </div>
       <div className="nhanh" style={{ marginBottom: 14 }}>
-        {number && <a href={`tel:${number.replace(/[^\d+]/g, '')}`}><Ic icon={Phone} size={small} />Gọi</a>}
-        {number && <button type="button" onClick={() => void copyTextWithFeedback(number.replace(/[^\d+]/g, ''), 'số điện thoại')}><Ic icon={Copy} size={small} />Chép số</button>}
+        {number && <a href={`tel:${localPhone(number)}`}><Ic icon={Phone} size={small} />Gọi</a>}
+        {number && <button type="button" onClick={() => void copyTextWithFeedback(localPhone(number), 'số điện thoại')}><Ic icon={Copy} size={small} />Chép số</button>}
         <button type="button" onClick={onSearch}><Ic icon={Search} size={small} />Tìm tin</button>
         {onHistory && <button type="button" onClick={onHistory}><Ic icon={History} size={small} />Lịch sử</button>}
       </div>

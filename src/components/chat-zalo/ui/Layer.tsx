@@ -1,8 +1,8 @@
 // Lớp nổi của Chat Zalo: bảng trượt từ dưới lên trên điện thoại, hộp giữa màn trên máy tính, màn trọn điện thoại, menu
 // tại chỗ bấm. Tất cả nằm ngoài khung trang (portal) nên tự mang lớp gốc `.cz`, thiếu lớp này là mất hết màu và cỡ chữ.
 import {
-  createContext, useCallback, useContext, useLayoutEffect, useRef, useState,
-  type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject,
+  createContext, forwardRef, useCallback, useContext, useLayoutEffect, useRef, useState,
+  type ComponentPropsWithoutRef, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject,
 } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { ChevronLeft, X, type LucideIcon } from 'lucide-react';
@@ -61,9 +61,10 @@ export function Layer({
       onCloseAutoFocus={event => {
         event.preventDefault();
         const back = opener.current, now = document.activeElement;
-        // Trả con trỏ về nút vừa bấm. Không trả về ô chữ trên điện thoại (bàn phím bật lại), không giành của hộp khác, cũng
+        const under = [...document.querySelectorAll('.cz.lop')].at(-1);
+        // Trả con trỏ về nút vừa bấm. Không trả về ô chữ trên điện thoại (bàn phím bật lại), không giành của hộp còn mở, cũng
         // không giành của ô vừa được trỏ vào, ví dụ bấm Trả lời thì con trỏ đã nằm sẵn trong ô soạn.
-        if (!back?.isConnected || document.querySelector('.cz.lop') || (phone && back.matches(TYPING)) || (now && now !== document.body)) return;
+        if (!back?.isConnected || (phone && back.matches(TYPING)) || (under ? !under.contains(back) : now && now !== document.body)) return;
         back.focus({ preventScroll: true });
       }}
       onEscapeKeyDown={event => { if (locked) event.preventDefault(); }}
@@ -88,15 +89,15 @@ export function Layer({
 }
 
 /** Khung trùm màn hình, co theo phần còn nhìn thấy khi bàn phím mở. Tách riêng để lớp đang đóng khỏi phải theo dõi bàn phím. */
-function Backdrop({ phone, ...rest }: { phone: boolean } & ComponentProps<'div'>) {
+const Backdrop = forwardRef<HTMLDivElement, { phone: boolean } & ComponentPropsWithoutRef<'div'>>(function Backdrop({ phone, ...rest }, ref) {
   const frame = useKeyboardFrame();
   return (
     <Dialog.Overlay
-      className={clsx('cz lop', phone ? 'dt' : 'mt', phone && frame && 'go-phim')}
+      ref={ref} className={clsx('cz lop', phone ? 'dt' : 'mt', phone && frame && 'go-phim')}
       style={frame ? { top: frame.top, bottom: frame.bottom, '--day': '0px' } as CSSProperties : undefined} {...rest}
     />
   );
-}
+});
 
 /** Tiêu đề nhìn thấy được, cũng là tên hộp cho trình đọc màn hình. */
 export const LayerTitle = Dialog.Title;

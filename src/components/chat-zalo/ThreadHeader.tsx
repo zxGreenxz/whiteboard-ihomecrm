@@ -1,5 +1,6 @@
 import { ChevronLeft, Ellipsis, History, Phone, Search, UserRound } from 'lucide-react';
 import { usePhoneViewport } from '@/hooks/use-mobile';
+import { localPhone, spacedPhone } from '@/lib/vnPhone';
 import type { ZaloConversation } from './types';
 import Ic from './ui/Ic';
 import { menuUnder, type MenuAt } from './ui/menuAt';
@@ -25,7 +26,7 @@ export default function ThreadHeader({ conv, phoneNumber, onBack, onProfile, pro
   const phone = usePhoneViewport();
   const { plate, describe } = useChatPlates();
   const { name, tag } = plate(conv);
-  const call = phoneNumber && `tel:${phoneNumber.replace(/[^\d+]/g, '')}`;
+  const call = phoneNumber && `tel:${localPhone(phoneNumber)}`;
   const avatar = <ZaloAvatar url={conv.avatarUrl} initials={conv.initials} tone={conv.tone} size={40} fontSize={14} />;
   const more = <button type="button" className="nb" aria-label="Việc với cuộc chat này" onClick={event => onMenu(menuUnder(event.currentTarget))}><Ic icon={Ellipsis} /></button>;
   if (phone) {
@@ -42,7 +43,7 @@ export default function ThreadHeader({ conv, phoneNumber, onBack, onProfile, pro
     <div className="dau-chat">
       <button type="button" className="nb nut-lui" aria-label="Về danh sách" onClick={onBack}><Ic icon={ChevronLeft} /></button>
       <div className="ai">{avatar}<span className="gi"><PersonName name={name} tag={tag} /><span className="phu cat">{describe(conv)}</span></span></div>
-      {call && <a className="nv" href={call} title={`Gọi ${phoneNumber}`}><Ic icon={Phone} size="sm" />Gọi</a>}
+      {call && <a className="nv" href={call} title={`Gọi ${spacedPhone(phoneNumber)}`}><Ic icon={Phone} size="sm" />Gọi</a>}
       <button type="button" className="nv" title="Tìm trong cuộc chat" onClick={onSearch}><Ic icon={Search} size="sm" />Tìm tin</button>
       {onHistory && <button type="button" className="nv" title="Lịch sử đã lưu" onClick={onHistory}><Ic icon={History} size="sm" />Lịch sử</button>}
       <button type="button" className="nv nut-tt" title="Hồ sơ" aria-pressed={!!profileOpen} onClick={onProfile}><Ic icon={UserRound} size="sm" />Hồ sơ</button>

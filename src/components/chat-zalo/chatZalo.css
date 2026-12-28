@@ -529,7 +529,13 @@
 @keyframes cz-len { from { transform: translateY(24px); opacity: 0; } }
 @keyframes cz-nhay { 50% { opacity: .25; } }
 .cz .nut-tt, .cz .nut-lui { display: none; }
+/* Màn laptop còn thanh menu mở rộng: thu hai cột bên để vẫn thấy hồ sơ cạnh cuộc chat. */
 @container khung (max-width: 1240px) {
+  .cz .cot-ds { width: 324px; }
+  .cz .cot-chat { left: 324px; right: 300px; }
+  .cz .cot-tt { width: 300px; }
+}
+@container khung (max-width: 1120px) {
   .cz .cot-tt { display: none; }
   .cz .cot-tt.mo { display: flex; z-index: 4; top: 64px; box-shadow: -14px 10px 40px rgba(27, 24, 19, .16); }
   .cz .cot-chat { right: 0; }
@@ -544,7 +550,7 @@
   .cz.mt .cc button { gap: 0; font-size: 0; }
 }
 .cz.mt .cot-ds>.mat-noi { display: none; }
-@container khung (max-width: 960px) {
+@container khung (max-width: 860px) {
   .cz .cot-ds { right: 0; width: auto; }
   .cz .cot-chat { display: none; left: 0; }
   .cz .cot-chat.mo { display: flex; }

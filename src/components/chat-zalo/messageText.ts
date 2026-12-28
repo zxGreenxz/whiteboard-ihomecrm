@@ -1,5 +1,6 @@
 // Chữ của một tin: tách link, lời nhắc tên và chữ đang tìm để tô; gọi tên một tin bằng một dòng ngắn (đầu menu, khay trả
 // lời, tin được trích). Thuần, kiểm được không cần DOM.
+import { localPhone } from '@/lib/vnPhone';
 import { linkMediaAnToan, tenTrang } from '@/lib/zaloContent';
 import { normalizeVn } from './threadItems';
 import type { ZaloCard, ZaloMessage } from './types';
@@ -154,8 +155,7 @@ export function fileBadge(name: string): { text: string; color: string } {
 export function contactPhone(card: ZaloCard): string {
   const text = card.description ?? '';
   const raw = /"phone"\s*:\s*"([+\d][\d\s.-]{7,16})"/.exec(text)?.[1] ?? /(?:^|\D)((?:84|0)\d{9})(?!\d)/.exec(text)?.[1] ?? '';
-  const digits = raw.replace(/\D/g, '');
-  if (/^84\d{9}$/.test(digits)) return `0${digits.slice(2)}`;
+  const digits = localPhone(raw);
   return /^0\d{9}$/.test(digits) ? digits : '';
 }
 

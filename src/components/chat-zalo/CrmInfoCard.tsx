@@ -1,8 +1,9 @@
 import { Link } from 'react-router-dom';
 import { useZaloCrmSummary, type ZaloCrmSummary } from '@/hooks/chat-zalo/useZaloCrmProfile';
 import { formatISODateVN } from '@/lib/vnDate';
+import { localPhone, spacedPhone } from '@/lib/vnPhone';
 import { contractStay, STAY_TEXT } from './contractStay';
-import { hasCrmLink } from './conversationState';
+import { hasCustomerFile } from './conversationState';
 import { ReadError, Waiting } from './infoCards';
 import type { ZaloConversation } from './types';
 
@@ -15,7 +16,6 @@ interface Props {
 
 const CUSTOMER_STATUS: Record<string, string> = { RENTING: STAY_TEXT.here, MOVED_OUT: STAY_TEXT.left, WALK_IN: STAY_TEXT.none };
 const money = new Intl.NumberFormat('vi-VN');
-const lastDigits = (phone: string) => phone.replace(/\D/g, '').slice(-9);
 
 function roomText(room: NonNullable<ZaloCrmSummary['room']>): string {
   const { name, code, floor, building_name: building } = room;
@@ -26,7 +26,7 @@ function roomText(room: NonNullable<ZaloCrmSummary['room']>): string {
 
 /** Hồ sơ khách và hợp đồng đang gắn với cuộc chat, đọc thẳng từ CRM. Chưa gắn thì mời gắn. */
 export default function CrmInfoCard({ conv, onLinkCrm, canOpenContract = true }: Props) {
-  const linked = hasCrmLink(conv);
+  const linked = hasCustomerFile(conv);
   const { data, isError, error, refetch } = useZaloCrmSummary(conv.id, linked);
   const retry = () => { void refetch(); };
 
@@ -51,7 +51,7 @@ export default function CrmInfoCard({ conv, onLinkCrm, canOpenContract = true }:
   const pill = stay ? stay.label : customer?.status && CUSTOMER_STATUS[customer.status];
   const live = stay?.live ?? customer?.status === 'RENTING';
   const place = room && roomText(room);
-  const otherPhone = customer?.phone && conv.phone && lastDigits(customer.phone) !== lastDigits(conv.phone) ? customer.phone : null;
+  const otherPhone = customer?.phone && conv.phone && localPhone(customer.phone) !== conv.phone ? customer.phone : null;
   return (
     <>
       {isError && <ReadError stale what="hồ sơ khách" error={error} onRetry={retry} style={{ marginBottom: 10 }} />}
@@ -68,7 +68,7 @@ export default function CrmInfoCard({ conv, onLinkCrm, canOpenContract = true }:
         <dl>
           {customer && <><dt>{contract ? 'Người thuê' : 'Họ tên'}</dt><dd>{customer.full_name}</dd></>}
           {customer?.customer_type === 'ORGANIZATION' && <><dt>Loại khách</dt><dd>Công ty</dd></>}
-          {otherPhone && <><dt>Số trong hồ sơ</dt><dd className="so">{otherPhone}</dd></>}
+          {otherPhone && <><dt>Số trong hồ sơ</dt><dd className="so">{spacedPhone(otherPhone)}</dd></>}
           {place && <><dt>Phòng</dt><dd>{place}</dd></>}
           {stay?.moveIn && <><dt>Nhận phòng</dt><dd className="so">{stay.moveIn}</dd></>}
           {contract?.rent_price != null && <><dt>Giá thuê</dt><dd>{money.format(contract.rent_price)} đ/tháng</dd></>}

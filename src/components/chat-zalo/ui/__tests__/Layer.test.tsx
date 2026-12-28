@@ -51,6 +51,26 @@ describe('lớp nổi của Chat Zalo', () => {
     await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 
+  it('đóng hộp hỏi nằm trong một hộp khác thì con trỏ về đúng ô đang gõ dở', async () => {
+    const warn = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const Host = () => {
+      const [asking, setAsking] = useState(false);
+      return (
+        <ChatScreen open onClose={() => setAsking(true)} title="Sửa mẫu tin">
+          <input aria-label="Tên mẫu" />
+          <ConfirmSheet open={asking} title="Bỏ phần đang sửa?" body="Chữ vừa gõ sẽ mất." confirm="Bỏ" onConfirm={vi.fn()} onClose={() => setAsking(false)} />
+        </ChatScreen>
+      );
+    };
+    render(<Host />);
+    const field = screen.getByLabelText('Tên mẫu');
+    field.focus(); fireEvent.keyDown(field, { key: 'Escape' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Thôi, để vậy' }));
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   it('đang làm dở thì phím Esc không làm mất hộp', () => {
     const onClose = vi.fn();
     const { rerender } = render(<ConfirmSheet open busy title="Tháo hồ sơ?" body="Hồ sơ vẫn còn." confirm="Tháo hồ sơ" onConfirm={vi.fn()} onClose={onClose} />);

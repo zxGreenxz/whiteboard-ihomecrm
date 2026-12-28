@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, TriangleAlert } from 'lucide-react';
 import { focusFirstError } from '@/lib/formErrors';
+import { localPhone } from '@/lib/vnPhone';
 import { isZaloActionUnconfirmed, zaloActionErrorMessage, ZaloActionUnknownError } from '@/lib/zaloActionFeedback';
 import type { ZaloAccount, ZaloConversation } from './types';
 import { Chip, PersonName } from './ui/bits';
@@ -28,11 +29,7 @@ interface Props {
 
 const WRONG = 'Số cần đủ 10 số và bắt đầu bằng 0.';
 
-const normPhone = (p: string) => {
-  if (!/^\+?[\d\s().-]*$/.test(p)) return '';
-  const d = p.replace(/\D/g, '');
-  return d.startsWith('84') && d.length >= 10 ? '0' + d.slice(2) : d;
-};
+const normPhone = (p: string) => /^\+?[\d\s().-]*$/.test(p) ? localPhone(p) : '';
 
 /** Gõ dở thì chưa báo sai. Chỉ báo khi chắc chắn không thành số đúng: có chữ, dư số, không mở đầu bằng 0 hay 84. */
 const canBePhone = (p: string) => /^(0\d{0,9}|\+?8?|\+?84\d{0,9})$/.test(p.replace(/[\s().-]/g, ''));
@@ -56,7 +53,7 @@ export default function ComposeNewDialog({
   const valid = /^0\d{9}$/.test(digits);
   const wrong = !valid && (submitted || !canBePhone(phone));
   // Nick đang chọn đã có cuộc chat với số này thì mở luôn, khỏi tìm trên Zalo.
-  const existing = valid && sender ? conversations.find(c => !c.isGroup && c.accountId === sender.id && normPhone(c.phone) === digits) : undefined;
+  const existing = valid && sender ? conversations.find(c => !c.isGroup && c.accountId === sender.id && c.phone === digits) : undefined;
   const locked = finding || !sender || (!existing && isZaloActionUnconfirmed(error));
 
   // Mỗi lần mở là một ô trống. Lần trước còn đang tìm hoặc bị lỗi thì giữ số lại để đối chiếu.

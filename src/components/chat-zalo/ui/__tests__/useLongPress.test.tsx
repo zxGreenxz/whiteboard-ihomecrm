@@ -33,6 +33,16 @@ describe('useLongPress', () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
+  it('nhấc tay rồi bấm ngay một việc thì vẫn ăn', () => {
+    const onClick = vi.fn();
+    render(<Row onOpen={vi.fn()} onClick={onClick} />);
+    pointer('pointerdown'); vi.advanceTimersByTime(400); pointer('pointerup');
+    vi.advanceTimersByTime(150);
+    pointer('pointerdown'); pointer('pointerup');
+    fireEvent.click(screen.getByRole('button'));
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
   it('chạm nhanh, đang cuộn, hoặc giữ chuột trái thì không mở', () => {
     const onOpen = vi.fn(), onClick = vi.fn();
     render(<Row onOpen={onOpen} onClick={onClick} />);

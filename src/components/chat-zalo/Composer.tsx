@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ArrowUp, Camera, Image, Loader2, MessageSquareText, Mic, Paperclip, Smile, Sticker, TriangleAlert, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { toast } from 'sonner';
+import { useBackLevel } from '@/hooks/chat-zalo/backLevels';
 import { MAX_ALBUM, MAX_MEDIA_BYTES, useStickerSearch, ZaloMediaSendError, type StickerItem } from '@/hooks/chat-zalo/useZaloMedia';
 import { usePhoneViewport } from '@/hooks/use-mobile';
 import type { ZaloTemplateItem } from '@/hooks/useZaloChat';
@@ -95,11 +96,15 @@ export default function Composer({
   }, [replyId]);
 
   useEffect(() => {
-    if (!panel || phone) return;
-    const outside = (event: PointerEvent) => { if (event.target instanceof Node && !box.current?.contains(event.target)) setPanel(null); };
-    document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
+    if (!panel) return;
+    // Điện thoại chờ chạm xong mới đóng, để vuốt xem tin cũ không làm mất bảng đang chọn.
+    const press = phone ? 'click' : 'pointerdown';
+    const outside = (event: Event) => { if (event.target instanceof Node && !box.current?.contains(event.target)) setPanel(null); };
+    document.addEventListener(press, outside);
+    return () => document.removeEventListener(press, outside);
   }, [panel, phone]);
+  // Nút quay lại của điện thoại đóng bảng chọn hoặc thanh ghi âm trước, chưa rời cuộc chat.
+  useBackLevel(phone && (!!panel || (recording && !sending && !locked)), () => { setPanel(null); setRecording(false); });
 
   // Gõ «/» ở đầu là tìm mẫu tin, gõ «@» trong nhóm là nhắc tên.
   const slash = text.startsWith('/') ? normalizeVn(text.slice(1)).trim() : null;
