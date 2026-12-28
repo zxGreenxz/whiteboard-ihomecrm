@@ -613,3 +613,18 @@
 @keyframes cz-xam { 50% { opacity: .5; } }
 @keyframes cz-xoay { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .cz .xam, .cz .xoay { animation: none; } }
+
+/* Danh sách trò chuyện */
+.cz .dau-app { min-height: 58px; padding-right: 6px; }
+.cz .dau-app > h1 { padding-left: 0; }
+.cz .dau-app .ten-app { display: block; width: 100%; }
+.cz .hang { position: relative; }
+.cz .xem-them { display: flex; justify-content: center; width: 100%; min-height: 52px; }
+.cz.dt .ds { padding-bottom: var(--day); }
+.cz.dt .man > .canh { margin: 0 16px 8px; }
+.cz.mt .cot-ds > .canh { margin: 0 14px 10px; }
+.cz.mt .cot-ds > .canh.vang { display: flex; }
+.cz .viec > .gi small { display: block; font-size: 13px; font-weight: 400; line-height: 17px; color: var(--nhat); }
+.cz .loi-menu { padding: 12px 2px 14px; }
+.cz.mt .loi-menu { padding: 8px 10px 10px; font-size: 13px; }
+.cz.mt .tam.menu { max-height: min(520px, calc(100vh - 16px)); }

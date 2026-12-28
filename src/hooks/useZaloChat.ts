@@ -37,7 +37,7 @@ const db = supabase as any;
 // Tìm phòng, thẻ liên hệ/nhóm và môi giới. Thông tin khách thuê, hợp đồng
 // và công nợ dùng CrmInfoCard theo FK, không dùng bản sao cũ trong profile.
 const PROFILE_FIELDS = ['kind', 'room', 'company', 'phone', 'rooms', 'stats', 'isGroup', 'members', 'desc', 'tags'] as const satisfies readonly (keyof ZaloProfile)[];
-export const CONV_COLS = 'id, account_id, peer_zalo_uid, thread_id, label_ids, peer_name, work_alias, work_building, initials, peer_avatar_url, tone, last_message_at, sub_label, sub_tone, last_message_text, unread_count, list_tag, is_online, header_tag, header_sub, peer_phone, is_pinned, is_muted, marked_unread, thread_type, customer_id, lead_id, contract_id, room_id, is_sale_partner,' + PROFILE_FIELDS.map(key => `profile_${key}:profile->${key}`).join(',');
+export const CONV_COLS = 'id, account_id, peer_zalo_uid, thread_id, label_ids, peer_name, work_alias, work_building, initials, peer_avatar_url, tone, last_message_at, sub_label, sub_tone, last_message_text, last_message_dir, unread_count, list_tag, is_online, header_tag, header_sub, peer_phone, is_pinned, is_muted, marked_unread, thread_type, customer_id, lead_id, contract_id, room_id, is_sale_partner,' + PROFILE_FIELDS.map(key => `profile_${key}:profile->${key}`).join(',');
 const MSG_COLS = 'id, sender_uid:zalo_raw->>uidFrom, sender_name:zalo_raw->>senderName, provider_type:zalo_raw->>msgType, msg_type, body, direction, media_label, media_url, media_tone, media_meta, created_at, status, reaction_emoji, reply_to, cli_msg_id';
 const LEGACY_ATTACHMENT_LABEL = '[Hình ảnh / Tệp]';
 const noticeLabels = new Map(Object.entries(messageNotices));
@@ -56,7 +56,9 @@ function fmtListTime(ts?: string | null): string {
   const diff = dayDiff(ts);
   if (diff <= 0) return fmtClock(ts);
   if (diff === 1) return 'Hôm qua';
-  const d = new Date(ts); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+  const d = new Date(ts);
+  if (diff < 7) return d.getDay() ? `T${d.getDay() + 1}` : 'CN';
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
 }
 function fmtDay(ts?: string | null): string {
   if (!ts) return 'Hôm nay';
@@ -93,6 +95,7 @@ export function mapConv(r: any): ZaloConversation {
     sub: r.sub_label || '',
     subTone: (r.sub_tone as ToneKey) || null,
     preview: r.last_message_text === LEGACY_ATTACHMENT_LABEL ? '[Tin nhắn]' : chuHienThi(r.last_message_text || ''),
+    lastFromMe: r.last_message_dir === 'out',
     unread: r.unread_count || 0,
     listTag: r.list_tag || null,
     online: !!r.is_online,

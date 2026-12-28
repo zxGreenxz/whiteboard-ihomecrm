@@ -1,121 +1,70 @@
-import GroupSaleButton, { type GroupSaleAction } from './GroupSaleButton';
-import { useState } from 'react';
-import { Pin, BellOff, MailPlus, MailCheck, Link2 } from 'lucide-react';
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import { toneOf, tagStyle, EMERALD } from './zaloTheme';
-import ZaloAvatar from './ZaloAvatar';
+import { memo } from 'react';
+import { BellOff, Ellipsis, Pin } from 'lucide-react';
+import clsx from 'clsx';
+import { isUnread } from './conversationState';
 import type { ZaloConversation } from './types';
+import Ic from './ui/Ic';
+import { menuUnder, type MenuAt } from './ui/menuAt';
+import { RoomTag } from './ui/bits';
+import { useChatPlates } from './ui/plates';
+import { useLongPress } from './ui/useLongPress';
+import ZaloAvatar from './ZaloAvatar';
 
 interface Props {
   conv: ZaloConversation;
-  saleAction?: GroupSaleAction;
+  phone: boolean;
   active: boolean;
+  /** Đang xem danh bạ: dòng dưới là số điện thoại, không có giờ và số tin. */
+  contact: boolean;
+  menuOpen: boolean;
   onSelect: (id: string) => void;
-  /** menu chuột phải: ghim / tắt thông báo / đánh dấu chưa đọc / gắn hồ sơ */
-  onTogglePin?: (c: ZaloConversation) => void;
-  onToggleMute?: (c: ZaloConversation) => void;
-  onToggleUnread?: (c: ZaloConversation) => void;
-  onLinkCrm?: (c: ZaloConversation) => void;
+  /** Giữ tay, bấm chuột phải hoặc bấm nút ba chấm. Bỏ trống khi không có việc nào làm được. */
+  onMenu?: (conversation: ZaloConversation, at: MenuAt) => void;
 }
 
-/**
- * 1 dòng hội thoại (avatar + tên + preview + badge).
- * Click TRÁI = mở hội thoại; menu CHỈ mở bằng chuột phải, neo tại vị trí con
- * trỏ qua một trigger ẩn 1px — KHÔNG bọc row trong DropdownMenuTrigger vì
- * Radix coi click trái vào trigger là lệnh mở menu (bug đã gặp trên production:
- * bấm tin nhắn ra menu thay vì mở chat).
- */
-export default function ConversationRow({ conv, saleAction, active, onSelect, onTogglePin, onToggleMute, onToggleUnread, onLinkCrm }: Props) {
-  const subColor = conv.subTone ? toneOf(conv.subTone).fg : 'hsl(210 10% 50%)';
-  const hasMenu = !!(onTogglePin || onToggleMute || onToggleUnread || onLinkCrm);
-  const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
-  const showUnreadDot = conv.markedUnread && conv.unread === 0;
+/** Người trong danh bạ chưa nhắn: số điện thoại, tên trên Zalo nếu khác tên gợi nhớ. */
+function contactLine(conv: ZaloConversation, name: string) {
+  const zaloName = conv.peerName && conv.peerName !== name && conv.peerName !== conv.name ? `Tên Zalo ${conv.peerName}` : '';
+  return [conv.phone, zaloName].filter(Boolean).join(' · ') || (conv.isGroup ? 'Nhóm Zalo' : 'Chưa có số điện thoại');
+}
 
+/** Một dòng trong danh sách. Chạm hay bấm trái luôn là mở cuộc chat; menu chỉ mở bằng giữ tay, chuột phải hoặc nút ba chấm. */
+function ConversationRow({ conv, phone, active, contact, menuOpen, onSelect, onMenu }: Props) {
+  const { plate } = useChatPlates();
+  const { name, tag } = plate(conv);
+  const hold = useLongPress(onMenu ? at => onMenu(conv, at) : undefined);
+  const fresh = !contact && isUnread(conv);
+  const line = contact || !conv.hasMessages ? contactLine(conv, name)
+    : `${conv.lastFromMe ? 'Bạn: ' : ''}${conv.preview.replace(/^\[([^\][]+)\]$/u, '$1')}`;
+  const row = (
+    <button
+      type="button" className={clsx('hang', fresh && 'moi', active && !phone && 'dang', menuOpen && !phone && 'mo')}
+      aria-current={active && !phone ? 'true' : undefined} onClick={() => onSelect(conv.id)} {...hold}
+    >
+      <ZaloAvatar url={conv.avatarUrl} initials={conv.initials} tone={conv.tone} size={phone ? 48 : 44} fontSize={15} />
+      <span className="r">
+        <span className="d1">
+          <span className="ten cat">{name}</span><RoomTag tag={tag} />
+          {conv.pinned && <><Ic icon={Pin} size="xs" /><span className="chi-doc">Đã ghim</span></>}
+          {conv.muted && <><Ic icon={BellOff} size="xs" /><span className="chi-doc">Đã tắt thông báo</span></>}
+          {!contact && <span className="gio">{conv.time}</span>}
+        </span>
+        <span className="d2">
+          <span className="xem cat">{line}</span>
+          {fresh && (conv.unread > 0
+            ? <b className="dem">{conv.unread > 99 ? '99+' : conv.unread}<span className="chi-doc"> tin chưa đọc</span></b>
+            : <i className="cham"><span className="chi-doc">Chưa đọc</span></i>)}
+        </span>
+      </span>
+    </button>
+  );
+  if (phone) return row;
   return (
-    <>
-      <div
-        onClick={() => onSelect(conv.id)}
-        onContextMenu={hasMenu ? (e) => { e.preventDefault(); setMenuPos({ x: e.clientX, y: e.clientY }); } : undefined}
-        style={{
-          display: 'flex',
-          gap: 11,
-          padding: '12px 16px',
-          cursor: 'pointer',
-          background: active ? 'hsl(152 30% 96%)' : 'transparent',
-          borderLeft: active ? `3px solid ${EMERALD}` : '3px solid transparent',
-          borderBottom: '1px solid hsl(210 20% 95%)',
-        }}
-      >
-        <div style={{ position: 'relative', flex: 'none' }}>
-          <ZaloAvatar url={conv.avatarUrl} initials={conv.initials} tone={conv.tone} size={46} fontSize={15} />
-          {conv.online && (
-            <span style={{ position: 'absolute', bottom: 0, right: 0, width: 13, height: 13, borderRadius: '50%', background: 'hsl(142 71% 45%)', border: '2.5px solid #fff' }} />
-          )}
-        </div>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
-              <span style={{ fontSize: 14, fontWeight: active ? 700 : 600, color: active ? 'hsl(160 30% 12%)' : 'hsl(160 30% 18%)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{conv.name}</span>
-              {conv.pinned && <Pin size={12} color={EMERALD} style={{ flex: 'none' }} />}
-              {conv.muted && <BellOff size={12} color="hsl(210 10% 55%)" style={{ flex: 'none' }} />}
-            </span>
-            <span style={{ fontSize: 11, color: 'hsl(210 10% 50%)', flex: 'none' }}>{conv.time}</span>
-          </div>
-          <div style={{ fontSize: 11.5, color: subColor, fontWeight: conv.subTone ? 600 : 400, margin: '1px 0 2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {[conv.workBuilding, conv.peerName !== conv.name && conv.peerName, conv.sub].filter(Boolean).join(' · ')}
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ fontSize: 12.5, color: 'hsl(210 10% 45%)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{conv.preview}</span>
-            <GroupSaleButton conv={conv} action={saleAction} />
-            {conv.unread > 0 && (
-              <span style={{ marginLeft: 'auto', background: EMERALD, color: '#fff', fontSize: 11, fontWeight: 700, minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>{conv.unread}</span>
-            )}
-            {showUnreadDot && (
-              <span title="Đã đánh dấu chưa đọc" style={{ marginLeft: conv.unread > 0 ? undefined : 'auto', width: 9, height: 9, borderRadius: '50%', background: EMERALD, flex: 'none' }} />
-            )}
-            {conv.listTag && (
-              <span style={tagStyle(conv.listTag.t, { fontSize: '10px', padding: '2px 7px', borderRadius: '7px', flex: 'none', marginLeft: (conv.unread > 0 || showUnreadDot) ? undefined : 'auto' })}>{conv.listTag.l}</span>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {hasMenu && menuPos && (
-        <DropdownMenu open onOpenChange={(v) => { if (!v) setMenuPos(null); }}>
-          <DropdownMenuTrigger asChild>
-            {/* trigger ẩn 1px neo menu tại vị trí chuột phải — không nhận click */}
-            <span aria-hidden style={{ position: 'fixed', left: menuPos.x, top: menuPos.y, width: 1, height: 1, pointerEvents: 'none' }} />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-56">
-            {onTogglePin && (
-              <DropdownMenuItem onClick={() => { setMenuPos(null); onTogglePin(conv); }}>
-                <Pin className="mr-2 h-4 w-4" />
-                {conv.pinned ? 'Bỏ ghim' : 'Ghim hội thoại'}
-              </DropdownMenuItem>
-            )}
-            {onToggleMute && (
-              <DropdownMenuItem onClick={() => { setMenuPos(null); onToggleMute(conv); }}>
-                <BellOff className="mr-2 h-4 w-4" />
-                {conv.muted ? 'Bật thông báo' : 'Tắt thông báo'}
-              </DropdownMenuItem>
-            )}
-            {onToggleUnread && (
-              <DropdownMenuItem onClick={() => { setMenuPos(null); onToggleUnread(conv); }}>
-                {conv.markedUnread ? <MailCheck className="mr-2 h-4 w-4" /> : <MailPlus className="mr-2 h-4 w-4" />}
-                {conv.markedUnread ? 'Bỏ đánh dấu chưa đọc' : 'Đánh dấu chưa đọc'}
-              </DropdownMenuItem>
-            )}
-            {onLinkCrm && !conv.isGroup && (
-              <DropdownMenuItem onClick={() => { setMenuPos(null); onLinkCrm(conv); }}>
-                <Link2 className="mr-2 h-4 w-4" />
-                Gắn hồ sơ CRM…
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
-    </>
+    <div className="hang-bao">
+      {row}
+      {onMenu && <button type="button" className="nb" aria-label={`Việc với cuộc chat ${name}`} onClick={event => onMenu(conv, menuUnder(event.currentTarget))}><Ic icon={Ellipsis} size="sm" /></button>}
+    </div>
   );
 }
+
+export default memo(ConversationRow);

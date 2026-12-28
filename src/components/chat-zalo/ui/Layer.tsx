@@ -10,6 +10,9 @@ import clsx from 'clsx';
 import { usePhoneViewport } from '@/hooks/use-mobile';
 import { useKeyboardInset } from '@/hooks/useKeyboardInset';
 import Ic from './Ic';
+import type { MenuAt } from './menuAt';
+
+export type { MenuAt } from './menuAt';
 
 const TYPING = 'input, textarea, select, [contenteditable="true"]';
 
@@ -192,9 +195,6 @@ export function ChatScreen({
   );
 }
 
-/** Chỗ bấm trên máy tính, tính theo khung nhìn. */
-export interface MenuAt { x: number; y: number }
-
 const MenuClose = createContext<() => void>(() => undefined);
 const EDGE = 8;
 
@@ -256,19 +256,23 @@ export function ChatMenu({ open, onClose, label, at, heading, phoneHeading, chil
 interface MenuRowProps {
   icon: LucideIcon;
   label: string;
+  /** Chữ nhỏ dưới tên việc. */
+  sub?: string;
   /** Chữ nhỏ bên phải. */
   hint?: string;
+  /** Màu của biểu tượng, ví dụ màu nhãn. */
+  tint?: string;
   danger?: boolean;
   disabled?: boolean;
   onSelect: () => void;
 }
 
 /** Một việc trong menu. Bấm là đóng menu trước rồi mới làm. */
-export function MenuRow({ icon, label, hint, danger, disabled, onSelect }: MenuRowProps) {
+export function MenuRow({ icon, label, sub, hint, tint, danger, disabled, onSelect }: MenuRowProps) {
   const close = useContext(MenuClose);
   return (
     <button type="button" className={clsx('viec', danger && 'do')} disabled={disabled} onClick={() => { close(); onSelect(); }}>
-      <Ic icon={icon} /><span className="gi">{label}</span>{hint && <span className="phu">{hint}</span>}
+      <Ic icon={icon} color={tint} /><span className="gi">{label}{sub && <small>{sub}</small>}</span>{hint && <span className="phu">{hint}</span>}
     </button>
   );
 }

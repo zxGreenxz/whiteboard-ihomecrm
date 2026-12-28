@@ -129,6 +129,8 @@ export interface ZaloConversation {
   sub: string;
   subTone?: ToneKey | null;
   preview: string;
+  /** Tin cuối là do công ty gửi. */
+  lastFromMe?: boolean;
   unread: number;
   listTag?: ZaloTag | null;
   online: boolean;

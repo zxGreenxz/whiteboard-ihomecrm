@@ -12,22 +12,25 @@ afterEach(cleanup);
 const acc = (id: string, status: ZaloAccount['status']): ZaloAccount => ({ id, name: `Nick ${id}`, kind: 'personal', status });
 
 describe('ZaloWorkerBanner', () => {
-  it('worker im lặng: báo mất kết nối, tin mới chưa về CRM', () => {
-    render(<ZaloWorkerBanner status={{ online: false, heartbeatAt: '2026-09-05T07:56:26Z' }} accounts={[acc('a', 'connected')]} onReconnect={() => {}} />);
-    expect(screen.getByRole('alert').textContent).toMatch(/Zalo đang mất kết nối từ \d{2}:\d{2} \d{2}\/\d{2}\./);
-    expect(screen.getByRole('alert').textContent).toContain('Tin mới chưa về CRM');
+  it('worker im lặng: báo mất kết nối từ lúc nào, tin mới chưa về', () => {
+    const onOpenNicks = vi.fn();
+    render(<ZaloWorkerBanner status={{ online: false, heartbeatAt: '2026-09-05T07:56:26Z' }} accounts={[acc('a', 'connected')]} onOpenNicks={onOpenNicks} onReconnect={() => {}} />);
+    expect(screen.getByRole('alert').textContent).toMatch(/Zalo mất kết nối từ \d{2}:\d{2} ngày \d{2}\/\d{2}\./);
+    expect(screen.getByRole('alert').textContent).toContain('Tin mới chưa về, tin gửi lúc này sẽ không đi.');
+    fireEvent.click(screen.getByRole('button', { name: 'Xem nick' }));
+    expect(onOpenNicks).toHaveBeenCalled();
   });
 
-  it('phiên lỗi: nút Kết nối lại gọi đúng tài khoản', () => {
+  it('phiên lỗi: nút Quét lại gọi đúng nick', () => {
     const onReconnect = vi.fn();
-    render(<ZaloWorkerBanner status={{ online: true, heartbeatAt: '2026-10-10T01:00:00Z' }} accounts={[acc('a', 'connected'), acc('b', 'error')]} onReconnect={onReconnect} />);
-    expect(screen.getByRole('alert').textContent).toContain('Phiên Zalo của Nick b cần quét QR lại');
-    fireEvent.click(screen.getByRole('button', { name: /Kết nối lại/ }));
+    render(<ZaloWorkerBanner status={{ online: true, heartbeatAt: '2026-10-10T01:00:00Z' }} accounts={[acc('a', 'connected'), acc('b', 'error')]} onOpenNicks={() => {}} onReconnect={onReconnect} />);
+    expect(screen.getByRole('alert').textContent).toContain('Nick b cần quét mã lại');
+    fireEvent.click(screen.getByRole('button', { name: 'Quét lại' }));
     expect(onReconnect).toHaveBeenCalledWith('b');
   });
 
   it('bình thường thì không vẽ gì', () => {
-    const { container } = render(<ZaloWorkerBanner status={{ online: true, heartbeatAt: '2026-10-10T01:00:00Z' }} accounts={[acc('a', 'connected')]} onReconnect={() => {}} />);
+    const { container } = render(<ZaloWorkerBanner status={{ online: true, heartbeatAt: '2026-10-10T01:00:00Z' }} accounts={[acc('a', 'connected')]} onOpenNicks={() => {}} onReconnect={() => {}} />);
     expect(container.innerHTML).toBe('');
   });
 });

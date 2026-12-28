@@ -57,3 +57,6 @@ export function filterConversations(rows: ZaloConversation[], filter: FilterKey,
   });
 }
 // hermes-parity:end zalo-conversations
+
+/** Còn tin chưa đọc, hoặc nhân viên tự đánh dấu chưa đọc để nhớ quay lại. */
+export const isUnread = (conversation: ZaloConversation) => conversation.unread > 0 || conversation.markedUnread;

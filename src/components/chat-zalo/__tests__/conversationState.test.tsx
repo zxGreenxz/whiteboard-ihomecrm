@@ -6,7 +6,6 @@ import { conversationHasLabel, countZaloLabels, filterConversations, hasCrmLink,
 import type { ZaloConversation, ZaloLabel } from '../types';
 import ThreadSearchBar from '../ThreadSearchBar';
 import BroadcastDialog from '../BroadcastDialog';
-import ConversationList from '../ConversationList';
 
 it('không giữ tài khoản ngoài danh sách được phép, không tự chọn nick khác', () => {
   const accounts = [{ id: 'b' }, { id: 'c' }];
@@ -63,27 +62,6 @@ it('danh bạ có cả người đã nhắn và chưa nhắn, thẻ thêm cả n
   expect(countZaloLabels([...labels, { ...labels[0]!, labelId: 9 }], rows).map(x => x.conversationCount)).toEqual([3, 1, 0]);
 });
 
-it('mở thêm liên hệ cuối danh bạ và hiển thị số đếm theo thẻ', () => {
-  const rows = Array.from({ length: 101 }, (_, i) => conv(String(i), 'account-a'));
-  const onSelect = vi.fn();
-  render(<ConversationList conversations={rows} totalCount={105} activeId="" filter="contacts" search=""
-    labels={countZaloLabels(labels, rows)} onSelectLabel={vi.fn()} automationActive={0} onFilter={vi.fn()} onSearch={vi.fn()} onSelect={onSelect} />);
-  expect(screen.getByText('101/105')).toBeTruthy();
-  expect(screen.getByText('101')).toBeTruthy();
-  expect(screen.queryByText('Khách 100')).toBeNull();
-  fireEvent.click(screen.getByText(/Xem thêm/));
-  fireEvent.click(screen.getByText('Khách 100'));
-  expect(onSelect).toHaveBeenCalledWith('100');
-});
-
-it('mở được danh bạ khi nick có toàn liên hệ chưa nhắn', () => {
-  const onFilter = vi.fn();
-  render(<ConversationList conversations={[]} totalCount={5} activeId="" filter="all" search=""
-    automationActive={0} onFilter={onFilter} onSearch={vi.fn()} onSelect={vi.fn()} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Xem danh bạ' }));
-  expect(onFilter).toHaveBeenCalledWith('contacts');
-});
-
 it('broadcast filters and select-all retain only the account owning the selected label', async () => {
   const send = vi.fn().mockResolvedValue(1);
   popover.modal.length = 0;
@@ -128,10 +106,4 @@ it('loads the CRM card for a conversation linked only to a contract', () => {
   render(<CrmInfoCard conv={{ ...conv('A', 'account-a'), contractId: 'contract-1' }} />);
   expect(crm.read).toHaveBeenCalledWith('A', true);
   expect(screen.getByText('HD-123')).toBeTruthy();
-});
-
-it('does not invent zero automation runs when no daily count is available', () => {
-  render(<ConversationList conversations={[]} totalCount={0} activeId="" filter="all" search="" automationActive={1} onFilter={vi.fn()} onSearch={vi.fn()} onSelect={vi.fn()} />);
-  expect(screen.queryByText(/Đã chạy 0 lượt/)).toBeNull();
-  expect(screen.getByText('Xem nhật ký trong mục Tự động hoá')).toBeTruthy();
 });

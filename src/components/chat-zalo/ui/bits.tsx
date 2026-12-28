@@ -56,7 +56,10 @@ interface ChipProps {
 /** Nút lọc hình viên thuốc. Vùng bấm cao 44 px trên điện thoại dù viên thuốc thấp hơn. */
 export function Chip({ on, onClick, children, count, menu, disabled, radio }: ChipProps) {
   return (
-    <button type="button" className="vc" disabled={disabled} onClick={onClick} {...(radio ? { role: 'radio', 'aria-checked': on } : { 'aria-pressed': on })}>
+    <button
+      type="button" className="vc" disabled={disabled} onClick={onClick} aria-haspopup={menu ? 'dialog' : undefined}
+      {...(radio ? { role: 'radio', 'aria-checked': on } : { 'aria-pressed': on })}
+    >
       <span className={clsx('vien', on && 'chon')}>
         {children}{count ? <b>{count}</b> : null}{menu && <Ic icon={ChevronDown} size="xs" />}
       </span>

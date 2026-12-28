@@ -9,10 +9,12 @@ interface Props {
   size?: keyof typeof SIZE;
   /** Nét dày, dùng cho mũi tên trong nút tròn. */
   bold?: boolean;
+  /** Màu riêng, ví dụ màu nhãn đặt trong Zalo. Bỏ trống thì theo màu chữ. */
+  color?: string;
   className?: string;
 }
 
 /** Biểu tượng của Chat Zalo. Chữ đi kèm hoặc aria-label của nút nói thay hình, nên hình luôn ẩn với trình đọc màn hình. */
-export default function Ic({ icon: Icon, size = 'md', bold, className }: Props) {
-  return <Icon className={clsx('i', SIZE[size], bold && 'net', className)} aria-hidden="true" focusable="false" />;
+export default function Ic({ icon: Icon, size = 'md', bold, color, className }: Props) {
+  return <Icon className={clsx('i', SIZE[size], bold && 'net', className)} style={color ? { color } : undefined} aria-hidden="true" focusable="false" />;
 }

@@ -1,53 +1,50 @@
-import { RefreshCw, TriangleAlert, Unplug } from 'lucide-react';
+import { TriangleAlert } from 'lucide-react';
+import clsx from 'clsx';
 import { canhBaoKetNoi } from '@/lib/zaloContent';
 import type { ZaloAccount } from './types';
+import Ic from './ui/Ic';
 
 const pad = (n: number) => String(n).padStart(2, '0');
-function gioNgay(iso: string): string {
-  const d = new Date(iso);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())} ${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+
+/** «14:12», hoặc «14:12 ngày 27/12» khi không phải hôm nay. */
+function since(iso: string) {
+  const at = new Date(iso);
+  const clock = `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+  return at.toDateString() === new Date().toDateString() ? clock : `${clock} ngày ${pad(at.getDate())}/${pad(at.getMonth() + 1)}`;
 }
 
 interface Props {
   /** undefined = chưa đọc được nhịp tim worker */
   status: { online: boolean; heartbeatAt: string | null } | undefined;
   accounts: readonly ZaloAccount[];
+  /** Băng liền mép ở đầu khung chat; bỏ trống là băng bo góc ở danh sách. */
+  inline?: boolean;
+  onOpenNicks: () => void;
   onReconnect: (accountId: string) => void;
 }
 
 /**
- * Băng cảnh báo đầu danh sách hội thoại. 05/09–10/10/2026 worker Zalo dừng mà web vẫn hiện chấm
- * xanh "Đang kết nối", không ai biết tin mới không còn về CRM. Băng này đọc nhịp tim thật.
+ * Băng cảnh báo mất kết nối. 05/09–10/10/2026 worker Zalo dừng mà web vẫn hiện chấm xanh «Đang kết nối», không ai biết
+ * tin mới không còn về CRM. Băng này đọc nhịp tim thật.
  */
-export default function ZaloWorkerBanner({ status, accounts, onReconnect }: Props) {
-  const canhBao = canhBaoKetNoi(status, accounts);
-  if (!canhBao) return null;
-
-  if (canhBao.loai === 'worker') {
+export default function ZaloWorkerBanner({ status, accounts, inline, onOpenNicks, onReconnect }: Props) {
+  const warning = canhBaoKetNoi(status, accounts);
+  if (!warning) return null;
+  if (warning.loai === 'worker') {
     return (
-      <div role="alert" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', padding: '9px 12px', background: 'hsl(0 85% 97%)', borderBottom: '1px solid hsl(0 70% 88%)', color: 'hsl(0 60% 32%)', fontSize: 12, lineHeight: 1.45 }}>
-        <Unplug size={15} style={{ flex: 'none', marginTop: 1 }} />
-        <span>
-          <b>Zalo đang mất kết nối{canhBao.tu ? ` từ ${gioNgay(canhBao.tu)}` : ''}.</b>{' '}
-          {/* Worker lên lại xử lý hàng đợi trước khi kịp nối phiên, nên tin xếp lúc này sẽ báo lỗi (queue.js). */}
-          Tin mới chưa về CRM; tin gửi lúc này sẽ không đi được.
-        </span>
+      <div className={clsx('canh', inline && 'lien')} role="alert">
+        <Ic icon={TriangleAlert} />
+        {/* Worker lên lại xử lý hàng đợi trước khi kịp nối phiên, nên tin xếp lúc này sẽ báo lỗi (queue.js). */}
+        <span className="gi"><b>Zalo mất kết nối{warning.tu ? ` từ ${since(warning.tu)}` : ''}.</b> Tin mới chưa về, tin gửi lúc này sẽ không đi.</span>
+        <button type="button" className="link" onClick={onOpenNicks}>Xem nick</button>
       </div>
     );
   }
-
   return (
-    <div role="alert" style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '9px 12px', background: 'hsl(40 95% 95%)', borderBottom: '1px solid hsl(38 80% 82%)', color: 'hsl(30 60% 28%)', fontSize: 12, lineHeight: 1.45 }}>
-      <TriangleAlert size={15} style={{ flex: 'none' }} />
-      <span style={{ flex: 1, minWidth: 0 }} title={canhBao.loi || undefined}>
-        <b>Phiên Zalo của {canhBao.ten || 'tài khoản'} cần quét QR lại.</b>
-      </span>
-      <button
-        onClick={() => onReconnect(canhBao.accountId)}
-        style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 'none', border: '1px solid hsl(38 70% 70%)', background: '#fff', color: 'hsl(30 60% 28%)', borderRadius: 7, padding: '4px 8px', fontWeight: 700, fontSize: 11.5, cursor: 'pointer' }}
-      >
-        <RefreshCw size={12} />Kết nối lại
-      </button>
+    <div className={clsx('canh vang', inline && 'lien')} role="alert" title={warning.loi || undefined}>
+      <Ic icon={TriangleAlert} />
+      <span className="gi"><b>{warning.ten || 'Một nick'} cần quét mã lại.</b> Tin mới của nick này chưa về.</span>
+      <button type="button" className="link" onClick={() => onReconnect(warning.accountId)}>Quét lại</button>
     </div>
   );
 }
