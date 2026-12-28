@@ -9,6 +9,7 @@ import {
 } from "./sampleData";
 import { saleLockRemaining } from "@/lib/roomSaleLockRpc";
 import { exitHoldLines, isExitHeld } from "./exitHold";
+import { roomLabel } from "./roomLabel";
 
 const SM = STATUS_META;
 const stColor = (s: RoomStatus | string) => `var(--st-${s})`;
@@ -215,7 +216,7 @@ export function OverviewView({
                       onClick={depositable ? (e) => { e.stopPropagation(); onQuickDeposit!(r); } : undefined}
                       title={depositable ? "Tạo cọc giữ phòng" : undefined}
                     >
-                      {r.no}·{priceTr(r.price)}
+                      {roomLabel(r)}·{priceTr(r.price)}
                     </span>
                   );
                 })}
@@ -331,7 +332,7 @@ function FloorCanvas({
                 style={{ left: r.x, top: r.y, width: r.w, height: r.h }}
                 className={"fp-room " + r.status + (vis ? "" : " dim")}
               >
-                <span className="fr-no">{r.no}</span>
+                <span className="fr-no">{roomLabel(r)}</span>
                 {(r.status !== "rented" || held) && <span className="fr-pr">{fmtPrice(r.price)}tr</span>}
                 <span className="fr-ar">{[r.area > 0 && `${r.area}m²`, r.type].filter(Boolean).join(" · ")}</span>
                 {held && <span className="fr-ar">Chờ sang nhượng</span>}

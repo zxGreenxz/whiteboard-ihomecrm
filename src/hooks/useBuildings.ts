@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { nullIfNotFound } from "@/hooks/readErrors";
 import { CATALOG_STALE_MS } from "@/lib/catalogStale";
 import { friendlyError } from "@/lib/friendlyError";
+import { assertBuildingDistrict } from "@/lib/buildingDistrict";
 
 type Building = Database["public"]["Tables"]["buildings"]["Row"];
 type BuildingInsert = Database["public"]["Tables"]["buildings"]["Insert"];
@@ -112,8 +113,11 @@ export const useCreateBuilding = (options:{silentSuccess?:boolean}={}) => {
   return useMutation({
     meta:{handlesFeedback:true},
     mutationFn:async(building:Omit<BuildingInsert,'user_id'|'organization_id'>)=>{
+      // Hàng rào cuối: mọi đường tạo toà trên web phải có «Khu vực (quận cũ)» — trước đây tạo nhanh / thiết lập ban đầu ghi
+      // `district` rỗng nên toà rơi khỏi bộ lọc link phòng trống. Từ chối rõ trước khi ghi, không âm thầm cho qua.
+      const district=assertBuildingDistrict(building.district,'tạo tòa nhà');
       const user=await getSessionUser();if(!user)throw new Error('Not authenticated');
-      const payload=withOrg({...building,user_id:user.id},selectedOrganizationId);
+      const payload=withOrg({...building,district,user_id:user.id},selectedOrganizationId);
       const created=await repeatableWrite('tạo tòa nhà',async()=>{
         const {createRecordOnce,normalizeVietnameseName}=await import('@/lib/clientRecordCreate');
         const {row}=await createRecordOnce<Building>({
@@ -137,6 +141,8 @@ export const useUpdateBuilding = (options:{silentSuccess?:boolean}={}) => {
   return useMutation({
     meta:{handlesFeedback:true},
     mutationFn:async({id,updates,commissionChangeReason}:{id:string;updates:BuildingUpdate;commissionChangeReason?:string})=>{
+      // Lần sửa có gửi `district` thì không được xoá trắng khu vực; sửa một phần (ảnh, liên hệ…) không gửi cột này nên không bị chặn.
+      if('district' in updates)assertBuildingDistrict(updates.district,'cập nhật tòa nhà');
       const payload = commissionChangeReason ? {...updates,commission_change_reason:commissionChangeReason.trim()} : updates;
       const {data,error}=await supabase.from('buildings').update(payload).eq('id',id).select().single();
       if(error)throw error;confirmedRecordId(data,'cập nhật tòa nhà',id);return data;

@@ -12,7 +12,7 @@ it('shows videos before the original photos and only prefetches photos for shari
   const photos = ['/cover.jpg', '/detail.jpg'];
   const video = '/tour.MP4?version=2';
   const room = { ...SAMPLE_BUILDINGS[0].rooms[0], images: [photos[0], video, photos[1]] };
-  const props = { room, buildings: SAMPLE_BUILDINGS, onClose: vi.fn(), onToast: vi.fn(), saved: [], toggleSave: vi.fn(), onGo: vi.fn() };
+  const props = { room, buildings: SAMPLE_BUILDINGS, onClose: vi.fn(), onToast: vi.fn(), onGo: vi.fn() };
   const { container, rerender } = render(<DetailSheet {...props} show />);
   const items = [...container.querySelectorAll('.gallery video, .gallery img')];
   expect(items.map(item => item.getAttribute('src'))).toEqual([video, ...photos]);
