@@ -29,7 +29,7 @@ vi.mock('@/integrations/supabase/client', () => {
     const chain = {
       select: same, order: same, or: same, not: same, is: same, gt: same, gte: same, lte: same,
       eq: (column: string, value: unknown) => keep(row => !(column in row) || row[column] === value),
-      in: (column: string, values: unknown[]) => keep(row => values.includes(value(row, column))),
+      in: (column: string, values: unknown[]) => keep(row => { const own = value(row, column); return own === undefined || values.includes(own); }),
       limit: (count: number) => { rows = rows.slice(0, count); return chain; },
       range: (from: number, to: number) => { rows = rows.slice(from, to + 1); return chain; },
       single: () => { one = true; return chain; },
@@ -264,7 +264,58 @@ describe('tìm và lọc', () => {
   });
 });
 
+describe('gắn hồ sơ khách', () => {
+  const lease = (customer_id: string, id: string, name: string, building: string): Row => ({ customer_id, contracts: {
+    id, status: 'ACTIVE', start_date: '2026-01-01', end_date: '2100-01-01', contract_number: id, rent_price: 1000,
+    rooms: { id: `p-${name}`, name, code: null, floor: 1, buildings: { name: building, code: null } },
+  } });
+  const profile = () => screen.getByRole('complementary', { hidden: true }); // hộp gắn hồ sơ đang mở thì cột này bị che
+  /** Khách mà máy chủ đang ghi cho cuộc chat với chị Hoa. */
+  let linked: string;
+  beforeEach(() => {
+    linked = 'kh-hoa';
+    db.tables.contract_customers!.push(lease('kh-moi', 'HD-MOI', '101', '950NK'));
+    db.tables.customers = [{ id: 'kh-moi', full_name: 'Khách Mới', phone: '0900000222', status_v2: 'RENTING', organization_id: 'cty', contract_customers: [] }];
+    db.answers.zalo_get_crm_summary = () => ({ customer: { id: linked, full_name: linked === 'kh-moi' ? 'Khách Mới' : 'Khách Hoa', phone: '' } });
+  });
+
+  it('đổi sang khách khác thì hồ sơ và thẻ theo khách mới ngay, dù danh sách chưa tải lại được', async () => {
+    db.answers.zalo_link_conversation = ({ p_customer_id }) => {
+      linked = String(p_customer_id); db.broken.add('zalo_conversations');
+      return chat('hoa', 'Chị Hoa', 1, { customer_id: linked });
+    };
+    open();
+    expect(await within(profile()).findByText('HD-MAU')).toBeTruthy();
+    press('Đổi hoặc tháo hồ sơ');
+    fireEvent.change(await screen.findByLabelText('Tìm khách theo tên, số điện thoại, số phòng'), { target: { value: 'Khách Mới' } });
+    fireEvent.click(await screen.findByRole('button', { name: /^Gắn hồ sơ Khách Mới/ }));
+    expect(await within(profile()).findByText('HD-MOI')).toBeTruthy();
+    expect(within(profile()).getByText('Khách Mới')).toBeTruthy(); expect(within(profile()).queryByText('HD-MAU')).toBeNull();
+    await waitFor(() => expect(within(row('Chị Hoa')).getByText('101 - 950NK')).toBeTruthy());
+  });
+
+  it('người khác vừa đổi khách mà danh sách ở đây còn cũ: không để hợp đồng của khách trước dưới tên khách mới', async () => {
+    linked = 'kh-moi';
+    open();
+    expect(await within(profile()).findByText('Khách Mới')).toBeTruthy();
+    expect(within(profile()).queryByText('HD-MAU')).toBeNull();
+  });
+});
+
 describe('mất kết nối và lỗi tải', () => {
+  it('không đọc được phòng của khách thì báo ở danh sách và cả ở Gửi hàng loạt, thử lại là có thẻ', async () => {
+    db.broken.add('contract_customers');
+    open();
+    expect(await within(list()).findByText('Chưa tải được phòng của khách đã gắn hồ sơ.')).toBeTruthy();
+    press('Gửi hàng loạt');
+    const dialog = await screen.findByRole('dialog', { name: 'Gửi hàng loạt' });
+    expect(within(dialog).getByText('Chưa tải được phòng của khách đã gắn hồ sơ.')).toBeTruthy(); expect(within(dialog).queryByText('302 - 32PVC')).toBeNull();
+    db.broken.clear();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Thử lại' }));
+    expect(await within(dialog).findByText('302 - 32PVC')).toBeTruthy();
+    expect(screen.queryByText('Chưa tải được phòng của khách đã gắn hồ sơ.')).toBeNull();
+  });
+
   it('không đọc được danh sách thì báo và cho thử lại, không nói là chưa có trò chuyện nào', async () => {
     db.broken.add('zalo_conversations');
     open();

@@ -7,6 +7,7 @@
 .cz .gui-dau > .phu:empty { min-width: 0; }
 .cz .gui-trong { padding: 32px 0; text-align: center; }
 .cz .gui-mat { padding: 4px 0; font-size: 13px; }
+.cz .gui-ds > .canh { margin: 10px 0 4px; }
 .cz .gui-trang { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; border-top: 1px solid var(--ke); background: #fff; }
 .cz .nd > .gui-trang, .cz .than > .gui-trang { padding: 0; }
 .cz .khoi + .gui-trang { border: 0; background: none; }

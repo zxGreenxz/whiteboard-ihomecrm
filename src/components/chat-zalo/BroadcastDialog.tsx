@@ -1,5 +1,5 @@
 // Gửi hàng loạt: chọn nơi nhận, soạn tin, xem lại rồi mới gửi. Điện thoại là hai màn nối nhau, máy tính là một hộp hai cột.
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Building2, Check, ChevronRight, Loader2, TriangleAlert, X } from 'lucide-react';
 import clsx from 'clsx';
 import { usePhoneViewport } from '@/hooks/use-mobile';
@@ -32,6 +32,8 @@ interface Props {
   templates?: { id: string; title: string; body: string }[];
   /** Mở một cuộc chat từ màn kết quả. Bỏ trống thì không có nút «Mở chat». */
   onOpenChat?: (id: string) => void;
+  /** Danh sách tải chưa đủ thì câu báo cũng phải hiện ở đây, kẻo gửi cả toà mà sót người. */
+  notice?: ReactNode;
 }
 
 type Filter = { by: 'all' | 'tenant' | 'sale' | 'chosen' } | { by: 'building'; building: string } | { by: 'label'; label: string };
@@ -96,7 +98,7 @@ export default function BroadcastDialog(props: Props) {
   ) : null;
 }
 
-function Composer({ conversations, accounts, labels, templates, onOpenChange, submit }: Props & { submit: (batch: SentBatch) => void }) {
+function Composer({ conversations, accounts, labels, templates, notice, onOpenChange, submit }: Props & { submit: (batch: SentBatch) => void }) {
   const phone = usePhoneViewport();
   const { plate } = useChatPlates();
   const field = useId();
@@ -227,7 +229,7 @@ function Composer({ conversations, accounts, labels, templates, onOpenChange, su
   const list = (
     <>
       <div ref={listBox} className={clsx('gui-ds cuon', phone && 'ds')} role="group" aria-label="Nơi nhận" data-field-name="conversations" tabIndex={-1}>
-        {lost && filter.by !== 'chosen' && <p className="phu gui-mat">{lost}</p>}
+        {filter.by !== 'chosen' && <>{notice}{lost && <p className="phu gui-mat">{lost}</p>}</>}
         {(filtered.length > 0 || outside > 0) && (
           <div className="gui-dau">
             <span className="phu" aria-live="polite">{outside > 0 ? `${outside} nơi đã chọn ngoài danh sách này` : ''}</span>

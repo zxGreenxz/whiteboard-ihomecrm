@@ -14,9 +14,12 @@ test.describe('Chat Zalo — khu chat của công ty', () => {
   test('trang dựng xong, dữ liệu org DEMO rỗng, không lộ org khác', async ({ page }) => {
     const errs = trackConsoleErrors(page);
     await login(page, 'chunha');
-    // Xem thẳng câu trả lời của máy chủ: màn hình còn lọc theo nick, nên danh sách trống chưa chứng minh được gì.
-    const answered = page.waitForResponse(response =>
-      response.request().method() === 'GET' && new URL(response.url()).pathname.endsWith('/rest/v1/zalo_conversations'));
+    // Xem thẳng câu trả lời của máy chủ: màn hình còn lọc theo nick, nên danh sách trống chưa chứng minh được gì. Lượt đọc đầu chỉ
+    // hỏi dòng thứ 5.000 để biết có quá dài không, công ty nào cũng ra rỗng, nên phải chờ đúng lượt đọc có tên người.
+    const answered = page.waitForResponse(response => {
+      const { pathname, searchParams } = new URL(response.url());
+      return response.request().method() === 'GET' && pathname.endsWith('/rest/v1/zalo_conversations') && !!searchParams.get('select')?.includes('peer_name');
+    });
     await page.goto('/chat-zalo');
 
     await expect(page.getByRole('heading', { name: 'Chat Zalo' })).toBeVisible({ timeout: 30_000 });

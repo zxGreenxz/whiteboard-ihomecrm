@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import type { ZaloConversation } from '@/components/chat-zalo/types';
 
@@ -53,11 +53,12 @@ it('thẻ phòng đọc theo hợp đồng còn hiệu lực của khách đã g
   ];
   const list = [chat('a', 'doi-phong'), chat('b', 'sap-vao'), chat('c', 'da-tra-phong'), chat('d'), chat('e', 'doi-phong')];
   const { result } = renderHook(() => useLiveStays(list, 'org-a'), { wrapper: wrapper() });
-  expect(result.current.get('doi-phong')).toBeUndefined(); // chưa đọc xong thì chưa kết luận gì
-  await waitFor(() => expect(result.current.size).toBe(3));
-  expect(result.current.get('doi-phong')).toEqual({ contractId: 'hd-cu', roomId: 'p-302', room: '302', building: '32PVC' });
-  expect(result.current.get('sap-vao')).toEqual({ contractId: 'hd-vao', roomId: 'p-104', room: '104', building: '45TTT' });
-  expect(result.current.get('da-tra-phong')).toBeNull();
+  const stay = (id: string) => result.current.stays.get(id);
+  expect(stay('doi-phong')).toBeUndefined(); // chưa đọc xong thì chưa kết luận gì
+  await waitFor(() => expect(result.current.stays.size).toBe(3));
+  expect(stay('doi-phong')).toEqual({ contractId: 'hd-cu', roomId: 'p-302', room: '302', building: '32PVC' });
+  expect(stay('sap-vao')).toEqual({ contractId: 'hd-vao', roomId: 'p-104', room: '104', building: '45TTT' });
+  expect(stay('da-tra-phong')).toBeNull();
   const steps = m.reads[0]!.steps;
   expect(m.reads[0]!.table).toBe('contract_customers');
   expect(steps).toContainEqual(['in', 'customer_id', ['da-tra-phong', 'doi-phong', 'sap-vao']]);
@@ -66,13 +67,28 @@ it('thẻ phòng đọc theo hợp đồng còn hiệu lực của khách đã g
   expect(steps).toContainEqual(['is', 'contracts.deleted_at', null]);
 });
 
-it('chưa ai gắn hồ sơ thì không hỏi máy chủ; đọc lỗi thì danh sách vẫn dùng được', async () => {
+it('chưa ai gắn hồ sơ thì không hỏi máy chủ; gắn thêm người mà đọc lỗi thì báo, thẻ đang hiện vẫn còn', async () => {
   const { result, rerender } = renderHook(({ list }) => useLiveStays(list, 'org-a'), { wrapper: wrapper(), initialProps: { list: [chat('a')] } });
   expect(m.reads).toHaveLength(0);
-  m.error = new Error('mất mạng');
+  m.rows = [{ customer_id: 'k1', contracts: rent('hd-1', '2026-03-01', '302') }];
   rerender({ list: [chat('a', 'k1')] });
-  await waitFor(() => expect(m.reads.length).toBeGreaterThan(1));
-  expect(result.current.size).toBe(0);
+  await waitFor(() => expect(result.current.stays.get('k1')?.room).toBe('302'));
+  expect(result.current.query.isError).toBe(false);
+  m.error = new Error('mất mạng');
+  rerender({ list: [chat('a', 'k1'), chat('b', 'k2')] });
+  await waitFor(() => expect(result.current.query.isError).toBe(true));
+  expect(result.current.stays.get('k1')?.room).toBe('302'); expect(result.current.stays.get('k2')).toBeUndefined();
+});
+
+it('trang mở lâu thì tự đọc lại, khách trả phòng rồi không còn thẻ', async () => {
+  vi.useFakeTimers({ now: new Date('2026-12-28T05:00:00Z'), toFake: ['Date', 'setInterval', 'clearInterval'] });
+  m.rows = [{ customer_id: 'k1', contracts: rent('hd-1', '2026-03-01', '302') }];
+  const list = [chat('a', 'k1')];
+  const { result } = renderHook(() => useLiveStays(list, 'org-a'), { wrapper: wrapper() });
+  await vi.waitFor(() => expect(result.current.stays.get('k1')?.room).toBe('302'), { interval: 0 });
+  m.rows = [];
+  act(() => { vi.advanceTimersByTime(10 * 60_000); });
+  await vi.waitFor(() => expect(result.current.stays.get('k1')).toBeNull(), { interval: 0 });
 });
 
 it('mở hồ sơ thấy phòng và hợp đồng đang ở, dù cuộc chat không lưu mã phòng hay đang lưu mã của lần thuê trước', async () => {

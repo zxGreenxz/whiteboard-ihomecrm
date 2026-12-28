@@ -141,6 +141,14 @@ it('xoay ngang rồi xoay về vẫn đúng cuộc chat đang xem, kể cả khi
   await pressBack(); expect(screen.getByText('Trang khác')).toBeTruthy();
 });
 
+it('đang ở hồ sơ mà xoay ngang rồi mở cuộc khác: xoay về, quay lại là về danh sách chứ không hiện lại cuộc cũ', async () => {
+  const { rotate } = start();
+  press('Mở chị Hoa'); press('Hồ sơ'); rotate(false); expect(shown()).toBe('profile hoa');
+  press('Mở anh Minh'); await calm(); expect(shown()).toBe('chat minh');
+  rotate(true); await pressBack(); expect(shown()).toBe('list');
+  await pressBack(); expect(screen.getByText('Trang khác')).toBeTruthy();
+});
+
 it('xoay máy lúc đang mở hộp: hộp không để lại nấc thừa trong lịch sử', async () => {
   const { rotate } = start();
   press('Mở chị Hoa'); press('Gửi'); await calm();

@@ -122,7 +122,7 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
     const recent = new Set(conversations.map(conv => conv.id));
     return conversations.concat(directory.data.filter(conv => !recent.has(conv.id)));
   }, [conversations, needsDirectory, directory.data]);
-  const stays = useLiveStays(everyone, orgId);
+  const { stays, query: staysQuery } = useLiveStays(everyone, orgId);
   const { data: buildings } = useZaloBroadcastBuildings(true);
   const codes = useMemo(() => buildings && buildingCodes(buildings), [buildings]);
   const searchable = useMemo(() => everyone.map(conv => withPlace(conv, conv.customerId ? stays.get(conv.customerId) : undefined, codes)), [everyone, stays, codes]);
@@ -264,7 +264,9 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
     { what: 'danh sách trò chuyện', query: convQuery, needed: true },
     { what: 'đủ danh bạ và nhóm', query: directory, needed: needsDirectory },
     { what: 'phân loại Zalo', query: labelsQuery, needed: true },
+    { what: 'phòng của khách đã gắn hồ sơ', query: staysQuery, needed: true },
   ].find(({ query, needed }) => needed && query.isError);
+  const notice = problem && <ReadError what={problem.what} error={problem.query.error} stale={!!problem.query.data} onRetry={() => void problem.query.refetch()} />;
   const failed = [nicks.query, convQuery].some(query => query.isError && !query.data);
   const warning = ownAccount && canhBaoKetNoi(nicks.worker, [ownAccount]) ? banner([ownAccount], true)
     : base?.isGroup && members.isError ? (
@@ -301,7 +303,7 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
             onManageTemplates={manageTemplates} templateCount={templates?.length} actions={actions}
             notices={<>
               {banner(selectedAccounts, false)}
-              {problem && <ReadError what={problem.what} error={problem.query.error} stale={!!problem.query.data} onRetry={() => void problem.query.refetch()} />}
+              {notice}
             </>}
           />
 
@@ -364,7 +366,7 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
           onSendText={(conversationIds, body) => broadcast({ conversationIds, body })}
         />
         <BroadcastDialog
-          open={broadcastOpen && canSend} onOpenChange={setBroadcastOpen} accounts={selectedAccounts} conversations={sendable} labels={countedLabels}
+          open={broadcastOpen && canSend} onOpenChange={setBroadcastOpen} accounts={selectedAccounts} conversations={sendable} labels={countedLabels} notice={notice}
           templates={templates} sending={broadcasting} onSend={(conversationIds, body) => broadcast({ conversationIds, body })} onOpenChat={openChat}
         />
         <ConfirmSheet

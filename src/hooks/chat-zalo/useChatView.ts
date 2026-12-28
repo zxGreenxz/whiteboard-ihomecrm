@@ -41,9 +41,9 @@ export function useChatView(phone: boolean) {
     movedAt.current = now;
     return true;
   }, []);
-  const show = useCallback((next: Place, replace: boolean) => {
+  const show = useCallback((next: Place, replace: boolean, dropViews = 0) => {
     if (!startMoving()) return false;
-    changeView(() => navigate({ pathname, search, hash }, { replace, state: { ...state, chatZalo: next } }));
+    changeView(() => navigate({ pathname, search, hash }, { replace, state: { ...state, chatZalo: next } }), dropViews);
     return true;
   }, [startMoving, navigate, pathname, search, hash, state]);
 
@@ -53,8 +53,8 @@ export function useChatView(phone: boolean) {
   }, [place, phone, startMoving, navigate]);
   /** Trả false khi là cú bấm thừa, màn không đổi. */
   const openChat = useCallback((id: string): boolean => {
-    // Đang trong một cuộc chat mà mở cuộc khác thì thay chỗ, để bấm quay lại là về danh sách.
-    if (phone || place) return show({ id, profile: false }, !!place);
+    // Đang trong một cuộc chat mà mở cuộc khác thì thay chỗ, để bấm quay lại là về danh sách. Đang ở hồ sơ thì bỏ cả nấc hồ sơ.
+    if (phone || place) return show({ id, profile: false }, !!place, place?.profile ? 1 : 0);
     setWide({ view: 'chat', id });
     return true;
   }, [phone, place, show]);

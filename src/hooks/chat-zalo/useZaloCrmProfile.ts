@@ -3,10 +3,10 @@ import { ZaloActionUnknownError, zaloActionErrorMessage } from '@/lib/zaloAction
 // snapshot jsonb `profile`. Khách lấy qua RPC zalo_get_crm_summary, phòng và HĐ
 // đọc song song theo HĐ còn hiệu lực của khách đó; gắn/tháo thủ công qua
 // zalo_link_conversation / zalo_unlink_conversation (DB chặn gắn chéo công ty).
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
-import { QK } from '@/hooks/useZaloChat';
+import { mapConv, QK } from '@/hooks/useZaloChat';
 import { hasCustomerFile } from '@/components/chat-zalo/conversationState';
 import { BUILDING_CODE, roomNumber, shortBuilding } from '@/components/chat-zalo/roomTag';
 import type { LiveStay, ZaloConversation } from '@/components/chat-zalo/types';
@@ -58,12 +58,23 @@ export function useZaloCrmSummary(conv: ZaloConversation) {
       ]);
       if (error) throw error;
       const stored = (data ?? {}) as unknown as ZaloCrmSummary;
+      // Người khác vừa đổi hồ sơ mà danh sách chưa kịp tải lại thì hợp đồng vừa đọc là của khách trước, không để dưới tên khách mới.
+      if (!rental || stored.customer?.id !== customerId) return stored;
       // Mã hợp đồng và mã phòng lưu ở cuộc chat có thể bỏ trống hoặc là của lần thuê trước.
-      if (!rental) return stored;
       const { rooms: room, ...contract } = rental;
       return { ...stored, contract, room: room ? { ...room, building_name: room.buildings?.name } : undefined, stay: stayOf(rental) };
     },
   });
+}
+
+/** Đưa ngay cuộc chat máy chủ vừa trả về vào danh sách. Chờ danh sách tải lại mất vài giây, lúc đó thẻ và hồ sơ vẫn của khách trước. */
+function showLink(qc: QueryClient, row: { id: string }) {
+  const changed = mapConv(row);
+  // Cùng tiền tố khoá còn có thành viên nhóm, không phải danh sách.
+  qc.setQueriesData<ZaloConversation[]>({ queryKey: QK.conversations },
+    list => Array.isArray(list) ? list.map(conv => conv.id === changed.id ? changed : conv) : list);
+  void qc.invalidateQueries({ queryKey: QK.conversations });
+  void qc.invalidateQueries({ queryKey: ['zalo', 'crm', changed.id] });
 }
 
 export function useLinkConversation() {
@@ -79,9 +90,8 @@ export function useLinkConversation() {
         throw new ZaloActionUnknownError('gắn hồ sơ CRM', {label:'Mã hội thoại',id:v.conversationId});
       return data;
     },
-    onSuccess: (_d, v) => {
-      qc.invalidateQueries({ queryKey: QK.conversations });
-      qc.invalidateQueries({ queryKey: ['zalo', 'crm', v.conversationId] });
+    onSuccess: row => {
+      showLink(qc, row);
       toast.success('Đã gắn hồ sơ khách');
     },
     onError: (e: Error) => { toast.error(zaloActionErrorMessage(e, 'gắn hồ sơ khách hàng')); },
@@ -100,9 +110,8 @@ export function useUnlinkConversation() {
         throw new ZaloActionUnknownError('tháo liên kết CRM', {label:'Mã hội thoại',id:v.conversationId});
       return data;
     },
-    onSuccess: (_d, v) => {
-      qc.invalidateQueries({ queryKey: QK.conversations });
-      qc.invalidateQueries({ queryKey: ['zalo', 'crm', v.conversationId] });
+    onSuccess: row => {
+      showLink(qc, row);
       toast.success('Đã tháo hồ sơ khách');
     },
     onError: (e: Error) => { toast.error(zaloActionErrorMessage(e, 'tháo liên kết hồ sơ khách hàng')); },

@@ -79,7 +79,7 @@ Mạng rớt đúng lúc gửi thì CRM không biết tin đã đi hay chưa. M�
 
 **Bước 6**: Xem và gắn hồ sơ khách. Chạm vào tên ở đầu cuộc chat để mở **Hồ sơ khách**: gọi điện, chép số, phòng, giá thuê, hợp đồng, công tắc **Ghim lên đầu**, **Tắt thông báo** và **Sale, môi giới**.
 
-Chưa có hồ sơ thì bấm **Gắn hồ sơ**, tìm khách theo tên, số điện thoại hoặc số phòng rồi bấm **Gắn**. Khách có cùng số điện thoại được gợi ý sẵn. Gắn nhầm thì mở lại, bấm **Tháo**; hồ sơ khách trong CRM vẫn còn nguyên. Phòng và hợp đồng luôn lấy từ hợp đồng đang còn hiệu lực, nên khách dời phòng hay trả phòng thì hồ sơ và thẻ phòng tự đổi theo.
+Chưa có hồ sơ thì bấm **Gắn hồ sơ**, tìm khách theo tên, số điện thoại hoặc số phòng rồi bấm **Gắn**. Khách có cùng số điện thoại được gợi ý sẵn. Gắn nhầm thì mở lại, bấm **Tháo**; hồ sơ khách trong CRM vẫn còn nguyên. Phòng và hợp đồng luôn lấy từ hợp đồng đang còn hiệu lực, nên khách dời phòng hay trả phòng thì hồ sơ tự đổi theo. Thẻ phòng trong danh sách đổi sau, chậm nhất khoảng 10 phút.
 
 CRM cũng tự gắn khi số điện thoại Zalo khớp với khách trong công ty, và dò lại mỗi lần nick đăng nhập. Vì vậy cuộc chat bạn đã tháo có thể được gắn lại khi số điện thoại vẫn trùng. Gắn nhầm do hồ sơ khách ghi sai số thì sửa số ở hồ sơ đó.
 
