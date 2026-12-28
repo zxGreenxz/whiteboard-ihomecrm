@@ -10,7 +10,7 @@ const labels = accounts.map(account => ({ account_id: account.id, label_id: 7, n
 const contact = { account_id: id(1), label_ids: [7], thread_type: 'user', work_building: 'Tòa Mẫu' };
 const conversations = [
   { ...contact, id: id(11), peer_name: 'Đã nhắn', last_message_at: '2026-12-01T09:00:00Z' },
-  { ...contact, id: id(12), peer_name: 'Tên gốc', work_alias: 'Đông - 103 - Tòa Mẫu' },
+  { ...contact, id: id(12), peer_name: 'Tên gốc', work_alias: 'Đông - 103 - 12AB', work_building: '12AB' },
   { ...contact, id: id(13), peer_name: 'Nhóm thông báo', thread_type: 'group', work_building: null },
   { ...contact, id: id(14), peer_name: 'Liên hệ B', account_id: id(2), work_building: null },
 ];
@@ -38,39 +38,47 @@ for (const width of [390, 1366]) {
         },
       });
     });
+    const opened: string[] = [];
+    page.on('request', request => { if (/\/rpc\/zalo_(mark_read|send_seen)/.test(request.url())) opened.push(request.url()); });
     await page.goto('/chat-zalo');
-    const list = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Hội thoại', exact: true }) }).last();
+    const list = page.getByRole('region', { name: 'Danh sách trò chuyện' });
     const chip = (name: string) => list.getByRole('button', { name, exact: true });
-    const search = list.getByRole('textbox', { name: 'Tìm tên, SĐT, phòng, tòa' });
+    const row = (name: string) => list.getByRole('button').filter({ has: page.getByText(name, { exact: true }) });
+    const count = (text: string) => expect(list.getByRole('status')).toHaveText(text);
+    const search = list.getByRole('textbox', { name: 'Tìm trò chuyện' });
+    const label = (nick: string) => page.getByRole('dialog', { name: 'Phân loại' }).getByRole('button', { name: new RegExp(`^Tòa Mẫu\\s*${nick}`) });
     await chip('Danh bạ').click();
-    await expect(list.getByText('3/4')).toBeVisible();
-    await expect(list.getByText('Đã nhắn')).toBeVisible();
-    await expect(list.getByText('Đông - 103 - Tòa Mẫu')).toBeVisible();
-    await expect(list.getByText('Liên hệ B')).toBeVisible();
-    await expect(list.getByText('Nhóm thông báo')).toHaveCount(0);
+    await count('3 trong 4 cuộc chat');
+    await expect(row('Đã nhắn')).toBeVisible();
+    // Tên gợi nhớ ghi đủ phòng và toà thì tách thành tên và thẻ.
+    await expect(row('Đông')).toContainText('103 - 12AB');
+    await expect(row('Liên hệ B')).toBeVisible();
+    await expect(row('Nhóm thông báo')).toHaveCount(0);
     await chip('Nhóm sale').click();
     await search.fill('Từ khóa cũ');
     await chip('Phân loại').click();
-    await expect(page.getByRole('button', { name: /Tòa Mẫu.*Nick Mẫu B.*1/ })).toBeVisible();
-    await page.getByRole('button', { name: /Tòa Mẫu.*Nick Mẫu A.*3/ }).click();
+    await expect(label('Nick Mẫu B')).toContainText('1');
+    await expect(label('Nick Mẫu A')).toContainText('3');
+    await label('Nick Mẫu A').click();
     await expect(search).toHaveValue('');
-    await expect(list.getByText('3/4')).toBeVisible();
-    await expect(list.getByText('Nhóm thông báo')).toBeVisible();
-    await expect(list.getByText('Liên hệ B')).toHaveCount(0);
-    await search.fill('toa mau 103 dong');
-    await expect(list.getByText('1/4')).toBeVisible();
+    await count('3 trong 4 cuộc chat');
+    await expect(row('Nhóm thông báo')).toBeVisible();
+    await expect(row('Liên hệ B')).toHaveCount(0);
+    await search.fill('12ab 103 dong');
+    await count('1 trong 4 cuộc chat');
     await search.fill('ten goc');
-    await expect(list.getByText('Đông - 103 - Tòa Mẫu')).toBeVisible();
+    await expect(row('Đông')).toBeVisible();
     await chip('Khách trọ').click();
-    await expect(list.getByText('2/4')).toBeVisible();
+    await count('2 trong 4 cuộc chat');
+    await list.getByRole('button', { name: /2 nick đang nối/ }).click();
+    await page.getByRole('button', { name: 'Việc với nick Nick Mẫu B' }).click();
+    await page.getByRole('button', { name: 'Chỉ xem nick này' }).click();
     await chip('Danh bạ').click();
-    await list.getByRole('button', { name: /Tất cả tài khoản Zalo/ }).click();
-    await page.getByTitle('Chỉ xem tài khoản này').filter({ hasText: 'Nick Mẫu B' }).click();
-    await expect(list.getByText('1/1')).toBeVisible();
-    await expect(list.getByText('Liên hệ B')).toBeVisible();
+    await count('1 trong 1 cuộc chat');
+    await expect(row('Liên hệ B')).toBeVisible();
     await chip('Phân loại').click();
-    await expect(page.getByRole('button', { name: /Tòa Mẫu.*Nick Mẫu B.*1/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Tòa Mẫu.*Nick Mẫu A/ })).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Phân loại' }).getByRole('button', { name: /^Tòa Mẫu/ })).toHaveCount(1);
+    expect(opened, 'chưa bấm vào ai thì không được báo đã xem').toEqual([]);
     expect(errors).toHaveLength(0);
   });
 }
