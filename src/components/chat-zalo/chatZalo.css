@@ -543,14 +543,14 @@
 @container chat (max-width: 500px) {
   .cz.mt .cc button { gap: 0; font-size: 0; }
 }
-.cz.mt .cot-ds>.canh { display: none; }
+.cz.mt .cot-ds>.mat-noi { display: none; }
 @container khung (max-width: 960px) {
   .cz .cot-ds { right: 0; width: auto; }
   .cz .cot-chat { display: none; left: 0; }
   .cz .cot-chat.mo { display: flex; }
   .cz .cot-ds.an-hep { display: none; }
   .cz .nut-lui { display: grid; }
-  .cz.mt .cot-ds>.canh { display: flex; }
+  .cz.mt .cot-ds>.mat-noi { display: flex; }
 }
 @container khung (max-width: 860px) {
   .cz .hop-lon .cot2 { flex-direction: column; overflow-y: auto; }
@@ -623,7 +623,6 @@
 .cz.dt .ds { padding-bottom: var(--day); }
 .cz.dt .man > .canh { margin: 0 16px 8px; }
 .cz.mt .cot-ds > .canh { margin: 0 14px 10px; }
-.cz.mt .cot-ds > .canh.vang { display: flex; }
 .cz .viec > .gi small { display: block; font-size: 13px; font-weight: 400; line-height: 17px; color: var(--nhat); }
 .cz .loi-menu { padding: 12px 2px 14px; }
 .cz.mt .loi-menu { padding: 8px 10px 10px; font-size: 13px; }

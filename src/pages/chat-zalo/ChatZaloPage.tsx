@@ -1,540 +1,370 @@
-import { QueryRegion } from '@/components/errors/QueryRegion';
-import { LoadingState } from '@/components/loading/LoadingState';
-import { isZaloActionUnconfirmed, zaloActionErrorMessage, ZaloActionUnknownError } from '@/lib/zaloActionFeedback';
-import { actionErrorMessage } from '@/lib/actionFeedback';
-import { useMemo, useState, useCallback, useRef } from 'react';
-import { withMessageSenders } from '@/components/chat-zalo/messageSenders';
-import { AlertTriangle, RefreshCw } from 'lucide-react';
-import MainLayout from '@/components/layout/MainLayout';
-import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
-import { cn } from '@/lib/utils';
-import ConversationList from '@/components/chat-zalo/ConversationList';
-import ChatThread from '@/components/chat-zalo/ChatThread';
-import InfoPanel from '@/components/chat-zalo/InfoPanel';
+import '@/components/chat-zalo/chatZalo.css';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useNavigate } from 'react-router-dom';
+import clsx from 'clsx';
+import { TriangleAlert } from 'lucide-react';
 import AccountSwitcher from '@/components/chat-zalo/AccountSwitcher';
-import ZaloWorkerBanner from '@/components/chat-zalo/ZaloWorkerBanner';
-import ConnectZaloDialog from '@/components/chat-zalo/ConnectZaloDialog';
-import BroadcastDialog from '@/components/chat-zalo/BroadcastDialog';
-import ForwardMediaDialog from '@/components/chat-zalo/ForwardMediaDialog';
-import ComposeNewDialog from '@/components/chat-zalo/ComposeNewDialog';
-import { Link } from 'react-router-dom';
-import { useIsCompanyOwner } from '@/hooks/useIsCompanyOwner';
-import LinkCustomerDialog from '@/components/chat-zalo/LinkCustomerDialog';
-import TemplateManagerDialog from '@/components/chat-zalo/TemplateManagerDialog';
-import SyncGroupsButton from '@/components/chat-zalo/SyncGroupsButton';
-import { HistoryStatus, SavedHistory } from '@/components/chat-zalo/SavedHistory';
+import AutomationPanel from '@/components/chat-zalo/AutomationPanel';
+import AutomationScreen from '@/components/chat-zalo/automation/AutomationScreen';
 import AutomationSettingsDialog from '@/components/chat-zalo/automation/AutomationSettingsDialog';
+import type { AutomationSection } from '@/components/chat-zalo/automation/sections';
+import { chuanHoaBroadcast } from '@/components/chat-zalo/automationConfig';
+import BroadcastDialog from '@/components/chat-zalo/BroadcastDialog';
+import { createChatDrafts } from '@/components/chat-zalo/chatDrafts';
+import ChatThread from '@/components/chat-zalo/ChatThread';
+import ComposeNewDialog from '@/components/chat-zalo/ComposeNewDialog';
+import ConnectZaloDialog from '@/components/chat-zalo/ConnectZaloDialog';
+import ConversationList from '@/components/chat-zalo/ConversationList';
+import type { ConversationActions } from '@/components/chat-zalo/ConversationMenu';
+import { countZaloLabels, filterConversations, isUnread, zaloLabelKey } from '@/components/chat-zalo/conversationState';
+import ForwardMediaDialog from '@/components/chat-zalo/ForwardMediaDialog';
+import { ReadError } from '@/components/chat-zalo/infoCards';
+import InfoPanel from '@/components/chat-zalo/InfoPanel';
+import LinkCustomerDialog from '@/components/chat-zalo/LinkCustomerDialog';
+import { messageJobs } from '@/components/chat-zalo/messageJobs';
+import { withMessageSenders } from '@/components/chat-zalo/messageSenders';
+import { nickSummary } from '@/components/chat-zalo/nickSummary';
+import { describeConversation, namePlate, searchableRoom } from '@/components/chat-zalo/roomTag';
+import { SavedHistory } from '@/components/chat-zalo/SavedHistory';
+import TemplateManagerDialog from '@/components/chat-zalo/TemplateManagerDialog';
 import type { FilterKey, RightTab, ZaloConversation, ZaloMessage } from '@/components/chat-zalo/types';
-import {
-  CONV_LIMIT, useZaloGroupDirectory, useZaloConversations, useZaloMessages, useZaloGroupMembers, useSendZaloMessage, useMarkConversationRead,
-  useZaloAutomations, useToggleAutomation, useZaloTemplates, useZaloRealtime,
-  useZaloAccounts, useRequestConnect, useDisconnectAccount, useZaloWorkerStatus,
-  useReactMessage, useRecallMessage, useLoadHistory,
-  useMarkSalePartner, useZaloLabels, useBroadcast, useZaloOrgId,
-} from '@/hooks/useZaloChat';
-import { useActiveConversation, useConversationReply } from '@/hooks/chat-zalo/useActiveConversation';
-import { useSendZaloMedia, useSendZaloSticker, type StickerItem } from '@/hooks/chat-zalo/useZaloMedia';
+import Ic from '@/components/chat-zalo/ui/Ic';
+import { ConfirmSheet } from '@/components/chat-zalo/ui/Layer';
+import { PlatesProvider, type ChatPlates } from '@/components/chat-zalo/ui/plates';
+import ZaloWorkerBanner from '@/components/chat-zalo/ZaloWorkerBanner';
+import { useEmbeddedLayout } from '@/components/layout/embeddedLayout';
+import MainLayout from '@/components/layout/MainLayout';
+import { useActiveConversation } from '@/hooks/chat-zalo/useActiveConversation';
+import { useBackLevels } from '@/hooks/chat-zalo/backLevels';
+import { useChatView } from '@/hooks/chat-zalo/useChatView';
 import { useForwardZaloMedia } from '@/hooks/chat-zalo/useForwardZaloMedia';
-import { useSetConversationFlags, useStartChatByPhone, useDeleteMessageForMe, useThreadPresence } from '@/hooks/chat-zalo/useZaloConversationActions';
-import { useMyPermissions, can } from '@/hooks/useMyPermissions';
-import { countZaloLabels, filterConversations, selectedZaloAccounts, zaloLabelKey } from '@/components/chat-zalo/conversationState';
+import { useSetConversationFlags, useStartChatByPhone, useThreadPresence } from '@/hooks/chat-zalo/useZaloConversationActions';
+import { useZaloRoomPlaces } from '@/hooks/chat-zalo/useZaloRoomPlaces';
+import { usePhoneViewport } from '@/hooks/use-mobile';
+import { useIsCompanyOwner } from '@/hooks/useIsCompanyOwner';
+import { useKeyboardFrame } from '@/hooks/useKeyboardFrame';
+import { can, useMyPermissions } from '@/hooks/useMyPermissions';
+import { useStableCallback } from '@/hooks/useStableCallback';
+import {
+  CONV_LIMIT, useBroadcast, useLoadHistory, useMarkConversationRead, useMarkSalePartner, useToggleAutomation, useZaloAutomationConfigs,
+  useZaloAutomations, useZaloConversations, useZaloGroupDirectory, useZaloGroupMembers, useZaloLabels, useZaloMessages, useZaloOrgId,
+  useZaloRealtime, useZaloTemplates,
+} from '@/hooks/useZaloChat';
+import { ZaloActionUnknownError } from '@/lib/zaloActionFeedback';
+import { canhBaoKetNoi } from '@/lib/zaloContent';
+import { useChatSender, useMessageWork } from './useMessageWork';
+import { useNicks } from './useNicks';
+
+const NO_CONVERSATIONS: ZaloConversation[] = [];
+const NO_MESSAGES: ZaloMessage[] = [];
+const AUTOMATIONS_OFF = { broadcastOn: false, autoReplyOn: false };
 
 /**
- * Trang Chat Zalo — workspace 3 cột (danh sách · khung chat · panel thông tin).
- * Khu chat của CÔNG TY (org-scoped): dữ liệu từ Supabase bảng zalo_* + realtime,
- * gửi qua RPC; media/voice/sticker qua bucket zalo-media + worker.
+ * Chat Zalo của công ty. Điện thoại là ba màn nối nhau (danh sách, cuộc chat, hồ sơ); máy tính là ba cột cùng hiện.
+ * Đổi công ty thì dựng lại từ đầu, nên cuộc chat và bản nháp của công ty trước không còn sót lại.
  */
 export default function ChatZaloPage() {
   const orgId = useZaloOrgId();
-  return <ChatZaloWorkspace key={orgId} />;
+  return <ChatZaloWorkspace key={orgId} orgId={orgId} />;
 }
 
-function ChatZaloWorkspace() {
-  const { data: isWorkOwner } = useIsCompanyOwner();
-  const changedIds = useRef<readonly string[] | null>(null);
-  const convQuery = useZaloConversations(changedIds);
-  const conversations = convQuery.data ?? [];
-  const { data: automations = { broadcastOn: false, autoReplyOn: false } } = useZaloAutomations();
-  const { data: templates = [] } = useZaloTemplates();
-  const accountsQuery = useZaloAccounts();
-  const { data: accounts = [] } = accountsQuery;
-  // Nhịp tim worker: lỗi đọc (vd chưa áp migration) thì để undefined, không kết luận worker chết.
-  const { data: workerStatus } = useZaloWorkerStatus();
-  const labelsQuery = useZaloLabels();
-  const { data: rawLabels = [] } = labelsQuery;
-  const labels = useMemo(() => rawLabels.map(label => ({ ...label, accountName: accounts.find(account => account.id === label.accountId)?.name })), [rawLabels, accounts]);
+function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
+  const phone = usePhoneViewport();
+  const embedded = useEmbeddedLayout();
+  const keyboard = useKeyboardFrame();
+  const navigate = useNavigate();
+  useBackLevels(phone && !embedded);
+  const nav = useChatView(phone);
+
   const { data: perms } = useMyPermissions();
+  const { data: isOwner } = useIsCompanyOwner();
   const canSend = can(perms, 'chat_zalo', 'send');
   const canManageAutomation = can(perms, 'chat_zalo', 'manage_automation');
   const canManageTemplates = can(perms, 'chat_zalo', 'manage_templates');
-  const markSale = useMarkSalePartner();
-  const saleAction = canManageAutomation ? {
-    toggle: (c: ZaloConversation) => markSale.mutate({ conversationId: c.id, isSale: !c.isSalePartner }),
-    pending: markSale.isPending,
-  } : undefined;
-  const broadcastMut = useBroadcast();
-  const forwardMediaMut = useForwardZaloMedia();
-  const sendMut = useSendZaloMessage();
-  const sendMediaMut = useSendZaloMedia();
-  const sendStickerMut = useSendZaloSticker();
-  const markRead = useMarkConversationRead();
-  const toggleMut = useToggleAutomation();
-  const requestConnect = useRequestConnect();
-  const disconnect = useDisconnectAccount();
-  const reactMut = useReactMessage();
-  const recallMut = useRecallMessage();
-  const loadHistoryMut = useLoadHistory();
-  const flagsMut = useSetConversationFlags();
-  const startChatMut = useStartChatByPhone();
-  const deleteForMeMut = useDeleteMessageForMe();
-  const { sendSeen, sendTyping } = useThreadPresence();
 
-  // Chốt hội thoại mặc định + bỏ chọn khi đổi công ty (RT-OTHER-M2/7) — xem hook.
-  const zaloOrgId = useZaloOrgId();
+  const changedIds = useRef<readonly string[] | null>(null);
+  const nicks = useNicks();
+  const { accounts, selected: selectedAccounts, selectedIds } = nicks;
+  const convQuery = useZaloConversations(changedIds);
+  const conversations = convQuery.data ?? NO_CONVERSATIONS;
+  const { data: automations = AUTOMATIONS_OFF } = useZaloAutomations();
+  const { data: templates } = useZaloTemplates();
+  const labelsQuery = useZaloLabels();
 
-  const [rightTab, setRightTab] = useState<RightTab>('info');
   const [filter, setFilter] = useState<FilterKey>('all');
   const [search, setSearch] = useState('');
-  const [drafts,setDrafts] = useState<Record<string,string>>({});
-  const [sendErrors,setSendErrors] = useState<Record<string,string>>({});
-  const [mobileView, setMobileView] = useState<'list' | 'thread'>('list');
-  const [infoOpen, setInfoOpen] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<string[] | null>(null);
-
-  const [connectingId, setConnectingId] = useState<string | null>(null);
-  const [connectFailure,setConnectFailure] = useState<unknown>(null);
-  const [recallNotices,setRecallNotices] = useState<Record<string,string>>({});
-  const [recallBlocked,setRecallBlocked] = useState<Record<string,boolean>>({});
-  const [connectOpen, setConnectOpen] = useState(false);
   const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
-  const [broadcastOpen, setBroadcastOpen] = useState(false);
-  const [broadcastInitial, setBroadcastInitial] = useState('');
-  const [forwardOpen, setForwardOpen] = useState(false);
-  const [forwardMessages, setForwardMessages] = useState<ZaloMessage[]>([]);
-  const [composeOpen, setComposeOpen] = useState(false);
-  const [linkConv, setLinkConv] = useState<ZaloConversation | null>(null);
-  const [templateManagerOpen, setTemplateManagerOpen] = useState(false);
-  // Màn cài đặt tự động hoá — dialog cấp TRANG chứ không nằm trong InfoPanel:
-  // InfoPanel được render hai lần (cột phải desktop + sheet mobile), để dialog
-  // bên trong nó thì sẽ có hai bản cùng lúc, hai bộ state, hai lần nạp cấu hình.
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [archiveId, setArchiveId] = useState<string | null>(null);
-  // Số tin chưa đọc CHỐT tại lúc mở thread — vẽ divider "Tin nhắn chưa đọc"
+  const [tab, setTab] = useState<RightTab>('info');
+  const [searching, setSearching] = useState(false);
+  const [drafts] = useState(createChatDrafts);
+  useEffect(() => drafts.dispose, [drafts]);
+  /** Số tin chưa đọc chốt lúc mở từng cuộc chat, để vẽ vạch «tin chưa đọc». */
   const [unreadAtOpen, setUnreadAtOpen] = useState<Record<string, number>>({});
 
-  const selectedAccounts = useMemo(() => selectedZaloAccounts(accounts, selectedIds), [accounts, selectedIds]);
-  const selIds = useMemo(() => selectedAccounts.map(a => a.id), [selectedAccounts]);
-  const needsDirectory = conversations.length >= CONV_LIMIT && selIds.length > 0;
-  const directory = useZaloGroupDirectory(selIds, needsDirectory, true);
-  const accountConversations = useMemo(() => {
-    const selected = new Set(selIds);
-    const rows = conversations.filter(c => c.accountId ? selected.has(c.accountId) : selectedIds === null);
+  const [nicksOpen, setNicksOpen] = useState(false);
+  const [composing, setComposing] = useState<{ open: boolean; phone?: string }>({ open: false });
+  const [broadcastOpen, setBroadcastOpen] = useState(false);
+  const [sharing, setSharing] = useState<{ open: boolean; messages: ZaloMessage[]; text?: string; from?: string }>({ open: false, messages: NO_MESSAGES });
+  const [linkConv, setLinkConv] = useState<ZaloConversation | null>(null);
+  const [archiveId, setArchiveId] = useState<string | null>(null);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [automationOpen, setAutomationOpen] = useState(false);
+  const [settings, setSettings] = useState<{ open: boolean; section: AutomationSection }>({ open: false, section: 'schedule' });
+
+  // Danh sách quá dài thì `conversations` chỉ có phần mới nhất, phải đọc thêm danh bạ và nhóm của các nick đang xem.
+  const needsDirectory = conversations.length >= CONV_LIMIT && selectedIds.length > 0;
+  const directory = useZaloGroupDirectory(selectedIds, needsDirectory, true);
+  const everyone = useMemo(() => {
     // useQuery vẫn giữ data cũ khi bị tắt (ví dụ vừa thu hẹp quyền).
-    if (!needsDirectory) return rows;
-    const recentIds = new Set(rows.map(c => c.id));
-    return rows.concat((directory.data ?? []).filter(c => c.accountId && selected.has(c.accountId) && !recentIds.has(c.id)));
-  }, [conversations, selIds, selectedIds, needsDirectory, directory.data]);
-  const sendableConversations = useMemo(() => accountConversations.filter(c => c.accountId && selectedAccounts.some(a => a.id === c.accountId)), [accountConversations, selectedAccounts]);
-  const accountLabels = useMemo(() => labels.filter(l => selIds.includes(l.accountId)), [labels, selIds]);
-  const directoryLoading = accountsQuery.isLoading || convQuery.isLoading || (needsDirectory && directory.isLoading);
-  const countedLabels = useMemo(() => directoryLoading || convQuery.isError || (needsDirectory && directory.isError)
-    ? accountLabels : countZaloLabels(accountLabels, accountConversations),
-  [accountLabels, accountConversations, directoryLoading, convQuery.isError, needsDirectory, directory.isError]);
-  const [activeId, setActiveId] = useActiveConversation(accountConversations, zaloOrgId);
-  const effectiveId = accountConversations.find(c => c.id === activeId)?.id ?? accountConversations[0]?.id ?? '';
-  const { message: replyTarget, select: setReplyTarget, clearSent: clearSentReply } = useConversationReply(effectiveId);
-  const draft = drafts[effectiveId] ?? '';
-  const setDraft = (value:string) => setDrafts(previous=>({...previous,[effectiveId]:value}));
-  const access = perms && accountsQuery.data ? JSON.stringify([
-    perms.__superadmin, perms.chat_zalo, accounts.map(a => a.id).sort(),
-  ]) : undefined;
-  useZaloRealtime(effectiveId || undefined, changedIds, access);
-  const msgQuery = useZaloMessages(effectiveId || undefined);
-  const messages = msgQuery.data ?? [];
+    if (!needsDirectory || !directory.data) return conversations;
+    const recent = new Set(conversations.map(conv => conv.id));
+    return conversations.concat(directory.data.filter(conv => !recent.has(conv.id)));
+  }, [conversations, needsDirectory, directory.data]);
+  const places = useZaloRoomPlaces(everyone, orgId);
+  const accountConversations = useMemo(() => {
+    const shown = new Set(selectedIds);
+    // Cuộc chat không còn nick chỉ hiện khi đang xem mọi nick.
+    const all = accounts.every(account => shown.has(account.id));
+    return everyone.filter(conv => conv.accountId ? shown.has(conv.accountId) : all)
+      .map(conv => searchableRoom(conv, conv.roomId ? places.get(conv.roomId) : undefined));
+  }, [everyone, accounts, selectedIds, places]);
+  const sendable = useMemo(() => accountConversations.filter(conv => conv.accountId), [accountConversations]);
+  const loading = nicks.query.isPending || convQuery.isPending || (needsDirectory && directory.isPending);
+  const complete = !loading && !convQuery.isError && !(needsDirectory && directory.isError);
 
-  const base = accountConversations.find(c => c.id === effectiveId);
-  const recipientAccount = selectedAccounts.length === 1 ? selectedAccounts[0] : selectedAccounts.find(a => a.id === base?.accountId);
-  const memberQuery = useZaloGroupMembers(base);
-  const active = useMemo(() => base ? {
-    ...base, messages: withMessageSenders(messages, base, accountConversations, accounts.find(account => account.id === base.accountId), memberQuery.data),
-  } : undefined, [base, messages, accountConversations, accounts, memberQuery.data]);
+  const plates = useMemo<ChatPlates>(() => {
+    const nickNames = new Map(accounts.map(account => [account.id, account.name]));
+    const place = (conv: ZaloConversation) => conv.roomId ? places.get(conv.roomId) : undefined;
+    return {
+      plate: conv => namePlate(conv, place(conv)),
+      describe: conv => describeConversation(conv, conv.accountId ? nickNames.get(conv.accountId) : undefined, place(conv)),
+    };
+  }, [accounts, places]);
 
-  const activeLabel = labels.find(label => zaloLabelKey(label) === selectedLabel && selIds.includes(label.accountId));
-  const labelKey = activeLabel ? zaloLabelKey(activeLabel) : null;
-  const selectLabel = (key: string | null) => {
-    // Mở một phân loại luôn cho xem toàn bộ nhãn, kể cả sau khi đang tìm hoặc xem nhóm sale.
-    setFilter('all');
+  const { data: rawLabels } = labelsQuery;
+  const labels = useMemo(() => (rawLabels ?? []).filter(label => selectedIds.includes(label.accountId))
+    .map(label => ({ ...label, accountName: accounts.find(account => account.id === label.accountId)?.name })), [rawLabels, accounts, selectedIds]);
+  const countedLabels = useMemo(() => complete ? countZaloLabels(labels, accountConversations) : labels, [complete, labels, accountConversations]);
+  // Nhãn vừa bị gỡ hoặc thuộc nick không còn xem thì coi như không lọc theo nhãn.
+  const labelKey = labels.some(label => zaloLabelKey(label) === selectedLabel) ? selectedLabel : null;
+  /** Mỗi lúc chỉ một cách lọc: đổi cách này thì bỏ cách kia và chữ đang tìm. */
+  const narrow = (next: { filter?: FilterKey; label?: string | null }) => {
+    setFilter(next.filter ?? 'all');
+    setSelectedLabel(next.label ?? null);
     setSearch('');
-    setSelectedLabel(key);
   };
 
   // hermes-parity:begin zalo-conversations — Hermes chép vùng này, xem infra/hermes-broker/web-parity.json
   const filtered = useMemo(() => filterConversations(accountConversations, filter, search, labelKey),
     [accountConversations, filter, search, labelKey]);
   // hermes-parity:end zalo-conversations
+  const counts = useMemo(() => ({
+    unread: accountConversations.filter(isUnread).length,
+    leads: accountConversations.filter(conv => conv.leadId).length,
+  }), [accountConversations]);
 
-  const connectingAccount = connectingId ? accounts.find((a) => a.id === connectingId) || null : null;
+  // Điện thoại chỉ đọc và theo dõi tin khi đã mở một cuộc chat; máy tính luôn mở sẵn cuộc chat đầu danh sách.
+  const [activeId, setActiveId] = useActiveConversation(accountConversations, orgId);
+  const wanted = phone ? nav.id : activeId;
+  const base = accountConversations.find(conv => conv.id === wanted) ?? (phone ? undefined : accountConversations[0]);
+  const threadId = base?.id ?? '';
+  const view = phone && !base ? 'list' : nav.view;
+  const access = perms && nicks.query.data
+    ? JSON.stringify([perms.__superadmin, perms.chat_zalo, accounts.map(account => account.id).sort()]) : undefined;
+  useZaloRealtime(threadId || undefined, changedIds, access);
+  const messagesQuery = useZaloMessages(threadId || undefined);
+  const members = useZaloGroupMembers(base);
+  const messages = messagesQuery.data ?? NO_MESSAGES;
+  const ownAccount = accounts.find(account => account.id === base?.accountId);
+  const active = useMemo(() => base && { ...base, messages: withMessageSenders(messages, base, accountConversations, ownAccount, members.data) },
+    [base, messages, accountConversations, ownAccount, members.data]);
 
-  const onConnectNew = async () => {
-    setConnectOpen(true);
-    if (requestConnect.isPending || isZaloActionUnconfirmed(connectFailure)) return;
-    setConnectingId(null); setConnectFailure(null);
-    try { const acc = await requestConnect.mutateAsync({}); setConnectingId(acc.id); }
-    catch(error) { setConnectFailure(error); }
-  };
-  const onReconnect = async (id: string) => {
-    setConnectOpen(true);
-    if (requestConnect.isPending || isZaloActionUnconfirmed(connectFailure)) return;
-    setConnectingId(id); setConnectFailure(null);
-    try { const acc = await requestConnect.mutateAsync({ accountId:id }); setConnectingId(acc.id); }
-    catch(error) { setConnectFailure(error); }
-  };
+  const { mutate: markRead } = useMarkConversationRead();
+  const { mutate: setFlags } = useSetConversationFlags();
+  const { mutate: markSale, isPending: markingSale } = useMarkSalePartner();
+  const { mutate: toggleAutomation } = useToggleAutomation();
+  const { mutate: loadOlder, isPending: loadingOlder } = useLoadHistory();
+  const { mutateAsync: forward, isPending: forwarding } = useForwardZaloMedia();
+  const { mutateAsync: broadcast, pendingInScope: broadcasting } = useBroadcast();
+  const startChat = useStartChatByPhone();
+  const { sendSeen } = useThreadPresence();
 
-  const automationActive = (automations.broadcastOn ? 1 : 0) + (automations.autoReplyOn ? 1 : 0);
-
-  const select = useCallback((id: string) => {
-    const conv = accountConversations.find((c) => c.id === id);
-    setUnreadAtOpen((prev) => ({ ...prev, [id]: conv?.unread || 0 }));
+  const openChat = useStableCallback((id: string) => {
+    const conv = accountConversations.find(row => row.id === id);
+    setUnreadAtOpen(now => ({ ...now, [id]: conv?.unread ?? 0 }));
     setActiveId(id);
-    setMobileView('thread');
-    setReplyTarget(null);
-    markRead.mutate(id);
-    if (conv?.accountId) sendSeen(id); // báo "đã xem" sang Zalo (best-effort)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accountConversations]);
+    setSearching(false);
+    nav.openChat(id);
+    markRead(id);
+    if (conv?.accountId) sendSeen(id); // báo «đã xem» sang Zalo, không được cũng không sao
+  });
+  const actions = useMemo<ConversationActions>(() => ({
+    onTogglePin: conv => setFlags({ conversationId: conv.id, pinned: !conv.pinned }),
+    onToggleMute: conv => setFlags({ conversationId: conv.id, muted: !conv.muted }),
+    onToggleUnread: conv => isUnread(conv) ? markRead(conv.id) : setFlags({ conversationId: conv.id, markedUnread: true }),
+    onLinkCrm: setLinkConv,
+    saleAction: canManageAutomation ? {
+      toggle: conv => markSale({ conversationId: conv.id, isSale: !conv.isSalePartner }), pending: markingSale,
+    } : undefined,
+  }), [setFlags, markRead, canManageAutomation, markSale, markingSale]);
 
-  const send = () => {
-    const text = draft.trim();
-    if (!text || !active?.accountId || sendErrors[active.id] || !canSend) return;
-    const reply = replyTarget && replyTarget.id
-      ? {
-          replyToMessageId: replyTarget.id,
-          replyPreview: {
-            name: replyTarget.dir === 'out' ? 'Bạn' : active.peerName || 'Khách Zalo',
-            text: (replyTarget.text || replyTarget.label || '[Media]').slice(0, 120),
-          },
-        }
-      : {};
-    const conversationId=active.id;
-    sendMut.mutate({ conversationId, body: text, ...reply }, {
-      onSuccess: () => {
-        setDrafts(previous => previous[conversationId]?.trim() === text ? {...previous,[conversationId]:''} : previous);
-        clearSentReply();
-      },
-      onError: error => setSendErrors(previous=>({...previous,[conversationId]:actionErrorMessage(error,'Chưa xác nhận được kết quả tiếp nhận tin nhắn. Bản soạn được giữ; kiểm tra cuộc trò chuyện trước khi gửi thêm.')})),
-    });
-  };
-
-  const sendMedia = async (kind: 'image' | 'file', files: File[], caption: string) => {
-    if (!active?.accountId) throw new Error('Hội thoại chưa gắn tài khoản Zalo');
-    return sendMediaMut.mutateAsync({
-      conversationId: active.id,
-      accountId: active.accountId,
-      kind,
-      attachments: files.map((f) => ({ file: f })),
-      caption,
-    });
-  };
-
-  const sendVoice = async (blob: Blob, durationMs: number, mime: string) => {
-    if (!active?.accountId) throw new Error('Hội thoại chưa gắn tài khoản Zalo');
-    const ext = mime.includes('mp4') ? 'm4a' : 'webm';
-    const file = new File([blob], `voice_${Date.now()}.${ext}`, { type: mime });
-    return sendMediaMut.mutateAsync({
-      conversationId: active.id,
-      accountId: active.accountId,
-      kind: 'voice',
-      attachments: [{ file, durationMs }],
-    });
-  };
-
-  const sendSticker = (s: StickerItem) => {
+  const sender = useChatSender(canSend);
+  const share = useStableCallback((picked: ZaloMessage[]) => {
     if (!active) return;
-    sendStickerMut.mutate({ conversationId: active.id, sticker: s });
+    const text = picked[0]?.type ? undefined : messageJobs(picked, {})?.copy;
+    // Ảnh trong nhóm thì ghi tên người gửi, lấy sẵn từ tin; còn lại ghi tên cuộc chat.
+    setSharing({ open: true, messages: text ? NO_MESSAGES : picked, text, from: active.isGroup && !text ? undefined : plates.plate(active).name });
+  });
+  const composeTo = useStableCallback((number?: string) => {
+    // Lần tìm trước bị lỗi thì không để câu báo cũ nằm lại bên một số khác.
+    if (number && !startChat.isPending) startChat.reset();
+    setComposing({ open: true, phone: number });
+  });
+  const { handlers, doubt } = useMessageWork(threadId, { onShare: share, onMessagePhone: composeTo });
+
+  const openStarted = (id: string) => { setComposing({ open: false }); openChat(id); };
+  const { error: startError, variables: started } = startChat;
+  const pendingJob = startError instanceof ZaloActionUnknownError ? startError.jobId : undefined;
+
+  const isSale = !!base && (base.isSalePartner || base.profile.kind === 'broker');
+  const { data: automationConfigs } = useZaloAutomationConfigs(isSale);
+  const vacantLink = isSale ? chuanHoaBroadcast(automationConfigs?.broadcast_vacant?.config).template.shareUrl : '';
+  /** Rời hồ sơ về cuộc chat; máy tính màn rộng thì hai bên vẫn cùng hiện. */
+  const leaveProfile = () => { if (nav.view === 'profile') nav.back(); };
+  const writeVacantRooms = () => {
+    drafts.update(threadId, ({ text }) => ({ text: [text.trimEnd(), `Dạ em gửi phòng trống mới nhất bên iHome ạ: ${vacantLink}`].filter(Boolean).join('\n') }));
+    leaveProfile();
   };
 
-  const toggleAutomation = (key: 'broadcastOn' | 'autoReplyOn') => {
-    const kind = key === 'broadcastOn' ? 'broadcast_vacant' : 'auto_reply';
-    const cur = key === 'broadcastOn' ? automations.broadcastOn : automations.autoReplyOn;
-    toggleMut.mutate({ kind, enabled: !cur });
+  const manageTemplates = canManageTemplates ? () => setTemplatesOpen(true) : undefined;
+  const reconnect = (id: string) => { void nicks.connect(id); };
+  const automationProps = {
+    automations, canManage: canManageAutomation, templateCount: templates?.length, onManageTemplates: manageTemplates,
+    // Nơi nhận có thể thuộc nick đang không xem, nên đưa đủ mọi nick.
+    conversations,
+    onToggle: (key: 'broadcastOn' | 'autoReplyOn') => toggleAutomation({ kind: key === 'broadcastOn' ? 'broadcast_vacant' : 'auto_reply', enabled: !automations[key] }),
+    onOpenSection: (section: AutomationSection) => setSettings({ open: true, section }),
   };
+  const settingsAccount = selectedAccounts.length === 1 ? selectedAccounts[0] : ownAccount;
 
-  const errorBanner = (label: string, onRetry: () => void) => (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 14px', background: 'hsl(45 90% 95%)', borderBottom: '1px solid hsl(45 80% 85%)', fontSize: 12, color: 'hsl(30 60% 30%)' }}>
-      <AlertTriangle size={13} />
-      <span style={{ flex: 1 }}>{label}</span>
-      <button onClick={onRetry} style={{ display: 'flex', alignItems: 'center', gap: 4, border: 'none', background: 'transparent', color: 'hsl(30 60% 30%)', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}>
-        <RefreshCw size={12} />Thử lại
-      </button>
-    </div>
+  const banner = (from: typeof accounts, inline: boolean) => (
+    <ZaloWorkerBanner status={nicks.worker} accounts={from} inline={inline} onOpenNicks={() => setNicksOpen(true)} onReconnect={reconnect} />
   );
+  const problem = [
+    { what: 'nick Zalo', query: nicks.query, needed: true },
+    { what: 'danh sách trò chuyện', query: convQuery, needed: true },
+    { what: 'đủ danh bạ và nhóm', query: directory, needed: needsDirectory },
+    { what: 'phân loại Zalo', query: labelsQuery, needed: true },
+  ].find(({ query, needed }) => needed && query.isError);
+  const failed = [nicks.query, convQuery].some(query => query.isError && !query.data);
+  const warning = ownAccount && canhBaoKetNoi(nicks.worker, [ownAccount]) ? banner([ownAccount], true)
+    : base?.isGroup && members.isError ? (
+      <div role="alert" className="canh vang lien">
+        <Ic icon={TriangleAlert} size="sm" /><span className="gi">Chưa tải được tên người trong nhóm, có tin chưa hiện đúng tên.</span>
+        <button type="button" className="link" onClick={() => void members.refetch()}>Thử lại</button>
+      </div>
+    ) : undefined;
 
-  const switcher = (
-    <QueryRegion
-      label="tài khoản Zalo"
-      queries={[accountsQuery]}
-      // Khối xám đúng chỗ thanh chọn tài khoản (cùng lề/nền với AccountSwitcher).
-      loading={<div style={{ padding: '10px 12px', borderBottom: '1px solid hsl(210 20% 93%)', background: 'hsl(152 35% 98%)' }}>
-        <LoadingState label="tài khoản Zalo" variant="list" rows={1} className="py-0" onRetry={() => { void accountsQuery.refetch(); }} />
-      </div>}
-    >
-    <AccountSwitcher
-      accounts={accounts}
-      selectedIds={selIds}
-      onToggle={(id) => {
-        setSelectedLabel(null);
-        setSearch('');
-        setSelectedIds((prev) => {
-          const base2 = prev ?? accounts.map((a) => a.id);
-          return base2.includes(id) ? base2.filter((x) => x !== id) : [...base2, id];
-        });
-      }}
-      onOnly={(id) => {
-        setSelectedLabel(null);
-        setSearch('');
-        setSelectedIds([id]);
-      }}
-      onAll={() => { setSelectedLabel(null); setSearch(''); setSelectedIds(null); }}
-      onConnectNew={onConnectNew}
-      onReconnect={onReconnect}
-      showAssignment={!!isWorkOwner}
-      onDisconnect={canSend ? async (id) => {
-        await disconnect.mutateAsync(id);
-        const result = await accountsQuery.refetch();
-        return !result.isError && result.data?.some(a => a.id === id && a.status === 'disconnected') === true;
-      } : undefined}
-      workerOffline={workerStatus ? !workerStatus.online : false}
-    />
-    {selectedAccounts.length === 1 && selectedAccounts[0] && (canSend || canManageAutomation) &&
-      <div className="flex flex-wrap items-center justify-between px-3 pb-1">
-        <SyncGroupsButton key={selectedAccounts[0].id} account={selectedAccounts[0]} showLabels />
-        {!active && canManageAutomation && <button type="button" className="px-2 py-1 text-xs text-emerald-700" onClick={() => setSettingsOpen(true)}>Cài đặt chi tiết</button>}
-      </div>}
-    {selectedAccounts.length === 1 && <HistoryStatus account={selectedAccounts[0]} />}
-    {isWorkOwner && <Link to="/my-day/ai?tab=settings" className="flex min-h-10 items-center px-3 text-xs font-semibold text-teal-800">Gán nick cho quản lý và cài AI →</Link>}
-    <ZaloWorkerBanner status={workerStatus} accounts={selectedAccounts} onReconnect={(id) => { void onReconnect(id); }} />
-    </QueryRegion>
-  );
+  // iPhone không co trang khi mở bàn phím mà đẩy cả trang lên, nên tự đặt khung vào đúng phần còn nhìn thấy.
+  const typing = phone ? keyboard : null;
+  const frame: CSSProperties | undefined = typing
+    ? { position: 'fixed', top: typing.top, bottom: typing.bottom, left: 0, right: 0, width: 'auto', height: 'auto', ...{ '--day': '0px' } } : undefined;
 
   return (
-    <MainLayout fullBleed>
-      <div className="flex h-full min-w-0">
-        <ConversationList
-          className={cn('w-full lg:w-[322px] lg:flex', mobileView === 'list' ? 'flex' : 'hidden')}
-          conversations={filtered}
-          totalCount={accountConversations.length}
-          loading={directoryLoading}
-          activeId={effectiveId}
-          filter={filter}
-          search={search}
-          automationActive={automationActive}
-          onFilter={key => {
-            setSelectedLabel(null);
-            setFilter(key);
-            setSearch('');
-          }}
-          onSearch={setSearch}
-          onSelect={select}
-          topSlot={switcher}
-          labels={countedLabels}
-          selectedLabel={labelKey}
-          saleAction={saleAction}
-          onSelectLabel={selectLabel}
-          onBroadcast={canSend ? () => { setBroadcastInitial(''); setBroadcastOpen(true); } : undefined}
-          onComposeNew={canSend ? () => setComposeOpen(true) : undefined}
-          onTogglePin={(c) => flagsMut.mutate({ conversationId: c.id, pinned: !c.pinned })}
-          onToggleMute={(c) => flagsMut.mutate({ conversationId: c.id, muted: !c.muted })}
-          onToggleUnread={(c) => flagsMut.mutate({ conversationId: c.id, markedUnread: !c.markedUnread })}
-          onLinkCrm={setLinkConv}
-          errorBanner={convQuery.isError
-            ? errorBanner(convQuery.data ? 'Mất kết nối — danh sách có thể cũ' : 'Không tải được hội thoại', () => convQuery.refetch())
-            : needsDirectory && directory.isError ? errorBanner('Không tải được đầy đủ danh bạ và nhóm', () => directory.refetch())
-            : labelsQuery.isError ? errorBanner('Không tải được phân loại Zalo', () => labelsQuery.refetch()) : undefined}
+    <MainLayout fullBleed hideMobileHeader={phone}>
+      <PlatesProvider value={plates}>
+        <div className={clsx('cz', phone ? 'dt' : 'mt', typing && 'go-phim')} style={frame}>
+          <ConversationList
+            conversations={filtered} totalCount={accountConversations.length} loading={loading} failed={failed} covered={view !== 'list'}
+            unreadCount={counts.unread} leadCount={complete ? counts.leads : undefined} activeId={threadId}
+            filter={filter} search={search} onFilter={key => narrow({ filter: key })} onSearch={setSearch} onSelect={openChat}
+            labels={countedLabels} selectedLabel={labelKey} onSelectLabel={key => narrow({ label: key })}
+            nicks={nicks.query.data && nickSummary(accounts, selectedIds, nicks.workerOffline)} onOpenNicks={() => setNicksOpen(true)}
+            onLeave={embedded ? undefined : () => navigate('/')}
+            onComposeNew={canSend ? () => composeTo() : undefined} onBroadcast={canSend ? () => setBroadcastOpen(true) : undefined}
+            onOpenAutomation={() => setAutomationOpen(true)} automationActive={Number(automations.broadcastOn) + Number(automations.autoReplyOn)}
+            onManageTemplates={manageTemplates} templateCount={templates?.length} actions={actions}
+            notices={<>
+              {banner(selectedAccounts, false)}
+              {problem && <ReadError what={problem.what} error={problem.query.error} stale={!!problem.query.data} onRetry={() => void problem.query.refetch()} />}
+            </>}
+          />
+
+          {active ? (
+            <ChatThread
+              conv={active} messagesQuery={messagesQuery} selfUid={ownAccount?.zaloUid} members={members.data} unreadAtOpen={unreadAtOpen[threadId] ?? 0}
+              drafts={drafts} templates={templates} onManageTemplates={manageTemplates} sender={sender} handlers={handlers} warning={warning}
+              // Điện thoại: đánh dấu chưa đọc là để dành xem sau, nên rời luôn cuộc chat.
+              actions={phone ? { ...actions, onToggleUnread: conv => { if (!isUnread(conv)) nav.back(); actions.onToggleUnread?.(conv); } } : actions}
+              covered={phone ? view === 'profile' : view === 'list'} onBack={nav.back} onProfile={nav.openProfile} profileOpen={view === 'profile'}
+              onHistory={active.accountId ? () => setArchiveId(threadId) : undefined}
+              older={active.isGroup && active.accountId ? { busy: loadingOlder, onLoad: () => loadOlder({ conversationId: threadId }) } : undefined}
+              searching={searching} onSearching={setSearching}
+            />
+          ) : !phone && (
+            <section className="cot-chat" aria-label="Cuộc chat">
+              {banner(selectedAccounts, true)}
+              {!loading && !failed && <p className="phu" style={{ margin: 'auto', padding: 24, textAlign: 'center' }}>Cuộc chat sẽ hiện ở đây.</p>}
+            </section>
+          )}
+
+          {(!phone || view === 'profile') && (
+            <InfoPanel
+              conv={active} accountName={ownAccount?.name} labels={labels} tab={tab} onTab={setTab} open={view === 'profile'} onBack={nav.back}
+              automation={<AutomationPanel {...automationProps} />}
+              onSearch={() => { setSearching(true); leaveProfile(); }} onHistory={active?.accountId ? () => setArchiveId(threadId) : undefined}
+              onTogglePin={active && (() => actions.onTogglePin?.(active))} onToggleMute={active && (() => actions.onToggleMute?.(active))}
+              saleAction={actions.saleAction} onLinkCrm={setLinkConv} onSendVacantRooms={canSend && active?.accountId && vacantLink ? writeVacantRooms : undefined}
+            />
+          )}
+        </div>
+
+        {active && archiveId === threadId && (
+          <SavedHistory key={threadId} conv={active} account={ownAccount} members={members.data} contacts={accountConversations} close={() => setArchiveId(null)} />
+        )}
+        <AccountSwitcher
+          open={nicksOpen} onClose={() => setNicksOpen(false)} accounts={accounts} selectedIds={selectedIds} workerOffline={nicks.workerOffline}
+          onToggle={id => { narrow({}); nicks.toggle(id); }} onOnly={id => { narrow({}); nicks.only(id); }} onAll={() => { narrow({}); nicks.all(); }}
+          onConnectNew={() => void nicks.connect()} onReconnect={reconnect} onDisconnect={canSend ? nicks.disconnect : undefined}
+          showAssignment={!!isOwner} canSync={canSend || canManageAutomation}
+          loading={nicks.query.isPending} error={nicks.query.error} onRetry={() => void nicks.query.refetch()}
+        />
+        <ConnectZaloDialog
+          open={nicks.connecting.open} onOpenChange={nicks.connecting.setOpen} account={nicks.connecting.account} requestError={nicks.connecting.failure}
+          pending={nicks.connecting.pending} onRetry={nicks.connecting.retry} onRefresh={() => void nicks.connecting.readAgain()}
         />
 
-        {active && archiveId === active.id && <SavedHistory key={active.id} conv={active} contacts={accountConversations}
-          account={recipientAccount} members={memberQuery.data} close={() => setArchiveId(null)} />}
-        {active ? (
-          <ChatThread
-            className={cn('lg:flex', mobileView === 'thread' ? 'flex' : 'hidden')}
-            conv={active}
-            messagesQuery={msgQuery}
-            canSend={canSend && !!active.accountId}
-            draft={draft}
-            templates={templates}
-            onDraft={setDraft}
-            onSend={send}
-            sending={sendMut.isPending}
-            sendBlocked={!!sendErrors[effectiveId]}
-            sendError={sendErrors[effectiveId]}
-            onClearUnconfirmed={() => { setSendErrors(previous=>({...previous,[effectiveId]:''}));setDraft('');setReplyTarget(null); }}
-            onPickTemplate={(body) => setDraft(body)}
-            onBack={() => setMobileView('list')}
-            onOpenInfo={() => setInfoOpen(true)}
-            canLoadHistory={active.isGroup && !!active.accountId}
-            onHistory={active.accountId ? () => setArchiveId(active.id) : undefined}
-            loadingHistory={loadHistoryMut.isPending}
-            onLoadHistory={() => loadHistoryMut.mutate({ conversationId: active.id })}
-            onReact={(id, emoji) => reactMut.mutate({ messageId: id, emoji, conversationId: active.id })}
-            actionNotice={[recallNotices[active.id], active.isGroup && memberQuery.isError ? 'Chưa tải được thông tin thành viên nhóm. Hãy tải lại trang để thử lại.' : ''].filter(Boolean).join(' ')}
-            onRecall={(id) => {
-              if(recallMut.isPending || recallBlocked[id]) return;
-              const conversationId=active.id;
-              setRecallBlocked(previous=>({...previous,[id]:true}));
-              recallMut.mutate({messageId:id,conversationId},{
-                onSuccess:()=>setRecallNotices(previous=>({...previous,[conversationId]:'Đã tiếp nhận yêu cầu thu hồi tin nhắn. Chưa xác nhận kết quả thu hồi trên Zalo.'})),
-                onError:error=>{setRecallNotices(previous=>({...previous,[conversationId]:zaloActionErrorMessage(error,'thu hồi tin nhắn')}));if(!isZaloActionUnconfirmed(error))setRecallBlocked(previous=>({...previous,[id]:false}));},
-              });
-            }}
-            onShare={(m, album) => {
-              if (m.type && ['image', 'video', 'voice', 'file'].includes(m.type)) {
-                setForwardMessages(album?.length ? album : [m]);
-                setForwardOpen(true);
-                return;
-              }
-              const content = m.text && m.text.trim() ? m.text : (m.mediaUrl || m.label || '[Nội dung]');
-              setBroadcastInitial(content);
-              setBroadcastOpen(true);
-            }}
-            onReply={setReplyTarget}
-            onDelete={(id) => deleteForMeMut.mutate({ messageId: id, conversationId: active.id })}
-            replyTo={replyTarget ? {
-              name: replyTarget.dir === 'out' ? 'Bạn' : active.name,
-              text: (replyTarget.text || replyTarget.label || '[Media]').slice(0, 120),
-            } : null}
-            onCancelReply={() => setReplyTarget(null)}
-            onSendMedia={sendMedia}
-            mediaSending={sendMediaMut.isPending && sendMediaMut.variables?.conversationId === active.id}
-            onSendVoice={sendVoice}
-            voiceSending={sendMediaMut.isPending && sendMediaMut.variables?.conversationId === active.id}
-            onSendSticker={sendSticker}
-            unreadAtOpen={unreadAtOpen[active.id] || 0}
-            onTyping={() => sendTyping(active.id)}
-            onManageTemplates={canManageTemplates ? () => setTemplateManagerOpen(true) : undefined}
-          />
-        ) : (
-          <section className="flex-1 min-w-0 hidden lg:flex items-center justify-center text-muted-foreground" style={{ background: 'hsl(160 20% 98.5%)' }}>
-            {/* Đang tải: cột danh sách đã hiện khối xám, khung chat để trống — không chữ "Đang tải". */}
-            {convQuery.isLoading ? null
-              : convQuery.isError ? 'Không tải được hội thoại — kiểm tra kết nối rồi thử lại'
-              : 'Chưa có hội thoại — kết nối Zalo để bắt đầu'}
-          </section>
-        )}
+        <ComposeNewDialog
+          open={composing.open} initialPhone={composing.phone} onOpenChange={open => setComposing({ open })} accounts={selectedAccounts} conversations={sendable}
+          finding={startChat.isPending} error={startError}
+          onReadPending={pendingJob && started ? () => startChat.mutate({ ...started, jobId: pendingJob }, { onSuccess: openStarted }) : undefined}
+          onStart={(accountId, number) => startChat.mutate({ accountId, phone: number }, { onSuccess: openStarted })} onOpenExisting={openStarted}
+        />
+        <LinkCustomerDialog open={!!linkConv} onOpenChange={open => { if (!open) setLinkConv(null); }} conv={linkConv} />
+        <ForwardMediaDialog
+          open={sharing.open && canSend} onOpenChange={open => setSharing(now => ({ ...now, open }))} messages={sharing.messages} text={sharing.text} from={sharing.from}
+          conversations={sendable} labels={countedLabels} accountNames={Object.fromEntries(accounts.map(account => [account.id, account.name]))}
+          sending={forwarding || broadcasting} onOpenChat={openChat}
+          onSend={(conversationIds, requestId) => forward({ conversationIds, sourceMessageIds: sharing.messages.map(message => message.id ?? ''), requestId })}
+          onSendText={(conversationIds, body) => broadcast({ conversationIds, body })}
+        />
+        <BroadcastDialog
+          open={broadcastOpen && canSend} onOpenChange={setBroadcastOpen} accounts={selectedAccounts} conversations={sendable} labels={countedLabels}
+          templates={templates} sending={broadcasting} onSend={(conversationIds, body) => broadcast({ conversationIds, body })} onOpenChat={openChat}
+        />
+        <ConfirmSheet
+          open={doubt.open} title="Tin này có thể đã tới khách" busy={doubt.busy} confirm="Gửi lại" safe onConfirm={doubt.confirm} onClose={doubt.dismiss}
+          body="Zalo chưa báo lại là đã nhận hay chưa. Mở Zalo xem cuộc chat này trước, nếu chưa thấy tin thì hãy gửi lại."
+        />
 
-        {active && (
-          <>
-            <InfoPanel
-              className="hidden lg:flex w-full lg:w-[330px]"
-              conv={active}
-              tab={rightTab}
-              onTab={setRightTab}
-              automations={automations}
-              onToggle={toggleAutomation}
-              templates={templates}
-              conversations={conversations}
-              onOpenSettings={() => setSettingsOpen(true)}
-              onLinkCrm={setLinkConv}
-              canManageAutomation={canManageAutomation}
-              onManageTemplates={canManageTemplates ? () => setTemplateManagerOpen(true) : undefined}
-            />
-            <Sheet open={infoOpen} onOpenChange={setInfoOpen}>
-              <SheetContent side="right" className="p-0 w-[330px] max-w-[90vw]" aria-describedby={undefined}>
-                <SheetTitle className="sr-only">Thông tin và tự động hoá hội thoại</SheetTitle>
-                <div className="h-full">
-                  <InfoPanel
-                    className="flex w-full h-full"
-                    conv={active}
-                    tab={rightTab}
-                    onTab={setRightTab}
-                    automations={automations}
-                    onToggle={toggleAutomation}
-                    templates={templates}
-                    conversations={conversations}
-                    // Đóng sheet TRƯỚC khi mở dialog: hai lớp modal lồng nhau
-                    // (Sheet + Dialog của Radix) tranh nhau focus trap, và trên
-                    // màn hẹp thì dialog rộng 880px nằm dưới sheet 330px là
-                    // không đọc được.
-                    onOpenSettings={() => { setInfoOpen(false); setSettingsOpen(true); }}
-                    onLinkCrm={setLinkConv}
-                    canManageAutomation={canManageAutomation}
-                    onManageTemplates={canManageTemplates ? () => { setInfoOpen(false); setTemplateManagerOpen(true); } : undefined}
-                  />
-                </div>
-              </SheetContent>
-            </Sheet>
-          </>
-        )}
-      </div>
-
-      <ConnectZaloDialog
-        open={connectOpen}
-        onOpenChange={setConnectOpen}
-        account={connectingAccount}
-        requestError={connectFailure} pending={requestConnect.isPending}
-        onRefresh={() => void accountsQuery.refetch()}
-        onRetry={() => connectingId ? void onReconnect(connectingId) : void onConnectNew()}
-      />
-
-      <ForwardMediaDialog
-        open={forwardOpen && canSend}
-        onOpenChange={setForwardOpen}
-        messages={forwardMessages}
-        conversations={sendableConversations}
-        labels={countedLabels}
-        accountNames={Object.fromEntries(accounts.map(account => [account.id, account.name]))}
-        sending={forwardMediaMut.isPending}
-        onSend={(ids, requestId) => forwardMediaMut.mutateAsync({
-          conversationIds: ids,
-          sourceMessageIds: forwardMessages.map(message => message.id ?? ''),
-          requestId,
-        })}
-      />
-
-      <BroadcastDialog
-        open={broadcastOpen && canSend}
-        onOpenChange={setBroadcastOpen}
-        accounts={selectedAccounts}
-        conversations={sendableConversations}
-        labels={countedLabels}
-        initialMessage={broadcastInitial}
-        sending={broadcastMut.pendingInScope}
-        onSend={(ids, body) => broadcastMut.mutateAsync({ conversationIds: ids, body })}
-      />
-
-      <ComposeNewDialog
-        open={composeOpen}
-        onOpenChange={setComposeOpen}
-        accounts={selectedAccounts}
-        conversations={sendableConversations}
-        finding={startChatMut.isPending}
-        error={startChatMut.error}
-        onReadPending={startChatMut.error instanceof ZaloActionUnknownError && startChatMut.error.jobId ? () => {
-          const jobId=(startChatMut.error as ZaloActionUnknownError).jobId;
-          startChatMut.mutate({accountId:startChatMut.variables?.accountId??'',phone:startChatMut.variables?.phone??'',jobId},{onSuccess:conversationId=>{setComposeOpen(false);select(conversationId);}});
-        } : undefined}
-        onStart={(accountId, phone) => startChatMut.mutate({ accountId, phone }, {
-          onSuccess: (conversationId) => { setComposeOpen(false); select(conversationId); },
-        })}
-        onOpenExisting={(id) => { setComposeOpen(false); select(id); }}
-      />
-
-      <LinkCustomerDialog open={!!linkConv} onOpenChange={(v) => !v && setLinkConv(null)} conv={linkConv} />
-
-      {/* Cấu hình tự động hoá theo TỔ CHỨC — không phụ thuộc hội thoại đang mở,
-          nên render ở cấp trang và không nằm trong nhánh `active &&`. */}
-      <AutomationSettingsDialog
-        key={zaloOrgId + ":" + (recipientAccount?.id ?? '')}
-        account={recipientAccount}
-        open={settingsOpen && canManageAutomation}
-        saleAction={saleAction}
-        onOpenChange={setSettingsOpen}
-        conversations={sendableConversations}
-        labels={accountLabels}
-      />
-
-      {canManageTemplates && (
-        <TemplateManagerDialog open={templateManagerOpen} onOpenChange={setTemplateManagerOpen} />
-      )}
+        {phone && <AutomationScreen open={automationOpen} onClose={() => setAutomationOpen(false)} {...automationProps} />}
+        <AutomationSettingsDialog
+          key={settingsAccount?.id} open={settings.open && canManageAutomation} onOpenChange={open => setSettings(now => ({ ...now, open }))}
+          section={settings.section} onSectionChange={section => setSettings({ open: true, section })}
+          account={settingsAccount} conversations={sendable} labels={labels} saleAction={actions.saleAction}
+        />
+        {canManageTemplates && <TemplateManagerDialog open={templatesOpen} onOpenChange={setTemplatesOpen} />}
+      </PlatesProvider>
     </MainLayout>
   );
 }

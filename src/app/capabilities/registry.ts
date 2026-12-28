@@ -504,7 +504,7 @@ export const CAPABILITIES: readonly CapabilityDefinition[] = [
     label: "Chat Zalo",
     release: { enabled: true, runtimeModule: null },
     permission: { module: "chat_zalo", action: "view" },
-    surfaces: { desktopNav: true, mobileLauncher: false, permissionPage: "/chat-zalo" },
+    surfaces: { desktopNav: true, mobileLauncher: true, permissionPage: "/chat-zalo" },
     docs: {
       systemDoc: "docs/he-thong/18-zalo-chat.md",
       userDoc: "docs/huong-dan-su-dung/03-quan-ly-van-hanh/chat-zalo/index.md",

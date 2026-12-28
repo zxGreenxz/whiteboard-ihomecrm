@@ -35,6 +35,21 @@ export function namePlate(conversation: ZaloConversation, linked?: RoomPlace | n
   return { name, tag: conversation.isSalePartner ? { text: 'Sale', sale: true } : null };
 }
 
+const searchable = new WeakMap<ZaloConversation, { room: string; conv: ZaloConversation }>();
+/**
+ * Đưa phòng và toà của hồ sơ đã gắn vào chỗ tìm, để gõ «302 32PVC» ra đúng khách dù tên gợi nhớ không ghi phòng. Trả lại đúng
+ * vật cũ khi không có gì đổi, nhờ vậy dòng của người đó trong danh sách khỏi phải vẽ lại.
+ */
+export function searchableRoom(conversation: ZaloConversation, linked?: RoomPlace | null): ZaloConversation {
+  const room = linked ? place(linked) : '';
+  if (!room) return conversation;
+  const known = searchable.get(conversation);
+  if (known?.room === room) return known.conv;
+  const conv = { ...conversation, profile: { ...conversation.profile, room } };
+  searchable.set(conversation, { room, conv });
+  return conv;
+}
+
 /** Dòng nhỏ dưới tên: đây là ai và đang nhắn bằng nick nào. */
 export function describeConversation(conversation: ZaloConversation, accountName?: string | null, linked?: RoomPlace | null): string {
   const members = conversation.profile.members;

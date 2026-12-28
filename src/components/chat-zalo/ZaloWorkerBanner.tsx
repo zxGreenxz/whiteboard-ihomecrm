@@ -32,7 +32,7 @@ export default function ZaloWorkerBanner({ status, accounts, inline, onOpenNicks
   if (!warning) return null;
   if (warning.loai === 'worker') {
     return (
-      <div className={clsx('canh', inline && 'lien')} role="alert">
+      <div className={clsx('canh mat-noi', inline && 'lien')} role="alert">
         <Ic icon={TriangleAlert} />
         {/* Worker lên lại xử lý hàng đợi trước khi kịp nối phiên, nên tin xếp lúc này sẽ báo lỗi (queue.js). */}
         <span className="gi"><b>Zalo mất kết nối{warning.tu ? ` từ ${since(warning.tu)}` : ''}.</b> Tin mới chưa về, tin gửi lúc này sẽ không đi.</span>

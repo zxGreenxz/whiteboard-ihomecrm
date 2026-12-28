@@ -294,15 +294,17 @@ interface ConfirmProps {
   note?: ReactNode;
   confirm: string;
   cancel?: string;
+  /** Việc không làm mất gì thì nút màu xanh; bỏ trống là nút đỏ. */
+  safe?: boolean;
   busy?: boolean;
   onConfirm: () => void;
   onClose: () => void;
 }
 
 /** Hỏi lại trước việc khó lùi. */
-export function ConfirmSheet({ open, title, body, note, confirm, cancel = 'Thôi, để vậy', busy, onConfirm, onClose }: ConfirmProps) {
+export function ConfirmSheet({ open, title, body, note, confirm, cancel = 'Thôi, để vậy', safe, busy, onConfirm, onClose }: ConfirmProps) {
   const phone = usePhoneViewport();
-  const yes = <button key="yes" type="button" className={clsx('nut do', phone && 'day')} onClick={onConfirm} disabled={busy}>{confirm}</button>;
+  const yes = <button key="yes" type="button" className={clsx('nut', !safe && 'do', phone && 'day')} onClick={onConfirm} disabled={busy}>{confirm}</button>;
   const no = <button key="no" type="button" className={clsx('nut chu xam', phone && 'day')} onClick={onClose} disabled={busy}>{cancel}</button>;
   return (
     <Layer open={open} onClose={onClose} className="tam hep" locked={busy}>

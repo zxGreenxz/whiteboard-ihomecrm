@@ -15,6 +15,8 @@ interface Props {
   onOpenChange: (v: boolean) => void;
   accounts: ZaloAccount[];
   conversations: ZaloConversation[];
+  /** Số điền sẵn, khi bấm nhắn cho một danh thiếp trong cuộc chat. */
+  initialPhone?: string;
   finding: boolean;
   error?: unknown;
   onReadPending?: () => void;
@@ -40,7 +42,9 @@ const grouped = (p: string) => /^0[\d ]*$/.test(p)
   ? p.replace(/ /g, '').replace(/^(\d{4})(\d{1,3})(\d*)$/, (_, a: string, b: string, c: string) => [a, b, c].filter(Boolean).join(' ')) : p;
 
 /** Soạn tin mới: gõ số điện thoại, chọn nick để nhắn, mở cuộc chat có sẵn hoặc tìm trên Zalo. */
-export default function ComposeNewDialog({ open, onOpenChange, accounts, conversations, finding, error, onReadPending, onStart, onOpenExisting }: Props) {
+export default function ComposeNewDialog({
+  open, onOpenChange, accounts, conversations, initialPhone, finding, error, onReadPending, onStart, onOpenExisting,
+}: Props) {
   const { plate } = useChatPlates();
   const input = useRef<HTMLInputElement>(null);
   const [accountId, setAccountId] = useState('');
@@ -57,6 +61,7 @@ export default function ComposeNewDialog({ open, onOpenChange, accounts, convers
 
   // Mỗi lần mở là một ô trống. Lần trước còn đang tìm hoặc bị lỗi thì giữ số lại để đối chiếu.
   useEffect(() => { if (!open && !finding && error == null) { setPhone(''); setSubmitted(false); } }, [open, finding, error]);
+  useEffect(() => { if (open && initialPhone) { setPhone(grouped(normPhone(initialPhone))); setSubmitted(false); } }, [open, initialPhone]);
 
   const submit = () => {
     setSubmitted(true);
