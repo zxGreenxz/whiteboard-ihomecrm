@@ -79,7 +79,7 @@ export default function ChatThread({
   const { data: crm } = useZaloCrmSummary(conv);
   const [menuAt, setMenuAt] = useState<MenuAt | null>(null);
   const [found, setFound] = useState<Found & { chat?: string }>(NOTHING);
-  const [jump, setJump] = useState(0);
+  const [jump, setJump] = useState({ chat: '', times: 0 });
   const { dropped, over, clear, handlers: dropHandlers } = useFileDrop(conv.id, !!sender);
 
   const names = useMemo(() => conv.isGroup ? mentionNames(members) : undefined, [conv.isGroup, members]);
@@ -107,14 +107,14 @@ export default function ChatThread({
     <div className="than-chat">
       {messagesQuery.isError && <ReadError what="tin nhắn" error={messagesQuery.error} stale={!!messagesQuery.data} onRetry={retry} />}
       {messagesQuery.data ? (
-        <MessageList key={conv.id} conv={conv} handlers={messageHandlers} unreadAtOpen={unreadAtOpen} term={hit.term} currentId={hit.id} names={names} top={top || undefined} jump={jump} />
+        <MessageList key={conv.id} conv={conv} handlers={messageHandlers} unreadAtOpen={unreadAtOpen} term={hit.term} currentId={hit.id} names={names} top={top || undefined} jump={jump.chat === conv.id ? jump.times : 0} />
       ) : !messagesQuery.isError && <Waiting label="tin nhắn" onRetry={retry}><TalkSkeleton /></Waiting>}
       {over && <div className="tha-vao"><Ic icon={Image} size="lg" /><b>Thả vào đây để gửi cho {inSentence(name)}</b><span>Ảnh, video hoặc tệp</span></div>}
     </div>
   );
 
-  // Vừa gửi thì luôn đưa dòng tin về tin mới nhất, dù đang đọc tin cũ phía trên.
-  const sent = <T,>(result: T) => { setJump(times => times + 1); return result; };
+  // Vừa gửi thì đưa dòng tin về tin mới nhất, dù đang đọc tin cũ phía trên. Lượt gửi xong muộn không kéo cuộc chat khác đang mở.
+  const sent = <T,>(result: T) => { setJump(({ times }) => ({ chat: conv.id, times: times + 1 })); return result; };
   const composer = sender && conv.accountId ? (
     <Composer
       key={`soan-${conv.id}`} conversationId={conv.id} accountId={conv.accountId} name={name} people={people} drafts={drafts} templates={templates} onManageTemplates={onManageTemplates}
