@@ -156,9 +156,11 @@ async function openSupport(dialog: ReturnType<Page['getByRole']>) {
 async function enterSupportSchedule(page: Page, dialog: ReturnType<Page['getByRole']>) {
   await dialog.getByRole('combobox').first().click();
   await page.getByRole('option').first().click();
-  for (const [name, value] of [['start_date', '20/09/2026'], ['end_date', '20/09/2027'], ['start_billing_date', '20/09/2026'], ['end_billing_date', '05/10/2026']]) {
+  for (const [name, value] of [['start_date', '20/09/2026'], ['end_date', '20/09/2027'], ['start_billing_date', '20/09/2026']]) {
     await dialog.locator(`input[name="${name}"]`).fill(value); await dialog.locator(`input[name="${name}"]`).blur();
   }
+  const billingEnd = dialog.locator('input[name="end_billing_date"]');
+  await expect(billingEnd).toHaveValue('05/10/2026');
   await openSupport(dialog);
   await dialog.getByLabel('Số tháng giai đoạn 1', { exact: true }).fill('3');
   await dialog.getByLabel('Hỗ trợ mỗi tháng giai đoạn 1', { exact: true }).fill('300000');
@@ -167,8 +169,14 @@ async function enterSupportSchedule(page: Page, dialog: ReturnType<Page['getByRo
   await dialog.getByLabel('Hỗ trợ mỗi tháng giai đoạn 2', { exact: true }).fill('100000');
   await expect(dialog.getByText('09/2026 · 10/2026 · 11/2026')).toBeVisible();
   await expect(dialog.getByText(/Tổng hỗ trợ khách: 1.800.000/)).toBeVisible();
-  await dialog.locator('input[name="end_billing_date"]').fill('31/10/2026');
-  await dialog.locator('input[name="end_billing_date"]').blur();
+  await billingEnd.locator('..').getByRole('button', { name: 'Mở lịch' }).click();
+  await page.getByRole('grid').locator('button[name="day"]:not(.day-outside)').filter({ hasText: /^30$/ }).click();
+  const warning = page.getByRole('alertdialog', { name: 'Kiểm tra ngày cuối tháng' });
+  await expect(warning).toContainText('Tháng 10/2026 kết thúc vào ngày 31/10/2026.');
+  await expect(warning).toContainText('Giữ ngày 30/10/2026 sẽ ghi nhận hóa đơn đầu tiên vào kỳ 09/2026');
+  await warning.getByRole('button', { name: 'Chọn 31/10/2026', exact: true }).click();
+  await expect(warning).toHaveCount(0);
+  await expect(billingEnd).toHaveValue('31/10/2026');
   await expect(dialog.getByText(/09\/2026 chưa có kỳ hóa đơn đủ điều kiện/)).toBeVisible();
   await expect(dialog.getByText(/Kỳ đầu dự kiến: 10\/2026/)).toBeVisible();
 }
@@ -178,6 +186,8 @@ for (const role of ['chunha', 'quanly'] as const) {
     await page.setViewportSize({ width: 1440, height: 1000 });
     const audit = await guardTestDemo(page, `demo.${role}@username.ihomecrm.local`);
     await openContracts(page, role);
+    // DateInput mở lịch ở tháng hiện tại. Giữ đúng tháng của kịch bản khi chạy vào ngày khác.
+    await page.clock.setFixedTime(new Date('2026-10-15T05:00:00Z'));
     await expect(page.locator('main')).toBeVisible();
     await expect(page).toHaveURL(/\/contracts$/);
     await expect(page.getByRole('tablist', { name: 'Các mục hợp đồng' })).toBeVisible();
