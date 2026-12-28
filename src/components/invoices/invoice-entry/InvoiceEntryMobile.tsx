@@ -184,16 +184,21 @@ export function InvoiceEntryMobile(props: InvoiceEntryProps) {
                 <span className="ien-pill ien-mono" style={{ marginLeft: 'auto' }}>{formatVnd(pricing.elec)}đ/kWh</span>
               </div>
               <div className="ien-grid2">
-                <label className="block">
+                {props.createMeter ? (
+                  <div>
+                    <span className="ien-lbl">Chỉ số đầu</span>
+                    {props.createMeter}
+                  </div>
+                ) : <label className="block">
                   <span className="ien-lbl">Chỉ số đầu</span>
                   <><NumberInput {...ctl.field?.('prev_reading')} aria-label="Chỉ số đầu" allowDecimal disabled={!meterId} placeholder={meterId ? undefined : '—'} className="ien-in num soft" value={v.prev_reading} onChange={set.prev} /><EntryFieldError ctl={ctl} name={'prev_reading'}/></>
-                </label>
+                </label>}
                 <label className="block">
                   <span className="ien-lbl">Chỉ số cuối</span>
                   <><NumberInput {...ctl.field?.('current_reading')} aria-label="Chỉ số cuối" allowDecimal disabled={!meterId} placeholder="—" className="ien-in num" value={v.current_reading} onChange={set.curr} /><EntryFieldError ctl={ctl} name={'current_reading'}/></>
                 </label>
               </div>
-              {!meterId && <div className="ien-note">Phòng chưa gắn công tơ điện — gõ thẳng tiền điện bên dưới.</div>}
+              {!meterId && <div className="ien-note">Nếu không dùng công tơ, bạn có thể nhập trực tiếp tiền điện bên dưới.</div>}
               {v.prev_reading_overridden && meterId && <div className="ien-changed">Chỉ số đầu đã sửa tay</div>}
               <div style={{ marginTop: 12 }}>
                 <Money ctl={ctl} name="electric_amount" label="Tiền điện" value={Math.round(v.electric_amount)} onChange={set.electric} />

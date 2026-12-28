@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { notifyCreditRefund } from '@/lib/customerCreditRefund';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ExcelInvoiceDialog from './ExcelInvoiceDialog';
+vi.mock('@/components/meters/MeterForm', () => ({ QuickElectricMeter: () => null }));
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 vi.mock('@/lib/invoiceRentSupport', async original => ({ ...await original<typeof import('@/lib/invoiceRentSupport')>(), quoteInvoiceRentSupport: api.quote, readSavedInvoiceSupportRequest: api.read }));
 const prior=vi.hoisted(()=>vi.fn());
