@@ -1,6 +1,7 @@
 /** Phòng đang chào: trống sẵn, sắp trống, khách nhờ sang lại. Phòng đã thuê hoặc đang giữ chỗ không vào danh sách. */
 import type { Building, Room } from '../sampleData';
 import { isRoomVideo } from '@/lib/roomMedia';
+import { roomLabel } from '../roomLabel';
 
 export interface Offer { room: Room; building: Building }
 
@@ -22,5 +23,5 @@ export const roomVideos = (room: Room): string[] => (room.images ?? []).filter(i
 
 /** Phần chung của mọi sự kiện đo đếm gắn với một phòng. */
 export const roomEvent = (room: Room) => ({
-  room_id: room.id, room_code: room.code, room_name: String(room.no), building_id: room.buildingId, building_name: room.buildingName,
+  room_id: room.id, room_code: room.code, room_name: roomLabel(room), building_id: room.buildingId, building_name: room.buildingName,
 });

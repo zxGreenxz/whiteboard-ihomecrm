@@ -51,7 +51,7 @@ describe('nút lock trong thẻ chi tiết phòng', () => {
   const lockedRoom = b.rooms.find((r) => r.id === 'locked')!;
   const freeRoom = b.rooms.find((r) => r.id === 'free')!;
   const sheet = (room: Room, extra: Partial<Parameters<typeof DetailSheet>[0]> = {}) => render(
-    <DetailSheet room={room} show onClose={vi.fn()} onToast={vi.fn()} saved={[]} toggleSave={vi.fn()} onGo={vi.fn()} buildings={[b]} {...extra} />);
+    <DetailSheet room={room} show onClose={vi.fn()} onToast={vi.fn()} onGo={vi.fn()} buildings={[b]} {...extra} />);
 
   it('phòng pass chỉ có nút nhận cọc khi được cấp thao tác', () => {
     const passRoom: Room = { ...freeRoom, status: 'pass' };
