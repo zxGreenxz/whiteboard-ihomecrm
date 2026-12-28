@@ -82,6 +82,10 @@ export interface ZaloMessage {
   mediaMeta?: Record<string, unknown> | null;
   /** tin dạng thẻ (đọc từ `mediaMeta.card`); null = tin chữ thường */
   card?: ZaloCard | null;
+  /** Dòng báo cuộc gọi Zalo, không phải chữ ai gõ. */
+  call?: 'missed' | 'answered';
+  /** Tin đã được yêu cầu thu hồi; tin của mình thì Zalo chưa báo lại kết quả. */
+  recalled?: boolean;
   /** giờ HH:MM — tin hệ thống (type='sys') có thể bỏ trống */
   time?: string;
   /** ISO timestamp gốc — cho divider ngày + gom nhóm tin liên tiếp */
@@ -89,12 +93,15 @@ export interface ZaloMessage {
   tick?: MsgTick;
   /** emoji reaction */
   react?: string;
-  reply?: { name: string; text: string };
+  /** `image` là ảnh của tin được trả lời, chỉ có ở câu trả lời gửi từ CRM. */
+  reply?: ZaloReply;
   /** khoá idempotency client — khớp bubble lạc quan ↔ dòng thật */
   cliId?: string;
   /** URL objectURL cục bộ khi đang upload (bubble lạc quan media) */
   localUrl?: string;
 }
+
+export interface ZaloReply { name: string; text: string; image?: string }
 
 export type ZaloGroupMembers = Record<string, { name?: string; avatarUrl?: string }>;
 

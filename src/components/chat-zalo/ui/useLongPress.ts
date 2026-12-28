@@ -1,5 +1,5 @@
 import { useEffect, useRef, type MouseEvent, type PointerEvent } from 'react';
-import type { MenuAt } from './Layer';
+import type { MenuAt } from './menuAt';
 
 const HOLD_MS = 400;
 /** Ngón tay xê dịch quá ngần này là đang cuộn, không phải đang giữ. */
@@ -22,11 +22,15 @@ function swallowNextClick() {
   return stop;
 }
 
+/** Chỗ mở menu và phần tử nằm ngay dưới tay, để một khung cuộn lắng nghe thay cho mọi dòng bên trong. */
+type Open = (at: MenuAt, pressed: Element) => void;
+
 /**
  * Giữ ngón tay 0,4 giây, bấm chuột phải hoặc phím menu trên bàn phím đều mở cùng một menu. Android tự báo «chuột phải»
  * sau khi giữ, nên lượt báo đó bị bỏ qua khi menu vừa mở. Không truyền `onOpen` thì để nguyên cho trình duyệt.
+ * `leave` trả về đúng thì nhường menu của trình duyệt, ví dụ khi người dùng đang bôi đen chữ.
  */
-export function useLongPress(onOpen: ((at: MenuAt) => void) | undefined) {
+export function useLongPress(onOpen: Open | undefined, leave?: (event: MouseEvent) => boolean) {
   const hold = useRef<{ timer: number; x: number; y: number }>();
   const openedAt = useRef(0);
   const stopEating = useRef<() => void>();
@@ -48,12 +52,13 @@ export function useLongPress(onOpen: ((at: MenuAt) => void) | undefined) {
       if (event.pointerType === 'mouse' || !event.isPrimary) return;
       clear();
       const { clientX: x, clientY: y } = event;
+      const pressed = event.target as Element;
       const timer = window.setTimeout(() => {
         hold.current = undefined;
         openedAt.current = Date.now();
         stopEating.current?.();
         stopEating.current = swallowNextClick();
-        latest.current?.({ x, y });
+        latest.current?.({ x, y }, pressed);
       }, HOLD_MS);
       hold.current = { timer, x, y };
     },
@@ -65,12 +70,14 @@ export function useLongPress(onOpen: ((at: MenuAt) => void) | undefined) {
     onPointerCancel: clear,
     onPointerLeave: clear,
     onContextMenu: (event: MouseEvent) => {
+      if (leave?.(event)) return;
       event.preventDefault();
       clear();
       if (Date.now() - openedAt.current < 1000) return;
-      const rect = event.currentTarget.getBoundingClientRect();
+      const pressed = event.target as Element;
+      const rect = pressed.getBoundingClientRect();
       const byKey = !event.clientX && !event.clientY;
-      latest.current?.(byKey ? { x: rect.left + 16, y: rect.top + 16 } : { x: event.clientX, y: event.clientY });
+      latest.current?.(byKey ? { x: rect.left + 16, y: rect.top + 16 } : { x: event.clientX, y: event.clientY }, pressed);
     },
   };
 }

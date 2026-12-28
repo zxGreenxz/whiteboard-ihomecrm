@@ -1,74 +1,70 @@
-import { Undo2, Share2, Reply, EyeOff } from 'lucide-react';
-import { EMERALD } from './zaloTheme';
+// Việc làm được với một tin: thanh nhỏ hiện khi rê chuột trên máy tính, và menu đầy đủ mở bằng giữ ngón tay, chuột phải
+// hoặc nút ba chấm.
+import { Copy, Download, Ellipsis, EyeOff, Forward, Reply, RotateCcw, Undo2 } from 'lucide-react';
+import clsx from 'clsx';
+import { copyTextWithFeedback } from '@/lib/clipboardFeedback';
+import type { MessageJobs } from './messageJobs';
+import { messageSummary } from './messageText';
+import { saveMessages } from './saveMedia';
+import type { ZaloMessage } from './types';
+import Ic from './ui/Ic';
+import { ChatMenu, MenuRow } from './ui/Layer';
+import { menuUnder, type MenuAt } from './ui/menuAt';
 
-export const REACTION_EMOJIS = ['❤️', '👍', '😆', '😮', '😢', '😠'];
+const REACTIONS = [['❤️', 'Thương'], ['👍', 'Thích'], ['😆', 'Cười'], ['😮', 'Bất ngờ'], ['😢', 'Buồn'], ['😠', 'Giận']] as const;
 
-interface Props {
-  out: boolean;
-  canRecall: boolean;
-  onReact: (emoji: string) => void;
-  onRecall?: () => void;
-  onShare?: () => void;
-  /** Trả lời (quote) tin này */
-  onReply?: () => void;
-  /** Xoá phía mình (ẩn khỏi khu chat công ty) */
-  onDelete?: () => void;
+function Reactions({ messages, onReact, before }: { messages: ZaloMessage[]; onReact: NonNullable<MessageJobs['onReact']>; before?: () => void }) {
+  // Cảm xúc của chùm ảnh nằm ở tấm đang có sẵn, chưa tấm nào có thì ghi vào tấm đầu.
+  const target = messages.find(message => message.react) ?? messages[0];
+  if (!target) return null;
+  return <>{REACTIONS.map(([emoji, name]) => {
+    const on = target.react === emoji;
+    return (
+      <button
+        key={emoji} type="button" className={clsx(on && 'chon')} aria-label={name} title={name} aria-pressed={on}
+        onClick={() => { before?.(); onReact(target, on ? '' : emoji); }}
+      >{emoji}</button>
+    );
+  })}</>;
 }
 
-/** Thanh thao tác nổi khi hover bong bóng: cảm xúc + trả lời + chia sẻ + thu hồi + xoá phía mình. */
-export default function MessageActions({ out, canRecall, onReact, onRecall, onShare, onReply, onDelete }: Props) {
+/** Thanh nổi sát trên tin, chỉ có trên máy tính. Thanh gối lên bong bóng nên chuột đi lên không lọt vào khoảng trống nào. */
+export function HoverBar({ messages, jobs, onMore }: { messages: ZaloMessage[]; jobs: MessageJobs; onMore: (at: MenuAt) => void }) {
+  const { onReact, onReply, onShare } = jobs;
   return (
-    // HAI LỚP, và lớp ngoài là thứ chữa một lỗi thật: bản cũ đặt thanh ở
-    // `top: -34` nên giữa đáy thanh và đỉnh bong bóng còn ~6px TRỐNG. Khoảng đó
-    // không thuộc phần tử nào của tin này, nên chuột đi từ bong bóng lên thanh
-    // là rời vùng hover → thanh biến mất giữa đường và KHÔNG BẤM ĐƯỢC. Chủ dự án
-    // báo đúng triệu chứng này 31/08/2026: "đưa chuột lên là nó bị ẩn đi".
-    //
-    // Lớp ngoài neo bằng `bottom: 100%` (dính sát đỉnh bong bóng) và lấy
-    // `paddingBottom` làm CẦU trong suốt bắc qua khoảng hở — chuột không bao giờ
-    // rời khỏi cây DOM của tin nữa. Padding thay vì margin: margin nằm ngoài
-    // vùng chuột, đúng cái bẫy vừa gỡ.
-    <div
-      style={{
-        position: 'absolute', bottom: '100%', [out ? 'right' : 'left']: 0,
-        paddingBottom: 6, zIndex: 5,
-      }}
-    >
-    <div
-      style={{
-        display: 'flex', alignItems: 'center', gap: 1,
-        background: '#fff', border: '1px solid hsl(210 20% 88%)', borderRadius: 18,
-        padding: '3px 5px', boxShadow: '0 3px 10px rgba(16,24,40,.14)',
-      }}
-    >
-      {REACTION_EMOJIS.map((e) => (
-        <button key={e} onClick={() => onReact(e)} title={`Thả ${e}`} style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 16, lineHeight: 1, padding: '2px 3px', borderRadius: 6 }}>{e}</button>
-      ))}
-      {onReply && (
-        <>
-          <span style={{ width: 1, height: 16, background: 'hsl(210 20% 88%)', margin: '0 3px' }} />
-          <button onClick={onReply} title="Trả lời" style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: EMERALD, display: 'flex', padding: 3, borderRadius: 6 }}><Reply size={15} /></button>
-        </>
-      )}
-      {onShare && (
-        <>
-          <span style={{ width: 1, height: 16, background: 'hsl(210 20% 88%)', margin: '0 3px' }} />
-          <button onClick={onShare} title="Chia sẻ tin này" style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: EMERALD, display: 'flex', padding: 3, borderRadius: 6 }}><Share2 size={15} /></button>
-        </>
-      )}
-      {canRecall && onRecall && (
-        <>
-          <span style={{ width: 1, height: 16, background: 'hsl(210 20% 88%)', margin: '0 3px' }} />
-          <button onClick={onRecall} title="Thu hồi (cả hai phía)" style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'hsl(0 70% 50%)', display: 'flex', padding: 3, borderRadius: 6 }}><Undo2 size={15} /></button>
-        </>
-      )}
-      {onDelete && (
-        <>
-          <span style={{ width: 1, height: 16, background: 'hsl(210 20% 88%)', margin: '0 3px' }} />
-          <button onClick={onDelete} title="Xoá ở phía bạn" style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'hsl(210 10% 45%)', display: 'flex', padding: 3, borderRadius: 6 }}><EyeOff size={15} /></button>
-        </>
-      )}
+    <div className="thanh" role="group" aria-label="Việc với tin này">
+      {onReact && <><Reactions messages={messages} onReact={onReact} /><i /></>}
+      {onReply && <button type="button" aria-label="Trả lời" title="Trả lời" onClick={() => onReply(messages)}><Ic icon={Reply} size="sm" /></button>}
+      {onShare && <button type="button" aria-label="Gửi cho người khác" title="Gửi cho người khác" onClick={() => onShare(messages)}><Ic icon={Forward} size="sm" /></button>}
+      <button type="button" aria-label="Việc khác" title="Việc khác" onClick={event => onMore(menuUnder(event.currentTarget))}><Ic icon={Ellipsis} size="sm" /></button>
     </div>
-    </div>
+  );
+}
+
+interface MenuProps {
+  messages: ZaloMessage[];
+  jobs: MessageJobs;
+  /** Người gửi và giờ, ví dụ «Chị Hoa, 14:08». */
+  who: string;
+  at: MenuAt;
+  onClose: () => void;
+}
+
+export function MessageMenu({ messages, jobs, who, at, onClose }: MenuProps) {
+  const { onReact, onReply, onShare, onRecall, onDelete, onResend, copy, save } = jobs;
+  return (
+    <ChatMenu
+      open onClose={onClose} at={at} label="Việc với tin này"
+      phoneHeading={<span className="gi dau-tin"><span className="phu">{who}</span><span className="tom-tat">{messageSummary(messages[0]!, messages)}</span></span>}
+    >
+      {onReact && <div className="mats" role="group" aria-label="Thả cảm xúc"><Reactions messages={messages} onReact={onReact} before={onClose} /></div>}
+      {onResend && <MenuRow icon={RotateCcw} label="Gửi lại" onSelect={() => onResend(messages)} />}
+      {onReply && <MenuRow icon={Reply} label="Trả lời" onSelect={() => onReply(messages)} />}
+      {copy && <MenuRow icon={Copy} label="Chép chữ" onSelect={() => { void copyTextWithFeedback(copy, 'nội dung tin'); }} />}
+      {save && <MenuRow icon={Download} label="Lưu về máy" onSelect={() => { void saveMessages(messages); }} />}
+      {onShare && <MenuRow icon={Forward} label="Gửi cho người khác" onSelect={() => onShare(messages)} />}
+      {onRecall && <MenuRow icon={Undo2} label="Thu hồi ở cả hai phía" danger onSelect={() => onRecall(messages)} />}
+      {onDelete && <MenuRow icon={EyeOff} label="Xoá ở phía bạn" onSelect={() => onDelete(messages)} />}
+    </ChatMenu>
   );
 }

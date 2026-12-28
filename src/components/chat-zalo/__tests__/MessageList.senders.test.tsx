@@ -33,13 +33,13 @@ it.each(['image', 'video', 'voice', 'file', 'sticker'] as const)('renders sender
 it('renders one avatar for an album and keeps all images in its share action', () => {
   const share = vi.fn();
   const messages = [message({ type: 'image', mediaUrl: 'https://example.test/1.png' }), message({ id: 'm2', type: 'image', mediaUrl: 'https://example.test/2.png' })];
-  const view = render(<MessageList conv={conversation(messages)} onShare={share} />);
+  render(<MessageList conv={conversation(messages)} handlers={{ onShare: share }} />);
   expect(screen.getAllByRole('img', { name: 'Ảnh đại diện Minh An' })).toHaveLength(1);
-  const image = screen.getAllByRole('button', { name: 'Ảnh' })[0]!;
-  fireEvent.mouseEnter(image);
-  fireEvent.click(screen.getByTitle('Chia sẻ tin này'));
-  expect(share).toHaveBeenCalledWith(messages[0], messages);
-  expect(view.container.querySelectorAll('img[alt="Ảnh"]')).toHaveLength(2);
+  const image = screen.getByRole('button', { name: 'Xem ảnh 1 trong 2' });
+  expect(within(screen.getByRole('button', { name: 'Xem ảnh 2 trong 2' })).getByRole('presentation').getAttribute('src')).toBe('https://example.test/2.png');
+  fireEvent.mouseEnter(image.closest('.tin')!);
+  fireEvent.click(screen.getByTitle('Gửi cho người khác'));
+  expect(share).toHaveBeenCalledWith(messages);
 });
 
 it('shows the personal avatar without a group name, and falls back safely when the photo fails', () => {
@@ -54,7 +54,9 @@ it('shows the personal avatar without a group name, and falls back safely when t
   expect(screen.queryByText('Khách thử')).toBeNull();
 });
 
-it('shows the actual sending account avatar on outgoing messages', () => {
-  render(<MessageList conv={conversation([message({ dir: 'out', sender: { id: 'self:a', name: 'Tài khoản gửi', avatarUrl: 'https://example.test/me.png' } })])} />);
-  expect(within(screen.getByRole('img', { name: 'Ảnh đại diện Tài khoản gửi' })).getByRole('img').getAttribute('src')).toBe('https://example.test/me.png');
+it('leaves the sending account avatar off outgoing messages, which already sit on their own side', () => {
+  render(<MessageList conv={conversation([message({ dir: 'out', sender: { id: 'self:a', name: 'Tài khoản gửi' } })])} />);
+  expect(screen.getByText('Chào nhóm')).toBeTruthy();
+  expect(screen.queryByRole('img')).toBeNull();
+  expect(screen.queryByText('Tài khoản gửi')).toBeNull();
 });

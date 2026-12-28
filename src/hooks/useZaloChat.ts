@@ -2,7 +2,7 @@ import { ZaloActionUnknownError, zaloActionErrorMessage } from '@/lib/zaloAction
 import { notifyActionError } from '@/lib/actionFeedback';
 import { z as schema } from 'zod';
 import { chuHienThi, docThe, linkMediaAnToan } from '@/lib/zaloContent';
-import { chuCuocGoi } from '../../worker/lib/call-summary.js';
+import { chuCuocGoi, DA_BAT_MAY } from '../../worker/lib/call-summary.js';
 import messageNotices from '../../worker/lib/message-notices.json';
 // Hooks dữ liệu cho trang Chat Zalo (Supabase + Realtime).
 // Map row DB → shape ZaloConversation/ZaloMessage mà các component dùng.
@@ -27,7 +27,7 @@ import { createBurstScheduler } from '@/lib/realtime/burstScheduler';
 import { subscribeResilient } from '@/lib/realtime/subscribeResilient';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import type {
-  ZaloConversation, ZaloMessage, ZaloAutomations, ZaloAccount, ZaloLabel, ToneKey, TagKey, ZaloProfile, ZaloGroupMembers,
+  ZaloConversation, ZaloMessage, ZaloAutomations, ZaloAccount, ZaloLabel, ToneKey, TagKey, ZaloProfile, ZaloGroupMembers, ZaloReply,
 } from '@/components/chat-zalo/types';
 
 // Cast một chỗ cho các bảng zalo_* (types sinh tự động có đủ nhưng shape query
@@ -130,7 +130,8 @@ export function mapMsg(r: any): ZaloMessage {
     : undefined;
   const isMedia = !!type && type !== 'sys';
   const call = t === 'text' ? chuCuocGoi(r.media_meta?.card) : null;
-  const body = t === 'sys' && r.direction === 'out' && r.body === '(Tin đã được thu hồi)'
+  const recalled = t === 'sys' && r.body === '(Tin đã được thu hồi)';
+  const body = recalled && r.direction === 'out'
     ? 'Đã yêu cầu thu hồi tin nhắn. Chưa xác nhận kết quả thu hồi trên Zalo.'
     : (r.body && String(r.body).trim()) ? r.body : (isMedia ? undefined : '[Tin nhắn]');
   return {
@@ -142,6 +143,8 @@ export function mapMsg(r: any): ZaloMessage {
     // Tin chữ: chuỗi máy kiểu "sendBubbleMessage" (tin thẻ ghi trước 10/2026) thành câu đọc được.
     text: legacyNotice ?? call ?? (body !== undefined && !isMedia ? chuHienThi(String(body)) : body),
     card: t === 'text' && !call ? docThe(r.media_meta) : null,
+    call: !call ? undefined : r.media_meta.card.action === DA_BAT_MAY ? 'answered' : 'missed',
+    recalled: recalled || undefined,
     label: r.media_label || undefined,
     mediaUrl: r.media_url || undefined,
     videoThumb: r.media_meta?.thumb || undefined,
@@ -440,7 +443,7 @@ export function useSendZaloMessage() {
   return useMutation({
     mutationFn: async (v: {
       conversationId: string; body: string;
-      replyToMessageId?: string; replyPreview?: { name: string; text: string } | null;
+      replyToMessageId?: string; replyPreview?: ZaloReply | null;
       mentions?: { uid: string; pos: number; len: number }[];
     }) => {
       // §13.15 — cli id phải TOÀN CỤC duy nhất; bộ đếm per-view trùng trong

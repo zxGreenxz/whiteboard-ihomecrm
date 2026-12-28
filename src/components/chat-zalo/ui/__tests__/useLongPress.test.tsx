@@ -3,8 +3,9 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useLongPress } from '../useLongPress';
 
-const Row = ({ onOpen, onClick }: { onOpen?: (at: { x: number; y: number }) => void; onClick: () => void }) => (
-  <button type="button" onClick={onClick} {...useLongPress(onOpen)}>Dòng</button>
+type RowProps = { onOpen?: (at: { x: number; y: number }, pressed: Element) => void; onClick?: () => void; leave?: () => boolean };
+const Row = ({ onOpen, onClick, leave }: RowProps) => (
+  <button type="button" onClick={onClick} {...useLongPress(onOpen, leave)}>Dòng</button>
 );
 const touch = { pointerType: 'touch', isPrimary: true, clientX: 20, clientY: 30 };
 /** jsdom chưa có PointerEvent đủ trường, nên gắn tay các trường cần đọc. */
@@ -23,7 +24,7 @@ describe('useLongPress', () => {
     render(<Row onOpen={onOpen} onClick={onClick} />);
     pointer('pointerdown');
     vi.advanceTimersByTime(400);
-    expect(onOpen).toHaveBeenCalledWith({ x: 20, y: 30 });
+    expect(onOpen).toHaveBeenCalledWith({ x: 20, y: 30 }, screen.getByRole('button'));
     pointer('pointerup');
     fireEvent.click(screen.getByRole('button'));
     expect(onClick).not.toHaveBeenCalled();
@@ -55,8 +56,15 @@ describe('useLongPress', () => {
     const onOpen = vi.fn();
     const { rerender } = render(<Row onOpen={onOpen} onClick={vi.fn()} />);
     expect(fireEvent.contextMenu(screen.getByRole('button'), { clientX: 5, clientY: 6 })).toBe(false);
-    expect(onOpen).toHaveBeenCalledWith({ x: 5, y: 6 });
+    expect(onOpen).toHaveBeenCalledWith({ x: 5, y: 6 }, screen.getByRole('button'));
     rerender(<Row onClick={vi.fn()} />);
     expect(fireEvent.contextMenu(screen.getByRole('button'), { clientX: 5, clientY: 6 })).toBe(true);
+  });
+
+  it('nơi gọi nhường được menu của trình duyệt, ví dụ khi đang bôi đen chữ', () => {
+    const onOpen = vi.fn();
+    render(<Row onOpen={onOpen} leave={() => true} />);
+    expect(fireEvent.contextMenu(screen.getByRole('button'), { clientX: 5, clientY: 6 })).toBe(true);
+    expect(onOpen).not.toHaveBeenCalled();
   });
 });
