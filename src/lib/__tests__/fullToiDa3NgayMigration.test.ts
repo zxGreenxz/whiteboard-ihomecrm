@@ -466,6 +466,28 @@ describe("phiếu kiểm tra nhà khi chủ bỏ ngày nghỉ", () => {
     expect(nhatKy.rows).toEqual([{ organization_id: CTY, source: "HOLIDAY_SHIFT", message: "hong thu" }]);
   });
 
+  it("xoá ngày nghỉ chỉ giữ đúng phiếu sắp dời: phiếu khác để yên cho lượt quét dời khỏi ngày nghỉ", async () => {
+    await giao(FULL_XA, HAN_XA, khaiSom(NGHI_XA));
+    // Chưa từng FULL; đã dời tay; hạn đang bằng hoặc muộn hơn hạn mới của kỳ; đã quá hạn; đã xong. Mỗi phiếu: [lần FULL, hạn, trạng thái].
+    const khac: Record<string, [string | null, string, string]> = {
+      [id(5, 3)]: [null, HAN_XA, "IN_PROGRESS"], [id(5, 4)]: [FULL_XA, HAN_XA, "IN_PROGRESS"], [id(5, 5)]: [FULL_XA, NGHI_XA, "IN_PROGRESS"],
+      [id(5, 6)]: [FULL_XA, HOM_SAU, "IN_PROGRESS"], [id(5, 7)]: ["2026-12-01", "2026-12-04", "IN_PROGRESS"], [id(5, 8)]: [FULL_XA, HAN_XA, "COMPLETED"],
+    };
+    for (const [viec, [full, han, tt]] of Object.entries(khac))
+      await db.exec(`INSERT INTO public.jobs(id,organization_id,assignee_id,user_id,status,source_kind,deadline) VALUES ('${viec}','${CTY}','${A}','${A}','${tt}','SYSTEM','${han} 23:59:59.999+07');
+        INSERT INTO public.job_sources VALUES ('${CTY}','INSPECTION_DUE','${viec}','OPEN','${JSON.stringify({ last_full: full })}');`);
+    await db.exec(`INSERT INTO public.job_deadline_changes(organization_id,job_id,seq,kind,status) VALUES ('${CTY}','${id(5, 4)}',1,'POSTPONE','APPLIED')`);
+    /** Dấu vết trên từng dòng việc: đổi khi dòng bị khoá hoặc bị sửa. */
+    const vet = async () => Object.fromEntries((await db.query<{ id: string; v: string }>("SELECT id, xmin||'/'||xmax v FROM public.jobs WHERE source_kind='SYSTEM'")).rows.map((r) => [r.id, r.v]));
+    await db.exec("BEGIN");
+    const cu = await vet();
+    await xoaNghi();
+    const moi = await vet(), hanMoi = await hanPhieu();
+    await db.exec("ROLLBACK");
+    expect(Object.keys(cu).filter((k) => cu[k] !== moi[k])).toEqual([VIEC]);
+    expect(hanMoi.slice(0, 10)).toBe(NGHI_XA);
+  });
+
   it("phiếu đang bị giữ: đợi tối đa 5 giây, quá thì chưa xoá ngày nghỉ và báo lỗi để chủ thử lại", async () => {
     const { rows: [ham] } = await db.query<{ than: string; dat: string[] }>(
       "SELECT prosrc than, proconfig dat FROM pg_proc WHERE oid='app_private.salary_holiday_removed_v1()'::regprocedure");
@@ -473,10 +495,17 @@ describe("phiếu kiểm tra nhà khi chủ bỏ ngày nghỉ", () => {
     // Chỉ dòng của iHome: công ty khác xoá ngày nghỉ không phải đợi khoá phiếu.
     const { rows: [trg] } = await db.query<{ d: string }>("SELECT pg_get_triggerdef(oid) d FROM pg_trigger WHERE tgname='z30_salary_holiday_removed'");
     expect(trg.d).toContain(`WHEN ((old.organization_id = '${CTY}'::uuid))`);
-    // Đợi khoá (không SKIP LOCKED) rồi mới dời: PGlite chỉ có một kết nối nên phần đợi thật thử trên TEST. Khoá sinh phiếu
-    // phải lấy trước khi đọc phiếu, nếu không thì phiếu lượt quét vừa sinh mà chưa ghi xong sẽ bị sót.
-    expect(ham.than.replace(/--.*/g, "").replace(/\s+/g, " ")).toMatch(
-      /PERFORM pg_catalog\.pg_advisory_xact_lock\(.*?\); PERFORM 1 FROM public\.job_sources .* FOR UPDATE OF j; PERFORM app_private\.full_ticket_follow_due_v1/);
+    // PGlite chỉ có một kết nối nên phần đợi thật thử trên TEST. Khoá sinh phiếu phải lấy trước khi đọc phiếu, nếu không thì phiếu
+    // lượt quét vừa sinh mà chưa ghi xong sẽ bị sót. Phiếu đang bị giữ thì nhả hết rồi thử lại, không giữ phiếu này mà đợi phiếu kia.
+    const gon = (than: string) => than.replace(/--.*/g, "").replace(/\s+/g, " ");
+    const xoa = /PERFORM pg_catalog\.pg_advisory_xact_lock\(.*?\); LOOP BEGIN PERFORM 1 FROM public\.job_sources s (.*?) FOR UPDATE OF j NOWAIT; EXIT; EXCEPTION WHEN lock_not_available THEN IF pg_catalog\.clock_timestamp\(\) >= v_het THEN RAISE; END IF; END; PERFORM pg_catalog\.pg_sleep\(0\.1\); END LOOP; PERFORM app_private\.full_ticket_follow_due_v1\(/
+      .exec(gon(ham.than))![1]!;
+    expect(ham.than).toContain("v_het constant timestamptz := pg_catalog.clock_timestamp() + interval '5 seconds';");
+    // Hai chỗ phải chọn đúng cùng một tập phiếu: sót thì có phiếu không được đợi, thừa thì giữ phiếu mình không dời.
+    const { rows: [doi] } = await db.query<{ than: string }>(
+      "SELECT prosrc than FROM pg_proc WHERE oid='app_private.full_ticket_follow_due_v1(uuid,timestamptz)'::regprocedure");
+    expect(xoa.split("OLD.organization_id").join("p_org")).toBe(
+      /FROM public\.job_sources s (.*?) FOR UPDATE OF j SKIP LOCKED/.exec(gon(doi.than))![1]!.replace(`p_org = '${CTY}'::uuid AND `, ""));
     for (const ma of ["55P03", "40P01"]) {
       await giao(FULL_XA, HAN_XA, khaiSom(NGHI_XA));
       await hongVoi(ma);

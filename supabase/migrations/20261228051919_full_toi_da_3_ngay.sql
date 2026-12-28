@@ -439,7 +439,8 @@ $fn$;
 
 -- 5. Hạn của kỳ được kéo về trước ngày nghỉ. Chủ xoá ngày nghỉ đó sau khi máy đã giao phiếu thì hạn của kỳ lùi ra sau; phiếu
 --    chưa ai dời tay phải đi theo, nếu không người làm đúng hạn mới vẫn bị tính bỏ việc. Chỉ dời tới: đã báo hạn muộn hơn thì
---    không rút lại, và phiếu theo luật cũ (hạn luôn muộn hơn full_cycle_due_v1) không bị đụng tới.
+--    không rút lại, và phiếu theo luật cũ (hạn luôn muộn hơn full_cycle_due_v1) không bị đụng tới. Điều kiện chọn phiếu nằm trọn
+--    trong câu khoá: phiếu không dời ở đây thì không giữ, để lượt quét còn dời nó khỏi ngày nghỉ.
 CREATE OR REPLACE FUNCTION app_private.full_ticket_follow_due_v1(p_org uuid, p_now timestamptz)
 RETURNS integer
 LANGUAGE plpgsql
@@ -454,24 +455,23 @@ DECLARE
   v_n integer := 0;
 BEGIN
   FOR r IN
-    SELECT j.id, j.deadline, (j.deadline AT TIME ZONE v_tz)::date AS d,
-           app_private.full_cycle_due_v1(p_org, (s.meta->>'last_full')::date) AS han
+    SELECT j.id, j.deadline, (j.deadline AT TIME ZONE v_tz)::date AS d, h.han
       FROM public.job_sources s
       JOIN public.jobs j ON j.id = s.job_id
+      CROSS JOIN LATERAL (SELECT app_private.full_cycle_due_v1(p_org, (s.meta->>'last_full')::date) AS han) h
      WHERE p_org = 'aaaa0000-0000-4000-8000-000000000001'::uuid
        AND s.organization_id = p_org AND s.source_type = 'INSPECTION_DUE' AND s.state = 'OPEN'
        AND j.organization_id = p_org AND j.status = 'IN_PROGRESS'
        AND j.deadline >= (v_day::timestamp AT TIME ZONE v_tz)
+       AND h.han > (j.deadline AT TIME ZONE v_tz)::date
        AND NOT EXISTS (SELECT 1 FROM public.job_deadline_changes c WHERE c.job_id = j.id AND c.kind <> 'HOLIDAY_SHIFT')
      ORDER BY j.id
        FOR UPDATE OF j SKIP LOCKED
   LOOP
-    IF r.han > r.d THEN
-      IF app_private.job_deadline_shift_v1(
-           r.id, app_private.job_deadline_on_day_v1(p_org, r.deadline, r.han), 'HOLIDAY_SHIFT', NULL, 'HOLIDAY',
-           'Công ty bỏ ngày nghỉ, hạn kiểm tra FULL chuyển từ ' || to_char(r.d, 'DD/MM/YYYY') || ' sang ' || to_char(r.han, 'DD/MM/YYYY') || '.') THEN
-        v_n := v_n + 1;
-      END IF;
+    IF app_private.job_deadline_shift_v1(
+         r.id, app_private.job_deadline_on_day_v1(p_org, r.deadline, r.han), 'HOLIDAY_SHIFT', NULL, 'HOLIDAY',
+         'Công ty bỏ ngày nghỉ, hạn kiểm tra FULL chuyển từ ' || to_char(r.d, 'DD/MM/YYYY') || ' sang ' || to_char(r.han, 'DD/MM/YYYY') || '.') THEN
+      v_n := v_n + 1;
     END IF;
   END LOOP;
   RETURN v_n;
@@ -670,24 +670,44 @@ SET search_path = ''
 SET lock_timeout = '5s'
 AS $fn$
 DECLARE
+  v_het constant timestamptz := pg_catalog.clock_timestamp() + interval '5 seconds';
+  v_tz text;
+  v_day date;
   v_state text;
   v_msg text;
   v_ctx text;
 BEGIN
   IF app_private.org_work_flag_v1(OLD.organization_id, 'autogen') THEN
+    v_tz := app_private.org_timezone_v1(OLD.organization_id);
+    v_day := (pg_catalog.now() AT TIME ZONE v_tz)::date;
     -- Đợi lượt quét vừa sinh phiếu ghi xong (khoá ở mục 5c).
     PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('full_ticket_v1:' || OLD.organization_id::text, 0));
-    -- Rồi đợi người đang thao tác nhả phiếu. Bỏ qua phiếu đang khoá thì sau 23:45 không còn lượt quét nào kịp làm lại trong ngày.
-    PERFORM 1 FROM public.job_sources s JOIN public.jobs j ON j.id = s.job_id
-      WHERE s.organization_id = OLD.organization_id AND s.source_type = 'INSPECTION_DUE' AND s.state = 'OPEN'
-        AND j.status = 'IN_PROGRESS'
-      ORDER BY j.id
-        FOR UPDATE OF j;
+    -- Rồi đợi người đang thao tác nhả phiếu: bỏ qua phiếu đang khoá thì sau 23:45 không còn lượt quét nào kịp làm lại trong ngày.
+    -- Chỉ lấy đúng những phiếu hàm trên sẽ dời, và phải lấy được cả lượt: giữ phiếu này mà đợi phiếu kia thì lượt quét bỏ qua nó.
+    LOOP
+      BEGIN
+        PERFORM 1
+          FROM public.job_sources s
+          JOIN public.jobs j ON j.id = s.job_id
+          CROSS JOIN LATERAL (SELECT app_private.full_cycle_due_v1(OLD.organization_id, (s.meta->>'last_full')::date) AS han) h
+         WHERE s.organization_id = OLD.organization_id AND s.source_type = 'INSPECTION_DUE' AND s.state = 'OPEN'
+           AND j.organization_id = OLD.organization_id AND j.status = 'IN_PROGRESS'
+           AND j.deadline >= (v_day::timestamp AT TIME ZONE v_tz)
+           AND h.han > (j.deadline AT TIME ZONE v_tz)::date
+           AND NOT EXISTS (SELECT 1 FROM public.job_deadline_changes c WHERE c.job_id = j.id AND c.kind <> 'HOLIDAY_SHIFT')
+         ORDER BY j.id
+           FOR UPDATE OF j NOWAIT;
+        EXIT;
+      EXCEPTION WHEN lock_not_available THEN
+        IF pg_catalog.clock_timestamp() >= v_het THEN RAISE; END IF;
+      END;
+      PERFORM pg_catalog.pg_sleep(0.1);
+    END LOOP;
     PERFORM app_private.full_ticket_follow_due_v1(OLD.organization_id, pg_catalog.now());
   END IF;
   RETURN NULL;
 EXCEPTION
-  -- Đợi khoá nào quá 5 giây cũng dừng: chưa xoá ngày nghỉ, màn cài đặt báo chủ đợi rồi xoá lại.
+  -- Đợi quá 5 giây thì dừng: chưa xoá ngày nghỉ, màn cài đặt báo chủ đợi rồi xoá lại.
   WHEN lock_not_available OR deadlock_detected THEN RAISE;
   -- Lỗi khác thì vẫn xoá được ngày nghỉ: ghi nhật ký như lượt quét, 15 phút sau máy làm lại.
   WHEN OTHERS THEN

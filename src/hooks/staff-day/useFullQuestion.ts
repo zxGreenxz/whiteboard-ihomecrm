@@ -17,11 +17,11 @@ type Visit = { job: string; at: number; to?: string | null };
 /**
  * Một lượt hỏi, cho đúng một toà. Việc đổi toà, kể cả đổi rồi quay lại, là lượt mới: tuyến và phiên đang mở đọc riêng theo
  * `id` nên câu trả lời của lượt trước về muộn không lẫn vào được; chưa chọn gì và đồng hồ chạy lại từ đầu.
- * `late`: đã đợi hết giờ. `free`: đã cho qua, số liệu về sau trong cùng lượt không khoá lại. `now`: đã chọn luôn hay để sau.
+ * `free`: đã cho qua khi chưa đọc được hạn, số liệu về sau trong cùng lượt không khoá lại. `now`: đã chọn luôn hay để sau.
  */
-type Turn = { id: number; building: string | null; late: boolean; free: boolean; now: boolean | null };
+type Turn = { id: number; building: string | null; free: boolean; now: boolean | null };
 let turns = 0;
-/** Chỉ sửa đúng lượt `id`: hẹn giờ hay cú bấm của lượt đã qua không chạm lượt mới. */
+/** Chỉ sửa đúng lượt `id`: cú bấm của lượt đã qua không chạm lượt mới. */
 const change = (id: number | undefined, part: Partial<Turn>) => (turn: Turn | null) =>
   turn && turn.id === id ? { ...turn, ...part } : turn;
 
@@ -71,20 +71,20 @@ export function useFullQuestion(
   const building = (place ? place.building_id : current?.to === undefined ? job?.building_id : current.to) ?? null;
 
   const [latest, setTurn] = useState<Turn | null>(null);
-  useEffect(() => {
-    if (!current) {
-      setTurn(null);
-      return;
-    }
-    const id = ++turns;
-    setTurn({ id, building, late: false, free: false, now: null });
-    const timer = setTimeout(() => setTurn(change(id, { late: true })), WAIT_MS);
-    return () => clearTimeout(timer);
-  }, [current, building]);
+  useEffect(() => setTurn(current ? { id: ++turns, building, free: false, now: null } : null), [current, building]);
   const turn = current && latest?.building === building ? latest : null;
 
   const onSite = place?.job_type?.on_site !== false && place?.job_type?.system_key !== "kiem_tra_nha";
   const check = !!turn && !!building && onSite;
+  // Mỗi lượt đợi tối đa WAIT_MS; việc vừa đổi từ làm từ xa sang làm tại toà thì mới bắt đầu phải đọc, nên đợi lại từ đầu.
+  const wait = turn && `${turn.id}:${check}`;
+  const [expired, setExpired] = useState<string | null>(null);
+  useEffect(() => {
+    if (!wait) return;
+    const timer = setTimeout(() => setExpired(wait), WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [wait]);
+  const late = !!wait && expired === wait;
   const route = useMyMissions(check, turn?.id);
   const openSessions = useMyOpenInspections(today, check ? user?.id : undefined, turn?.id);
   // Đang đọc lại hoặc đọc lại hỏng thì coi như chưa biết: bản trước đó có thể thiếu phiên vừa mở ở máy khác.
@@ -99,11 +99,14 @@ export function useFullQuestion(
   // Đọc được hay hỏng đều tính là xong lượt đọc.
   const placed = !facts.on || (!!current && Math.max(facts.dataUpdatedAt, facts.errorUpdatedAt) >= current.at);
   const read = placed && (!check || route.isFetched) && (!reason || !user || openSessions.isFetched);
-  const waiting = open && !!jobId && !(turn && (turn.late || read));
-  const running = sessions?.some((s) => s.building_id === building && s.type === "FULL" && !s.paused);
+  const waiting = open && !!jobId && !(turn && (late || read));
+  // Đang đọc lại thì theo bản gần nhất, khỏi chớp câu hỏi với người đang FULL chính toà này.
+  const running = openSessions.data?.some((s) => s.building_id === building && s.type === "FULL" && !s.paused);
   const ask = turn && !turn.free && !waiting && mission && reason && !running ? { mission, reason } : null;
 
-  const passed = turn && !turn.free && !waiting && !ask ? turn.id : undefined;
+  // Chỉ nhớ «đã cho qua» khi chưa đọc được hạn (lỗi hoặc hết giờ). Đọc được rồi thì luôn tính theo bản mới nhất: phiên FULL ở đây
+  // vừa tạm dừng, hay hạn vừa đổi, là phải hỏi lại.
+  const passed = turn && !turn.free && !waiting && check && !route.data && !reason ? turn.id : undefined;
   useEffect(() => {
     if (passed) setTurn(change(passed, { free: true }));
   }, [passed]);

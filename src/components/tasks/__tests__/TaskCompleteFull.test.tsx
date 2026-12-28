@@ -302,6 +302,108 @@ describe("quay lại tab trong vòng 60 giây", () => {
     focusManager.setFocused(true);
     await new Promise((resolve) => setTimeout(resolve, 50));
   });
+  const full = (building_id: string, paused = false) =>
+    ({ id: building_id, building_id, type: "FULL", status: "open", photos_count: 1, reqs: { full_paused: paused }, buildings: null });
+  /** Tab kia đang FULL chính toà này; rồi sang FULL toà khác nên phiên ở đây tạm dừng. */
+  const RUNNING = [full(TOA)], PAUSED = [full(TOA, true), full(TOA_KHAC)];
+  const failing = async () => { throw new TypeError("Failed to fetch"); };
+
+  it.each([["có bước", "SYSTEM", "Xác nhận xong"], ["chụp một ảnh", "OWNER", "Chụp ảnh & hoàn thành"]])(
+    "việc %s, tab kia FULL toà này rồi sang FULL toà khác: quay lại lần sau vẫn phải chọn", async (_name, source_kind, send) => {
+      h.facts = facts({ source_kind });
+      open();
+      await question();
+      h.sessions = RUNNING;
+      await back();
+      await waitFor(() => expect(button(send).disabled).toBe(false));
+      noQuestion();
+      h.sessions = PAUSED;
+      await back();
+      await question();
+      expect(button(send).disabled).toBe(true);
+      fireEvent.click(button("Để sau"));
+      expect(button(send).disabled).toBe(false);
+    });
+
+  it.each([["lúc đang xem lại ảnh", false], ["lúc ảnh đang tải lên", true]])(
+    "máy ảnh mở khi đang FULL toà này, tab kia làm phiên đó tạm dừng %s: chưa chọn thì ảnh đó không hoàn thành được việc", async (_name, sending) => {
+      h.facts = facts({ source_kind: "OWNER" });
+      h.sessions = RUNNING;
+      let uploaded = () => {};
+      if (sending) h.upload = new Promise((resolve) => { uploaded = resolve; });
+      open();
+      await waitFor(() => expect(button("Chụp ảnh & hoàn thành").disabled).toBe(false));
+      noQuestion();
+      fireEvent.click(button("Chụp ảnh & hoàn thành"));
+      if (sending) fireEvent.click(camera());
+      h.sessions = PAUSED;
+      await back();
+      await question();
+      if (sending) await act(async () => uploaded());
+      else fireEvent.click(camera());
+      expect((await screen.findByRole("alert")).textContent).toContain("hãy chọn kiểm tra FULL luôn hay để sau, rồi chụp lại ảnh");
+      expect(screen.queryByText("Ảnh đã tải lên")).toBeNull();
+      expect(h.complete).not.toHaveBeenCalled();
+      h.upload = undefined;
+      fireEvent.click(button("Để sau"));
+      fireEvent.click(button("Chụp ảnh & hoàn thành"));
+      fireEvent.click(camera());
+      await finished();
+      expect(h.complete).toHaveBeenCalledOnce();
+    });
+
+  it("hạn FULL lùi ra xa rồi lại kéo gần: hỏi lại", async () => {
+    open();
+    await question();
+    h.route = async () => [row(TOA, "Toà Một", "full_later", 1)];
+    await back();
+    await waitFor(() => expect(button("Xác nhận xong").disabled).toBe(false));
+    noQuestion();
+    h.route = async () => [DUE];
+    await back();
+    await question();
+    expect(button("Xác nhận xong").disabled).toBe(true);
+  });
+
+  it.each([["chưa về", false], ["bị lỗi", true]])(
+    "đang FULL chính toà này, bản đọc lại %s: không hiện câu hỏi, không khoá nút", async (_name, fails) => {
+      h.sessions = RUNNING;
+      open();
+      await waitFor(() => expect(button("Xác nhận xong").disabled).toBe(false));
+      const read = h.from.getMockImplementation()!;
+      const reads = () => h.from.mock.calls.filter(([table]) => table === "inspection_sessions").length;
+      const before = reads();
+      if (fails) h.sessions = null;
+      else h.from.mockImplementation((table: string) => (table === "inspection_sessions" ? chain(new Promise(() => {})) : read(table)));
+      await back();
+      expect(reads()).toBe(before + 1);
+      noQuestion();
+      expect(button("Xác nhận xong").disabled).toBe(false);
+    });
+
+  it("lần đầu đọc hạn bị lỗi nên đã cho qua: đọc lại được cũng không khoá nữa", async () => {
+    h.route = failing;
+    open();
+    await waitFor(() => expect(button("Xác nhận xong").disabled).toBe(false));
+    h.route = async () => [DUE];
+    await back();
+    await routeArrived();
+    noQuestion();
+    expect(button("Xác nhận xong").disabled).toBe(false);
+  });
+
+  it("không đọc được tuyến nhưng máy còn bản của hôm nay: FULL toà này vừa tạm dừng thì hỏi lại", async () => {
+    cacheRoute([DUE]);
+    h.route = failing;
+    h.sessions = RUNNING;
+    open();
+    await waitFor(() => expect(button("Xác nhận xong").disabled).toBe(false));
+    noQuestion();
+    h.sessions = PAUSED;
+    await back();
+    await question();
+    expect(button("Xác nhận xong").disabled).toBe(true);
+  });
 
   it("vừa mở FULL toà khác ở tab kia: hỏi trước khi tạm dừng phiên đó", async () => {
     const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
@@ -814,6 +916,19 @@ describe("số liệu đổi hoặc về chậm", () => {
       [{ id: "p", building_id: TOA, building_name: null, type: "FULL", status: "open", paused: false, photos_count: 1 }], { updatedAt: Date.now() - 1_000 });
     h.sessions = sessions;
     open();
+    await question();
+    expect(button("Xác nhận xong").disabled).toBe(true);
+  });
+
+  it("phiếu mở đã quá 4 giây, việc làm từ xa vừa đổi thành làm tại toà: hỏi", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    h.facts = facts({}, { on_site: false });
+    open();
+    await screen.findByRole("button", { name: "Xác nhận xong" });
+    await later(4100);
+    expect(button("Xác nhận xong").disabled).toBe(false);
+    noQuestion();
+    await reread(TOA);
     await question();
     expect(button("Xác nhận xong").disabled).toBe(true);
   });

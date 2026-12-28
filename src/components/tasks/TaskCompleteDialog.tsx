@@ -87,9 +87,9 @@ export default function TaskCompleteDialog({
   const facts = useJobFacts(job?.id, readFacts);
   const serverMode = switches.postpone ? (facts.data ? needsServerComplete(facts.data) : null) : false;
   const question = useFullQuestion(job, open, { ...facts, on: readFacts, sent: !!serverMode });
-  // Máy ảnh gọi lại bằng hàm của lúc bấm gửi, nên lượt hỏi lúc ảnh tải xong phải đọc qua đây.
-  const turnNow = useRef(question.turn);
-  turnNow.current = question.turn;
+  // Máy ảnh gọi lại bằng hàm của lúc bấm gửi, nên câu hỏi lúc ảnh tải xong phải đọc qua đây.
+  const questionNow = useRef(question);
+  questionNow.current = question;
 
   useEffect(() => {
     if (open) {
@@ -141,9 +141,12 @@ export default function TaskCompleteDialog({
   // Đây là con đường DUY NHẤT để hoàn thành: chưa chụp ảnh thì không xong được.
   const handleCaptured = async (result: JobCaptureResult, { url }: { url: string }) => {
     if (finished || outcomeBlocked || processing) return;
-    // Việc đã đổi toà từ lúc mở máy ảnh, có khi đã quay về toà cũ với hạn FULL khác: câu hỏi của lượt mới chưa được trả lời.
-    if (turnNow.current !== shot.turn) {
-      setOutcomeMessage("Chưa hoàn thành: việc vừa đổi tòa trong lúc chụp. Hãy chụp lại ảnh.");
+    // Từ lúc mở máy ảnh, việc đã đổi toà (có khi đã quay về toà cũ với hạn FULL khác), hoặc chính toà này vừa phải hỏi FULL.
+    const { turn, locked } = questionNow.current;
+    if (turn !== shot.turn || locked) {
+      setOutcomeMessage(turn === shot.turn
+        ? "Chưa hoàn thành: hãy chọn kiểm tra FULL luôn hay để sau, rồi chụp lại ảnh."
+        : "Chưa hoàn thành: việc vừa đổi tòa trong lúc chụp. Hãy chụp lại ảnh.");
       return;
     }
     setProcessing(true);
