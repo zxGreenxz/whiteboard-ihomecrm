@@ -136,7 +136,7 @@ export const useCreateCT01Declaration = () => {
         unconfirmedCt01.delete(memoryKey);
         // Đã sửa nội dung giữa các lần bấm: máy chủ giữ bản của lần nào thì báo đúng lần đó, không coi là đã lưu nội dung mới.
         if (savedBeforeEdit(read.row, formData, prints)) {
-          throw new FinancialAlreadyRecordedError(`Tờ khai CT01 đã được lưu ở lần gửi trước với thông tin lúc đó (mã ${id}). Mở tờ khai đó để kiểm tra và sửa nếu cần; bấm lưu lại nếu vẫn muốn tạo thêm.`, [id]);
+          throw new FinancialAlreadyRecordedError(`Tờ khai CT01 đã được lưu ở lần gửi trước với thông tin lúc đó (mã ${id}). Phần vừa sửa chưa lưu; bấm lưu lại để lưu thêm một tờ khai theo nội dung đang điền.`, [id]);
         }
         return read.row;
       }

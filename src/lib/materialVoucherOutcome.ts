@@ -1,3 +1,4 @@
+import { loadRecordCreate } from './beforeWrite';
 import { FinancialAlreadyRecordedError, FinancialWorkflowError, RepeatableWriteUnknownError, isConfirmedFinancialRejection, workflowErrorMessage } from './financialWorkflow';
 
 export function materialVoucherFailureMessage(error: unknown, operation: string): string {
@@ -158,7 +159,7 @@ const voucherLabel = (noun: string, row: VoucherRow, lower = false) => {
  * - lỗi của bước tạo đầu phiếu đi nguyên (`createRecordOnce`); nơi gọi bọc `repeatableWrite`.
  */
 export async function createMaterialVoucherOnce<T extends { id: string }>(input: MaterialVoucherCreate): Promise<MaterialVoucherCreated<T>> {
-  const memory = await import('@/lib/clientRecordCreate');
+  const memory = await loadRecordCreate(input.operation);
   const { supabase } = await import('@/integrations/supabase/client');
   const db = supabase as unknown as { from: (table: string) => LooseQuery };
   const { headerTable, lineTable, userId, organizationId } = input;

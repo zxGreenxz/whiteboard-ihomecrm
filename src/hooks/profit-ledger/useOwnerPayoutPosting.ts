@@ -20,6 +20,7 @@ import { canUse } from '@/lib/permissionCheck';
 import { ledgerAwareVoucherFailure, profitLedgerMachineCode } from '@/lib/profitLedger/voucherFailure';
 import type { ThuChiCanhBao } from '@/lib/thuChi/hopDong';
 import { payoutPostAllowedAsPayee } from '@/lib/voucherActionRules';
+import { beforeWrite } from '@/lib/beforeWrite';
 import { voucherOutcomeUnknown } from '@/lib/voucherFeedback';
 
 /** Khoá quyền chi của loại chủ thể: cổ đông ⇒ distribute, lương điều hành ⇒ pay_manager. */
@@ -131,7 +132,8 @@ export function useOwnerPayoutPosting(open: boolean, right: OwnerPayoutRight): O
 
   const complete = useCallback(async (target: OwnerPayoutTarget): Promise<readonly ThuChiCanhBao[]> => {
     try {
-      const [detail] = await withDetailReadDeadline(loadIncomeExpenseDetails(target.organizationId, [target.voucherId]));
+      // Mới đọc lại phiếu, chưa gắn ảnh cũng chưa gửi lệnh Chi: mất mạng ở đây thì bấm Chi lại được.
+      const [detail] = await beforeWrite('chi phiếu', () => withDetailReadDeadline(loadIncomeExpenseDetails(target.organizationId, [target.voucherId])));
       if (!detail || detail.id !== target.voucherId || detail.organization_id !== target.organizationId) {
         throw new OwnerPayoutStateError('Chưa đọc lại được phiếu vừa lập. Bấm lại, hoặc mở phiếu ở trang Thu chi.');
       }

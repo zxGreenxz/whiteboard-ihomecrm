@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useContractMeterBoundaries, useReviseContractMeterBoundaries } from '@/hooks/useContractMeterBoundaries';
 import type { ContractMeterBoundarySet, MeterBoundaryInput } from '@/lib/contractMeterBoundaries';
 import type { ContractExitCase } from '@/lib/contractExitCases';
+import { hasUnconfirmedResponse } from '@/lib/operationOutcome';
 import { Button } from '@/components/ui/button';
 import { LoadingState } from '@/components/loading/LoadingState';
 import { Input } from '@/components/ui/input';
@@ -33,7 +34,9 @@ export function ContractMeterBoundaryPanel({ contractId, roomId, canEdit, exit }
   const [mode, setMode] = useState<'idle' | 'edit' | 'reconcile'>('idle');
   const [boundary, setBoundary] = useState<MeterBoundaryInput | null>(null);
   const [reason, setReason] = useState('');
-  const request = useRef<{ intent: string; key: string } | null>(null);
+  // Yêu cầu chưa có trả lời. Bấm lại với đúng nội dung đó thì gửi y nguyên, kể cả phiên bản LÚC GỬI: mạng trở lại là trang đọc
+  // phiên bản mới, và gửi cùng số theo phiên bản mới thì máy chủ hiểu là «đã đối soát» rồi gỡ cảnh báo.
+  const request = useRef<{ content: string; key: string; expectedRevision: number } | null>(null);
   // Khu này chỉ có khi đã có mốc bàn giao → chờ thì không vẽ gì (chủ chốt 02/10/2026).
   if (query.isPending) return <LoadingState label="chỉ số bàn giao" variant="none" />;
   if (query.isError) return <p role="alert" className="text-sm">Không tải được chỉ số bàn giao. <Button variant="link" onClick={() => void query.refetch()}>Thử lại</Button></p>;
@@ -47,12 +50,16 @@ export function ContractMeterBoundaryPanel({ contractId, roomId, canEdit, exit }
   const open = (next: 'edit' | 'reconcile') => { setBoundary(null); setReason(''); request.current = null; setMode(next); };
   const save = async () => {
     if (!payload || !reason.trim()) return;
-    const intent = JSON.stringify({ setId: value.id, expectedRevision: value.revision, reason: reason.trim(), boundary: payload });
-    if (request.current?.intent !== intent) request.current = { intent, key: crypto.randomUUID() };
+    const content = JSON.stringify({ setId: value.id, reason: reason.trim(), boundary: payload });
+    if (request.current?.content !== content) request.current = { content, key: crypto.randomUUID(), expectedRevision: value.revision };
+    const { key, expectedRevision } = request.current;
     try {
-      await revise.mutateAsync({ setId: value.id, expectedRevision: value.revision, reason: reason.trim(), boundary: payload, idempotencyKey: request.current.key });
+      await revise.mutateAsync({ setId: value.id, expectedRevision, reason: reason.trim(), boundary: payload, idempotencyKey: key });
       setMode('idle'); setReason('');
-    } catch { /* Keep entries and request identity for retry; hook displays the error. */ }
+    } catch (error) {
+      // Hook báo lỗi, chữ đang nhập vẫn giữ. Máy chủ đã từ chối rõ (ví dụ mốc vừa đổi) thì lần bấm sau là yêu cầu mới.
+      if (!hasUnconfirmedResponse(error)) request.current = null;
+    }
   };
   return <div className="space-y-2 border-t pt-3 text-sm">
     <div className="flex flex-wrap items-center justify-between gap-2">

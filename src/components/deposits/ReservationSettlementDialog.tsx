@@ -52,7 +52,8 @@ export function ReservationSettlementDialog({ voucherId, open, onOpenChange }: {
   const [uncertain, setUncertain] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [attachmentsPending, setAttachmentsPending] = useState(false);
-  useEffect(() => { setSubmitError(null); setUncertain(false); }, [voucherId]);
+  // Mở lại hộp là bắt đầu lại. Mỗi phiếu cọc máy chủ chỉ cho xử lý một lần, nên bấm lại không ghi hai lần.
+  useEffect(() => { setSubmitError(null); setUncertain(false); }, [open, voucherId]);
   const refundAttachments = form.watch("refundAttachments") ?? [];
 
   useEffect(() => {

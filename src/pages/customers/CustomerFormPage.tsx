@@ -38,6 +38,8 @@ export default function CustomerFormPage() {
   );
   const { data: vehiclesData, isLoading: isLoadingVehicles } = vehiclesQuery;
   const createMutation = useCreateCustomer();
+  // Mở trang này một lần là nhập một khách: chưa rõ đã lưu hay chưa mà sửa cả tên lẫn SĐT rồi bấm lại vẫn là khách đó.
+  const [entryKey] = useState(() => crypto.randomUUID());
   const updateMutation = useUpdateCustomer();
 
   // Tạo khách hỏng xe: khách đã có, lưu lại sẽ tạo khách thứ hai ⇒ khoá form, mở khách để thêm xe. Sửa khách hỏng xe
@@ -47,7 +49,7 @@ export default function CustomerFormPage() {
     if (partialLocked) return;
     const result = isEdit && id
       ? await updateMutation.mutateAsync({id,data})
-      : await createMutation.mutateAsync(data);
+      : await createMutation.mutateAsync({ ...data, entryKey });
     if(result.vehicleError){
       setPartialCustomer({id:result.customer.id,name:result.customer.full_name,action:isEdit?'update':'create'});
       return;

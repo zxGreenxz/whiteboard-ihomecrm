@@ -1,7 +1,7 @@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import CustomerAdministrativeAddress from "./CustomerAdministrativeAddress";
 import {
   Dialog,
@@ -109,6 +109,9 @@ export function CreateCustomerDialog({ open, onOpenChange, onCreated }: CreateCu
   const createCustomer = useCreateCustomer();
   // Chặn bấm đúp trước khi isPending kịp đổi (đợt 4: tạo khách không còn khoá bằng dấu bền).
   const busy = useRef(false);
+  // Mỗi lần mở hộp là nhập một khách: chưa rõ đã lưu hay chưa mà sửa cả tên lẫn SĐT rồi bấm lại vẫn là khách đó.
+  const entryKey = useRef("");
+  useEffect(() => { if (open) entryKey.current = crypto.randomUUID(); }, [open]);
   // Mặt trước và mặt sau có thể đang tải đồng thời.
   const [pendingImages, setPendingImages] = useState(0);
   const trackImage = (active: boolean) => setPendingImages(n => n + (active ? 1 : -1));
@@ -194,6 +197,7 @@ export function CreateCustomerDialog({ open, onOpenChange, onCreated }: CreateCu
     busy.current = true;
     try {
       const created = await createCustomer.mutateAsync({
+        entryKey: entryKey.current,
         customer_type: data.customer_type || null,
         full_name: data.full_name,
         phone: data.phone,

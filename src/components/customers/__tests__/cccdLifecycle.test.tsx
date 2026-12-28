@@ -7,6 +7,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useFormContext } from "react-hook-form";
@@ -207,6 +208,31 @@ describe("actual CCCD component lifecycle", () => {
     });
     expect(name.value).toBe("Manual");
     expect(b.writes).not.toHaveBeenCalled();
+  });
+  it("hộp tạo nhanh: bấm lại mang cùng một dấu, đóng rồi mở lại hộp là dấu khác", async () => {
+    b.writes.mockRejectedValue(new Error("Chưa rõ kết quả"));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const v = render(<CreateCustomerDialog open onOpenChange={vi.fn()} />, {
+      wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    });
+    const press = async (times: number) => {
+      const dialog = screen.getByRole("dialog");
+      fireEvent.change(dialog.querySelector('input[name="full_name"]')!, { target: { value: "An" } });
+      fireEvent.change(dialog.querySelector('input[name="phone"]')!, { target: { value: "0900000001" } });
+      fireEvent.submit(dialog.querySelector("form")!);
+      await waitFor(() => expect(b.writes).toHaveBeenCalledTimes(times));
+      await act(async () => { await Promise.resolve(); });
+    };
+    await press(1);
+    await press(2);
+    v.rerender(<CreateCustomerDialog open={false} onOpenChange={vi.fn()} />);
+    v.rerender(<CreateCustomerDialog open onOpenChange={vi.fn()} />);
+    await press(3);
+    const [first, again, other] = b.writes.mock.calls.map(([input]) => (input as { entryKey?: unknown }).entryKey);
+    expect(first).toMatch(/\S/);
+    expect(again).toBe(first);
+    expect(other).toMatch(/\S/);
+    expect(other).not.toBe(first);
   });
   it("preserves manual fields during lookup and incomplete OCR", async () => {
     let resolve!: (value: Record<string, string>) => void;

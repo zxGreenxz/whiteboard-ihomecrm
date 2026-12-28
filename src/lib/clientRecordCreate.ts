@@ -10,8 +10,8 @@
 //
 // CÁCH DÙNG
 //   Mỗi lần tạo chọn mã qua `pickClientId`: lần gửi trước của cùng người (trùng SĐT, số giấy tờ hoặc tên chuẩn hoá,
-//   để sửa SĐT hay sửa tên giữa hai lần vẫn nhận ra) trong cùng người dùng và công ty mà chưa biết chắc kết quả, kể cả
-//   lần còn đang gửi, thì dùng lại mã đó. Chọn nhầm người khác trùng tên chỉ dẫn tới MỘT lần báo «đã có» (dòng đọc
+//   để sửa SĐT hay sửa tên giữa hai lần vẫn nhận ra; sửa cả hai thì nhận ra nhờ dấu của form, `entryKey`) trong cùng
+//   người dùng và công ty mà chưa biết chắc kết quả, kể cả lần còn đang gửi, thì dùng lại mã đó. Chọn nhầm người khác trùng tên chỉ dẫn tới MỘT lần báo «đã có» (dòng đọc
 //   lại khác người đang tạo, xem `samePerson`), không bao giờ ghi đè hay trùng. Bộ nhớ này sống theo tab, không ghi vào trình duyệt, không chặn gì: tải lại trang là quên.
 import { supabase } from '@/integrations/supabase/client';
 import { FinancialAlreadyRecordedError, FinancialWorkflowError } from './financialWorkflowError';
@@ -207,6 +207,8 @@ export interface CreateWithMemoryInput {
   payload: Record<string, unknown>;
   /** Trường nhận dạng của bản ghi đang tạo, để so với dòng đọc lại và để chọn lại mã. */
   person: { name?: unknown; phone?: unknown; idNumber?: unknown };
+  /** Dấu của một lần nhập trên form: sửa cả tên lẫn SĐT giữa hai lần bấm vẫn là cùng một khách đang nhập. */
+  entryKey?: string;
   /** Đọc trường nhận dạng từ một dòng của bảng. */
   personOf: (row: Record<string, unknown>) => { name?: unknown; phone?: unknown; idNumber?: unknown };
   operation: string;
@@ -226,7 +228,7 @@ export type CreateWithMemoryOutcome<T> = { row: T; replayed: boolean; clientId: 
  * ném `FinancialAlreadyRecordedError` nêu mã bản ghi đã có; lần bấm sau là lượt mới. Dòng đã bị xoá: tạo lại bằng mã mới.
  */
 export async function createWithClientMemory<T extends Row>(input: CreateWithMemoryInput): Promise<CreateWithMemoryOutcome<T>> {
-  const matchKeys = memoryMatchKeys(input.person);
+  const matchKeys = [...memoryMatchKeys(input.person), ...(input.entryKey ? [`e:${input.entryKey}`] : [])];
   const { table, userId, organizationId } = input;
   const choice: ClientIdChoice = input.clientId ? { id: input.clientId, reused: false } : pickClientId(table, userId, organizationId, matchKeys);
   const print = payloadFingerprint(input.payload);

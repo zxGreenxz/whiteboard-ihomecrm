@@ -13,6 +13,7 @@ vi.mock('@/hooks/useReceivingCashbooks',async original=>({...await original<type
 vi.mock('@/hooks/useCollectionTenders',()=>({fetchRecentInvoiceCollections:h.recent}));
 vi.mock('@/hooks/useClipboardImagePaste',()=>({useClipboardImagePaste:()=>({})}));
 import RecordPaymentDialog from '../RecordPaymentDialog';
+import {NotSentError} from '@/lib/beforeWrite';
 import {PriorCollectionSettledError} from '@/lib/pendingCollection';
 const invoice={id:'invoice',organization_id:'org',building_id:'b1',invoice_number:'HD01',total_amount:100000,paid_amount:0,invoice_items:[],payments:[],contract_id:'contract'};
 beforeEach(()=>{vi.stubGlobal('ResizeObserver',class {observe(){} unobserve(){} disconnect(){}});vi.clearAllMocks();h.record.mockReset();h.recent.mockResolvedValue([]);HTMLElement.prototype.scrollIntoView=vi.fn();});
@@ -87,6 +88,16 @@ it('D05 timeout sau gửi giữ form và khóa gửi tiếp',async()=>{
  expect(await screen.findByText(/Chưa xác nhận được kết quả thu tiền/)).toBeTruthy();
  expect((screen.getByRole('button',{name:'Ghi nhận thanh toán'}) as HTMLButtonElement).disabled).toBe(true);
  expect(h.record).toHaveBeenCalledOnce();expect(h.close).not.toHaveBeenCalled();
+});
+it('mất mạng trước khi gửi: nói chưa gửi, sửa số tiền rồi bấm lại được mà không phải tải lại hoá đơn',async()=>{
+ h.record.mockRejectedValueOnce(new NotSentError('thu tiền',{message:'TypeError: Load failed',code:''}));show();
+ const submit=screen.getByRole('button',{name:'Ghi nhận thanh toán'}) as HTMLButtonElement;
+ fireEvent.click(submit);
+ expect(await screen.findByText(/^Chưa gửi lệnh thu tiền: mất kết nối/)).toBeTruthy();
+ expect(submit.disabled).toBe(false);
+ fireEvent.change(screen.getByLabelText('Tiền khách đưa *'),{target:{value:'50000'}});fireEvent.click(submit);
+ await waitFor(()=>expect(h.record).toHaveBeenCalledTimes(2));
+ expect(h.record.mock.calls[1][0].tenders[0].gross_amount).toBe(50000);
 });
 // Đợt 2 (24/11/2026): đối chiếu kết luận lần thu trước đã ghi thì hộp khoá như khi chưa rõ kết quả; đã bị hoàn tác
 // thì không khoá để người dùng thu lại.

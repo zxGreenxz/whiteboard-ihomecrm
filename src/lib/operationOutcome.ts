@@ -25,9 +25,10 @@ export function hasUnconfirmedResponse(error: unknown, seen = new Set<unknown>()
   return (Number.isFinite(status) && status >= 500 && status <= 599)
     || error instanceof TypeError
     // supabase-js gói TypeError đó thành đối tượng thường, tên lỗi còn ở đầu câu: «TypeError: Load failed» (iPhone).
-    || (!xungDotCoCauTruc && (/^TypeError:/.test(message) || isLostConnectionText(message)
+    || (!xungDotCoCauTruc && (/^TypeError:/.test(message)
       || /network|fetch|timeout|timed out|abort|econnreset|socket hang up/i.test(message)))
-    || (!tuChoiCoMa && /502|503|504/.test(message))
+    // «Load failed» đứng giữa lời từ chối có mã là tên sổ hay tên phòng máy chủ nhắc lại, không phải lỗi của trình duyệt.
+    || (!tuChoiCoMa && (isLostConnectionText(message) || /502|503|504/.test(message)))
     || ['57014','PGRST003','ETIMEDOUT'].includes(String(record.code ?? ''))
     || hasUnconfirmedResponse(record.cause, seen)
     || hasUnconfirmedResponse(record.error, seen);

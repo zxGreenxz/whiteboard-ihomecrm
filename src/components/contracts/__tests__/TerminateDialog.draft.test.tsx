@@ -61,6 +61,7 @@ vi.mock('../TerminationRefundItems', () => ({ TerminationRefundItems: (props: { 
   spies.refundProps.push(props as Record<string, unknown>);
   return <button type="button" onClick={() => props.onDraftChange?.(refund)}>gõ khoản hoàn</button>;
 } }));
+import { toast } from 'sonner';
 import { TerminateDialog } from '../TerminateDialog';
 
 const contract = { id: 'a1111111-1111-4111-8111-111111111111', updated_at: '2026-09-27T03:00:00.123456+00:00', room_id: 'b1111111-1111-4111-8111-111111111111',
@@ -356,6 +357,19 @@ describe('lưu nháp ở bước quyết toán', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
     await waitFor(() => expect(spies.save).toHaveBeenCalledOnce());
     expect(spies.save.mock.calls[0][0]).toMatchObject({ expectedVersion: null, payload: { moveOut: { notes: 'Còn giữ sau khi bỏ nháp' } } });
+  });
+
+  it('mất phản hồi lúc bỏ nháp: dặn xem khung bản nháp còn không, không nói như lúc lưu nháp', async () => {
+    drafts.data = saved({ schema: 1, kind: 'EARLY_RETURN', changeReason: '', extra: null, refund: null, moveOut: null }, 4);
+    spies.discard.mockRejectedValueOnce({ message: 'TypeError: Load failed', details: '', hint: '', code: '' });
+    render(<TerminateDialog open onOpenChange={vi.fn()} contract={contract} exitCase={exitCase} resumeDraft />);
+    await waitFor(() => expect(screen.getByText('Quyết toán — Khách rời phòng')).toBeTruthy());
+    fireEvent.click(within(screen.getByTestId('exit-draft-banner')).getByRole('button', { name: 'Bỏ nháp' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Bỏ nháp' }));
+    await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalledWith(expect.stringMatching(/^Chưa rõ đã bỏ bản nháp hay chưa/)));
+    spies.save.mockRejectedValueOnce({ message: 'TypeError: Load failed', details: '', hint: '', code: '' });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+    await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenLastCalledWith(expect.stringMatching(/^Chưa rõ đã lưu nháp hay chưa/)));
   });
 
   it('người khác lưu sau khi mình mở (dữ liệu sống đổi): vẫn lưu theo version form đang dựa vào để máy chủ báo xung đột', async () => {

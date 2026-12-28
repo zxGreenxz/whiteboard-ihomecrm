@@ -1,3 +1,4 @@
+import { loadRecordCreate } from '@/lib/beforeWrite';
 import { FinancialWorkflowError } from '@/lib/financialWorkflow';
 import { confirmedRecordId, recordWriteNotice, repeatableWrite } from '@/lib/recordWriteOutcome';
 import { useOrganization } from '@/contexts/OrganizationContext';
@@ -119,7 +120,7 @@ export const useCreateBuilding = (options:{silentSuccess?:boolean}={}) => {
       const user=await getSessionUser();if(!user)throw new Error('Not authenticated');
       const payload=withOrg({...building,district,user_id:user.id},selectedOrganizationId);
       const created=await repeatableWrite('tạo tòa nhà',async()=>{
-        const {createRecordOnce,normalizeVietnameseName}=await import('@/lib/clientRecordCreate');
+        const {createRecordOnce,normalizeVietnameseName}=await loadRecordCreate('tạo tòa nhà');
         const {row}=await createRecordOnce<Building>({
           table:'buildings',userId:user.id,organizationId:payload.organization_id,
           matchKeys:[`n:${normalizeVietnameseName(building.name)}`],

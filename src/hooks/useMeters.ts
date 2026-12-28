@@ -1,3 +1,4 @@
+import {beforeWrite,loadRecordCreate} from '@/lib/beforeWrite';
 import {FinancialWorkflowError} from '@/lib/financialWorkflow';
 import {confirmedRecordId,recordWriteNotice,repeatableWrite} from '@/lib/recordWriteOutcome';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -363,10 +364,10 @@ export const useCreateMeter = () => {
       if (!user) throw new Error("User not authenticated");
 
       // Auto-resolve service_id from meter_type (chỉ đọc, đứng trước lệnh ghi).
-      const serviceId = await resolveServiceId(meter.meter_type, selectedOrganizationId);
+      const serviceId = await beforeWrite('tạo công tơ', () => resolveServiceId(meter.meter_type, selectedOrganizationId));
       const payload = withOrg({ ...meter, user_id: user.id, service_id: serviceId }, selectedOrganizationId);
       const created = await repeatableWrite('tạo công tơ', async () => {
-        const { createRecordOnce } = await import('@/lib/clientRecordCreate');
+        const { createRecordOnce } = await loadRecordCreate('tạo công tơ');
         const { row } = await createRecordOnce<Meter>({
           table: 'meters', userId: user.id, organizationId: payload.organization_id,
           matchKeys: [`c:${String(meter.code ?? '').trim()}`],
@@ -399,10 +400,10 @@ export const useUpdateMeter = () => {
 
   return useMutation({
     mutationFn: async ({ id, updates }: { id: string; updates: MeterUpdate }) => {
-      // Auto-resolve service_id when meter_type is being updated
+      // Auto-resolve service_id when meter_type is being updated (chỉ đọc: mất mạng ở đây là chưa sửa gì)
       let resolvedUpdates = { ...updates };
       if (updates.meter_type) {
-        const serviceId = await resolveServiceId(updates.meter_type);
+        const serviceId = await beforeWrite('cập nhật công tơ', () => resolveServiceId(updates.meter_type));
         resolvedUpdates.service_id = serviceId;
       }
 

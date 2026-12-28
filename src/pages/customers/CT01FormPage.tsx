@@ -1,5 +1,5 @@
 import { recordWriteBlocked, recordWriteMessage } from '@/lib/recordWriteOutcome';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { useCustomer } from '@/hooks/useCustomers';
@@ -11,13 +11,18 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { LoadingState } from '@/components/loading/LoadingState';
 
+/** Mỗi khách một tờ khai riêng: đổi khách thì bản in, lời báo và chữ đang gõ của khách trước không mang sang. */
 export default function CT01FormPage() {
-  const { id } = useParams<{ id: string }>();
+  const { id = '' } = useParams<{ id: string }>();
+  return <CustomerCT01 key={id} id={id} />;
+}
+
+function CustomerCT01({ id }: { id: string }) {
   const navigate = useNavigate();
   const printRef = useRef<HTMLDivElement>(null);
   const [printData, setPrintData] = useState<CT01FormValues | null>(null);
 
-  const customerQuery = useCustomer(id ?? '');
+  const customerQuery = useCustomer(id);
   const { data: customer, isLoading } = customerQuery;
   const [failure,setFailure] = useState('');
   const [blocked,setBlocked] = useState(false);
@@ -25,6 +30,9 @@ export default function CT01FormPage() {
   const [savedCount,setSavedCount] = useState(0);
   const busy = useRef(false);
   const createDeclaration = useCreateCT01Declaration();
+  // Rời tờ khai rồi thì thôi in, kể cả khi lệnh lưu trả lời sau đó: lệnh in hẹn trễ sẽ in nhầm màn khác.
+  const open = useRef(true);
+  useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
 
   const handleSubmitAndPrint = async (values: CT01FormValues) => {
     if (!id || busy.current || blocked || customerQuery.isError || createDeclaration.isPending) return;
@@ -34,7 +42,7 @@ export default function CT01FormPage() {
       await createDeclaration.mutateAsync({ customerId: id, data: toCT01FormData(values) });
       setPrintData(values);
       setSavedCount(count => count + 1);
-      setTimeout(() => window.print(), 100);
+      setTimeout(() => { if (open.current) window.print(); }, 100);
     } catch (error) {
       setFailure(recordWriteMessage(error, 'lưu tờ khai CT01'));
       setBlocked(recordWriteBlocked(error));
@@ -62,7 +70,9 @@ export default function CT01FormPage() {
     );
   }
 
-  if (customerQuery.isError) return <div role="alert" className="p-6 text-destructive">Chưa tải được thông tin khách hàng. <Button onClick={()=>void customerQuery.refetch()}>Tải lại</Button></div>;
+  // Đã có hồ sơ của khách này thì giữ tờ khai đang điền: lượt làm tươi ngầm hỏng vì mất mạng không được xoá chữ vừa gõ. Chỉ
+  // tạm chưa cho lưu, vì hồ sơ đang hiện có thể đã cũ.
+  if (customerQuery.isError && !customer) return <div role="alert" className="p-6 text-destructive">Chưa tải được thông tin khách hàng. <Button onClick={()=>void customerQuery.refetch()}>Tải lại</Button></div>;
 
   if (!customer) {
     return (
@@ -91,12 +101,14 @@ export default function CT01FormPage() {
           <CardTitle>Thông tin tờ khai</CardTitle>
         </CardHeader>
         <CardContent>
+          {customerQuery.isError && <p role="alert" className="mb-3 text-sm text-amber-800">Chưa tải lại được hồ sơ khách nên tạm chưa lưu được. Chữ đang điền vẫn giữ. <Button type="button" variant="link" className="h-auto p-0" onClick={() => void customerQuery.refetch()}>Tải lại hồ sơ</Button></p>}
           {failure && <p role="alert" className="mb-3 text-sm text-destructive">{failure}</p>}
           <CT01Form
             key={savedCount}
             customer={customer}
             onSubmit={handleSubmitAndPrint}
             isLoading={createDeclaration.isPending || blocked}
+            submitDisabled={customerQuery.isError}
           />
         </CardContent>
       </Card>

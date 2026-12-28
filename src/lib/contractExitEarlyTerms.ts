@@ -222,6 +222,11 @@ export function newContractDepositFull(terms: Pick<ContractExitEarlyTerms, 'new_
     && terms.new_contract_deposit_paid >= terms.new_contract_total_deposit;
 }
 
+/**
+ * Lần gửi có thể đã ghi. Không dặn «cứ bấm lại»: mạng trở lại là hồ sơ được đọc lại với phiên bản mới, nên lần bấm sau có thể
+ * thành một yêu cầu khác chứ không phải gửi lại yêu cầu cũ.
+ */
+export const EXIT_RESULT_UNKNOWN = 'Chưa xác nhận được kết quả vì mất kết nối hoặc máy chủ chưa trả lời. Kiểm tra lại hồ sơ xem đã lưu chưa rồi mới làm tiếp.';
 /** Câu báo phân biệt lỗi quyền, lỗi kiểm tra dữ liệu, lỗi phiên bản và luật nghiệp vụ của máy chủ. */
 export function exitEarlyTermsErrorMessage(error: unknown): string {
   const e = error as ExitEarlyTermsRpcError | null;
@@ -231,6 +236,6 @@ export function exitEarlyTermsErrorMessage(error: unknown): string {
   if (e?.code === '23505') return 'Mã yêu cầu đã dùng cho dữ liệu khác. Tải lại hồ sơ rồi làm lại.';
   if (e?.code === '22023') return e.message ? `Dữ liệu chưa hợp lệ: ${e.message}` : 'Dữ liệu chưa hợp lệ.';
   if (e?.code === '55000') return e.message || 'Hồ sơ chưa đủ điều kiện cho thao tác này.';
-  if (hasUnconfirmedResponse(error)) return 'Chưa xác nhận được kết quả vì mất kết nối hoặc máy chủ chưa trả lời. Kiểm tra lại hồ sơ xem đã lưu chưa rồi mới làm tiếp.';
+  if (hasUnconfirmedResponse(error)) return EXIT_RESULT_UNKNOWN;
   return e?.message || (error instanceof Error ? error.message : 'Chưa xử lý được hồ sơ trả phòng trước hạn.');
 }

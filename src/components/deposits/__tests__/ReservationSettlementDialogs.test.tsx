@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ReservationSettlementDialog } from "../ReservationSettlementDialog";
 import { ReservationRefundDialog } from "../ReservationRefundDialog";
+import { invokeReservationSettlementRpc, reservationSettlementSchema } from "@/lib/reservationSettlementRpc";
 
 const state = vi.hoisted(() => ({
   canRefundNow: true,
@@ -14,6 +15,7 @@ const state = vi.hoisted(() => ({
   payCalls: [] as unknown[],
   payResult: "PAID" as "PAID" | "PENDING",
   closeCalls: [] as boolean[],
+  failure: null as unknown,
 }));
 
 vi.mock("@/hooks/useReservationSettlement", () => ({
@@ -37,12 +39,13 @@ vi.mock("@/hooks/useReservationSettlement", () => ({
   }),
   useSettleReservationDeposit: () => ({
     isPending: false,
-    mutate: (input: unknown) => state.settleCalls.push(input),
+    mutate: (input: unknown, callbacks: { onError: (error: unknown) => void }) => { state.settleCalls.push(input); if (state.failure) callbacks.onError(state.failure); },
   }),
   usePayReservationRefund: () => ({
     isPending: false,
-    mutate: (input: unknown, callbacks: { onSuccess: (result: unknown) => void }) => {
+    mutate: (input: unknown, callbacks: { onSuccess: (result: unknown) => void; onError: (error: unknown) => void }) => {
       state.payCalls.push(input);
+      if (state.failure) { callbacks.onError(state.failure); return; }
       callbacks.onSuccess({ refundState: state.payResult, refundRemaining: state.payResult === "PAID" ? 0 : 1_000_000 });
     },
   }),
@@ -85,7 +88,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   state.canRefundNow = true; state.canSettle = true; state.blockers = []; state.previewError = null; state.accountError = null;
-  state.settleCalls = []; state.payCalls = []; state.payResult = "PAID"; state.closeCalls = [];
+  state.failure = null; state.settleCalls = []; state.payCalls = []; state.payResult = "PAID"; state.closeCalls = [];
 });
 afterEach(cleanup);
 
@@ -108,6 +111,39 @@ it.each([false, true])("chờ thử lại hoặc bỏ tệp lỗi khi chỉ tả
   fireEvent.click(screen.getByText("Bỏ ảnh lỗi"));
   fireEvent.click(submit);
   await waitFor(() => expect(calls[0]).toMatchObject({ refundAttachments: [proof] }));
+});
+
+// 28/12/2026: câu báo mất kết nối bị đổi thành câu tiếng Việt mà bỏ mất lỗi gốc, nên hộp không biết là chưa rõ kết quả và vẫn cho
+// bấm tiếp. Máy chủ chỉ cho xử lý / hoàn một lần, nên đóng rồi mở lại hộp thì được bấm lại.
+it.each([
+  ["xử lý bỏ cọc", "settle_reservation_deposit_v1", "Xác nhận xử lý"],
+  ["hoàn tiền cọc", "pay_reservation_refund_v1", "Ghi nhận hoàn tiền"],
+] as const)("mất phản hồi khi %s: khoá để đối chiếu; mở lại hộp thì bấm được", async (_name, rpcName, buttonName) => {
+  state.failure = await invokeReservationSettlementRpc(
+    async () => ({ data: null, error: { message: "TypeError: Load failed", details: "", hint: "", code: "" } }),
+    rpcName, {}, reservationSettlementSchema,
+  ).catch((error: unknown) => error);
+  const id = "00000000-0000-4000-8000-000000000001";
+  const refund = rpcName === "pay_reservation_refund_v1";
+  const dialog = (open: boolean) => refund
+    ? <ReservationRefundDialog settlementId={id} amount={100} open={open} onOpenChange={() => {}} />
+    : <ReservationSettlementDialog voucherId={id} open={open} onOpenChange={() => {}} />;
+  const fill = () => {
+    if (!refund) return;
+    fireEvent.change(screen.getByLabelText("Sổ quỹ đã chi"), { target: { value: "00000000-0000-4000-8000-000000000010" } });
+    fireEvent.click(screen.getByText("Thêm ảnh thử"));
+    fireEvent.click(screen.getByRole("checkbox"));
+  };
+  const view = render(dialog(true));
+  fill();
+  fireEvent.click(screen.getByRole("button", { name: buttonName }));
+  expect((await screen.findByRole("alert")).textContent).toMatch(/^Chưa xác nhận được kết quả xử lý cọc/);
+  expect(screen.getByRole("button", { name: buttonName })).toHaveProperty("disabled", true);
+  view.rerender(dialog(false));
+  view.rerender(dialog(true));
+  fill();
+  expect(screen.queryByText(/Chưa xác nhận được kết quả xử lý cọc/)).toBeNull();
+  expect(screen.getByRole("button", { name: buttonName })).toHaveProperty("disabled", false);
 });
 
 describe("ReservationSettlementDialog (mock RPC transport, real UI)", () => {

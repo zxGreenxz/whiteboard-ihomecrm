@@ -6,6 +6,7 @@ import {QueryRegion} from '@/components/errors/QueryRegion';
 import { InlineSkeleton } from '@/components/loading/LoadingState';
 import {InvoicePartialError,invoiceFailureMessage,invoiceLabel} from '@/lib/invoiceFeedback';
 import {voucherOutcomeUnknown} from '@/lib/voucherFeedback';
+import {beforeWrite,NotSentError} from '@/lib/beforeWrite';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { QuickElectricMeter } from '@/components/meters/MeterForm';
 import { useForm, type Path, type Resolver } from 'react-hook-form';
@@ -570,7 +571,9 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
       }
       if (prepared.context) invoiceFormData.rent_support_context = prepared.context;
     } catch (error) {
-      toast({ variant: 'destructive', title: 'Chưa thể tạo hóa đơn', description: (error as Error).message }); return;
+      toast({ variant: 'destructive', title: 'Chưa thể tạo hóa đơn', description: voucherOutcomeUnknown(error)
+        ? 'Mất kết nối lúc kiểm tra lần bấm trước. Kiểm tra mạng rồi bấm lại.' : (error as Error).message });
+      return;
     }
 
     const creditError = invoiceCreditLimitError(invoiceFormData);
@@ -587,17 +590,21 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
     // fail (unique billing_month / RLS). Báo ở đây là nói sai "đã tạo hoá đơn".
     let readingWarn: string | null = null;
     if (meterId && data.current_reading != null && consumption >= 0) {
-      const { data: existing, error:readingLookupError } = await supabase
-        .from('meter_readings')
-        .select('id, current_reading')
-        .eq('meter_id', meterId)
-        .eq('settlement_month', data.billing_month)
-        .or('reading_code.is.null,and(reading_code.not.like.CPH*,reading_code.not.like.TLY*)')
-        .is('deleted_at', null)
-        .order('created_at', { ascending: false })
-        .order('id', { ascending: false })
-        .limit(1);
-      if(readingLookupError) throw readingLookupError;
+      // Mới đọc, chưa ghi chỉ số cũng chưa tạo hoá đơn: mất mạng ở đây thì bấm lại được, không khoá để đối chiếu.
+      const existing = await beforeWrite('tạo hoá đơn', async () => {
+        const { data: rows, error } = await supabase
+          .from('meter_readings')
+          .select('id, current_reading')
+          .eq('meter_id', meterId)
+          .eq('settlement_month', data.billing_month)
+          .or('reading_code.is.null,and(reading_code.not.like.CPH*,reading_code.not.like.TLY*)')
+          .is('deleted_at', null)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .limit(1);
+        if (error) throw error;
+        return rows;
+      });
       const lastReading = existing?.[0]?.current_reading;
       if (lastReading == null || Number(lastReading) !== data.current_reading) {
         const user = await getSessionUser();
@@ -654,7 +661,8 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
     } catch(error) {
       if(error instanceof InvoicePartialError) setCompletedInvoiceId(error.invoiceId);
       setSubmitError(`${readingSaved?'Đã ghi chỉ số điện. ':''}${invoiceFailureMessage(error,'tạo hoá đơn')}`);
-      if(readingSaved||error instanceof InvoicePartialError||voucherOutcomeUnknown(error)) setReconcileRequired(true);
+      // Lệnh tạo chưa gửi thì bấm lại được, kể cả khi chỉ số đã ghi: lượt sau đọc lại chỉ số, trùng số cuối thì không ghi nữa.
+      if((readingSaved&&!(error instanceof NotSentError))||error instanceof InvoicePartialError||voucherOutcomeUnknown(error)) setReconcileRequired(true);
     } finally {
       submitInFlight.current = false;
       setSubmitting(false);

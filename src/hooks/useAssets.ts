@@ -1,4 +1,5 @@
 import { inventoryHistory } from '@/lib/inventoryHistory';
+import {loadRecordCreate} from '@/lib/beforeWrite';
 import {FinancialWorkflowError} from '@/lib/financialWorkflow';
 import {confirmedRecordId,recordWriteNotice,repeatableWrite} from '@/lib/recordWriteOutcome';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -44,7 +45,7 @@ async function createAssetRecordOnce<T extends { id: string }>(input: {
   describe: (row: Record<string, unknown>) => string;
 }): Promise<CreatedAssetRecord<T>> {
   return repeatableWrite(input.operation, async () => {
-    const { createRecordOnce, normalizeVietnameseName, pickClientId } = await import('@/lib/clientRecordCreate');
+    const { createRecordOnce, normalizeVietnameseName, pickClientId } = await loadRecordCreate(input.operation);
     const organizationId = input.organizationId ?? '';
     const matchKeys = [input.matchKey(normalizeVietnameseName)];
     // Có lần bấm trước còn chưa rõ của cùng bản ghi không: chỉ khi đó «đã có trên máy chủ» mới là do lần bấm trước ghi.

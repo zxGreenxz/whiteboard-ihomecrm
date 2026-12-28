@@ -6,6 +6,7 @@ import { useCollectionQuestion } from '@/hooks/useCollectionQuestion';
 import { focusFirstError } from '@/lib/formErrors';
 import { collectionFailureMessage } from '@/lib/collectionFeedback';
 import { PriorCollectionSettledError } from '@/lib/pendingCollection';
+import { NotSentError } from '@/lib/beforeWrite';
 import { voucherOutcomeUnknown } from '@/lib/voucherFeedback';
 import { useEffect, useState, useRef, useMemo } from 'react';
 import { useForm, useFieldArray, type Resolver, type FieldErrors } from 'react-hook-form';
@@ -655,6 +656,8 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice, debts, debtIssue, re
     } catch (error) {
       console.error('Payment error:', error);
       const started=!!collectionAttemptRef.current?.started;
+      // Mất mạng trước khi gửi: lượt này chưa thu gì nên sửa số tiền rồi bấm lại được, không phải tải lại hoá đơn.
+      if (error instanceof NotSentError && collectionAttemptRef.current) collectionAttemptRef.current.started = false;
       setSubmitError(started ? collectionFailureMessage(error) : 'Chưa gửi lệnh thu tiền. Kiểm tra kết nối và chứng từ đã chọn; dữ liệu đã nhập vẫn được giữ.');
       // Lần thu trước còn hiệu lực (đối chiếu kết luận đã ghi): khoá hộp như khi chưa rõ kết quả để không thu thêm.
       if (started && (voucherOutcomeUnknown(error) || (error instanceof PriorCollectionSettledError && !error.reversed))) setReconcileRequired(true);

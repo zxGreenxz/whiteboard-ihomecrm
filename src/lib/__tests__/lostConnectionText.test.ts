@@ -48,15 +48,22 @@ describe.each([
       title: 'Chưa xác nhận được kết quả lưu khách hàng', outcome: 'unknown', recovery: 'reconcile',
     });
     expect(rpcFailure(lost, { operation: 'gắn vân tay', mutation: true }).outcomeUnknown).toBe(true);
+    // Chỉ đọc danh sách khoá: nói mất kết nối và cho thử lại, không thành lỗi lạ của máy chủ.
+    expect(rpcFailure(lost, { operation: 'tải danh sách khoá', mutation: false })).toMatchObject({ kind: 'unavailable', outcomeUnknown: false, message: expect.stringMatching(/^Mất kết nối/) });
   });
 
   // 28/12/2026: cho mọi hàm đổi lỗi nhận cùng lỗi này thì chỉ ba hàm của hồ sơ thanh lý đưa nguyên «TypeError: …» ra màn hình.
   it('hồ sơ thanh lý nói rõ là chưa biết đã lưu chưa, không hiện nguyên câu của máy', () => {
     const lost = supabaseLost(text);
     for (const message of [contractExitErrorMessage(lost), exitEarlyTermsErrorMessage(lost), exitSettlementDraftErrorMessage(lost)]) {
-      expect(message).toMatch(/^Chưa xác nhận được .*mất kết nối/);
+      expect(message).toMatch(/^Chưa (?:xác nhận được|rõ) .*mất kết nối/);
       expect(message).not.toContain(text);
       expect(message).not.toContain('TypeError');
+    }
+    // Mạng trở lại là hồ sơ đổi phiên bản, nên không hứa «bấm lại không ghi trùng»: dặn xem hồ sơ đã lưu chưa rồi mới làm tiếp.
+    for (const message of [contractExitErrorMessage(lost), exitEarlyTermsErrorMessage(lost)]) {
+      expect(message).toMatch(/Kiểm tra lại hồ sơ xem đã lưu chưa rồi mới làm tiếp\.$/);
+      expect(message).not.toMatch(/bấm lại|không ghi trùng/);
     }
   });
 
@@ -89,6 +96,9 @@ describe('không đoán nhầm lỗi khác thành mất kết nối', () => {
     expect(hasUnconfirmedResponse({ code: 'PT409', message: 'TypeError: Load failed' })).toBe(false);
     expect(hasUnconfirmedResponse(new FinancialWorkflowError('Load failed', 'failure', []))).toBe(false);
   });
+  it.each(['P0001', '55000', '23505'])('lời từ chối có mã %s nhắc lại tên sổ «Load failed» vẫn là từ chối', code => {
+    expect(hasUnconfirmedResponse({ code, message: 'Sổ quỹ «Load failed» đã ngưng, không nhận khoản mới.' })).toBe(false);
+  });
   it('không có câu thì không kết luận', () => {
     for (const message of [undefined, null, 0, {}, '']) expect(isLostConnectionText(message)).toBe(false);
   });
@@ -96,8 +106,10 @@ describe('không đoán nhầm lỗi khác thành mất kết nối', () => {
 
 it('nơi nào tự dò câu mất mạng cũng phải dùng hàm chung, để không quên trình duyệt nào', () => {
   const root = join(process.cwd(), 'src');
-  // Biểu thức dò chữ: «…|fetch», «fetch|…», «/Failed to fetch/». Không tính lời gọi `|| fetch(…)`.
-  const wordList = /\|\s*(?:failed to )?fetch\b(?!\s*\()|\bfetch\s*\||\/(?:failed to )?fetch\//i;
+  // Biểu thức dò chữ: «…|fetch», «fetch|…», «/Failed to fetch/», và so chuỗi `.includes('Failed to fetch')`. Không tính lời gọi
+  // `|| fetch(…)`.
+  const wordList = /\|\s*(?:failed to )?fetch\b(?!\s*\()|\bfetch\s*\||\/(?:failed to )?fetch\/|(?:includes|startsWith|===?)\s*\(?\s*['"`](?:TypeError: )?(?:failed to fetch|load failed|networkerror)/i;
+  for (const own of ["message.includes('Failed to fetch')", 'text === "Load failed"', '/network|fetch/i']) expect(wordList.test(own)).toBe(true);
   const missing: string[] = [];
   const seen: string[] = [];
   const walk = (directory: string) => {

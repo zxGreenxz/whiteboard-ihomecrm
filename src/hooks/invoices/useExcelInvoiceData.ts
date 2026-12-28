@@ -4,6 +4,7 @@ import { financialReadNumber, financialReadRows } from '@/lib/financialReadValid
 import { classifyDbError } from '@/lib/contracts/errors';
 import { InvoicePartialError, invoiceFailureMessage } from '@/lib/invoiceFeedback';
 import { voucherOutcomeUnknown } from '@/lib/voucherFeedback';
+import { beforeWrite, NotSentError } from '@/lib/beforeWrite';
 import { invoiceCreditLimitError } from '@/lib/customerCreditRpc';
 import { FinancialWorkflowError } from '@/lib/financialWorkflowError';
 // Data layer cho ExcelInvoiceDialog (Phase 9C) — fetch + submit orchestration.
@@ -241,14 +242,18 @@ export function useSubmitExcelInvoices() {
 
     for (const row of rows) {
       let readingSaved=false;
+      // Lệnh lưu chỉ số của lượt này đã đi và máy chủ không từ chối: đã lưu, hoặc chưa rõ.
+      let readingSent=false;
       try {
         // Resolve the existing intent before any new payload, meter or invoice write.
         const old = intents.current.get(row.contract_id);
         if (old && !old.completed) {
           readingSaved = old.readingSaved;
-          const saved = old.meterLinked
-            ? await readSavedMeterInvoiceRequest(old.organizationId, old.requestId)
-            : await readSavedInvoiceSupportRequest(old.organizationId, row.contract_id, old.requestId);
+          const readOld = () => old.meterLinked
+            ? readSavedMeterInvoiceRequest(old.organizationId, old.requestId)
+            : readSavedInvoiceSupportRequest(old.organizationId, row.contract_id, old.requestId);
+          // Lần trước biết chắc là chưa ghi gì: mạng vẫn rớt ở bước đọc này thì vẫn là chưa gửi, dòng không bị khoá.
+          const saved = old.recoveryOnly ? await readOld() : await beforeWrite('tạo hoá đơn', readOld);
           if (saved) {
             old.completed = true;
             old.invoiceId = saved.id;
@@ -311,7 +316,8 @@ export function useSubmitExcelInvoices() {
               // KHÔNG chặn tạo hoá đơn, nhưng phải báo để không "mất" chỉ số âm thầm.
               console.error("Persist meter reading failed for", row.room_name, readingErr);
               readingFails.push(row.room_name);
-            } else { readingSaved=true; }
+              readingSent=voucherOutcomeUnknown(readingErr);
+            } else { readingSaved=true;readingSent=true; }
           } else { readingFails.push(row.room_name); }
         }
 
@@ -324,7 +330,10 @@ export function useSubmitExcelInvoices() {
         const intent = intents.current.get(row.contract_id);
         if (intent) { intent.completed = true; intent.invoiceId = id; intent.readingSaved = readingSaved; }
         ok++;
-      } catch (err) {
+      } catch (cause) {
+        // «Chưa gửi lệnh» chỉ nói về bước tạo hoá đơn. Chỉ số đã đi trước rồi thì dòng này vẫn phải đối chiếu: lô Excel không đọc lại
+        // chỉ số trước khi ghi, bấm lại là ghi lần hai.
+        const err = readingSent && cause instanceof NotSentError ? cause.cause : cause;
         console.error("Create invoice failed for", row.room_name, err);
         fail++;
         const intent = intents.current.get(row.contract_id);

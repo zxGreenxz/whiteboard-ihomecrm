@@ -4,6 +4,7 @@ import { notifyCreditRefund } from '@/lib/customerCreditRefund';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CONTRACT_SYNC_ENTRIES } from '@/hooks/realtime/contracts';
+import { NotSentError } from '@/lib/beforeWrite';
 import GenerateInvoiceDialog from './GenerateInvoiceDialog';
 vi.mock('@/components/ui/select', async original => {
   const actual = await original<typeof import('@/components/ui/select')>();
@@ -486,6 +487,38 @@ it('mốc chuyển phòng và thanh lý không thay chỉ số điện cuối th
   expect(api.saveReading).toHaveBeenCalledWith(expect.objectContaining({
     meter_id: 'm1', previous_reading: 1200, current_reading: 1251, settlement_month: '2026-11',
   }));
+});
+
+// 28/12/2026: chỉ số điện ghi xong, rồi mất mạng ở lần tính hỗ trợ ngay trước lệnh tạo. Câu báo bảo bấm lại thì phải bấm lại được.
+it.each([
+  ['chỉ số đã ghi', { error: null }, /^Đã ghi chỉ số điện\. Chưa gửi lệnh tạo hoá đơn: mất kết nối/],
+  ['chưa rõ chỉ số đã ghi hay chưa', { error: { message: 'TypeError: Load failed', details: '', hint: '', code: '' } }, /^Chưa gửi lệnh tạo hoá đơn: mất kết nối/],
+])('%s rồi mất mạng trước lệnh tạo: bấm lại tạo được, không ghi chỉ số lần hai', async (_name, reply, message) => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  api.withMeter = true;
+  // Máy chủ đã nhận chỉ số ở cả hai ca; chỉ khác là trình duyệt có nhận được trả lời hay không.
+  api.saveReading.mockImplementation(async (row: { current_reading: number }) => { reissue.periodReading = row.current_reading; return reply; });
+  api.create.mockRejectedValueOnce(new NotSentError('tạo hoá đơn', { message: 'TypeError: Load failed', code: '' }));
+  open();
+  await waitFor(() => expect((screen.getByLabelText('Chỉ số đầu') as HTMLInputElement).value).toBe('1200'));
+  fireEvent.change(screen.getByLabelText('Số cuối'), { target: { value: '1251' } });
+  const submit = screen.getByRole('button', { name: 'Tạo' }) as HTMLButtonElement;
+  await waitFor(() => expect(submit.disabled).toBe(false));
+  fireEvent.click(submit);
+  await screen.findByText(message);
+  expect(api.create).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(submit.disabled).toBe(false));
+  // Bấm lại khi mạng vẫn rớt: báo tiếng Việt, chưa gửi gì, nút vẫn bấm được.
+  api.read.mockRejectedValueOnce({ message: 'TypeError: Load failed', code: '' });
+  fireEvent.click(submit);
+  await waitFor(() => expect(api.toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Chưa thể tạo hóa đơn', description: expect.stringMatching(/^Mất kết nối lúc kiểm tra lần bấm trước/) })));
+  expect(api.create).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(submit.disabled).toBe(false));
+  fireEvent.click(submit);
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(2));
+  expect(api.saveReading).toHaveBeenCalledTimes(1);
+  expect(api.create.mock.calls[1][0].items).toEqual(api.create.mock.calls[0][0].items);
+  await waitFor(() => expect(api.toast).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringMatching(/^Đã tạo/) })));
 });
 
 for (const debtAtSource of [false, true]) {

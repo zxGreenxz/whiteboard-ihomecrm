@@ -1,4 +1,5 @@
 import { feedbackRecordName } from '@/lib/feedbackRecordName';
+import { loadRecordCreate } from '@/lib/beforeWrite';
 import { FinancialWorkflowError } from '@/lib/financialWorkflow';
 import { confirmedRecordId, confirmedRecordBatch, recordWriteBlocked, recordWriteMessage, recordWriteNotice, repeatableWrite, settleZeroRowDelete } from '@/lib/recordWriteOutcome';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -91,7 +92,7 @@ export const useCreateIncomeExpenseTemplate = () => {
         field_mappings: input.field_mappings ?? null,
       }, selectedOrganizationId);
       const created = await repeatableWrite('tạo mẫu in thu chi', async () => {
-        const { createRecordOnce, normalizeVietnameseName } = await import('@/lib/clientRecordCreate');
+        const { createRecordOnce, normalizeVietnameseName } = await loadRecordCreate('tạo mẫu in thu chi');
         const { row } = await createRecordOnce<IncomeExpenseTemplate>({
           table: 'income_expense_templates', userId: user.id, organizationId: payload.organization_id,
           matchKeys: [`n:${normalizeVietnameseName(input.name)}|t:${payload.is_income_template}`],

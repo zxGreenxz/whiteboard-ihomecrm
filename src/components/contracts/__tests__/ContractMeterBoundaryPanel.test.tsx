@@ -86,3 +86,46 @@ describe('chỉ số lúc trả phòng trong hồ sơ', () => {
     });
   });
 });
+
+// 28/12/2026: mạng trở lại là hồ sơ được đọc lại với phiên bản mới. Gửi lại cùng số theo phiên bản MỚI thì máy chủ hiểu là «đã đối
+// soát» và gỡ cảnh báo, trong khi người dùng chỉ bấm lại vì lần trước không thấy trả lời.
+describe('bấm lại sau khi mất phản hồi', () => {
+  const reading = { id: 'r1', meter_id: meter, meter_code: 'E1', meter_type: 'ELECTRICITY', reading: 1890, measured_at: '2026-09-28T16:59:59+00:00', evidence: 'Chỉ số chốt' };
+  const press = () => fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đã đối soát' }));
+  const panel = () => <ContractMeterBoundaryPanel contractId="contract" roomId="room" canEdit exit={{ state: 'FINALIZED', current_kind: 'EARLY_RETURN' }} />;
+  const firstPress = async (failure: unknown) => {
+    state.mutateAsync.mockRejectedValueOnce(failure);
+    state.set = set({ state: 'REVIEW', revision: 3, readings: [reading] });
+    const view = render(panel());
+    fireEvent.click(screen.getByRole('button', { name: 'Đã đối soát, giữ số này' }));
+    fireEvent.change(screen.getByLabelText('Đã đối soát thế nào'), { target: { value: 'Đã thu thêm 7 kWh' } });
+    press();
+    await vi.waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(1));
+    // Trang đọc lại hồ sơ: lần gửi trước (hoặc người khác) đã làm tăng phiên bản.
+    state.set = set({ state: 'REVIEW', revision: 4, readings: [reading] });
+    view.rerender(panel());
+    return state.mutateAsync.mock.calls[0][0];
+  };
+  it('gửi y nguyên yêu cầu cũ, kể cả phiên bản lúc gửi, để máy chủ trả kết quả cũ', async () => {
+    const first = await firstPress({ message: 'TypeError: Load failed', details: '', hint: '', code: '' });
+    press();
+    await vi.waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(2));
+    expect(first).toMatchObject({ expectedRevision: 3 });
+    expect(state.mutateAsync.mock.calls[1][0]).toEqual(first);
+  });
+  it('sửa nội dung rồi mới bấm lại: là yêu cầu mới theo phiên bản đang xem', async () => {
+    const first = await firstPress({ message: 'TypeError: Load failed', details: '', hint: '', code: '' });
+    fireEvent.change(screen.getByLabelText('Đã đối soát thế nào'), { target: { value: 'Đã thu thêm 8 kWh' } });
+    press();
+    await vi.waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(2));
+    expect(state.mutateAsync.mock.calls[1][0]).toMatchObject({ expectedRevision: 4, reason: 'Đã thu thêm 8 kWh' });
+    expect(state.mutateAsync.mock.calls[1][0].idempotencyKey).not.toBe(first.idempotencyKey);
+  });
+  it('máy chủ từ chối rõ vì mốc vừa đổi: bấm lại là yêu cầu mới, không mắc kẹt ở phiên bản cũ', async () => {
+    const first = await firstPress({ code: 'PT409', message: 'Mốc vừa được người khác sửa' });
+    press();
+    await vi.waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(2));
+    expect(state.mutateAsync.mock.calls[1][0]).toMatchObject({ expectedRevision: 4 });
+    expect(state.mutateAsync.mock.calls[1][0].idempotencyKey).not.toBe(first.idempotencyKey);
+  });
+});

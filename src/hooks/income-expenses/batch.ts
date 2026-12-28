@@ -1,5 +1,6 @@
 import {findOwnVoucherRequests,findOwnDepositIncome,recordDepositIncome} from '@/lib/depositIncomeRpc';
 import {persistentFinancialWorkflow} from '@/lib/persistentFinancialWorkflow';
+import {beforeWrite} from '@/lib/beforeWrite';
 import {FinancialWorkflowError,isConfirmedFinancialRejection,workflowErrorMessage,type FinancialWorkflowProgress} from '@/lib/financialWorkflow';
 import {financialReadRows} from '@/lib/financialReadValidation';
 import {runFinancialPending} from '@/lib/financialPendingAction';
@@ -511,10 +512,11 @@ export const useCreateIncomeExpenseBatch = (options: {silent?:boolean; buildingN
       const meta = (user.user_metadata ?? {}) as Record<string, any>;
       const creatorName: string =
         meta.full_name || meta.name || user.email || "Người dùng";
-      const accountingClassFor =
-        await loadIncomeExpenseAccountingClassResolver(
+      // Mới đọc hạng mục, chưa ghi phiếu nào: mất mạng ở đây thì bấm lưu lại được, form không khoá.
+      const accountingClassFor = await beforeWrite('tạo đợt phiếu', () =>
+        loadIncomeExpenseAccountingClassResolver(
           input.items.map((item) => item.income_expense_type_id),
-        );
+        ));
       // Đợt 10a: vị trí các phiếu con thu cọc ghi vào dấu (phép đối chiếu không kết luận «chưa ghi» cho chúng khi không thấy).
       // Xét TRƯỚC khi ghi dấu: hạng mục không đọc được thì báo lỗi ngay, chưa ghi gì.
       const depositAt = input.type === 'INCOME'

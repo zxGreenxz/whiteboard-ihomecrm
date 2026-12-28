@@ -1,6 +1,7 @@
 import {useRef} from 'react';
 import { createInvoiceWithMeterSources, meterInvoiceRequestId } from '@/lib/meter-capture/service';
 import {persistentFinancialWorkflow} from '@/lib/persistentFinancialWorkflow';
+import {beforeWrite} from '@/lib/beforeWrite';
 import {FinancialWorkflowError,workflowErrorMessage} from '@/lib/financialWorkflow';
 import {financialReadNumber,financialReadRows} from '@/lib/financialReadValidation';
 import {runFinancialPending} from '@/lib/financialPendingAction';
@@ -472,7 +473,8 @@ export const useCreateInvoice = (options: {silent?:boolean} = {}) => {
       };
       if (supportContext) {
         if (!selectedOrganizationId) throw new Error('Chưa chọn tổ chức.');
-        const quote = await quoteInvoiceRentSupport(selectedOrganizationId, invoiceFields.contract_id, invoiceFields.billing_month, canonicalBaseArgs.p_items, appliedCredit, supportContext);
+        // Máy chủ chỉ tính thử, chưa tạo gì: mất mạng ở đây thì bấm tạo lại được, không khoá để đối chiếu.
+        const quote = await beforeWrite('tạo hoá đơn', () => quoteInvoiceRentSupport(selectedOrganizationId, invoiceFields.contract_id, invoiceFields.billing_month, canonicalBaseArgs.p_items, appliedCredit, supportContext));
         if (quote.state !== 'READY') throw new Error('Hỗ trợ vượt doanh thu đủ điều kiện; cần đối chiếu trước khi tạo hóa đơn.');
         if (discountAmount !== Number(quote.invoice_support) + Number(supportContext.manual_discount_amount) + appliedCredit) throw new Error('Giảm trừ đã thay đổi; tải lại lịch hỗ trợ.');
       }
@@ -612,14 +614,16 @@ export const useUpdateInvoice = () => {
       const user = await getSessionUser();
       if (!user) throw new Error('Not authenticated');
 
-      // Fetch current invoice to check status
-      const { data: current, error: fetchError } = await supabase
-        .from('invoices')
-        .select('status, paid_amount, deleted_at, adjustment_revision, rent_support_plan_revision')
-        .eq('id', id)
-        .single();
-
-      if (fetchError) throw fetchError;
+      // Fetch current invoice to check status. Mới đọc, chưa gửi lệnh sửa: mất mạng ở đây không khoá form.
+      const current = await beforeWrite('sửa hoá đơn', async () => {
+        const { data, error } = await supabase
+          .from('invoices')
+          .select('status, paid_amount, deleted_at, adjustment_revision, rent_support_plan_revision')
+          .eq('id', id)
+          .single();
+        if (error) throw error;
+        return data;
+      });
       if (getInvoiceEditMode({ ...current, status: current.status as InvoiceStatus }) !== 'draft') {
         throw new Error('Không thể chỉnh sửa hoá đơn ở trạng thái này');
       }

@@ -1,3 +1,4 @@
+import { loadRecordCreate } from '@/lib/beforeWrite';
 import { FinancialWorkflowError, RepeatableWriteUnknownError } from '@/lib/financialWorkflow';
 import { confirmedRecordId, confirmedRecordBatch, recordWriteMessage, repeatableWrite, settleZeroRowDelete } from '@/lib/recordWriteOutcome';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -172,7 +173,7 @@ export const useCreateService=()=>{
   const payload=withOrg({...serviceData,user_id:user.id},selectedOrganizationId);
   const known=continueId?await createdStillThere<Service>('services',continueId,'kiểm tra dịch vụ đã tạo ở lần bấm trước'):null;
   const service=known??await repeatableWrite('tạo dịch vụ',async()=>{
-   const {createRecordOnce,normalizeVietnameseName}=await import('@/lib/clientRecordCreate');
+   const {createRecordOnce,normalizeVietnameseName}=await loadRecordCreate('tạo dịch vụ');
    const {row}=await createRecordOnce<Service>({table:'services',userId:user.id,organizationId:payload.organization_id,matchKeys:[`n:${normalizeVietnameseName(params.name)}`],
     payload,operation:'tạo dịch vụ',sameAs:saved=>sentFieldsMatch(saved,payload),describe:saved=>`Dịch vụ ${String(saved.name)}`});
    return row;
@@ -305,7 +306,7 @@ export const useCreateServiceQuota=()=>{
   // Hộp gửi kèm mã định mức đã tạo ở lần bấm trước (bậc giá ghi dở): đọc lại đúng mã rồi mới làm tiếp (xem `createdStillThere`).
   const known=params.continueId?await createdStillThere<ServiceQuota>('service_quotas',params.continueId,'kiểm tra định mức đã tạo ở lần bấm trước'):null;
   const quota=known??await repeatableWrite('tạo định mức dịch vụ',async()=>{
-   const {createRecordOnce,normalizeVietnameseName}=await import('@/lib/clientRecordCreate');
+   const {createRecordOnce,normalizeVietnameseName}=await loadRecordCreate('tạo định mức dịch vụ');
    const {row}=await createRecordOnce<ServiceQuota>({table:'service_quotas',userId:user.id,organizationId:payload.organization_id,matchKeys:[`n:${normalizeVietnameseName(params.name)}`],
     payload,operation:'tạo định mức dịch vụ',sameAs:saved=>sentFieldsMatch(saved,payload),describe:saved=>`Định mức ${String(saved.name)}`});
    return row;

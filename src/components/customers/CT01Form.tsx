@@ -29,9 +29,11 @@ interface CT01FormProps {
   customer: Customer;
   onSubmit: (values: CT01FormValues) => void | Promise<void>;
   isLoading?: boolean;
+  /** Tạm chưa cho lưu nhưng vẫn điền tiếp được. */
+  submitDisabled?: boolean;
 }
 
-export function CT01Form({ customer, onSubmit, isLoading }: CT01FormProps) {
+export function CT01Form({ customer, onSubmit, isLoading, submitDisabled }: CT01FormProps) {
   const form = useForm<CT01FormValues>({
     resolver: zodResolver(ct01Schema) as Resolver<CT01FormValues>,
     defaultValues: {
@@ -322,7 +324,7 @@ export function CT01Form({ customer, onSubmit, isLoading }: CT01FormProps) {
         </div>
 
         <div className="flex justify-end">
-          <Button type="submit" disabled={isLoading}>
+          <Button type="submit" disabled={isLoading || submitDisabled}>
             {isLoading ? 'Đang xử lý...' : 'Lưu phiếu CT01'}
           </Button>
         </div>

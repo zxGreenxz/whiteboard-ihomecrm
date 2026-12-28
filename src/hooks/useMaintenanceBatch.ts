@@ -15,6 +15,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { getSessionUser } from '@/lib/authSession';
+import { beforeWrite } from '@/lib/beforeWrite';
 import { FinancialWorkflowError } from '@/lib/financialWorkflowError';
 import {
   MAINTENANCE_IE_TYPES,
@@ -62,11 +63,15 @@ export function useCreateMaintenanceBatch(period: string) {
       if (!args.lines.length) throw new Error('Thêm ít nhất 1 dòng (tòa × loại máy)');
 
       const buildingIds = Array.from(new Set(args.lines.map((line) => line.buildingId)));
-      const { data: scopedBuildings, error: buildingError } = await supabase
-        .from('buildings')
-        .select('id, organization_id')
-        .in('id', buildingIds);
-      if (buildingError) throw buildingError;
+      // Hai bước đọc (toà, hạng mục) đứng trước lệnh tạo phiếu: mất mạng ở đó là chưa tạo gì, không khoá form.
+      const scopedBuildings = await beforeWrite('tạo đợt bảo trì', async () => {
+        const { data, error } = await supabase
+          .from('buildings')
+          .select('id, organization_id')
+          .in('id', buildingIds);
+        if (error) throw error;
+        return data;
+      });
       if ((scopedBuildings ?? []).length !== buildingIds.length) {
         throw new Error('Không thể xác định đầy đủ tổ chức của các tòa bảo trì');
       }
@@ -82,7 +87,7 @@ export function useCreateMaintenanceBatch(period: string) {
 
       const need = new Set(args.lines.map((l) => l.subtype));
       const typeIds: Record<'ml' | 'mg', string> = {} as any;
-      for (const s of need) typeIds[s] = await resolveOwnType(s, organizationId);
+      for (const s of need) typeIds[s] = await beforeWrite('tạo đợt bảo trì', () => resolveOwnType(s, organizationId));
 
       const start = monthToStartDate(period);
       const end = monthToEndDate(period);

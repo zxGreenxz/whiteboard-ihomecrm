@@ -161,6 +161,61 @@ describe('tạo khách: sửa ô khác tên và SĐT giữa hai lần bấm', ()
   });
 });
 
+// 28/12/2026, Codex soát: nhận ra «cùng khách» bằng tên, SĐT hoặc số giấy tờ. Sửa cả tên lẫn SĐT rồi bấm lại là trượt hết, ra
+// khách thứ hai. Form nay gửi kèm một dấu riêng cho mỗi lần nhập.
+describe('tạo khách: sửa cả tên lẫn SĐT giữa hai lần bấm trên cùng một form', () => {
+  const firstPress = async (mutate: CreateFn, failure: 'drop-before' | 'drop-after') => {
+    io.server.failNext('customers', 'insert', failure);
+    io.server.failNext('customers', 'read', 'drop-before');
+    await expect(mutate({ ...an, entryKey: 'form-1' })).rejects.toMatchObject({ outcome: 'unknown' });
+    return String(customerInserts()[0].id);
+  };
+
+  it('lần trước đã ghi: báo khách đã tạo kèm mã, không tạo khách thứ hai', async () => {
+    const mutate = create();
+    const firstId = await firstPress(mutate, 'drop-after');
+    await expect(mutate({ ...binh, entryKey: 'form-1' })).rejects.toMatchObject({ outcome: 'failure', message: expect.stringContaining(firstId) });
+    expect(io.server.rows.customers).toHaveLength(1);
+  });
+
+  it('lần trước chưa tới máy chủ: lưu đúng nội dung vừa sửa, vẫn một khách', async () => {
+    const mutate = create();
+    const firstId = await firstPress(mutate, 'drop-before');
+    await expect(mutate({ ...binh, entryKey: 'form-1' })).resolves.toMatchObject({ customer: { id: firstId, full_name: 'Khách Bình' } });
+    expect(io.server.rows.customers).toHaveLength(1);
+  });
+
+  it('mở form lần khác để nhập người khác: là khách mới, không dính lần chưa rõ kết quả', async () => {
+    const mutate = create();
+    await firstPress(mutate, 'drop-after');
+    await mutate({ ...binh, entryKey: 'form-2' });
+    expect(io.server.rows.customers?.map(row => row.full_name)).toEqual(['Khách An', 'Khách Bình']);
+  });
+
+  it('dấu của form chỉ ở trong máy, không ghi vào hồ sơ khách', async () => {
+    await create()({ ...an, entryKey: 'form-1' });
+    expect(customerInserts()[0]).not.toHaveProperty('entryKey');
+  });
+});
+
+// Cũng do Codex nêu: đổi loại khách hay thêm ảnh giấy tờ rồi bấm lại, trước đây xe được gắn vào hồ sơ CŨ và app báo đã lưu.
+describe('tạo khách: đổi loại khách hoặc thêm ảnh giữa hai lần bấm, có kèm xe', () => {
+  const first = { ...an, customer_type: 'INDIVIDUAL', id_images: null };
+  it.each([
+    ['đổi từ cá nhân sang tổ chức', { customer_type: 'ORGANIZATION' }],
+    ['thêm ảnh giấy tờ', { id_images: { front: 'https://anh.test/truoc.webp' } }],
+  ])('%s: báo khách đã tạo với thông tin lúc đó, không gắn xe vào hồ sơ cũ', async (_name, change) => {
+    const mutate = create();
+    io.server.failNext('customers', 'insert', 'drop-after');
+    io.server.failNext('customers', 'read', 'drop-before');
+    await expect(mutate(first)).rejects.toMatchObject({ outcome: 'unknown' });
+    const again = { ...first, ...change, vehicles: [{ vehicle_type: 'MOTORBIKE', vehicle_name: 'Wave', license_plate: '59A1' }] };
+    await expect(mutate(again)).rejects.toMatchObject({ outcome: 'failure', message: expect.stringContaining('với thông tin lúc đó') });
+    expect(io.server.rows.customers).toHaveLength(1);
+    expect(io.server.rows.vehicles ?? []).toEqual([]);
+  });
+});
+
 describe('tạo khách: mã đã có trên máy chủ (review lượt 1)', () => {
   it('khách của lần gửi chưa rõ đã bị xoá: lần bấm sau tạo lại bằng mã MỚI, không báo «đã tạo»', async () => {
     const mutate = create();

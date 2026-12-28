@@ -66,8 +66,9 @@ describe('tờ khai CT01 (cách D, không giữ dấu)', () => {
     io.server.failNext('ct01_declarations', 'insert', 'drop-after');
     io.server.failNext('ct01_declarations', 'read', 'drop-before');
     await expect(save()).rejects.toMatchObject({ outcome: 'unknown' });
-    await expect(save(form('Người khai đã sửa'))).rejects.toMatchObject({ alreadyRecorded: true, recordIds: [insertedIds()[0]], message: expect.stringContaining('thông tin lúc đó') });
+    await expect(save(form('Người khai đã sửa'))).rejects.toMatchObject({ alreadyRecorded: true, recordIds: [insertedIds()[0]], message: expect.stringMatching(/thông tin lúc đó.*Phần vừa sửa chưa lưu; bấm lưu lại để lưu thêm một tờ khai/) });
     expect(rows()).toHaveLength(1);
+    // Câu báo hứa «bấm lưu lại» là lưu được nội dung mới: lần này phải ra tờ khai thứ hai mang đúng nội dung đó.
     await expect(save(form('Người khai đã sửa'))).resolves.toMatchObject({ full_name: 'Người khai đã sửa' });
     expect(rows()).toHaveLength(2);
   });

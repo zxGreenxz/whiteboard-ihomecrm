@@ -327,7 +327,7 @@ export function TerminateDialog({
       setBaseVersion(null);
       setDiscarded(true);
       toast.success('Đã bỏ bản nháp quyết toán. Số đang điền vẫn giữ trên màn hình.');
-    } catch (error) { toast.error(exitSettlementDraftErrorMessage(error)); }
+    } catch (error) { toast.error(exitSettlementDraftErrorMessage(error, 'discard')); }
     finally { setDiscardTarget(null); }
   };
   const requestKey = (intent: unknown) => {

@@ -229,7 +229,8 @@ export async function invokeReservationSettlementRpc<S extends z.ZodTypeAny>(
   schema: S,
 ): Promise<z.output<S>> {
   const { data, error } = await rpc(name, args);
-  if (error) throw Object.assign(new Error(reservationSettlementErrorMessage(error)), error, { message: reservationSettlementErrorMessage(error) });
+  // Giữ lỗi gốc ở `cause`: câu đã dịch không còn chữ nào cho màn hình biết là mất kết nối (chưa rõ đã ghi hay chưa).
+  if (error) throw Object.assign(new Error(reservationSettlementErrorMessage(error)), error, { message: reservationSettlementErrorMessage(error), cause: error });
   const parsed = schema.safeParse(data);
   if (!parsed.success) throw new TypeError("Chưa xác nhận được kết quả xử lý cọc. Tải lại phiếu và đối chiếu trước khi thực hiện lại.");
   return parsed.data;
