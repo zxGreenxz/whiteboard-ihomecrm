@@ -300,11 +300,12 @@ export function domainInput(operation, input) {
 export function domainResult(operation, value, identity, input) {
   const definition = DOMAIN_READS[operation], family = domainFamily(operation);
   if (typeof definition?.result === 'function') {
-    if (!domainExact(value, definition.resultKeys) || value.organizationId !== identity.row.organizationId || value.domain !== operation ||
+    const keys = definition.resultKeysFor ? definition.resultKeysFor(input) : definition.resultKeys;
+    if (!domainExact(value, keys) || value.organizationId !== identity.row.organizationId || value.domain !== operation ||
         !instant(value.fetchedAt)) fail();
     let projected; try { projected = definition.result(value, identity, input); } catch { fail(); }
     // outputKeys (đợt 2): khoá chỉ dùng để rào (fence) không đi tới mô hình.
-    return Object.fromEntries((definition.outputKeys ?? definition.resultKeys).map(key => [key, Object.hasOwn(projected, key) ? projected[key] : value[key]]));
+    return Object.fromEntries((definition.outputKeys ?? keys).map(key => [key, Object.hasOwn(projected, key) ? projected[key] : value[key]]));
   }
   // R2a: `summary` là một khoá thêm ngoài family.resultKeys; vắng chỉ được trong cửa sổ DOMAIN_SUMMARY_TOLERANT (đã đóng: rỗng).
   const shape = Object.hasOwn(DOMAIN_SUMMARIES, operation) ? DOMAIN_SUMMARIES[operation] : null;
