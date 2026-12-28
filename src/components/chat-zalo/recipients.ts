@@ -17,7 +17,7 @@ export function pageOf<T>(rows: T[], page: number) {
 export type PlaceOf = (row: ZaloConversation) => string;
 
 const phoneOf = ({ phone }: ZaloConversation) => phone;
-/** Ảnh đại diện tự đặt: Zalo đặt tên tệp bằng 32 ký tự, mỗi người một tên. Ảnh có sẵn của Zalo thì ai cũng như nhau nên không tính. */
+/** Ảnh đại diện tự đặt: tên tệp là 32 ký tự riêng của từng người, nick nào cũng thấy như nhau. Ảnh có sẵn của Zalo thì ai cũng một tên nên không tính. */
 const ownPhoto = ({ avatarUrl }: ZaloConversation) => /\/([\da-f]{32})\.\w+/.exec(avatarUrl ?? '')?.[1];
 
 /**
@@ -37,9 +37,9 @@ export function placeFinder(conversations: readonly ZaloConversation[]): PlaceOf
     for (const rows of marked.values()) {
       if (rows.length < 2) continue;
       const all = [...new Set(rows.flatMap(row => same.get(code(row)) ?? row))];
-      // Gộp lại mà một nick có tới hai cuộc chat, hay ra hai số điện thoại, thì là hai người thật.
-      const nicks = new Set(all.map(row => row.accountId)), phones = new Set(all.flatMap(row => row.phone || []));
-      if (nicks.size < all.length || phones.size > 1) continue;
+      // Gộp lại mà một nick có tới hai cuộc chat, hay ra hai số, hai ảnh khác nhau, thì là hai người thật: số có thể vừa sang chủ mới.
+      const nicks = new Set(all.map(row => row.accountId)), phones = new Set(all.flatMap(row => row.phone || [])), photos = new Set(all.flatMap(row => ownPhoto(row) ?? []));
+      if (nicks.size < all.length || phones.size > 1 || photos.size > 1) continue;
       for (const row of all) same.set(code(row), all);
     }
   }

@@ -29,6 +29,7 @@ it.each<[string, boolean, Partial<ZaloConversation>[]]>([
   ['cùng ảnh tự đặt, một nick thấy số', true, [{ ...PHONE, ...OWN }, OWN]],
   ['nối qua nick thứ ba biết cả số lẫn ảnh', true, [PHONE, OWN, { ...PHONE, ...OWN }]],
   ['cùng ảnh tự đặt nhưng mỗi người một số', false, [{ ...OWN, ...PHONE }, { ...OWN, phone: '0900000202' }]],
+  ['cùng số nhưng mỗi người một ảnh, như số vừa sang chủ mới', false, [{ ...PHONE, ...OWN }, { ...PHONE, ...photo('fedcba9876543210'.repeat(2)) }]],
   ['cùng tên và ảnh có sẵn của Zalo', false, [{ name: 'Hoa', ...photo('default') }, { name: 'Hoa', ...photo('default') }]],
   ['cùng tên và hồ sơ khách, như vợ chồng ở chung phòng', false, [FILE, FILE]],
 ])('hai nick nhắn với một người, %s: coi là một nơi = %s', (_, same, rows) => {
