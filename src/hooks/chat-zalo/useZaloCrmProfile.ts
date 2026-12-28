@@ -1,5 +1,4 @@
 import { ZaloActionUnknownError, zaloActionErrorMessage } from '@/lib/zaloActionFeedback';
-import { notifyActionError } from '@/lib/actionFeedback';
 // Hồ sơ CRM LIVE của hội thoại (khách hàng / HĐ / phòng) — thay cho
 // snapshot jsonb `profile`. 1 roundtrip qua RPC zalo_get_crm_summary; gắn/tháo
 // thủ công qua zalo_link_conversation / zalo_unlink_conversation (DB chặn
@@ -8,6 +7,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { QK } from '@/hooks/useZaloChat';
+import { vnTodayISO } from '@/lib/vnDate';
 
 export interface ZaloCrmSummary {
   customer?: { id: string; full_name: string; phone: string; avatar_url?: string | null; customer_type?: string | null; status?: string | null };
@@ -48,7 +48,7 @@ export function useLinkConversation() {
     onSuccess: (_d, v) => {
       qc.invalidateQueries({ queryKey: QK.conversations });
       qc.invalidateQueries({ queryKey: ['zalo', 'crm', v.conversationId] });
-      toast.success('Đã gắn hồ sơ CRM vào hội thoại');
+      toast.success('Đã gắn hồ sơ khách');
     },
     onError: (e: Error) => { toast.error(zaloActionErrorMessage(e, 'gắn hồ sơ khách hàng')); },
   });
@@ -69,14 +69,85 @@ export function useUnlinkConversation() {
     onSuccess: (_d, v) => {
       qc.invalidateQueries({ queryKey: QK.conversations });
       qc.invalidateQueries({ queryKey: ['zalo', 'crm', v.conversationId] });
-      toast.success('Đã tháo liên kết hồ sơ');
+      toast.success('Đã tháo hồ sơ khách');
     },
     onError: (e: Error) => { toast.error(zaloActionErrorMessage(e, 'tháo liên kết hồ sơ khách hàng')); },
   });
 }
 
-export interface CustomerHit { id: string; full_name: string; phone: string | null }
+/** Đang ở, sắp vào ở, đã trả phòng, chưa từng thuê. */
+export type CustomerStay = 'here' | 'soon' | 'left' | 'none';
 
+export interface CustomerHit {
+  id: string; full_name: string; phone: string | null;
+  /** Phòng và toà đang ở hoặc sắp vào. Đã trả phòng, hoặc toà ngoài quyền xem, thì bỏ trống. */
+  room?: string | null; building?: string | null;
+  stay?: CustomerStay | null;
+}
+
+const HITS = 20;
+const LIVE = ['ACTIVE', 'EXTENDED'] as const;
+const STAY = { RENTING: 'here', MOVED_OUT: 'left', WALK_IN: 'none' } as const satisfies Record<string, CustomerStay>;
+const stayFrom = (start: string): CustomerStay => (start > vnTodayISO() ? 'soon' : 'here');
+
+/** Số máy trong cơ sở dữ liệu có thể viết 09… hoặc 849…, nên số gõ đủ thì chỉ so chín số cuối. Có chữ thì không phải số máy. */
+function phoneDigits(term: string): string {
+  if (!/^\+?[\d\s.-]+$/.test(term)) return '';
+  const digits = term.replace(/\D/g, '');
+  return digits.length > 9 ? digits.slice(-9) : digits;
+}
+
+const ROOM_CODE = /^(?:[a-z]{0,3}\d{1,4}|mb)$/i;
+const BUILDING_CODE = /^\d{1,5}[a-z]{1,6}\d{0,2}$/i;
+/** «302», «32PVC», «302 - 32PVC» theo thứ tự nào cũng được. Có chữ khác lẫn vào thì không phải đang tìm phòng. */
+function roomCodes(term: string): { room?: string; building?: string } | null {
+  const words = term.split(/[\s–—-]+/).filter(Boolean);
+  const building = words.find(word => BUILDING_CODE.test(word));
+  const [room, ...rest] = words.filter(word => word !== building);
+  if (rest.length || (room !== undefined && !ROOM_CODE.test(room)) || !(room || building)) return null;
+  return { room, building };
+}
+
+async function searchByNameOrPhone(term: string, orgId: string): Promise<CustomerHit[]> {
+  const { data, error } = await supabase.from('customers')
+    .select(`id, full_name, phone, status_v2,
+      contract_customers!contract_customers_customer_id_fkey(
+        contracts!contract_customers_contract_id_fkey!inner(start_date,
+          rooms!contracts_room_id_fkey(name, buildings!rooms_building_id_fkey(name))))`)
+    .eq('organization_id', orgId).is('deleted_at', null)
+    .in('contract_customers.contracts.status', LIVE).is('contract_customers.contracts.deleted_at', null)
+    .or(`full_name.ilike.%${term}%,phone.ilike.%${phoneDigits(term) || term}%`)
+    .order('updated_at', { ascending: false }).order('id').limit(HITS);
+  if (error) throw error;
+  if (!data) throw new Error('Chưa tải đủ danh sách khách hàng.');
+  return data.map(({ id, full_name, phone, status_v2, contract_customers }) => {
+    const contracts = contract_customers.map(link => link.contracts).sort((a, b) => b.start_date.localeCompare(a.start_date));
+    // Đang ở phòng này, sắp dời sang phòng khác: phòng đang ở mới giúp nhận ra người.
+    const contract = contracts.find(row => stayFrom(row.start_date) === 'here') ?? contracts.at(-1);
+    return {
+      id, full_name, phone, room: contract?.rooms?.name, building: contract?.rooms?.buildings?.name,
+      stay: contract ? stayFrom(contract.start_date) : status_v2 && STAY[status_v2],
+    };
+  });
+}
+
+async function searchByRoom({ room, building }: { room?: string; building?: string }, orgId: string): Promise<CustomerHit[]> {
+  let read = supabase.from('contracts')
+    .select(`start_date, rooms!contracts_room_id_fkey!inner(name, buildings!rooms_building_id_fkey!inner(name)),
+      contract_customers!contract_customers_contract_id_fkey(customers!contract_customers_customer_id_fkey(id, full_name, phone, deleted_at))`)
+    .eq('organization_id', orgId).is('deleted_at', null).in('status', LIVE);
+  if (room) read = read.ilike('rooms.name', `%${room}%`);
+  if (building) read = read.ilike('rooms.buildings.name', `%${building}%`);
+  const { data, error } = await read.order('start_date', { ascending: false }).order('id').limit(HITS);
+  if (error) throw error;
+  if (!data) throw new Error('Chưa tải đủ danh sách khách hàng.');
+  return data.flatMap(({ start_date, rooms, contract_customers }) => contract_customers.flatMap(({ customers: person }) =>
+    person && !person.deleted_at
+      ? [{ id: person.id, full_name: person.full_name, phone: person.phone, room: rooms.name, building: rooms.buildings.name, stay: stayFrom(start_date) }]
+      : []));
+}
+
+/** Tìm khách theo tên, số điện thoại; chữ tìm giống mã phòng thì hỏi thêm một lượt song song theo phòng và toà. */
 export function useSearchCustomers(term: string, orgId: string | null) {
   const q = term.trim().replace(/[%_*,()"\\]/g, '').trim();
   return useQuery({
@@ -86,14 +157,11 @@ export function useSearchCustomers(term: string, orgId: string | null) {
     staleTime: 30_000,
     retry: 1,
     queryFn: async (): Promise<CustomerHit[]> => {
-      if (q.length < 2) return [];
-      const { data, error } = await supabase.from('customers').select('id, full_name, phone')
-        .eq('organization_id', orgId!).is('deleted_at', null)
-        .or(`full_name.ilike.%${q}%,phone.ilike.%${q}%`)
-        .order('updated_at', { ascending: false }).order('id').limit(20);
-      if (error) throw error;
-      if (!data) throw new Error('Chưa tải đủ danh sách khách hàng.');
-      return data;
+      if (q.length < 2 || !orgId) return [];
+      const place = roomCodes(q);
+      const [inRoom, named] = await Promise.all([place ? searchByRoom(place, orgId) : [], searchByNameOrPhone(q, orgId)]);
+      const seen = new Set<string>();
+      return [...inRoom, ...named].filter(hit => !seen.has(hit.id) && seen.add(hit.id)).slice(0, HITS);
     },
   });
 }

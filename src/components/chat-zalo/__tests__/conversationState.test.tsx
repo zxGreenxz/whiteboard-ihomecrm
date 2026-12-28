@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { conversationHasLabel, countZaloLabels, filterConversations, hasCrmLink, isTenantConversation, selectedZaloAccounts, zaloLabelKey } from '../conversationState';
 import type { ZaloConversation, ZaloLabel } from '../types';
 import ThreadSearchBar from '../ThreadSearchBar';
@@ -125,7 +126,7 @@ it('changing a search to a different single result navigates to that result', as
 });
 
 it('loads the CRM card for a conversation linked only to a contract', () => {
-  render(<CrmInfoCard conv={{ ...conv('A', 'account-a'), contractId: 'contract-1' }} />);
+  render(<MemoryRouter><CrmInfoCard conv={{ ...conv('A', 'account-a'), contractId: 'contract-1' }} /></MemoryRouter>);
   expect(crm.read).toHaveBeenCalledWith('A', true);
   expect(screen.getByText('HD-123')).toBeTruthy();
 });
