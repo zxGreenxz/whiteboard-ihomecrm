@@ -14,6 +14,7 @@ import {saleLockRemaining} from '@/lib/roomSaleLockRpc';
 import {Icon} from './icons';
 import {fmtPrice,type Room} from './sampleData';
 import {useTrack} from './useTracking';
+import {roomLabel} from './roomLabel';
 import {todayISO} from '@/lib/collect';
 
 export function QuickDepositModal({room,onClose,onDone,blockedReason}:{room:Room|null;onClose:()=>void;onDone:(msg:string)=>void;blockedReason?:string}){
@@ -65,7 +66,7 @@ export function QuickDepositModal({room,onClose,onDone,blockedReason}:{room:Room
    receipt:{amount:money,accountId,voucherDate:todayISO(),name:`Cọc phòng ${label} tòa ${room.buildingName}`}};
   const fingerprint=JSON.stringify(input);if(intent.current?.fingerprint!==fingerprint)intent.current={fingerprint,key:`room-reservation-${crypto.randomUUID()}`};
   setSubmitting(true);setError('');try{
-   await create.mutateAsync({...input,idempotencyKey:intent.current.key});track.track('deposit_dialog',{room_id:room.id,room_code:room.code,room_name:String(room.no),building_id:room.buildingId,building_name:room.buildingName,metadata:{created:true,amount:money}});
+   await create.mutateAsync({...input,idempotencyKey:intent.current.key});track.track('deposit_dialog',{room_id:room.id,room_code:room.code,room_name:roomLabel(room),building_id:room.buildingId,building_name:room.buildingName,metadata:{created:true,amount:money}});
    onDone(`Đã lưu cọc phòng ${label} cho “${name}”`);onClose();
   }catch(e){if(e instanceof ConfirmedDepositIncome){onDone(e.message);onClose();return;}const message=reservationErrorMessage(e);setError(message);}finally{setSubmitting(false);}
  }
