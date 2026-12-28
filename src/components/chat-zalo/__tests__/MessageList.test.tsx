@@ -75,6 +75,19 @@ describe('việc với một tin', () => {
     expect(saveMessages).toHaveBeenCalledWith([photo]);
   });
 
+  it('sticker còn chờ gửi chưa có việc nào để làm thì không có nút, không mở menu trống', () => {
+    const { container } = render(<MessageList
+      conv={conversation([message({ type: 'sticker', text: '[Sticker]', dir: 'out', tick: 'pending' })])}
+      handlers={{ onReact: vi.fn(), onReply: vi.fn(), onShare: vi.fn(), onRecall: vi.fn(), onDelete: vi.fn(), onResend: vi.fn() }}
+    />);
+    const row = container.querySelector('.tin')!;
+    fireEvent.mouseEnter(row);
+    fireEvent.contextMenu(row, { clientX: 10, clientY: 10 });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Việc với tin này' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Việc với tin này' })).toBeNull();
+  });
+
   it('tin chưa gửi được có nút gửi lại ngay dưới tin', () => {
     const onResend = vi.fn();
     const failed = message({ dir: 'out', tick: 'failed' });

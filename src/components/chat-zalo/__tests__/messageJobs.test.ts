@@ -11,8 +11,11 @@ it.each<[string, ZaloMessage[], string[] | null]>([
   ['tin của mình', [text({ dir: 'out' })], ['copy', 'onDelete', 'onReact', 'onRecall', 'onReply', 'onShare']],
   ['tin chưa gửi được', [text({ dir: 'out', tick: 'failed' })], ['copy', 'onDelete', 'onResend', 'onShare']],
   ['tin vừa bấm gửi, CRM chưa ghi', [text({ id: undefined, dir: 'out', tick: 'pending' })], ['copy']],
+  ['tin còn chờ gửi', [text({ dir: 'out', tick: 'pending' })], ['copy', 'onShare']],
+  ['chùm ảnh còn một tấm chờ gửi', [text({ id: 'a', dir: 'out', type: 'image', text: undefined, mediaUrl: 'a' }), text({ id: 'b', dir: 'out', type: 'image', text: undefined, mediaUrl: 'b', tick: 'pending' })], ['onShare', 'save']],
   ['ảnh không chú thích', [text({ type: 'image', text: '[Hình ảnh]', mediaUrl: 'a' })], ['onDelete', 'onReact', 'onReply', 'onShare', 'save']],
-  ['sticker', [text({ type: 'sticker', text: '[Sticker]', mediaUrl: 'a' })], ['onDelete', 'onReact', 'onReply', 'onShare']],
+  ['sticker', [text({ type: 'sticker', text: '[Sticker]', mediaUrl: 'a' })], ['onDelete', 'onReact', 'onReply']],
+  ['sticker còn chờ gửi', [text({ type: 'sticker', text: '[Sticker]', dir: 'out', tick: 'pending' })], null],
   ['dòng thông báo', [text({ type: 'sys' })], null],
 ])('%s', (_name, messages, expected) => { expect(names(messageJobs(messages, all))).toEqual(expected); });
 

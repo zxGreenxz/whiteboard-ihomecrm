@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import type { PickedPeople } from './mentions';
 import type { ZaloReply } from './types';
 
 export interface PendingFile {
@@ -13,17 +14,19 @@ export interface ReplyTarget { messageId: string; quote: ZaloReply }
 /** Những gì đang soạn dở trong một cuộc chat. */
 export interface ChatDraft {
   text: string;
-  /** Tên đã chọn từ gợi ý nhắc tên và mã người đó, để hai người trùng tên không bị nhắc nhầm. */
-  picked: ReadonlyMap<string, string>;
+  picked: PickedPeople;
   reply: ReplyTarget | null;
   files: PendingFile[];
   kind: 'image' | 'file';
   /** Đang gửi tệp hoặc tin thoại. */
   sending: boolean;
   error: string;
-  /** Có giá trị khi không rõ lượt gửi vừa rồi đã tới khách chưa. Ô soạn khoá lại; bỏ bản nháp thì còn lại phần này. */
-  doubt: Pick<ChatDraft, 'text' | 'reply' | 'files'> | null;
+  /** Phần đã gửi mà không rõ tới khách chưa. Còn phần này thì ô soạn khoá lại và chỉ hiện nó; phần chưa gửi nằm ở các mục trên. */
+  doubt: Outgoing | null;
 }
+
+/** Một lượt gửi đi: chữ, tệp hoặc tin thoại. */
+export interface Outgoing extends Pick<ChatDraft, 'text' | 'reply' | 'files'> { voice: boolean }
 
 type Change = Partial<ChatDraft>;
 
@@ -37,6 +40,28 @@ export interface ChatDrafts {
 
 const EMPTY: ChatDraft = { text: '', picked: new Map(), reply: null, files: [], kind: 'image', sending: false, error: '', doubt: null };
 const previews = (draft: ChatDraft) => [...draft.files, ...draft.doubt?.files ?? []].flatMap(({ previewUrl }) => previewUrl ?? []);
+
+/** Ghép hai đoạn chữ, mỗi đoạn đứng riêng dòng. */
+export const stack = (above: string, below: string): string => [above, below].filter(part => part.trim()).join('\n');
+
+/**
+ * Những gì còn lại khi một lượt gửi đã đi. Trong lúc chờ, chữ khác có thể được trả lại ở trên hoặc chèn thêm ở dưới, luôn thành
+ * dòng riêng, nên chỉ lấy ra đúng những dòng đã gửi. Hết chữ thì cũng thôi trả lời, để tin soạn sau không dính vào tin cũ.
+ */
+export function withoutSent(now: ChatDraft, { text: words = '', files = [], reply = null }: Partial<Outgoing>): Pick<ChatDraft, 'text' | 'picked' | 'reply' | 'files'> {
+  const at = words ? `\n${now.text}\n`.lastIndexOf(`\n${words}\n`) : -1;
+  const text = at < 0 ? now.text : stack(now.text.slice(0, Math.max(0, at - 1)), now.text.slice(at + words.length + 1));
+  const empty = !text.trim();
+  return {
+    text, picked: empty ? EMPTY.picked : now.picked, reply: empty && now.reply === reply ? null : now.reply,
+    files: now.files.filter(file => !files.includes(file)),
+  };
+}
+
+/** Để riêng một lượt gửi chưa rõ kết quả. Nhiều lượt cùng chưa rõ thì hiện chung. */
+export const inDoubt = (doubt: Outgoing | null, { text = '', reply = null, files = [], voice = false }: Partial<Outgoing>): Outgoing => ({
+  text: stack(doubt?.text ?? '', text), reply: doubt?.reply ?? reply, files: [...doubt?.files ?? [], ...files], voice: voice || !!doubt?.voice,
+});
 
 /**
  * Bản nháp của từng cuộc chat. Nằm ngoài cây giao diện để đổi qua lại giữa các cuộc chat không mất bản nháp, lượt gửi xong
