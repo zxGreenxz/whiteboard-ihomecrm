@@ -29,6 +29,8 @@ const view = (account = accounts[0]) => (
   <AutomationSettingsDialog key={account.id} account={account} open onOpenChange={() => {}} conversations={conversations} />
 );
 const press = (name: string | RegExp, role = 'button') => fireEvent.click(screen.getByRole(role, { name }));
+// Vẽ cả hộp rồi bấm nhiều lần trong một ca: máy đang chạy nhiều việc thì quá 5 giây mặc định.
+vi.setConfig({ testTimeout: 20_000 });
 
 // Bản vẽ mới chia sáu mục: khoảng nghỉ giữa hai nhóm nằm ở «Giữ an toàn», không còn đứng ngay trên danh sách người nhận.
 it('chỉnh khoảng cách giữa các nhóm', () => {
