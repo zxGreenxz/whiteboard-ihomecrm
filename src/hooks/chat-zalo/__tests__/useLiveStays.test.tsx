@@ -6,11 +6,11 @@ import type { ReactNode } from 'react';
 import type { ZaloConversation } from '@/components/chat-zalo/types';
 
 type Step = [string, ...unknown[]];
-const m = vi.hoisted(() => ({ reads: [] as { table: string; steps: Step[] }[], rows: [] as unknown[], error: null as unknown, stored: {} as unknown, rpc: vi.fn() }));
+const m = vi.hoisted(() => ({ reads: [] as { table: string; steps: Step[] }[], rows: [] as unknown[], error: null as unknown, stored: {} as unknown, asked: vi.fn() }));
 vi.mock('@/hooks/useZaloChat', () => ({ QK: { conversations: ['zalo', 'conversations'] } }));
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
-    rpc: (name: string, args: unknown) => { m.rpc(name, args); return Promise.resolve({ data: m.stored, error: null }); },
+    rpc: (name: string, args: unknown) => { m.asked(name, args); return Promise.resolve({ data: m.stored, error: null }); },
     from: (table: string) => {
       const read = { table, steps: [] as Step[] };
       m.reads.push(read);
@@ -130,7 +130,7 @@ it('mở hồ sơ thấy phòng và hợp đồng đang ở, dù cuộc chat kh�
   m.rows = [{ contracts: rent('hd-1', '2026-03-01', '302') }];
   const { result } = renderHook(() => useZaloCrmSummary(chat('a', 'k1')), { wrapper: wrapper() });
   await waitFor(() => expect(result.current.data).toBeTruthy());
-  expect(m.rpc).toHaveBeenCalledWith('zalo_get_crm_summary', { p_conversation_id: 'a' });
+  expect(m.asked).toHaveBeenCalledWith('zalo_get_crm_summary', { p_conversation_id: 'a' });
   expect(result.current.data).toMatchObject({
     customer: { full_name: 'Khách mẫu' }, contract: { id: 'hd-1', status: 'ACTIVE' }, room: { name: '302', floor: 3, building_name: '32PVC' },
     stay: { contractId: 'hd-1', room: '302', building: '32PVC' },
