@@ -1,4 +1,4 @@
-import { createRecordOnce, forgetUnconfirmed, markLost, rememberUnconfirmed, type CreateRecordOnceOutcome } from './clientRecordCreate';
+import { createRecordOnce, recordStep, usedByOthers, type CreateRecordOnceOutcome } from './clientRecordCreate';
 import { FinancialAlreadyRecordedError, FinancialWorkflowError, RepeatableWriteUnknownError, isConfirmedFinancialRejection, workflowErrorMessage } from './financialWorkflow';
 
 export function materialVoucherFailureMessage(error: unknown, operation: string): string {
@@ -29,7 +29,10 @@ interface LooseQuery extends PromiseLike<{ data: unknown; error: unknown }> {
   single(): PromiseLike<{ data: unknown; error: unknown }>;
 }
 
-/** Mã dòng do trình duyệt sinh của từng đầu phiếu còn chờ xác nhận dòng (theo tab, không ghi vào trình duyệt). */
+/**
+ * Mã dòng do trình duyệt sinh của từng đầu phiếu (theo tab, không ghi vào trình duyệt). Giữ cả khi phiếu đã xong: lần lưu chồng nhau hay
+ * lệnh tới trễ của cùng phiếu phải luôn mang đúng các mã này, khác đi là cộng tồn hai lần.
+ */
 const pendingLineIds = new Map<string, string[]>();
 function lineIdsFor(lineTable: string, headerId: string, count: number): string[] {
   const key = `${lineTable}|${headerId}`;
@@ -192,17 +195,15 @@ export async function createMaterialVoucherOnce<T extends { id: string }>(input:
     throw error;
   }
   // `prior`: chỉ khi dùng lại mã của lần bấm trước thì «đã có trên máy chủ» mới là do lần đó ghi.
-  const { row: header, replayed: headerReplayed, prior, matchKeys } = created;
-  if (!input.items.length) return { header, replayed: prior && headerReplayed, linesFromRead: false };
-  const headerRow = header as unknown as VoucherRow;
+  const { row: header, replayed: headerReplayed, prior } = created;
   const id = header.id;
+  // Mã đầu phiếu vẫn tính là đang gửi tới khi các dòng được xác nhận: mỗi đường ra bên dưới ghi đúng một bước dừng.
+  const step = (now: 'removing' | 'lost' | 'refused' | 'part' | 'known' | 'told') => recordStep(headerTable, userId, organizationId, { id, matchKeys: input.matchKeys }, now);
+  if (!input.items.length) { step('known'); return { header, replayed: prior && headerReplayed, linesFromRead: false }; }
+  const headerRow = header as unknown as VoucherRow;
   const name = voucherLabel(input.noun, headerRow);
-  // Đầu phiếu đã có trên máy chủ: nhớ lại mã tới khi các dòng được xác nhận, để lần bấm sau dùng lại ĐÚNG phiếu này.
-  // Cùng phiếu với lần bấm trước thì giữ cả khoá của lần đó: các dòng của nó có thể đã ghi.
-  rememberUnconfirmed(headerTable, userId, organizationId, { id, matchKeys });
-  const settle = () => { forgetUnconfirmed(headerTable, userId, organizationId, id); pendingLineIds.delete(`${lineTable}|${id}`); };
   const unknown = (cause: unknown) => {
-    markLost(headerTable, userId, organizationId, id);
+    step('lost');
     return new RepeatableWriteUnknownError(
       `lưu các dòng vật tư của ${voucherLabel(input.noun, headerRow, true)}`, cause,
       [{ id, label: `${name} đã tạo, các dòng vật tư chưa xác nhận` }],
@@ -210,7 +211,7 @@ export async function createMaterialVoucherOnce<T extends { id: string }>(input:
     );
   };
   const differs = () => {
-    settle();
+    step('told');
     return new FinancialAlreadyRecordedError(`${name} đã được tạo ở lần bấm trước với các dòng vật tư khác bản đang nhập (mã ${id}). Mở phiếu đó để kiểm tra và sửa; bấm lưu lại nếu vẫn muốn tạo phiếu mới.`, [id]);
   };
 
@@ -219,7 +220,7 @@ export async function createMaterialVoucherOnce<T extends { id: string }>(input:
     const existing = await readLines(id, unknown);
     if (existing.length) {
       if (!same(existing)) throw differs();
-      settle();
+      step('known');
       return { header, replayed: prior, linesFromRead: true };
     }
   }
@@ -232,28 +233,32 @@ export async function createMaterialVoucherOnce<T extends { id: string }>(input:
   // lệch thì đọc lại dòng của phiếu để kết luận (bên dưới).
   const receipt = Array.isArray(reply.data) ? reply.data.map(row => (row as VoucherRow | null)?.id) : [];
   const exactReceipt = receipt.length === lineIds.length && new Set(receipt).size === lineIds.length && lineIds.every(lineId => receipt.includes(lineId));
-  if (!reply.error && exactReceipt) { settle(); return { header, replayed: false, linesFromRead: false }; }
+  if (!reply.error && exactReceipt) { step('known'); return { header, replayed: false, linesFromRead: false }; }
   const failure = reply.error;
   const duplicateLine = !!failure && typeof failure === 'object' && String((failure as { code?: unknown }).code ?? '') === '23505';
-  if (failure && !duplicateLine && isConfirmedFinancialRejection(failure)) {
+  if (failure && !duplicateLine && isConfirmedFinancialRejection(failure) && !usedByOthers(headerTable, userId, organizationId, id)) {
     // Máy chủ từ chối rõ các dòng (không dòng nào được ghi): gỡ đầu phiếu rỗng vừa tạo.
-    let removed = false;
+    let removed = false, answered = false;
+    step('removing');
     try {
       const { data, error } = await db.from(headerTable).delete().eq('id', id).select('id').single();
       removed = !error && (data as VoucherRow | null)?.id === id;
+      answered = !error || isConfirmedFinancialRejection(error);
     } catch { /* Gỡ hỏng: phiếu rỗng còn lại; lần bấm sau dùng lại đúng phiếu này. */ }
     if (removed) {
-      settle();
+      step('refused');
       throw new FinancialWorkflowError('Dòng vật tư bị từ chối; phiếu tạm đã gỡ. Giữ bản nháp, kiểm tra lỗi trước khi thử lại.', 'failure', [], failure);
     }
-    markLost(headerTable, userId, organizationId, id);
+    // Có trả lời mà không gỡ được thì phiếu rỗng còn nguyên, bấm lại dùng được ngay. Mất trả lời thì lệnh gỡ còn có thể tới trễ.
+    step(answered ? 'part' : 'lost');
     throw new FinancialWorkflowError(`Dòng vật tư bị từ chối; chưa gỡ được ${voucherLabel(input.noun, headerRow, true)} tạm (mã ${id}) nên phiếu đó đang chưa có dòng vật tư nào (không làm đổi tồn kho). Sửa lại rồi bấm lưu: máy ghi các dòng vào đúng phiếu này.`, 'failure', [], failure);
   }
-  // Mất phản hồi, biên nhận sai dạng, hay trùng mã dòng (lệnh cũ mang đúng các mã này đã ghi): đọc lại dòng của phiếu.
+  // Mất phản hồi, biên nhận sai dạng, hay trùng mã dòng (lệnh cũ mang đúng các mã này đã ghi): đọc lại dòng của phiếu. Bị từ chối trong lúc
+  // lần lưu khác dùng chung phiếu cũng vậy, vì gỡ đầu phiếu là gỡ luôn các dòng của lần đó.
   const existing = await readLines(id, unknown);
   if (!existing.length) throw unknown(failure);
   if (!same(existing)) throw differs();
-  settle();
+  step('known');
   return { header, replayed: prior && duplicateLine, linesFromRead: true };
 
   /**

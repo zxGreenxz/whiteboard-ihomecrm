@@ -32,8 +32,9 @@ async function legacyImportCandidates():Promise<LegacyCandidate[]>{
   if(error||!Array.isArray(data))throw error??new Error('Chưa đọc được khách quanh giờ kẹt.');
   const rows=[...data] as LegacyCandidate[];
   const known=pending.completedIds.filter(id=>!rows.some(row=>row.id===id));
-  if(known.length){
-   const {data:byId,error:byIdError}=await supabase.from('customers').select(columns).in('id',known).is('deleted_at',null);
+  // Từng nhóm 100 mã: danh sách dài làm địa chỉ vượt giới hạn của máy chủ, và lỗi đó lặp lại ở mọi lần bấm.
+  for(let start=0;start<known.length;start+=100){
+   const {data:byId,error:byIdError}=await supabase.from('customers').select(columns).in('id',known.slice(start,start+100)).is('deleted_at',null);
    if(byIdError||!Array.isArray(byId))throw byIdError??new Error('Chưa đọc được khách của dấu cũ.');
    rows.push(...(byId as LegacyCandidate[]));
   }

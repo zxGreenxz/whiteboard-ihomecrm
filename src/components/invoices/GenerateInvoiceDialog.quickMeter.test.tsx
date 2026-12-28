@@ -118,6 +118,27 @@ it.each([false, true])('giữ nội dung khi tạo công tơ, chốt đúng ch�
   }));
 });
 
+it('gắn công tơ ngay trong hộp, sửa số đầu rồi mất phản hồi lúc ghi chỉ số: đọc lại công tơ vẫn giữ số đầu đã sửa', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const view = render(page());
+  await screen.findByRole('button', { name: 'Tạo công tơ' });
+  act(() => api.quick!.onCreated({ id: 'new-meter', initial_reading: 125 }));
+  fireEvent.change(field('Chỉ số đầu'), { target: { value: '120' } });
+  fireEvent.change(field('Chỉ số cuối'), { target: { value: '132' } });
+  api.load.mockResolvedValue({ data: [{ id: 'new-meter', initial_reading: 125 }] });
+  api.save.mockResolvedValue({ error: { message: 'TypeError: Load failed', details: '', hint: '', code: '' } });
+  api.create.mockRejectedValue({ code: '42501', message: 'permission denied' });
+  const ready = () => waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Tạo hoá đơn' }).disabled).toBe(false));
+  await ready();
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo hoá đơn' }));
+  await waitFor(() => expect(api.create).toHaveBeenCalledOnce());
+  view.rerender(page(false));
+  view.rerender(page());
+  await waitFor(() => expect(api.load).toHaveBeenCalledTimes(2));
+  await ready();
+  expect(field('Chỉ số đầu').value).toBe('120');
+});
+
 it('mở sẵn phòng trên điện thoại vẫn giữ hợp đồng và cho tạo công tơ', async () => {
   api.phone = true;
   render(page());

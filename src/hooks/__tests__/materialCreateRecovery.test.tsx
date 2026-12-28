@@ -83,6 +83,21 @@ function whileReadingLinesOf(parentId: unknown, arrive: () => void) {
     } }) };
   };
 }
+const gate = () => { let open = () => {}; const wait = new Promise<void>(resolve => { open = resolve; }); return { open, wait }; };
+/** Máy chủ đọc xong đầu phiếu `id` ngay, nhưng câu trả lời chỉ về tới máy khi mở cổng. */
+function holdHeaderRead(id: unknown) {
+  const held = gate();
+  io.intercept = name => {
+    if (name !== 'material_purchases') return undefined;
+    const real = io.server.from(name) as { select: () => { eq: (column: string, value: unknown) => { maybeSingle: () => Promise<unknown> } } };
+    return { ...real, select: () => ({ eq: (column: string, value: unknown) => ({ maybeSingle: async () => {
+      const reply = await real.select().eq(column, value).maybeSingle();
+      if (value === id) { io.intercept = undefined; await held.wait; }
+      return reply;
+    } }) }) };
+  };
+  return held;
+}
 /** Lệnh chèn kế tiếp vào `table` tới máy chủ và đã ghi, phản hồi mất, lần đọc lại ngay sau đó cũng hỏng: kết quả chưa rõ. */
 function lostResponse(table: string) {
   io.server.failNext(table, 'insert', 'drop-after');
@@ -390,6 +405,54 @@ describe('tạo phiếu nhập (material-purchase, khoá create)', () => {
     expect(stock('m-1')).toBe(14);
   });
 
+  // Codex soát lượt 6 (29/12/2026): phiếu X chưa có đầu, phiếu Y có đầu mà chưa có dòng. Trong lúc nháp Y đang hỏi lại thì nháp khác ghi trọn
+  // phiếu X; bản trước vẫn ghi dòng vào phiếu rỗng của Y: tồn 18 thay vì 14.
+  it.each([['còn trong 2 phút', false], ['đã quá 2 phút', true]])('nháp khác ghi trọn phiếu kia trong lúc đang hỏi lại, %s: không ghi dòng vào phiếu rỗng của mình', async (_name, waited) => {
+    io.server.failNext('material_purchases', 'insert', 'drop-before');
+    io.server.failNext('material_purchases', 'read', 'drop-before');
+    expectRetryable(await createPurchase()({ ...purchase, draft: 'nhap-x' }).catch(failure => failure));
+    await dropLines({ ...edited, draft: 'nhap-y' });
+    if (waited) waitItOut();
+    const held = holdHeaderRead(sentIds('material_purchases')[0]);
+    const mine = createPurchase()({ ...purchase, draft: 'nhap-y' }).catch(failure => failure);
+    await vi.waitFor(() => expect(io.intercept).toBeUndefined());
+    await createPurchase()({ ...purchase, draft: 'nhap-z' });
+    expect(stock('m-1')).toBe(14);
+    held.open();
+    const result = await mine;
+    if (!waited) {
+      expect(result).toMatchObject({ outcome: 'failure', message: expect.stringContaining('Đợi khoảng 2 phút') });
+      waitItOut();
+      await createPurchase()({ ...purchase, draft: 'nhap-y' });
+    }
+    expect(headers()).toHaveLength(2);
+    expect(stock('m-1')).toBe(14);
+  });
+
+  it('hai lần lưu cùng một phiếu, lần kia ghi xong các dòng đúng lúc lần này đang đọc: gửi đúng các mã dòng đó, tồn cộng một lần', async () => {
+    const [lines, read] = [gate(), gate()];
+    const seen: string[] = [];
+    io.intercept = name => {
+      if (name !== 'material_purchase_items') return undefined;
+      const real = io.server.from(name) as { insert: (value: unknown) => { select: () => PromiseLike<unknown> }; select: () => { eq: (column: string, value: unknown) => PromiseLike<unknown> } };
+      return {
+        insert: (value: unknown) => ({ select: async () => { seen.push('gửi'); await lines.wait; return real.insert(value).select(); } }),
+        select: () => ({ eq: async (column: string, value: unknown) => { const reply = await real.select().eq(column, value); seen.push('đọc'); await read.wait; return reply; } }),
+      };
+    };
+    const one = createPurchase()(purchase);
+    await vi.waitFor(() => expect(seen).toEqual(['gửi']));
+    const two = createPurchase()({ ...purchase, draft: 'nhap-2' });
+    await vi.waitFor(() => expect(seen).toEqual(['gửi', 'đọc']));
+    lines.open();
+    await one;
+    read.open();
+    await two;
+    expect(headers()).toHaveLength(1);
+    expect(linesOf(headers()[0].id)).toHaveLength(2);
+    expect(stock('m-1')).toBe(14);
+  });
+
   // Giờ đứt kết nối phải được ghi ở mọi chỗ dừng, không thì câu «đợi 2 phút» lặp mãi tới khi tải lại trang.
   it.each([
     ['đầu phiếu không tới máy chủ', async (input: typeof purchase) => {
@@ -410,6 +473,60 @@ describe('tạo phiếu nhập (material-purchase, khoá create)', () => {
     waitItOut();
     await createPurchase()({ ...purchase, draft: 'nhap-2' });
     expect(headers()).toHaveLength(Math.max(left, 1));
+    expect(stock('m-1')).toBe(14);
+  });
+
+  it('form khác được báo phiếu này đã có dòng khác: form đã ghi các dòng đó bấm lại vẫn nhận đúng phiếu của mình', async () => {
+    io.server.failNext('material_purchases', 'insert', 'drop-before');
+    io.server.failNext('material_purchases', 'read', 'drop-before');
+    expectRetryable(await createPurchase()(purchase).catch(failure => failure));
+    lostResponse('material_purchase_items');
+    expectRetryable(await createPurchase()(edited).catch(failure => failure));
+    await expect(createPurchase()({ ...purchase, draft: 'nhap-2' })).rejects.toMatchObject({ message: expect.stringContaining(String(headers()[0].id)) });
+    await createPurchase()(edited);
+    expect(headers()).toHaveLength(1);
+    expect(stock('m-1')).toBe(15);
+  });
+
+  it('lệnh gỡ phiếu tạm mất kết nối: bấm lại ngay thì dặn đợi, vì lệnh đó tới trễ sẽ xoá luôn phiếu vừa ghi; quá 2 phút mới ghi tiếp', async () => {
+    rejectNextInsert('material_purchase_items', { code: '23514', message: 'unit_price check raw SQL' });
+    io.server.failNext('material_purchases', 'delete', 'drop-before');
+    await expect(createPurchase()(purchase)).rejects.toMatchObject({ outcome: 'failure', message: expect.stringContaining('chưa gỡ được') });
+    const [{ id }] = headers();
+    await expect(createPurchase()(purchase)).rejects.toMatchObject({ message: expect.stringContaining('Đợi khoảng 2 phút') });
+    expect(stock('m-1')).toBe(10);
+    waitItOut();
+    await createPurchase()(purchase);
+    expect(headers().map(row => row.id)).toEqual([id]);
+    expect(stock('m-1')).toBe(14);
+  });
+
+  it.each([['còn đang ghi', false], ['vừa ghi xong', true]])('dòng bị từ chối trong lúc lần lưu khác %s vào chung phiếu: không gỡ phiếu của lần đó', async (_name, finished) => {
+    const [first, second] = [gate(), gate()];
+    let sends = 0;
+    io.intercept = name => {
+      if (name !== 'material_purchase_items') return undefined;
+      const real = io.server.from(name) as { insert: (value: unknown) => { select: () => PromiseLike<unknown> }; select: () => unknown };
+      return {
+        insert: (value: unknown) => ({ select: async () => {
+          sends += 1;
+          if (sends === 1) { await first.wait; return real.insert(value).select(); }
+          await second.wait;
+          return { data: null, error: { code: '42501', message: 'permission denied' } };
+        } }),
+        select: () => real.select(),
+      };
+    };
+    const one = createPurchase()(purchase);
+    await vi.waitFor(() => expect(sends).toBe(1));
+    const two = createPurchase()({ ...purchase, draft: 'nhap-2' }).catch(failure => failure);
+    await vi.waitFor(() => expect(sends).toBe(2));
+    if (finished) { first.open(); await one; }
+    second.open();
+    if (finished) expect(await two).not.toBeInstanceOf(Error); else expectRetryable(await two);
+    first.open();
+    await one;
+    expect(headers()).toHaveLength(1);
     expect(stock('m-1')).toBe(14);
   });
 

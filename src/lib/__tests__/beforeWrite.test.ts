@@ -22,6 +22,7 @@ describe('beforeWrite', () => {
     ['Chrome, qua máy khách Supabase', { message: 'TypeError: Failed to fetch', details: '', hint: '', code: '' }],
     ['Firefox', new TypeError('NetworkError when attempting to fetch resource.')],
     ['máy chủ trả 503', { message: 'Service Unavailable', status: 503 }],
+    ['cổng trước máy chủ hỏng (502, 520), thư viện chỉ giữ câu chữ', { message: 'Bad Gateway' }],
   ])('%s: báo chưa gửi, giữ lỗi gốc và không khoá form', async (_name, lost) => {
     const error = await failureOf(beforeWrite('lưu thử', async () => { throw lost; }));
     expect(error).toBeInstanceOf(NotSentError);
@@ -31,8 +32,10 @@ describe('beforeWrite', () => {
     expect(recordWriteBlocked(error)).toBe(false);
   });
 
-  it('lời từ chối rõ đi nguyên, không thành chuyện mạng', async () => {
-    const denied = { message: 'permission denied', code: '42501' };
+  it.each([
+    ['máy chủ từ chối', { message: 'permission denied', code: '42501' }],
+    ['app tự báo', new Error('Phiên đăng nhập đã hết hạn.')],
+  ])('lời từ chối rõ (%s) đi nguyên, không thành chuyện mạng', async (_name, denied) => {
     expect(await failureOf(beforeWrite('lưu thử', async () => { throw denied; }))).toBe(denied);
   });
 

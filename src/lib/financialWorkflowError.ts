@@ -96,12 +96,14 @@ export class NotSentError extends FinancialWorkflowError {
   }
 }
 
+/** Cổng đứng trước máy chủ hỏng (HTTP 502, 520…): thư viện trả đối tượng chỉ có câu chữ. Lời từ chối của máy chủ thì luôn kèm mã. */
+const withoutCode=(error:unknown)=>!!error&&typeof error==='object'&&!(error instanceof Error)&&!(error as {code?:unknown}).code;
 /** Chạy một bước chuẩn bị. Lời từ chối rõ (mất quyền, hết phiên) và lỗi app đã gói sẵn đi nguyên. */
 export async function beforeWrite<T>(operation: string, step: () => PromiseLike<T>): Promise<T> {
   try {
     return await step();
   } catch (error) {
-    if (error instanceof FinancialWorkflowError || !hasUnconfirmedResponse(error)) throw error;
+    if (error instanceof FinancialWorkflowError || !(hasUnconfirmedResponse(error) || withoutCode(error))) throw error;
     throw new NotSentError(operation, error);
   }
 }

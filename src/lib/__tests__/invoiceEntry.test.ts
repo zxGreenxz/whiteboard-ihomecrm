@@ -36,6 +36,8 @@ it('chỉ số điện tròn hai số lẻ như máy chủ; ô đang gõ sai v�
   expect([1201.975, 1.005, 8.345, 99999999.995].map(roundReading)).toEqual([1201.98, 1.01, 8.35, 100000000]);
   // Ngay dưới mức đó thì làm tròn xuống, dù phần lẻ dài tới đâu (Codex soát lượt 5).
   expect([1201.974999999999, 99999999.99499999, 0.0000001].map(roundReading)).toEqual([1201.97, 99999999.99, 0]);
+  // Dời dấu phẩy rồi mới làm tròn thì số này thành đúng 150000,5; số rất nhỏ viết dạng 1.239e-7 không phải 1,24 (Codex soát lượt 6).
+  expect([1500.0049999999999, 1.239e-7].map(roundReading)).toEqual([1500, 0]);
   expect(roundReading(Number.NaN)).toBeNaN();
 });
 

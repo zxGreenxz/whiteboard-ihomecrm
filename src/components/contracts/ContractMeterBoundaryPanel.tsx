@@ -89,7 +89,7 @@ export function ContractMeterBoundaryPanel({ contractId, roomId, canEdit, exit }
     const typed = mode === 'edit' && timeTyped && boundary?.state === 'VERIFIED' ? boundary.readings : [];
     setConfirming(next === 'reconcile' && current
       ? { seen, base: current, send: withTypedTime(current, row => typed.find(item => item.meterId === row.meterId)?.measuredAt) } : null);
-    setBoundary(null); setTimeTyped(false); setReason(''); setNotice(null); request.current = null; setMode(next);
+    setBoundary(null); setReason(''); setNotice(null); request.current = null; setMode(next);
   };
   // Dòng nào máy chủ vẫn ghi đúng số và giờ như lúc trước thì còn theo giờ người dùng đã gõ.
   const reconcileNew = () => confirming && current && setConfirming({ seen, base: current, send: withTypedTime(current, row =>

@@ -170,6 +170,39 @@ describe('nhập khách Excel', () => {
     expect(localStorage.getItem(key)).toBeNull();
   });
 
+  // Codex soát lượt 6 (29/12/2026): đọc cả danh sách một lần thì địa chỉ quá dài, và vì còn dấu nên mọi lượt nhập sau đều bị chặn.
+  describe('dấu cũ của lượt nhập 1.500 khách', () => {
+    const stuckAt = new Date(Date.now() - 30 * 60_000);
+    let key = '';
+    beforeEach(() => {
+      io.server.longestList = 100;
+      const ids = Array.from({ length: 1500 }, (_, index) => `c-${index}`);
+      io.server.rows.customers = ids.map((id, index) => ({ id, user_id: 'actor', organization_id: 'org-a', created_at: stuckAt.toISOString(),
+        full_name: index === 1499 ? 'Khách A' : `Khách cũ ${index}`, phone: index === 1499 ? '0900000021' : `08${String(index).padStart(8, '0')}` }));
+      key = seedLegacyPending({ namespace: 'customer-import', userId: 'actor', organizationId: 'org-a', businessKey: 'batch' }, stuckAt, ids);
+    });
+    const create = vi.fn(async (row: Row) => ({ id: row.client_id }));
+    beforeEach(() => { create.mockClear(); });
+
+    it('đọc đủ theo từng nhóm: nhận ra cả khách cuối danh sách, dòng mới vẫn nhập, gỡ dấu', async () => {
+      const { report, thrown } = await runImport(rowsAB(), create);
+      expect(thrown).toBeUndefined();
+      expect(create.mock.calls.map(([row]) => row.full_name)).toEqual(['Khách B']);
+      expect(report?.skippedRows?.map(row => row.id)).toEqual(['c-1499']);
+      expect(localStorage.getItem(key)).toBeNull();
+    });
+    it('một nhóm ở giữa đọc hỏng: chưa nhập dòng nào, dấu để nguyên', async () => {
+      const from = io.server.from;
+      let reads = 0;
+      io.server.from = table => { reads += 1; if (reads === 5) io.server.failNext('customers', 'read', 'drop-before'); return from(table); };
+      const { thrown } = await runImport(rowsAB(), create);
+      expect(thrown).toMatchObject({ outcome: 'failure', message: expect.stringContaining('Chưa gửi gì') });
+      expect(reads).toBe(5);
+      expect(create).not.toHaveBeenCalled();
+      expect(localStorage.getItem(key)).not.toBeNull();
+    });
+  });
+
   it('dòng mà khách mang mã của nó đã có (nhập lại cùng file): báo riêng «đã có từ lượt trước», không tính là tạo mới', async () => {
     const create = vi.fn(async (row: Row) => ({ id: row.client_id, replayed: row.client_id === 'id-a' }));
     const { report } = await runImport(rowsAB(), create);
