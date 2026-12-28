@@ -18,8 +18,9 @@ vi.mock('@/integrations/supabase/client', () => {
 });
 import { useResendZaloMessages } from '../useResendZaloMessages';
 
-const run = (input: Omit<ResendInput, 'conversationId'>) =>
-  (useResendZaloMessages() as unknown as { mutationFn: (v: ResendInput) => Promise<ResendResult> }).mutationFn({ conversationId: 'c1', ...input });
+// `useMutation` giả trả lại đúng phần khai báo, nên gọi thẳng được việc gửi lại mà không cần dựng màn.
+const declared = (hook: typeof useResendZaloMessages) => hook() as unknown as { mutationFn: (v: ResendInput) => Promise<ResendResult> };
+const run = (input: Omit<ResendInput, 'conversationId'>) => declared(useResendZaloMessages).mutationFn({ conversationId: 'c1', ...input });
 const sent = (name: string) => mock.rpc.mock.calls.filter(call => call[0] === name).map(call => call[1]);
 const failed = (id: string, over: Partial<ZaloMessage> = {}): ZaloMessage => ({ id, dir: 'out', tick: 'failed', createdAt: '2026-12-28T10:00:00Z', ...over });
 beforeEach(() => { vi.clearAllMocks(); mock.jobs = []; mock.quoted = null; mock.rpc.mockResolvedValue({ data: {}, error: null }); });

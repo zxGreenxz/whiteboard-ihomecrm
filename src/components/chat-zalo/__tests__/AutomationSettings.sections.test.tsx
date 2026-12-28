@@ -210,7 +210,7 @@ describe('lưu', () => {
   it('chưa tải xong nick hay cuộc chat thì không nói là chưa có', () => {
     const { rerender } = render(dialog({ accounts: undefined }));
     expect(screen.getByText('Chưa tải xong danh sách nick Zalo nên chưa lưu được.')).toBeTruthy();
-    const none = { section: 'recipients', conversations: [] } as const;
+    const none: Partial<Props> = { section: 'recipients', conversations: [] };
     rerender(dialog({ ...none, loading: query({ isLoading: true }) }));
     expect(screen.getByText(/^Đang tải danh sách trò chuyện/)).toBeTruthy();
     const failed = query({ isError: true, error: new Error('Failed to fetch') });

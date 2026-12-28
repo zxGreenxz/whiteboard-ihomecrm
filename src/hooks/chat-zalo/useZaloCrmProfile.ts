@@ -126,7 +126,7 @@ async function searchByNameOrPhone(term: string, orgId: string): Promise<Custome
     const contract = contracts.find(row => stayFrom(row.start_date) === 'here') ?? contracts.at(-1);
     return {
       id, full_name, phone, room: contract?.rooms?.name, building: contract?.rooms?.buildings?.name,
-      stay: contract ? stayFrom(contract.start_date) : status_v2 && STAY[status_v2],
+      stay: contract ? stayFrom(contract.start_date) : status_v2 ? STAY[status_v2] : null,
     };
   });
 }
