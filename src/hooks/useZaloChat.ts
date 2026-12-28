@@ -661,6 +661,7 @@ export function useZaloBroadcastBuildings(open: boolean) {
   const orgId = useZaloOrgId();
   return useQuery({
     queryKey: ['zalo-broadcast-buildings', orgId], enabled: !!orgId && open,
+    meta: { label: 'danh sách toà', errorDisplay: 'inline' },
     queryFn: async () => {
       const { data, error } = await supabase.from('buildings').select('id,code,name,address:street_address')
         .eq('organization_id', orgId!).eq('is_virtual', false).is('deleted_at', null).order('name');

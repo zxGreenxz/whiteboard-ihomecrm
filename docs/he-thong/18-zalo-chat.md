@@ -64,7 +64,8 @@ Cột chủ chốt:
 
 - `account_id` (FK `zalo_accounts`), `thread_id` (id thread phía Zalo), `thread_type` (`user`/`group`) — **UNIQUE (account_id, thread_id)** là khoá tìm/khởi tạo hội thoại của worker.
 - `peer_name`, `peer_avatar_url`, `peer_phone`, `peer_zalo_uid`, `initials`, `tone` — hiển thị danh sách.
-- `kind` (CHECK ∈ {`tenant`,`lead`,`broker`,`unknown`}) + FK chừa sẵn `customer_id→customers`, `lead_id→leads`, `contract_id→contracts`, `room_id→rooms`, `assigned_staff_id→auth.users` — **thiết kế để gắn hội thoại vào hồ sơ CRM, hiện KHÔNG có code nào ghi** (worker luôn tạo `kind='unknown'`), nên panel Khách trọ/Lead/Môi giới và bộ lọc tương ứng chưa có dữ liệu thật.
+- `kind` (CHECK ∈ {`tenant`,`lead`,`broker`,`unknown`}) + FK `customer_id→customers`, `lead_id→leads`, `contract_id→contracts`, `room_id→rooms`, `assigned_staff_id→auth.users`. `customer_id` và `lead_id` do [hàm dò theo số điện thoại](supabase/migrations/20260813130000_zalo_gan_hoi_thoai_crm.sql) và nút Gắn hồ sơ ghi. **`contract_id`, `room_id` luôn trống** (đo production 28/12/2026): hàm gắn tìm hợp đồng qua bảng `tenants` đã bỏ, nên web tự đọc hợp đồng còn hiệu lực từ `customer_id`. `kind` đổi theo lúc gắn và tháo (`tenant`, `lead`, `unknown`), danh sách trên web không đọc cột này.
+- `work_alias`, `work_building`: tên gợi nhớ và toà của người có **đúng một nhãn** Zalo trùng tên toà, chỉ có khi nick đã giao cho người quản lý toà đó; `work_ai_zalo_contacts_v1` ghi lại sau mỗi lượt đồng bộ, bỏ nhãn thì thành trống.
 - `label_ids` (jsonb mảng int, thêm ở [20260626000007](supabase/migrations/20260626000007_zalo_labels.sql)) — nhãn "Phân loại" Zalo gắn vào hội thoại.
 - Preview: `last_message_text/_at/_dir`, `unread_count`, `is_online`, `is_pinned`/`is_muted` (2 cờ sau chưa UI nào dùng).
 - `profile` (jsonb) — snapshot cho panel thông tin (`{kind, isGroup, members, desc, …}`); worker ghi `isGroup/members/desc` khi sync nhóm.
@@ -298,7 +299,8 @@ Dựng lại ngày 28/12/2026 theo bản vẽ chủ công ty duyệt. Route khai
 **Nút quay lại của điện thoại.** [useChatView](src/hooks/chat-zalo/useChatView.ts) giữ màn đang mở trong `history.state`, không đưa mã cuộc chat lên thanh địa chỉ. [backLevels](src/hooks/chat-zalo/backLevels.ts) cho mỗi lớp nổi một nấc lịch sử, nên nút quay lại đóng lớp trên cùng trước rồi mới lùi màn. Lớp mới phải dựng qua [ui/Layer.tsx](src/components/chat-zalo/ui/Layer.tsx) (`ChatSheet`, `ChatScreen`, `ChatMenu`, `ConfirmSheet`) thì mới có phần này.
 
 **Danh sách** ([ConversationList](src/components/chat-zalo/ConversationList.tsx), [ConversationRow](src/components/chat-zalo/ConversationRow.tsx)):
-- Thẻ phòng cuối tên do [roomTag.ts](src/components/chat-zalo/roomTag.ts) quyết định: phòng của hồ sơ đã gắn ([useZaloRoomPlaces](src/hooks/chat-zalo/useZaloRoomPlaces.ts)) → tên gợi nhớ trong Zalo → toà → «Sale». Luật đọc tên gợi nhớ phải khớp `roomAlias` của worker, có test đối chiếu.
+- Thẻ phòng cuối tên do [roomTag.ts](src/components/chat-zalo/roomTag.ts) quyết định, theo thứ tự: phòng trong hợp đồng còn hiệu lực của khách đã gắn ([useLiveStays](src/hooks/chat-zalo/useLiveStays.ts)) → «Sale» → phòng ghi trong tên gợi nhớ khi toà ở đó trùng `work_building` → chỉ toà. Không có `work_building` thì **không đọc phòng từ tên**, vì tên đó do người kia tự đặt trên Zalo. Tên chỉ bớt phần «phòng - toà» khi thẻ ghi đúng phần đó; hai bên nói khác nhau thì hiện cả hai. Luật đọc tên gợi nhớ phải khớp `roomAlias` của worker, có test đối chiếu.
+- Cũng từ hợp đồng còn hiệu lực đó mà ra bộ lọc «Khách trọ», nhóm «Theo toà» và chữ để tìm (`withPlace`), nên người đã trả phòng không còn nằm trong đó, trừ khi vẫn mang nhãn toà.
 - Lọc bằng `filterConversations` trong [conversationState.ts](src/components/chat-zalo/conversationState.ts), vùng này Hermes chép nguyên nên sửa thì phải sửa cả bảng đối chiếu. Mỗi lúc một cách lọc. Vẽ 100 dòng, bấm «Xem thêm» để hiện tiếp.
 - Ghim, tắt thông báo, đánh dấu chưa đọc, gắn hồ sơ, nhóm sale nằm trong [ConversationMenu](src/components/chat-zalo/ConversationMenu.tsx), mở bằng giữ tay, chuột phải hoặc nút ba chấm.
 - Nick: [AccountSwitcher](src/components/chat-zalo/AccountSwitcher.tsx) + [useNicks](src/pages/chat-zalo/useNicks.ts). Lượt nối chưa rõ kết quả thì chỉ đọc lại, không xin mã lần nữa. Băng mất kết nối ([ZaloWorkerBanner](src/components/chat-zalo/ZaloWorkerBanner.tsx)) đọc nhịp tim của worker.
@@ -310,7 +312,7 @@ Dựng lại ngày 28/12/2026 theo bản vẽ chủ công ty duyệt. Route khai
 - Mở cuộc chat gọi `zalo_mark_read` và `zalo_send_seen`, tức báo «đã xem» sang Zalo. Máy tính mở sẵn cuộc chat đầu danh sách nhưng không gọi hai lệnh này. **Đừng mở cuộc chat thật để kiểm thử.**
 - «Tải thêm tin cũ» chỉ có với nhóm; tin CRM đã lưu xem ở [SavedHistory](src/components/chat-zalo/SavedHistory.tsx).
 
-**Hồ sơ** ([InfoPanel](src/components/chat-zalo/InfoPanel.tsx), [CrmInfoCard](src/components/chat-zalo/CrmInfoCard.tsx)): khách, phòng, hợp đồng đọc thẳng từ CRM qua `zalo_get_crm_summary`, không dùng bản sao trong `profile` và không hiện công nợ. Gắn, tháo ở [LinkCustomerDialog](src/components/chat-zalo/LinkCustomerDialog.tsx), cần quyền `send`.
+**Hồ sơ** ([InfoPanel](src/components/chat-zalo/InfoPanel.tsx), [CrmInfoCard](src/components/chat-zalo/CrmInfoCard.tsx)): khách đọc qua `zalo_get_crm_summary`, phòng và hợp đồng đọc từ hợp đồng còn hiệu lực của khách đó ([useZaloCrmSummary](src/hooks/chat-zalo/useZaloCrmProfile.ts)), không dùng bản sao trong `profile` và không hiện công nợ. Gắn, tháo ở [LinkCustomerDialog](src/components/chat-zalo/LinkCustomerDialog.tsx), cần quyền `send`.
 
 **Gửi hàng loạt** ([BroadcastDialog](src/components/chat-zalo/BroadcastDialog.tsx)) và **Gửi cho người khác** ([ForwardMediaDialog](src/components/chat-zalo/ForwardMediaDialog.tsx)): chọn người, xem lại, gửi. `zalo_broadcast` chỉ trả số đã xếp hàng, không nói nơi nào thiếu; thiếu hoặc mất phản hồi thì khoá đợt đó ở màn Kết quả gửi cho tới khi người dùng nói đã xem hết.
 
@@ -326,7 +328,7 @@ Dựng lại ngày 28/12/2026 theo bản vẽ chủ công ty duyệt. Route khai
 
 **Đi RA:**
 - → **Thông báo / Web Push**: tin Zalo đến chưa báo ra điện thoại (mục 4.6). Ghi chú: enum `notification_channel` của domain Thông báo có giá trị `ZALO` — đó là **khung gửi thông báo hệ thống qua Zalo, chưa chạy**, không liên quan tới module chat này.
-- → **Khách hàng / Lead / HĐ / Phòng**: FK `customer_id`/`lead_id`/`contract_id`/`room_id`/`assigned_staff_id` trên `zalo_conversations` + nhánh UI Tenant/Lead/Broker đã dựng sẵn — **chưa có luồng nào ghi** các cột này (việc "gắn hội thoại vào hồ sơ CRM" là bước tiếp theo tự nhiên của module).
+- → **Khách hàng / Lead / HĐ / Phòng**: FK `customer_id`/`lead_id`/`contract_id`/`room_id`/`assigned_staff_id` trên `zalo_conversations` (mục 2.2). Khách gắn bằng tay ở màn Chat Zalo hoặc tự gắn theo số điện thoại; phòng và hợp đồng đọc qua `contract_customers` của khách đó.
 - → **Phân quyền nhân sự**: module `chat_zalo` (view/send/manage_automation/manage_templates) trong catalog quyền theo trang; RPC guard qua `zalo_can` (mục 4.1).
 
 **Đi VÀO:**

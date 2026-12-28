@@ -1,9 +1,13 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { backOneView } from './backLevels';
+import { useStableCallback } from '../useStableCallback';
+import { backOneView, changeView } from './backLevels';
 
 export type ChatView = 'list' | 'chat' | 'profile';
 interface Place { id: string; profile: boolean }
+
+/** Màn mới có thể hiện chậm trên máy yếu; trong chừng này mà bấm nữa thì vẫn là cú bấm thừa. */
+const TWICE_MS = 1500;
 
 function readPlace(state: unknown): Place | null {
   const place: unknown = typeof state === 'object' && state !== null && 'chatZalo' in state ? state.chatZalo : null;
@@ -19,32 +23,53 @@ function readPlace(state: unknown): Place | null {
  * router, không lên thanh địa chỉ.
  *
  * Máy tính: ba cột cùng hiện, màn chỉ có nghĩa khi khung hẹp nên không ghi vào lịch sử.
+ *
+ * Xoay ngang điện thoại là sang khung máy tính. Lịch sử đang giữ cuộc chat nào thì vẫn đọc và ghi theo nó, xoay về không lạc.
  */
 export function useChatView(phone: boolean) {
   const { pathname, search, hash, state, key } = useLocation();
   const navigate = useNavigate();
-  const [wide, setWide] = useState<ChatView>('list');
-  const place = phone ? readPlace(state) : null;
-  const view: ChatView = !phone ? wide : !place ? 'list' : place.profile ? 'profile' : 'chat';
-  // Bấm hai lần liền trước khi kịp đổi màn thì chỉ tính một.
-  const leaving = useRef(false);
-  useLayoutEffect(() => { leaving.current = false; }, [key]);
+  const [wide, setWide] = useState<{ view: ChatView; id?: string }>({ view: 'list' });
+  const place = useMemo(() => readPlace(state), [state]);
+  const view: ChatView = place ? (place.profile ? 'profile' : 'chat') : phone ? 'list' : wide.view;
+  /** Bấm hai lần liền trước khi kịp đổi màn thì chỉ tính một. */
+  const movedAt = useRef(-TWICE_MS);
+  useLayoutEffect(() => { movedAt.current = -TWICE_MS; }, [key]);
+  const startMoving = useCallback(() => {
+    const now = performance.now();
+    if (now - movedAt.current < TWICE_MS) return false;
+    movedAt.current = now;
+    return true;
+  }, []);
+  const show = useCallback((next: Place, replace: boolean) => {
+    if (!startMoving()) return false;
+    changeView(() => navigate({ pathname, search, hash }, { replace, state: { ...state, chatZalo: next } }));
+    return true;
+  }, [startMoving, navigate, pathname, search, hash, state]);
 
-  const openChat = useCallback((id: string) => {
-    setWide('chat');
-    // Đang trong một cuộc chat mà mở cuộc khác thì thay chỗ, để bấm quay lại là về danh sách.
-    if (phone) navigate({ pathname, search, hash }, { replace: view !== 'list', state: { ...state, chatZalo: { id, profile: false } } });
-  }, [phone, navigate, pathname, search, hash, state, view]);
-  const openProfile = useCallback(() => {
-    if (!phone) setWide(now => (now === 'profile' ? 'chat' : 'profile'));
-    else if (place) navigate({ pathname, search, hash }, { state: { ...state, chatZalo: { id: place.id, profile: true } } });
-  }, [phone, navigate, pathname, search, hash, state, place]);
   const back = useCallback(() => {
-    if (!phone) { setWide(now => (now === 'profile' ? 'chat' : 'list')); return; }
-    if (view === 'list' || leaving.current) return;
-    leaving.current = true;
-    backOneView(navigate);
-  }, [phone, navigate, view]);
+    if (place) { if (startMoving()) backOneView(navigate); }
+    else if (!phone) setWide(now => ({ ...now, view: now.view === 'profile' ? 'chat' : 'list' }));
+  }, [place, phone, startMoving, navigate]);
+  /** Trả false khi là cú bấm thừa, màn không đổi. */
+  const openChat = useCallback((id: string): boolean => {
+    // Đang trong một cuộc chat mà mở cuộc khác thì thay chỗ, để bấm quay lại là về danh sách.
+    if (phone || place) return show({ id, profile: false }, !!place);
+    setWide({ view: 'chat', id });
+    return true;
+  }, [phone, place, show]);
+  const openProfile = useCallback(() => {
+    if (!place) { if (!phone) setWide(now => ({ ...now, view: now.view === 'profile' ? 'chat' : 'profile' })); }
+    else if (place.profile) back(); // khung máy tính: nút «Hồ sơ» bật tắt
+    else show({ id: place.id, profile: true }, false);
+  }, [phone, place, show, back]);
+
+  const intoHistory = useStableCallback(() => {
+    if (!phone || wide.view === 'list') return;
+    if (!place && wide.id) show({ id: wide.id, profile: false }, false);
+    setWide({ view: 'list' });
+  });
+  useLayoutEffect(() => intoHistory(), [phone, intoHistory]);
 
   return { view, id: place?.id, openChat, openProfile, back };
 }

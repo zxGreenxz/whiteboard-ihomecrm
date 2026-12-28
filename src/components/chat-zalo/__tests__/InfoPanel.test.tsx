@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import type { ZaloConversation, ZaloLabel } from '../types';
 
 const m = vi.hoisted(() => ({ crm: {} as Record<string, unknown>, perms: {} as Record<string, unknown>, copy: vi.fn(), retry: vi.fn() }));
-vi.mock('@/hooks/chat-zalo/useZaloCrmProfile', () => ({ useZaloCrmSummary: (_id: string, linked: boolean) => (linked ? m.crm : { data: undefined, isError: false }) }));
+vi.mock('@/hooks/chat-zalo/useZaloCrmProfile', () => ({ useZaloCrmSummary: (conv: ZaloConversation) => (conv.customerId ? m.crm : { data: undefined, isError: false }) }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: m.perms }) }));
 vi.mock('@/lib/clipboardFeedback', () => ({ copyTextWithFeedback: m.copy }));
 import InfoPanel from '../InfoPanel';

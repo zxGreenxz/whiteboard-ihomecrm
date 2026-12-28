@@ -20,7 +20,7 @@ vi.mock('@/integrations/supabase/client', () => ({
     },
   },
 }));
-import { useSearchCustomers, type CustomerHit } from '../useZaloCrmProfile';
+import { CUSTOMER_HITS, useSearchCustomers, type CustomerHit } from '../useZaloCrmProfile';
 
 // useQuery ở trên trả nguyên phần khai báo, nên chạy thẳng được lượt đọc.
 const search = (term: string) => {
@@ -52,7 +52,7 @@ it('mỗi khách kèm phòng và tình trạng thuê; sắp dời phòng thì v�
   ]);
 });
 
-it('tìm theo tên là một lượt đọc, đúng công ty, bỏ hồ sơ đã xoá, tối đa 20 người', async () => {
+it('tìm theo tên là một lượt đọc, đúng công ty, bỏ hồ sơ đã xoá, đọc dư một người để biết còn nữa', async () => {
   await search('Nguyễn An');
   expect(m.reads.map(read => read.table)).toEqual(['customers']);
   const steps = m.reads[0]!.steps;
@@ -60,7 +60,7 @@ it('tìm theo tên là một lượt đọc, đúng công ty, bỏ hồ sơ đã
   expect(steps).toContainEqual(['is', 'deleted_at', null]);
   expect(steps).toContainEqual(['in', 'contract_customers.contracts.status', ['ACTIVE', 'EXTENDED']]);
   expect(steps).toContainEqual(['or', 'full_name.ilike.%Nguyễn An%,phone.ilike.%Nguyễn An%']);
-  expect(steps).toContainEqual(['limit', 20]);
+  expect(steps).toContainEqual(['limit', CUSTOMER_HITS + 1]);
 });
 
 it('số gõ đủ thì so chín số cuối, khớp cả số lưu kiểu 09 lẫn 849', async () => {
@@ -85,7 +85,23 @@ it('gõ mã phòng và toà thì hỏi thêm theo phòng, người ở phòng đ
   expect(steps).toContainEqual(['eq', 'organization_id', 'org-a']);
   expect(steps).toContainEqual(['ilike', 'rooms.name', '%302%']);
   expect(steps).toContainEqual(['or', 'name.ilike.%32PVC%,code.ilike.%32PVC%', { referencedTable: 'rooms.buildings' }]);
-  expect(steps).toContainEqual(['limit', 20]);
+});
+
+const lease = (name: string, id = name, start_date = '2026-03-01') => ({
+  start_date, rooms: { name, buildings: { name: '32PVC', code: '32' } }, contract_customers: [{ customers: { id, full_name: `Khách ${id}`, phone: null, deleted_at: null } }],
+});
+it('gõ mã toà thì xếp theo số phòng, người ở lâu nhất không bị rớt vì hợp đồng đã cũ', async () => {
+  const rooms = Array.from({ length: 30 }, (_, at) => String(at + 101));
+  // Máy chủ trả hợp đồng mới trước, nên phòng 101 ký sớm nhất nằm cuối.
+  m.rows.contracts = { error: null, data: rooms.map((name, at) => lease(name, name, `2026-01-${String(at + 1).padStart(2, '0')}`)).reverse() };
+  const hits = await search('32PVC');
+  expect(hits).toHaveLength(CUSTOMER_HITS + 1);
+  expect(hits.slice(0, 3).map(hit => hit.room)).toEqual(['101', '102', '103']);
+});
+
+it('đúng phòng đang gõ đứng đầu, dù phòng ghi có chữ P', async () => {
+  m.rows.contracts = { error: null, data: [lease('1302'), lease('302A'), lease('P302')] };
+  expect((await search('302')).map(hit => hit.room)).toEqual(['P302', '302A', '1302']);
 });
 
 it.each([

@@ -384,7 +384,7 @@
     "src/hooks/chat-zalo/backLevels.ts",
     "src/hooks/chat-zalo/useChatView.ts",
     "src/hooks/chat-zalo/useResendZaloMessages.ts",
-    "src/hooks/chat-zalo/useZaloRoomPlaces.ts",
+    "src/hooks/chat-zalo/useLiveStays.ts",
     "src/hooks/useKeyboardFrame.ts",
     "src/hooks/useStableCallback.ts",
     "src/lib/vnPhone.ts",

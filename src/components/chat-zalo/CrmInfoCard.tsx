@@ -27,7 +27,7 @@ function roomText(room: NonNullable<ZaloCrmSummary['room']>): string {
 /** Hồ sơ khách và hợp đồng đang gắn với cuộc chat, đọc thẳng từ CRM. Chưa gắn thì mời gắn. */
 export default function CrmInfoCard({ conv, onLinkCrm, canOpenContract = true }: Props) {
   const linked = hasCustomerFile(conv);
-  const { data, isError, error, refetch } = useZaloCrmSummary(conv.id, linked);
+  const { data, isError, error, refetch } = useZaloCrmSummary(conv);
   const retry = () => { void refetch(); };
 
   if (!linked) {
@@ -46,7 +46,7 @@ export default function CrmInfoCard({ conv, onLinkCrm, canOpenContract = true }:
       : <Waiting label="hồ sơ khách" onRetry={retry}><CardSkeleton /></Waiting>;
   }
 
-  const { customer, contract, room } = data ?? {};
+  const { customer, contract, room } = data;
   const stay = contract && contractStay(contract);
   const pill = stay ? stay.label : customer?.status && CUSTOMER_STATUS[customer.status];
   const live = stay?.live ?? customer?.status === 'RENTING';

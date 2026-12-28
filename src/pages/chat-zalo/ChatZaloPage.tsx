@@ -24,7 +24,7 @@ import LinkCustomerDialog from '@/components/chat-zalo/LinkCustomerDialog';
 import { messageJobs } from '@/components/chat-zalo/messageJobs';
 import { withMessageSenders } from '@/components/chat-zalo/messageSenders';
 import { nickSummary } from '@/components/chat-zalo/nickSummary';
-import { describeConversation, namePlate, searchableRoom } from '@/components/chat-zalo/roomTag';
+import { buildingCodes, describeConversation, namePlate, withPlace } from '@/components/chat-zalo/roomTag';
 import { SavedHistory } from '@/components/chat-zalo/SavedHistory';
 import TemplateManagerDialog from '@/components/chat-zalo/TemplateManagerDialog';
 import type { FilterKey, RightTab, ZaloConversation, ZaloMessage } from '@/components/chat-zalo/types';
@@ -38,8 +38,8 @@ import { useActiveConversation } from '@/hooks/chat-zalo/useActiveConversation';
 import { useBackLevels } from '@/hooks/chat-zalo/backLevels';
 import { useChatView } from '@/hooks/chat-zalo/useChatView';
 import { useForwardZaloMedia } from '@/hooks/chat-zalo/useForwardZaloMedia';
+import { useLiveStays } from '@/hooks/chat-zalo/useLiveStays';
 import { useSetConversationFlags, useStartChatByPhone, useThreadPresence } from '@/hooks/chat-zalo/useZaloConversationActions';
-import { useZaloRoomPlaces } from '@/hooks/chat-zalo/useZaloRoomPlaces';
 import { usePhoneViewport } from '@/hooks/use-mobile';
 import { useIsCompanyOwner } from '@/hooks/useIsCompanyOwner';
 import { useKeyboardFrame } from '@/hooks/useKeyboardFrame';
@@ -47,9 +47,10 @@ import { can, useMyPermissions } from '@/hooks/useMyPermissions';
 import { useStableCallback } from '@/hooks/useStableCallback';
 import {
   CONV_LIMIT, useBroadcast, useLoadHistory, useMarkConversationRead, useMarkSalePartner, useToggleAutomation, useZaloAutomationConfigs,
-  useZaloAutomations, useZaloConversations, useZaloGroupDirectory, useZaloGroupMembers, useZaloLabels, useZaloMessages, useZaloOrgId,
-  useZaloRealtime, useZaloTemplates,
+  useZaloAutomations, useZaloBroadcastBuildings, useZaloConversations, useZaloGroupDirectory, useZaloGroupMembers, useZaloLabels,
+  useZaloMessages, useZaloOrgId, useZaloRealtime, useZaloTemplates,
 } from '@/hooks/useZaloChat';
+import { typedPhone } from '@/lib/vnPhone';
 import { ZaloActionUnknownError } from '@/lib/zaloActionFeedback';
 import { canhBaoKetNoi } from '@/lib/zaloContent';
 import { useChatSender, useMessageWork } from './useMessageWork';
@@ -73,7 +74,7 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
   const embedded = useEmbeddedLayout();
   const keyboard = useKeyboardFrame();
   const navigate = useNavigate();
-  useBackLevels(phone && !embedded);
+  useBackLevels(!embedded);
   const nav = useChatView(phone);
 
   const { data: perms } = useMyPermissions();
@@ -92,7 +93,8 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
   const labelsQuery = useZaloLabels();
 
   const [filter, setFilter] = useState<FilterKey>('all');
-  const [search, setSearch] = useState('');
+  const [typed, setTyped] = useState('');
+  const search = typedPhone(typed);
   const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
   const [tab, setTab] = useState<RightTab>('info');
   const [searching, setSearching] = useState(false);
@@ -120,8 +122,10 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
     const recent = new Set(conversations.map(conv => conv.id));
     return conversations.concat(directory.data.filter(conv => !recent.has(conv.id)));
   }, [conversations, needsDirectory, directory.data]);
-  const places = useZaloRoomPlaces(everyone, orgId);
-  const searchable = useMemo(() => everyone.map(conv => searchableRoom(conv, conv.roomId ? places.get(conv.roomId) : undefined)), [everyone, places]);
+  const stays = useLiveStays(everyone, orgId);
+  const { data: buildings } = useZaloBroadcastBuildings(true);
+  const codes = useMemo(() => buildings && buildingCodes(buildings), [buildings]);
+  const searchable = useMemo(() => everyone.map(conv => withPlace(conv, conv.customerId ? stays.get(conv.customerId) : undefined, codes)), [everyone, stays, codes]);
   const accountConversations = useMemo(() => {
     const shown = new Set(selectedIds);
     // Cuộc chat không còn nick chỉ hiện khi đang xem mọi nick.
@@ -134,12 +138,11 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
 
   const plates = useMemo<ChatPlates>(() => {
     const nickNames = new Map(accounts.map(account => [account.id, account.name]));
-    const place = (conv: ZaloConversation) => conv.roomId ? places.get(conv.roomId) : undefined;
     return {
-      plate: conv => namePlate(conv, place(conv)),
-      describe: conv => describeConversation(conv, conv.accountId ? nickNames.get(conv.accountId) : undefined, place(conv)),
+      plate: conv => namePlate(conv, codes),
+      describe: conv => describeConversation(conv, conv.accountId ? nickNames.get(conv.accountId) : undefined),
     };
-  }, [accounts, places]);
+  }, [accounts, codes]);
 
   const { data: rawLabels } = labelsQuery;
   const allLabels = useMemo(() => (rawLabels ?? [])
@@ -152,7 +155,7 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
   const narrow = (next: { filter?: FilterKey; label?: string | null }) => {
     setFilter(next.filter ?? 'all');
     setSelectedLabel(next.label ?? null);
-    setSearch('');
+    setTyped('');
   };
 
   // hermes-parity:begin zalo-conversations — Hermes chép vùng này, xem infra/hermes-broker/web-parity.json
@@ -166,8 +169,8 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
 
   // Điện thoại chỉ đọc và theo dõi tin khi đã mở một cuộc chat; máy tính luôn mở sẵn cuộc chat đầu danh sách.
   const [activeId, setActiveId] = useActiveConversation(accountConversations, orgId);
-  const wanted = phone ? nav.id : activeId;
-  const base = accountConversations.find(conv => conv.id === wanted) ?? (phone ? undefined : accountConversations[0]);
+  const opened = (id?: string) => id ? accountConversations.find(conv => conv.id === id) : undefined;
+  const base = opened(nav.id) ?? (phone ? undefined : opened(activeId) ?? accountConversations[0]);
   const threadId = base?.id ?? '';
   const view = phone && !base ? 'list' : nav.view;
   const access = perms && nicks.query.data
@@ -191,11 +194,12 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
   const { sendSeen } = useThreadPresence();
 
   const openChat = useStableCallback((id: string) => {
-    const conv = accountConversations.find(row => row.id === id);
-    setUnreadAtOpen(now => ({ ...now, [id]: conv?.unread ?? 0 }));
+    if (!nav.openChat(id)) return;
+    const conv = opened(id);
+    // Bấm lại đúng cuộc đang xem, tin vừa được tính là đã đọc: giữ nguyên vạch «tin chưa đọc».
+    if (id !== threadId || conv?.unread) setUnreadAtOpen(now => ({ ...now, [id]: conv?.unread ?? 0 }));
     setActiveId(id);
     setSearching(false);
-    nav.openChat(id);
     markRead(id);
     if (conv?.accountId) sendSeen(id); // báo «đã xem» sang Zalo, không được cũng không sao
   });
@@ -223,7 +227,12 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
   });
   const { handlers, doubt } = useMessageWork(threadId, { onShare: share, onMessagePhone: composeTo });
 
-  const openStarted = (id: string) => { setComposing({ open: false }); openChat(id); };
+  // Tìm xong mà hộp đã đóng thì thôi, không kéo người dùng khỏi chỗ đang làm. Cuộc chat đó đã có trong danh bạ.
+  const openStarted = useStableCallback((id: string) => {
+    if (!composing.open) return;
+    setComposing({ open: false });
+    openChat(id);
+  });
   const { error: startError, variables: started } = startChat;
   const pendingJob = startError instanceof ZaloActionUnknownError ? startError.jobId : undefined;
 
@@ -283,7 +292,7 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
           <ConversationList
             conversations={filtered} totalCount={accountConversations.length} loading={loading} failed={failed} covered={view !== 'list'}
             unreadCount={counts.unread} leadCount={complete ? counts.leads : undefined} activeId={threadId}
-            filter={filter} search={search} onFilter={key => narrow({ filter: key })} onSearch={setSearch} onSelect={openChat}
+            filter={filter} search={typed} onFilter={key => narrow({ filter: key })} onSearch={setTyped} onSelect={openChat}
             labels={countedLabels} selectedLabel={labelKey} onSelectLabel={key => narrow({ label: key })}
             nicks={nicks.query.data && nickSummary(accounts, selectedIds, nicks.workerOffline)} onOpenNicks={() => setNicksOpen(true)}
             onLeave={embedded ? undefined : () => navigate('/')}

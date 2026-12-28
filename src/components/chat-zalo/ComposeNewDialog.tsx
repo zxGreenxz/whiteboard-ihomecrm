@@ -29,10 +29,9 @@ interface Props {
 
 const WRONG = 'Số cần đủ 10 số và bắt đầu bằng 0.';
 
-const normPhone = (p: string) => /^\+?[\d\s().-]*$/.test(p) ? localPhone(p) : '';
-
 /** Gõ dở thì chưa báo sai. Chỉ báo khi chắc chắn không thành số đúng: có chữ, dư số, không mở đầu bằng 0 hay 84. */
 const canBePhone = (p: string) => /^(0\d{0,9}|\+?8?|\+?84\d{0,9})$/.test(p.replace(/[\s().-]/g, ''));
+const normPhone = (p: string) => canBePhone(p) ? localPhone(p) : '';
 
 /** Tách nhóm «0900 000 000» cho dễ dò. Có gì khác số thì để nguyên cho người gõ tự thấy. */
 const grouped = (p: string) => /^0[\d ]*$/.test(p)

@@ -3,7 +3,7 @@ import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 const m=vi.hoisted(()=>({searchError:false,retry:vi.fn(),link:vi.fn()}));
 vi.mock('@/hooks/useZaloChat',()=>({useZaloOrgId:()=> 'org-a'}));
-vi.mock('@/hooks/chat-zalo/useZaloCrmProfile',()=>({useSearchCustomers:()=>({data:m.searchError?undefined:[{id:'customer-a',full_name:'Nguyễn An',phone:'0901234567'}],status:m.searchError?'error':'success',fetchStatus:'idle',isError:m.searchError,isLoading:false,isFetching:false,error:m.searchError?{code:'42501',message:'private sql'}:null,refetch:m.retry}),useLinkConversation:()=>({mutate:m.link,isPending:false}),useUnlinkConversation:()=>({mutate:vi.fn(),isPending:false})}));
+vi.mock('@/hooks/chat-zalo/useZaloCrmProfile',()=>({CUSTOMER_HITS:20,useSearchCustomers:()=>({data:m.searchError?undefined:[{id:'customer-a',full_name:'Nguyễn An',phone:'0901234567'}],status:m.searchError?'error':'success',fetchStatus:'idle',isError:m.searchError,isLoading:false,isFetching:false,error:m.searchError?{code:'42501',message:'private sql'}:null,refetch:m.retry}),useLinkConversation:()=>({mutate:m.link,isPending:false}),useUnlinkConversation:()=>({mutate:vi.fn(),isPending:false})}));
 import BroadcastDialog from '../BroadcastDialog';
 import LinkCustomerDialog from '../LinkCustomerDialog';
 import ComposeNewDialog from '../ComposeNewDialog';

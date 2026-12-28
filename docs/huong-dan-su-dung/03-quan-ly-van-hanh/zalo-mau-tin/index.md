@@ -38,7 +38,7 @@ Gửi quá nhiều tin trong thời gian ngắn có thể khiến Zalo khoá nic
 - Bấm từng dòng để chọn, hoặc **Chọn cả N** để chọn hết phần đang lọc. Ví dụ nhắn cả toà 32PVC: bấm **Theo toà**, chọn **Toà 32PVC**, rồi bấm **Chọn cả N**.
 - Đổi cách lọc không làm mất những nơi đã chọn; dòng nhỏ phía trên cho biết còn bao nhiêu nơi đã chọn nằm ngoài phần đang xem. Bấm **Đã chọn N** để xem lại đủ.
 
-Toà của một người lấy từ hồ sơ đã gắn, chưa gắn thì đọc từ tên gợi nhớ trong Zalo. Ai chưa có cả hai thì không nằm trong **Theo toà**, nên với tin quan trọng hãy so lại số người với số phòng của toà.
+Toà của một người lấy từ hợp đồng đang còn hiệu lực trong hồ sơ đã gắn, chưa gắn thì lấy theo nhãn toà trong Zalo. Ai không có cả hai thì không nằm trong **Theo toà**. Ngược lại, người đã trả phòng mà còn mang nhãn toà thì vẫn nằm trong đó. Với tin quan trọng hãy xem lại từng tên và so số người với số phòng của toà.
 
 **Bước 3**: Soạn tin. Viết vào ô **Nội dung tin** hoặc bấm một mẫu ở **Dùng mẫu tin** rồi sửa lại. Có nhóm trong danh sách thì gõ `@all` để nhắc cả nhóm.
 
@@ -72,7 +72,7 @@ Mẫu tin là câu viết sẵn, cả công ty dùng chung.
 
 Nhãn **Phân loại** đặt trong app Zalo, CRM chỉ đọc về để lọc và chọn người.
 
-- Tạo nhãn, đổi tên và gắn nhãn cho khách đều làm trong app Zalo. Muốn thấy ngay thì mở bảng **Nick Zalo**, bấm ba chấm cạnh nick rồi chọn **Đồng bộ nhóm từ Zalo**.
+- Tạo nhãn, đổi tên và gắn nhãn cho khách đều làm trong app Zalo. Muốn thấy ngay thì mở bảng **Nick Zalo**, bấm ba chấm cạnh nick rồi chọn **Đồng bộ nhóm và nhãn**.
 - Hai nick có thể có nhãn cùng tên. CRM coi là hai nhãn riêng và ghi tên nick kèm theo.
 
 ## ZNS và Zalo OA: chưa hỗ trợ
@@ -85,7 +85,7 @@ Mọi tin đang đi qua **nick Zalo cá nhân** đã nối. Tin ZNS và Zalo OA 
 | --- | --- |
 | Không thấy nút **Gửi hàng loạt** | Tài khoản thiếu quyền **Gửi / soạn tin nhắn**. Nhờ quản trị cấp quyền. |
 | Người cần gửi **không có trong danh sách** | Người đó thuộc nick đang bỏ chọn ở bảng **Nick Zalo**, hoặc cuộc chat không còn nick nào để nhắn. |
-| **Theo toà** thiếu người | Người đó chưa gắn hồ sơ và tên gợi nhớ trong Zalo không ghi toà. Gắn hồ sơ rồi chọn lại, hoặc tìm theo tên và chọn thêm. |
+| **Theo toà** thiếu người | Người đó chưa gắn hồ sơ và không có nhãn toà trong Zalo. Gắn hồ sơ rồi chọn lại, hoặc tìm theo tên và chọn thêm. |
 | Báo «nơi đã chọn không còn nhắn được nữa» | Nick của nơi đó vừa bị gỡ hoặc bạn vừa đổi nick đang xem. Bấm **Bỏ N nơi này** để gửi phần còn lại. |
 | Tin **tới chậm**, rải trong vài phút | Đúng cách làm: gửi lần lượt để Zalo không khoá nick. |
 | **Phân loại** không có nhãn nào | Nhãn đặt trong app Zalo. Tạo và gắn nhãn ở đó rồi đồng bộ lại. |

@@ -116,6 +116,9 @@ export interface ZaloLabel {
   emoji?: string | null;
 }
 
+/** Phòng khách đang thuê hoặc sắp vào, đọc theo hợp đồng còn hiệu lực. */
+export interface LiveStay { contractId: string; roomId: string | null; room: string | null; /** Chữ ngắn của toà. */ building: string | null }
+
 export interface ZaloConversation {
   /** Mốc gốc để xếp lại hội thoại khi có cập nhật realtime. */
   lastMessageAt?: string | null;
@@ -162,6 +165,8 @@ export interface ZaloConversation {
   leadId?: string | null;
   contractId?: string | null;
   roomId?: string | null;
+  /** Của khách đã gắn. null là đã đọc mà không thấy hợp đồng nào còn hiệu lực, bỏ trống là chưa đọc. */
+  stay?: LiveStay | null;
 }
 
 export interface ZaloAutomations {

@@ -1,34 +1,67 @@
 import { ZaloActionUnknownError, zaloActionErrorMessage } from '@/lib/zaloActionFeedback';
 // Hồ sơ CRM LIVE của hội thoại (khách hàng / HĐ / phòng) — thay cho
-// snapshot jsonb `profile`. 1 roundtrip qua RPC zalo_get_crm_summary; gắn/tháo
-// thủ công qua zalo_link_conversation / zalo_unlink_conversation (DB chặn
-// gắn chéo công ty).
+// snapshot jsonb `profile`. Khách lấy qua RPC zalo_get_crm_summary, phòng và HĐ
+// đọc song song theo HĐ còn hiệu lực của khách đó; gắn/tháo thủ công qua
+// zalo_link_conversation / zalo_unlink_conversation (DB chặn gắn chéo công ty).
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { QK } from '@/hooks/useZaloChat';
-import { BUILDING_CODE, shortBuilding } from '@/components/chat-zalo/roomTag';
+import { hasCustomerFile } from '@/components/chat-zalo/conversationState';
+import { BUILDING_CODE, roomNumber, shortBuilding } from '@/components/chat-zalo/roomTag';
+import type { LiveStay, ZaloConversation } from '@/components/chat-zalo/types';
 import { vnTodayISO } from '@/lib/vnDate';
 
 export interface ZaloCrmSummary {
   customer?: { id: string; full_name: string; phone: string; avatar_url?: string | null; customer_type?: string | null; status?: string | null };
   contract?: { id: string; contract_number?: string | null; status?: string | null; start_date?: string | null; end_date?: string | null; rent_price?: number | null; payment_cycle?: string | null };
   room?: { id: string; code?: string | null; name?: string | null; floor?: number | null; building_name?: string | null };
+  /** Phòng đang thuê, để hiện thẻ sau tên khách. */
+  stay?: LiveStay;
 }
 
-export function useZaloCrmSummary(conversationId?: string, linked?: boolean) {
+export const LIVE_CONTRACT = ['ACTIVE', 'EXTENDED'] as const;
+export interface StayContract {
+  id: string; start_date: string;
+  rooms: { id: string; name: string | null; buildings: { name: string | null; code: string | null } | null } | null;
+}
+export const stayOf = ({ id, rooms }: StayContract): LiveStay =>
+  ({ contractId: id, roomId: rooms?.id ?? null, room: rooms?.name ?? null, building: shortBuilding(rooms?.buildings) });
+/** Đang ở phòng này, sắp dời sang phòng khác: phòng đang ở mới giúp nhận ra người. */
+export function currentContract<T extends { start_date: string }>(contracts: readonly T[]): T | undefined {
+  const newest = [...contracts].sort((a, b) => b.start_date.localeCompare(a.start_date));
+  return newest.find(({ start_date }) => stayFrom(start_date) === 'here') ?? newest.at(-1);
+}
+
+async function readRental(customerId: string) {
+  const { data, error } = await supabase.from('contract_customers')
+    .select(`contracts!contract_customers_contract_id_fkey!inner(id, contract_number, status, start_date, end_date, rent_price,
+      rooms!contracts_room_id_fkey(id, code, name, floor, buildings!rooms_building_id_fkey(name, code)))`)
+    .eq('customer_id', customerId).in('contracts.status', LIVE_CONTRACT).is('contracts.deleted_at', null);
+  if (error) throw error;
+  if (!data) throw new Error('Chưa đọc được hợp đồng của khách.');
+  return currentContract(data.map(({ contracts }) => contracts));
+}
+
+/** Hồ sơ khách của một cuộc chat. Khách đang gắn nằm trong khoá, nên đổi hay tháo hồ sơ thì không còn thấy tên và số của người trước. */
+export function useZaloCrmSummary(conv: ZaloConversation) {
+  const { id, customerId } = conv;
   return useQuery({
-    queryKey: ['zalo', 'crm', conversationId],
+    queryKey: ['zalo', 'crm', id, customerId ?? null],
     meta: {label:'hồ sơ khách hàng của hội thoại',errorDisplay:'inline'},
-    enabled: !!conversationId && !!linked,
+    enabled: hasCustomerFile(conv),
     staleTime: 60_000,
     retry: 1,
-    queryFn: async (): Promise<ZaloCrmSummary | null> => {
-      const { data, error } = await supabase.rpc('zalo_get_crm_summary', {
-        p_conversation_id: conversationId!,
-      });
+    queryFn: async (): Promise<ZaloCrmSummary> => {
+      const [{ data, error }, rental] = await Promise.all([
+        supabase.rpc('zalo_get_crm_summary', { p_conversation_id: id }), customerId ? readRental(customerId) : undefined,
+      ]);
       if (error) throw error;
-      return (data as unknown as ZaloCrmSummary) || null;
+      const stored = (data ?? {}) as unknown as ZaloCrmSummary;
+      // Mã hợp đồng và mã phòng lưu ở cuộc chat có thể bỏ trống hoặc là của lần thuê trước.
+      if (!rental) return stored;
+      const { rooms: room, ...contract } = rental;
+      return { ...stored, contract, room: room ? { ...room, building_name: room.buildings?.name } : undefined, stay: stayOf(rental) };
     },
   });
 }
@@ -86,8 +119,10 @@ export interface CustomerHit {
   stay?: CustomerStay | null;
 }
 
-const HITS = 20;
-const LIVE = ['ACTIVE', 'EXTENDED'] as const;
+/** Số khách hiện ra. Kết quả luôn đọc dư một người để biết còn người khác nữa. */
+export const CUSTOMER_HITS = 20;
+/** Gõ một mã toà là ra mọi hợp đồng của toà, nên đọc hết rồi mới chọn, kẻo người ở lâu nhất bị rớt. */
+const ROOM_READS = 400;
 const STAY = { RENTING: 'here', MOVED_OUT: 'left', WALK_IN: 'none' } as const satisfies Record<string, CustomerStay>;
 const stayFrom = (start: string): CustomerStay => (start > vnTodayISO() ? 'soon' : 'here');
 
@@ -120,15 +155,13 @@ async function searchByNameOrPhone(term: string, orgId: string): Promise<Custome
         contracts!contract_customers_contract_id_fkey!inner(start_date,
           rooms!contracts_room_id_fkey(name, buildings!rooms_building_id_fkey(name, code))))`)
     .eq('organization_id', orgId).is('deleted_at', null)
-    .in('contract_customers.contracts.status', LIVE).is('contract_customers.contracts.deleted_at', null)
+    .in('contract_customers.contracts.status', LIVE_CONTRACT).is('contract_customers.contracts.deleted_at', null)
     .or(`full_name.ilike.%${term}%,phone.ilike.%${phoneDigits(term) || term}%`)
-    .order('updated_at', { ascending: false }).order('id').limit(HITS);
+    .order('updated_at', { ascending: false }).order('id').limit(CUSTOMER_HITS + 1);
   if (error) throw error;
   if (!data) throw new Error('Chưa tải đủ danh sách khách hàng.');
   return data.map(({ id, full_name, phone, status_v2, contract_customers }) => {
-    const contracts = contract_customers.map(link => link.contracts).sort((a, b) => b.start_date.localeCompare(a.start_date));
-    // Đang ở phòng này, sắp dời sang phòng khác: phòng đang ở mới giúp nhận ra người.
-    const contract = contracts.find(row => stayFrom(row.start_date) === 'here') ?? contracts.at(-1);
+    const contract = currentContract(contract_customers.map(link => link.contracts));
     return {
       id, full_name, phone, room: contract?.rooms?.name, building: shortBuilding(contract?.rooms?.buildings),
       stay: contract ? stayFrom(contract.start_date) : status_v2 ? STAY[status_v2] : null,
@@ -140,13 +173,16 @@ async function searchByRoom({ room, building }: { room?: string; building?: stri
   let read = supabase.from('contracts')
     .select(`start_date, rooms!contracts_room_id_fkey!inner(name, buildings!rooms_building_id_fkey!inner(name, code)),
       contract_customers!contract_customers_contract_id_fkey(customers!contract_customers_customer_id_fkey(id, full_name, phone, deleted_at))`)
-    .eq('organization_id', orgId).is('deleted_at', null).in('status', LIVE);
+    .eq('organization_id', orgId).is('deleted_at', null).in('status', LIVE_CONTRACT);
   if (room) read = read.ilike('rooms.name', `%${room}%`);
   // Toà «45/3 Trần Thái Tông» hiện trên thẻ là «45TTT», nên gõ tên hay gõ mã đều phải ra.
   if (building) read = read.or(`name.ilike.%${building}%,code.ilike.%${building}%`, { referencedTable: 'rooms.buildings' });
-  const { data, error } = await read.order('start_date', { ascending: false }).order('id').limit(HITS);
+  const { data, error } = await read.order('start_date', { ascending: false }).order('id').limit(ROOM_READS);
   if (error) throw error;
   if (!data) throw new Error('Chưa tải đủ danh sách khách hàng.');
+  // Đúng phòng đang gõ đứng đầu («302» trước «1302»), còn lại theo số phòng cho dễ dò.
+  const other = (name: string) => Number(!room || roomNumber(name) !== roomNumber(room));
+  data.sort((a, b) => other(a.rooms.name) - other(b.rooms.name) || a.rooms.name.localeCompare(b.rooms.name, 'vi', { numeric: true }));
   return data.flatMap(({ start_date, rooms, contract_customers }) => contract_customers.flatMap(({ customers: person }) =>
     person && !person.deleted_at
       ? [{ id: person.id, full_name: person.full_name, phone: person.phone, room: rooms.name, building: shortBuilding(rooms.buildings), stay: stayFrom(start_date) }]
@@ -167,7 +203,7 @@ export function useSearchCustomers(term: string, orgId: string | null) {
       const place = roomCodes(q);
       const [inRoom, named] = await Promise.all([place ? searchByRoom(place, orgId) : [], searchByNameOrPhone(q, orgId)]);
       const seen = new Set<string>();
-      return [...inRoom, ...named].filter(hit => !seen.has(hit.id) && seen.add(hit.id)).slice(0, HITS);
+      return [...inRoom, ...named].filter(hit => !seen.has(hit.id) && seen.add(hit.id)).slice(0, CUSTOMER_HITS + 1);
     },
   });
 }

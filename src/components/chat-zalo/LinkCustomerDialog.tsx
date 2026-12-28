@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { TriangleAlert, Unlink } from 'lucide-react';
 import { RefreshBar } from '@/components/loading/LoadingState';
 import {
-  useLinkConversation, useSearchCustomers, useUnlinkConversation, useZaloCrmSummary, type CustomerHit,
+  CUSTOMER_HITS, useLinkConversation, useSearchCustomers, useUnlinkConversation, useZaloCrmSummary, type CustomerHit,
 } from '@/hooks/chat-zalo/useZaloCrmProfile';
 import { usePhoneViewport } from '@/hooks/use-mobile';
 import { useZaloOrgId } from '@/hooks/useZaloChat';
@@ -11,7 +11,7 @@ import { isZaloActionUnconfirmed, zaloActionErrorMessage } from '@/lib/zaloActio
 import { STAY_TEXT } from './contractStay';
 import { hasCustomerFile } from './conversationState';
 import { ReadError, Waiting } from './infoCards';
-import type { ChatTag } from './roomTag';
+import { placeTag } from './roomTag';
 import type { ZaloConversation } from './types';
 import { PersonName, SearchBox } from './ui/bits';
 import Ic from './ui/Ic';
@@ -38,7 +38,7 @@ export default function LinkCustomerDialog({ open, onOpenChange, conv }: Props) 
   if (!conv) return null;
 
   const { id } = conv;
-  const { name, tag } = plate(conv);
+  const { name } = plate(conv);
   const linked = hasCustomerFile(conv);
   const failure = failures[id];
   const locked = link.isPending || unlink.isPending || isZaloActionUnconfirmed(failure);
@@ -66,7 +66,7 @@ export default function LinkCustomerDialog({ open, onOpenChange, conv }: Props) 
       {linked && (
         <div className="khoi" style={{ overflow: 'hidden' }}>
           <div className="dong">
-            <span className="gi"><small>Đang gắn với</small><LinkedName conversationId={id} tag={tag} /></span>
+            <span className="gi"><small>Đang gắn với</small><LinkedName conv={conv} /></span>
             <button type="button" className="link do" disabled={locked} onClick={() => setAsking(true)}><Ic icon={Unlink} size="sm" />Tháo</button>
           </div>
         </div>
@@ -85,11 +85,11 @@ export default function LinkCustomerDialog({ open, onOpenChange, conv }: Props) 
   );
 }
 
-/** Tên trong hồ sơ đang gắn, có thể khác tên trên Zalo. */
-function LinkedName({ conversationId, tag }: { conversationId: string; tag: ChatTag | null }) {
-  const { data, isError } = useZaloCrmSummary(conversationId, true);
+/** Tên và phòng của khách trong hồ sơ đang gắn, có thể khác tên và thẻ trên Zalo. */
+function LinkedName({ conv }: { conv: ZaloConversation }) {
+  const { data, isError } = useZaloCrmSummary(conv);
   if (data === undefined && !isError) return <span className="xam" style={{ width: 140, margin: '4px 0' }} />;
-  return <PersonName name={data?.customer?.full_name ?? 'Hồ sơ chưa xem được tên'} tag={tag} />;
+  return <PersonName name={data?.customer?.full_name ?? 'Hồ sơ chưa xem được tên'} tag={data?.stay && placeTag(data.stay)} />;
 }
 
 interface SearchProps {
@@ -102,11 +102,6 @@ interface SearchProps {
   onPick: (customerId: string) => void;
 }
 
-const placeOf = ({ room, building }: CustomerHit): ChatTag | null => {
-  const text = [room, building].filter(Boolean).join(' - ');
-  return text ? { text, sale: false } : null;
-};
-
 function CustomerSearch({ suggest = '', inputRef, locked, sendingId, style, onPick }: SearchProps) {
   const orgId = useZaloOrgId();
   const [term, setTerm] = useState('');
@@ -114,7 +109,8 @@ function CustomerSearch({ suggest = '', inputRef, locked, sendingId, style, onPi
   const suggested = !typed && suggest.replace(/\D/g, '').length >= 9 ? suggest : '';
   const { data, isError, isFetching, error, refetch } = useSearchCustomers(typed ? term : suggested, orgId);
   const retry = () => { void refetch(); };
-  const hits = typed || suggested ? data ?? [] : [];
+  const found = typed || suggested ? data ?? [] : [];
+  const hits = found.slice(0, CUSTOMER_HITS);
   const sameName = (hit: CustomerHit) => hits.some(other => other.id !== hit.id && other.full_name.trim().toLowerCase() === hit.full_name.trim().toLowerCase());
 
   return (
@@ -133,19 +129,21 @@ function CustomerSearch({ suggest = '', inputRef, locked, sendingId, style, onPi
           {suggested && <p className="phu" style={{ padding: '8px 0 6px' }}>Khách có cùng số điện thoại này:</p>}
           {hits.map(hit => {
             const code = sameName(hit) ? `Mã ${hit.id.slice(-8)}` : '';
+            const tag = placeTag(hit);
             return (
               <div key={hit.id} className="chon-dong">
                 <span className="gi">
-                  <PersonName name={hit.full_name} tag={placeOf(hit)} />
+                  <PersonName name={hit.full_name} tag={tag} />
                   <span className="phu">{[spacedPhone(hit.phone) || 'Chưa có số', hit.stay && STAY_TEXT[hit.stay]].filter(Boolean).join(', ')}{code && <>, <span title={hit.id}>{code}</span></>}</span>
                 </span>
                 <button
                   type="button" className="nut v2" style={{ minHeight: 44, padding: '0 18px' }} disabled={locked}
-                  aria-label={['Gắn hồ sơ ' + hit.full_name, placeOf(hit)?.text, code].filter(Boolean).join(', ')} onClick={() => onPick(hit.id)}
+                  aria-label={['Gắn hồ sơ ' + hit.full_name, tag?.text, code].filter(Boolean).join(', ')} onClick={() => onPick(hit.id)}
                 >{sendingId === hit.id ? 'Đang gắn' : 'Gắn'}</button>
               </div>
             );
           })}
+          {found.length > hits.length && <p className="phu" style={{ padding: '12px 4px' }}>Còn khách khác khớp chữ này. Gõ thêm số phòng, mã toà hoặc tên để thấy đúng người.</p>}
         </div>
       )}
     </div>

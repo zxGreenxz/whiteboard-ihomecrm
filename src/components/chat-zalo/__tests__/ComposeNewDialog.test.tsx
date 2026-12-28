@@ -6,7 +6,7 @@ import ComposeNewDialog from '../ComposeNewDialog';
 import type { ZaloAccount, ZaloConversation } from '../types';
 
 const nick = (id: string, status: ZaloAccount['status'] = 'connected'): ZaloAccount => ({ id, name: `Nick ${id}`, kind: 'personal', status });
-const chat = { id: 'c1', accountId: 'b', name: 'Đông - 103 - 32PVC', phone: '0900000000', initials: 'Đ', tone: 'emerald', isGroup: false, profile: { kind: 'unknown' } } as unknown as ZaloConversation;
+const chat = { id: 'c1', accountId: 'b', name: 'Đông - 103 - 32PVC', workBuilding: '32PVC', phone: '0900000000', initials: 'Đ', tone: 'emerald', isGroup: false, profile: { kind: 'unknown' } } as unknown as ZaloConversation;
 const calls = { onOpenChange: vi.fn(), onStart: vi.fn(), onOpenExisting: vi.fn(), onReadPending: vi.fn() };
 const view = (props: Partial<Parameters<typeof ComposeNewDialog>[0]> = {}) =>
   <ComposeNewDialog open accounts={[nick('a'), nick('b'), nick('rot', 'error')]} conversations={[chat]} finding={false} {...calls} {...props} />;
@@ -43,7 +43,7 @@ it('nick đang chọn đã có cuộc chat với số này thì mở luôn, khô
 it('gõ dở chưa báo sai; sai đầu số, dư số hoặc bấm tìm khi chưa đủ thì báo', () => {
   render(view());
   for (const partial of ['0', '0900 0', '+84 90', '84900']) { type(partial); expect(screen.queryByRole('alert')).toBeNull(); }
-  for (const wrong of ['9', '0900 000 0001', '09a']) { type(wrong); expect(screen.getByRole('alert').textContent).toBe('Số cần đủ 10 số và bắt đầu bằng 0.'); }
+  for (const wrong of ['9', '0900 000 0001', '09a', '0911 111 111 / 0900 000 000']) { type(wrong); expect(screen.getByRole('alert').textContent).toBe('Số cần đủ 10 số và bắt đầu bằng 0.'); }
   type('0900');
   expect(screen.queryByRole('alert')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Tìm trên Zalo' }));

@@ -19,6 +19,8 @@ const db = vi.hoisted(() => ({
   org: 'cty',
 }));
 vi.mock('@/integrations/supabase/client', () => {
+  /** Cột có thể nằm trong bảng nối kèm, ví dụ «contracts.status». */
+  const value = (row: Row, column: string) => column.split('.').reduce<unknown>((at, key) => (at as Row | undefined)?.[key], row);
   const read = (table: string) => {
     let rows = [...db.tables[table] ?? []];
     let one = false;
@@ -27,7 +29,7 @@ vi.mock('@/integrations/supabase/client', () => {
     const chain = {
       select: same, order: same, or: same, not: same, is: same, gt: same, gte: same, lte: same,
       eq: (column: string, value: unknown) => keep(row => !(column in row) || row[column] === value),
-      in: (column: string, values: unknown[]) => keep(row => values.includes(row[column])),
+      in: (column: string, values: unknown[]) => keep(row => values.includes(value(row, column))),
       limit: (count: number) => { rows = rows.slice(0, count); return chain; },
       range: (from: number, to: number) => { rows = rows.slice(from, to + 1); return chain; },
       single: () => { one = true; return chain; },
@@ -44,7 +46,7 @@ vi.mock('@/integrations/supabase/client', () => {
   return {
     supabase: {
       from: read,
-      rpc: async (name: string, args: Row = {}) => { db.calls.push({ name, args }); return { data: db.answers[name]?.(args) ?? null, error: null }; },
+      rpc: async (name: string, args: Row = {}) => { db.calls.push({ name, args }); return { data: await db.answers[name]?.(args) ?? null, error: null }; },
     },
   };
 });
@@ -100,13 +102,17 @@ beforeEach(() => {
     tables: {
       zalo_accounts: [nick('nick-a', 'iHome Quận 1'), nick('nick-b', 'iHome Bình Thạnh')],
       zalo_conversations: [
-        chat('hoa', 'Chị Hoa', 1, { unread_count: 2, room_id: 'p302', customer_id: 'kh-hoa' }),
-        chat('minh', 'Anh Minh', 2),
+        chat('hoa', 'Chị Hoa', 1, { unread_count: 2, customer_id: 'kh-hoa' }),
+        chat('minh', 'Anh Minh', 2, { peer_phone: '84900000911' }),
         chat('lan', 'Em Lan', 3, { account_id: 'nick-b' }),
         chat('cu', 'Khách cũ', 4, { account_id: null }),
       ],
       zalo_messages: [message('m1', 'hoa', 'Cho chị hỏi tiền điện'), message('m2', 'minh', 'Phòng còn trống không em')],
-      rooms: [{ id: 'p302', name: '302', buildings: { name: '32PVC' } }],
+      buildings: [{ id: 'toa', name: '32PVC', code: '32', organization_id: 'cty' }],
+      contract_customers: [{ customer_id: 'kh-hoa', contracts: {
+        id: 'hd-hoa', status: 'ACTIVE', start_date: '2026-01-01', end_date: '2100-01-01', contract_number: 'HD-MAU', rent_price: 1000,
+        rooms: { id: 'p302', name: '302', code: null, floor: 3, buildings: { name: '32PVC', code: '32' } },
+      } }],
     },
   });
 });
@@ -120,6 +126,18 @@ describe('mở cuộc chat', () => {
     fireEvent.click(row('Anh Minh'));
     expect(await screen.findByText('Phòng còn trống không em')).toBeTruthy();
     expect(sent('zalo_mark_read')).toEqual([{ p_conversation_id: 'minh' }]);
+  });
+
+  it('bấm hai lần liền vào một người thì vạch «tin chưa đọc» vẫn còn', async () => {
+    db.tables.zalo_messages = ['Tin đầu', 'Tin hai', 'Tin ba'].map((body, at) => message(`m${at}`, 'minh', body, { created_at: ago(3 - at) })).reverse();
+    db.tables.zalo_conversations![1] = chat('minh', 'Anh Minh', 2, { unread_count: 2 });
+    db.answers.zalo_mark_read = () => { db.tables.zalo_conversations![1] = chat('minh', 'Anh Minh', 2); return null; };
+    open();
+    await waitFor(() => expect(inList('Anh Minh')).toBe(true));
+    fireEvent.click(row('Anh Minh'));
+    expect(await screen.findByText('2 tin chưa đọc')).toBeTruthy();
+    fireEvent.click(row('Anh Minh')); await calm();
+    expect(screen.getByText('2 tin chưa đọc')).toBeTruthy();
   });
 
   it('điện thoại chưa mở ai thì không đọc tin của ai; nút quay lại về danh sách', async () => {
@@ -191,7 +209,40 @@ describe('soạn và gửi', () => {
   });
 });
 
+describe('soạn tin mới theo số điện thoại', () => {
+  const search = async () => {
+    let found: (answer: unknown) => void = () => undefined;
+    db.answers.zalo_start_chat_by_phone = () => new Promise(done => { found = done; });
+    open();
+    await screen.findByText('Cho chị hỏi tiền điện');
+    press('Soạn tin mới');
+    fireEvent.change(await screen.findByLabelText('Số điện thoại'), { target: { value: '0911 111 111' } });
+    press('Tìm trên Zalo');
+    await waitFor(() => expect(sent('zalo_start_chat_by_phone')).toHaveLength(1));
+    return async () => { await act(async () => { found({ status: 'ready', conversation_id: 'minh' }); }); await calm(); };
+  };
+  it('tìm ra thì mở cuộc chat đó', async () => {
+    const arrive = await search();
+    await arrive();
+    expect(talk('Anh Minh')).toBeTruthy(); expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  it('đã đóng hộp rồi mới tìm ra thì ở yên chỗ đang làm, không báo đã xem hộ', async () => {
+    const arrive = await search();
+    press('Đóng');
+    await arrive();
+    expect(talk('Chị Hoa')).toBeTruthy(); expect(talk('Anh Minh')).toBeNull(); expect(sent('zalo_mark_read')).toEqual([]);
+  });
+});
+
 describe('tìm và lọc', () => {
+  it('dán số dạng 84… của Zalo vẫn ra đúng người, chữ trong ô để nguyên như đã gõ', async () => {
+    open();
+    await waitFor(() => expect(inList('Anh Minh')).toBe(true));
+    fireEvent.change(screen.getByLabelText('Tìm trò chuyện'), { target: { value: '+84 900 000 911' } });
+    expect(inList('Anh Minh')).toBe(true); expect(inList('Chị Hoa')).toBe(false);
+    expect(screen.getByLabelText<HTMLInputElement>('Tìm trò chuyện').value).toBe('+84 900 000 911');
+  });
+
   it('gõ số phòng ra khách đã gắn hồ sơ dù tên trong Zalo không ghi phòng', async () => {
     open();
     await waitFor(() => expect(within(row('Chị Hoa')).getByText('302 - 32PVC')).toBeTruthy());

@@ -89,7 +89,7 @@ function Profile({
 }: ProfileProps) {
   const { name, tag } = useChatPlates().plate(conv);
   const linked = hasCustomerFile(conv);
-  const { data: crm } = useZaloCrmSummary(conv.id, linked);
+  const { data: crm } = useZaloCrmSummary(conv);
   const { data: permissions } = useMyPermissions();
   const number = conv.phone || crm?.customer?.phone;
   const role = roleOf(conv);

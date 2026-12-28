@@ -76,9 +76,9 @@ export default function ChatThread({
   const phone = usePhoneViewport();
   const { name, tag } = useChatPlates().plate(conv);
   const linked = hasCustomerFile(conv);
-  const { data: crm } = useZaloCrmSummary(conv.id, linked);
+  const { data: crm } = useZaloCrmSummary(conv);
   const [menuAt, setMenuAt] = useState<MenuAt | null>(null);
-  const [found, setFound] = useState(NOTHING);
+  const [found, setFound] = useState<Found & { chat?: string }>(NOTHING);
   const [jump, setJump] = useState(0);
   const { dropped, over, clear, handlers: dropHandlers } = useFileDrop(conv.id, !!sender);
 
@@ -90,7 +90,10 @@ export default function ChatThread({
     onReply: messages => { const reply = replyTo(messages, conv.isGroup, name); if (reply) drafts.update(conv.id, { reply }); },
   } : undefined, [canSend, handlers, conv.isGroup, conv.id, name, drafts]);
   const closeSearch = useCallback(() => { onSearching(false); setFound(NOTHING); }, [onSearching]);
-  const search = searching && <ThreadSearchBar key={conv.id} messages={conv.messages} onFind={setFound} onClose={closeSearch} />;
+  const onFind = useCallback((next: Found) => setFound({ ...next, chat: conv.id }), [conv.id]);
+  // Chữ tìm của cuộc chat trước không tô sang cuộc này.
+  const hit = searching && found.chat === conv.id ? found : NOTHING;
+  const search = searching && <ThreadSearchBar key={`tim-${conv.id}`} messages={conv.messages} onFind={onFind} onClose={closeSearch} />;
 
   const header = (
     <ThreadHeader
@@ -104,7 +107,7 @@ export default function ChatThread({
     <div className="than-chat">
       {messagesQuery.isError && <ReadError what="tin nhắn" error={messagesQuery.error} stale={!!messagesQuery.data} onRetry={retry} />}
       {messagesQuery.data ? (
-        <MessageList key={conv.id} conv={conv} handlers={messageHandlers} unreadAtOpen={unreadAtOpen} term={found.term} currentId={found.id} names={names} top={top || undefined} jump={jump} />
+        <MessageList key={conv.id} conv={conv} handlers={messageHandlers} unreadAtOpen={unreadAtOpen} term={hit.term} currentId={hit.id} names={names} top={top || undefined} jump={jump} />
       ) : !messagesQuery.isError && <Waiting label="tin nhắn" onRetry={retry}><TalkSkeleton /></Waiting>}
       {over && <div className="tha-vao"><Ic icon={Image} size="lg" /><b>Thả vào đây để gửi cho {inSentence(name)}</b><span>Ảnh, video hoặc tệp</span></div>}
     </div>
@@ -114,7 +117,7 @@ export default function ChatThread({
   const sent = <T,>(result: T) => { setJump(times => times + 1); return result; };
   const composer = sender && conv.accountId ? (
     <Composer
-      key={conv.id} conversationId={conv.id} accountId={conv.accountId} name={name} people={people} drafts={drafts} templates={templates} onManageTemplates={onManageTemplates}
+      key={`soan-${conv.id}`} conversationId={conv.id} accountId={conv.accountId} name={name} people={people} drafts={drafts} templates={templates} onManageTemplates={onManageTemplates}
       onSend={message => sent(sender.text(conv, message))} onSendFiles={(...batch) => sent(sender.files(conv, ...batch))}
       onSendVoice={(...clip) => sent(sender.voice(conv, ...clip))} onSendSticker={sticker => sent(sender.sticker(conv, sticker))}
       dropped={dropped} onDropped={clear} onTyping={() => sender.typing(conv)}

@@ -8,7 +8,7 @@ vi.mock('@/hooks/useZaloChat', () => ({ useSavedHistory: m.read }));
 vi.mock('../MessageList', () => ({ default: ({ conv }: { conv: ZaloConversation }) => <ul>{conv.messages.map(message => <li key={message.id}>{message.text}</li>)}</ul> }));
 import { SavedHistory } from '../SavedHistory';
 
-const conv = { id: 'c1', accountId: 'nick-a', name: 'Đông - 103 - 32PVC', initials: 'Đ', tone: 'emerald', isGroup: false, profile: { kind: 'unknown' }, messages: [] } as unknown as ZaloConversation;
+const conv = { id: 'c1', accountId: 'nick-a', name: 'Đông - 103 - 32PVC', workBuilding: '32PVC', initials: 'Đ', tone: 'emerald', isGroup: false, profile: { kind: 'unknown' }, messages: [] } as unknown as ZaloConversation;
 const rows: ZaloMessage[] = [{ id: 'm1', dir: 'in', text: 'Tin cũ một' }, { id: 'm2', dir: 'out', text: 'Tin cũ hai' }];
 const next = { at: '2026-11-01T00:00:00Z', id: 'm1' };
 const page = (more = {}) => ({ data: undefined, isError: false, error: null, refetch: m.retry, ...more });

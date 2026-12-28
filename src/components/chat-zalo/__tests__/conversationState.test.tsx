@@ -15,8 +15,8 @@ it('không giữ tài khoản ngoài danh sách được phép, không tự ch�
 });
 
 const crm = vi.hoisted(() => ({ read: vi.fn() }));
-vi.mock('@/hooks/chat-zalo/useZaloCrmProfile', () => ({ useZaloCrmSummary: (id: string, linked: boolean) => {
-  crm.read(id, linked);
+vi.mock('@/hooks/chat-zalo/useZaloCrmProfile', () => ({ useZaloCrmSummary: (conv: ZaloConversation) => {
+  crm.read(conv.id);
   return { data: { contract: { id: 'contract-1', contract_number: 'HD-123' } }, status: 'success', fetchStatus: 'idle', isLoading: false, isError: false, error: null, refetch: vi.fn() };
 } }));
 import CrmInfoCard from '../CrmInfoCard';
@@ -94,6 +94,6 @@ it('changing a search to a different single result navigates to that result', as
 
 it('loads the CRM card for a conversation linked only to a contract', () => {
   render(<MemoryRouter><CrmInfoCard conv={{ ...conv('A', 'account-a'), contractId: 'contract-1' }} /></MemoryRouter>);
-  expect(crm.read).toHaveBeenCalledWith('A', true);
+  expect(crm.read).toHaveBeenCalledWith('A');
   expect(screen.getByText('HD-123')).toBeTruthy();
 });

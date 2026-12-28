@@ -38,7 +38,8 @@ function arrived(): void {
   window.clearTimeout(stuck);
   const next = afterGoing;
   afterGoing = undefined;
-  if (next) next(); else settleSoon();
+  next?.();
+  settleSoon();
 }
 function expectPop(): void {
   going = true;
@@ -81,6 +82,19 @@ export function useBackLevel(active: boolean, close: () => void): void {
     settleSoon();
     return () => { levels.splice(levels.indexOf(level), 1); settleSoon(); };
   }, [active]);
+}
+
+/**
+ * Đổi màn từ trong một lớp nổi (ví dụ bấm «Mở chat» ở kết quả gửi). Bỏ nấc của lớp đó trước, không thì màn mới chỉ thay được nấc
+ * của lớp và bấm quay lại sẽ hiện ra màn cũ nằm dưới. Lớp nào vẫn còn mở thì lượt so sau dựng lại nấc cho nó.
+ */
+export function changeView(change: () => void): void {
+  if (going) { afterGoing = () => changeView(change); return; }
+  const have = hosted ? inHistory() : 0;
+  if (!have) { change(); return; }
+  afterGoing = change;
+  expectPop();
+  window.history.go(-have);
 }
 
 /** Lùi về màn trước của trang, bỏ luôn nấc của lớp nổi đang đóng dở (ví dụ menu vừa bấm chính việc này). */

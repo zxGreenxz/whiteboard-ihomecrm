@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 // Đi qua lịch sử trình duyệt thật của jsdom: nút quay lại, lớp nổi và ba màn của điện thoại dùng chung một lịch sử.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, getConfig, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, getConfig, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { BrowserRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { useBackLevel, useBackLevels } from '../backLevels';
 import { useChatView } from '../useChatView';
 
-function Sheet({ name, open, locked, onClose }: { name: string; open: boolean; locked?: boolean; onClose: () => void }) {
-  useBackLevel(open, () => { if (!locked) onClose(); });
+interface SheetProps { name: string; phone: boolean; open: boolean; locked?: boolean; onClose: () => void }
+function Sheet({ name, phone, open, locked, onClose }: SheetProps) {
+  useBackLevel(open && phone, () => { if (!locked) onClose(); });
   return open ? <div role="dialog" aria-label={name}><button type="button" onClick={onClose}>Đóng {name}</button></div> : null;
 }
 const calls: string[] = [];
@@ -16,13 +17,14 @@ function Page({ phone }: { phone: boolean }) {
   const { view, id, openChat, openProfile, back } = useChatView(phone);
   const [layer, setLayer] = useState<'menu' | 'gui' | 'khoa' | null>(null);
   const navigate = useNavigate();
-  useBackLevels(phone);
+  useBackLevels(true);
   const close = () => { calls.push('đóng'); setLayer(null); };
   return (
     <main>
       <output>{view}{id ? ` ${id}` : ''}</output>
-      <button type="button" onClick={() => openChat('hoa')}>Mở chị Hoa</button>
+      <button type="button" onClick={() => { if (openChat('hoa')) calls.push('mở'); }}>Mở chị Hoa</button>
       <button type="button" onClick={() => { setLayer(null); openChat('minh'); }}>Mở anh Minh</button>
+      <button type="button" onClick={() => openChat('minh')}>Mở anh Minh, để hộp mở</button>
       <button type="button" onClick={openProfile}>Hồ sơ</button>
       <button type="button" onClick={back}>Quay lại</button>
       <button type="button" onClick={() => setLayer('menu')}>Menu</button>
@@ -30,15 +32,19 @@ function Page({ phone }: { phone: boolean }) {
       <button type="button" onClick={() => setLayer('khoa')}>Đang gửi</button>
       <button type="button" onClick={() => { setLayer(null); back(); }}>Đánh dấu chưa đọc</button>
       <button type="button" onClick={() => navigate('/hop-dong')}>Mở hợp đồng</button>
-      <Sheet name="menu" open={layer === 'menu'} onClose={close} />
-      <Sheet name="gửi" open={layer === 'gui'} onClose={close} />
-      <Sheet name="khoá" open={layer === 'khoa'} locked onClose={close} />
+      <Sheet name="menu" phone={phone} open={layer === 'menu'} onClose={close} />
+      <Sheet name="gửi" phone={phone} open={layer === 'gui'} onClose={close} />
+      <Sheet name="khoá" phone={phone} open={layer === 'khoa'} locked onClose={close} />
     </main>
   );
 }
-const start = (phone = true) => render(
-  <BrowserRouter><Routes><Route path="/chat-zalo" element={<Page phone={phone} />} /><Route path="*" element={<p>Trang khác</p>} /></Routes></BrowserRouter>,
+const app = (phone: boolean) => (
+  <BrowserRouter><Routes><Route path="/chat-zalo" element={<Page phone={phone} />} /><Route path="*" element={<p>Trang khác</p>} /></Routes></BrowserRouter>
 );
+const start = (phone = true) => {
+  const { rerender } = render(app(phone));
+  return { rotate: (toPhone: boolean) => rerender(app(toPhone)) };
+};
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const shown = () => screen.getByRole('status').textContent;
 /**
@@ -96,6 +102,59 @@ it('mở cuộc chat từ một hộp đang mở trên danh sách: quay lại m�
   press('Gửi'); await calm(); press('Mở anh Minh'); await calm(); expect(shown()).toBe('chat minh');
   await pressBack(); expect(shown()).toBe('list');
   await pressBack(); expect(screen.getByText('Trang khác')).toBeTruthy();
+});
+
+it('đang trong cuộc chat, mở cuộc khác từ một hộp: quay lại là về danh sách, không hiện lại cuộc cũ', async () => {
+  start();
+  press('Mở chị Hoa'); press('Gửi'); await calm(); press('Mở anh Minh'); await calm();
+  expect(shown()).toBe('chat minh'); expect(screen.queryByRole('dialog')).toBeNull();
+  await pressBack(); expect(shown()).toBe('list');
+  await pressBack(); expect(screen.getByText('Trang khác')).toBeTruthy();
+});
+
+it('đổi cuộc chat mà hộp vẫn mở: quay lại đóng hộp trước, rồi mới về danh sách', async () => {
+  start();
+  press('Mở chị Hoa'); press('Gửi'); await calm(); press('Mở anh Minh, để hộp mở'); await calm();
+  expect(shown()).toBe('chat minh'); expect(screen.getByRole('dialog', { name: 'gửi' })).toBeTruthy();
+  await pressBack(); expect(screen.queryByRole('dialog')).toBeNull(); expect(shown()).toBe('chat minh');
+  await pressBack(); expect(shown()).toBe('list');
+});
+
+it('chạm hai lần liền vào một dòng chỉ mở một lần, quay lại một lần là về danh sách', async () => {
+  start();
+  // Hai cú chạm rơi vào cùng một lần vẽ, như trên máy chậm.
+  const row = screen.getByRole('button', { name: 'Mở chị Hoa' });
+  act(() => { row.click(); row.click(); });
+  expect(shown()).toBe('chat hoa'); expect(calls).toEqual(['mở']);
+  await pressBack(); expect(shown()).toBe('list');
+});
+
+it('xoay ngang rồi xoay về vẫn đúng cuộc chat đang xem, kể cả khi mở cuộc khác lúc đang ngang', async () => {
+  const { rotate } = start();
+  press('Mở chị Hoa');
+  rotate(false); expect(shown()).toBe('chat hoa');
+  press('Mở anh Minh'); expect(shown()).toBe('chat minh');
+  press('Hồ sơ'); expect(shown()).toBe('profile minh');
+  press('Hồ sơ'); await calm(); expect(shown()).toBe('chat minh');
+  rotate(true); expect(shown()).toBe('chat minh');
+  await pressBack(); expect(shown()).toBe('list');
+  await pressBack(); expect(screen.getByText('Trang khác')).toBeTruthy();
+});
+
+it('xoay máy lúc đang mở hộp: hộp không để lại nấc thừa trong lịch sử', async () => {
+  const { rotate } = start();
+  press('Mở chị Hoa'); press('Gửi'); await calm();
+  rotate(false); await calm(); expect(screen.getByRole('dialog', { name: 'gửi' })).toBeTruthy();
+  press('Đóng gửi'); press('Mở anh Minh'); await calm(); expect(shown()).toBe('chat minh');
+  rotate(true); await pressBack(); expect(shown()).toBe('list');
+});
+
+it('mở cuộc chat lúc máy đang ngang, xoay dọc lại vẫn thấy cuộc đó và quay lại về danh sách', async () => {
+  const { rotate } = start(false);
+  press('Mở chị Hoa'); expect(shown()).toBe('chat');
+  rotate(true); expect(shown()).toBe('chat hoa');
+  await pressBack(); expect(shown()).toBe('list');
+  rotate(false); expect(shown()).toBe('list');
 });
 
 it('hộp đang gửi dở không đóng, và nút quay lại vẫn không làm rời trang', async () => {

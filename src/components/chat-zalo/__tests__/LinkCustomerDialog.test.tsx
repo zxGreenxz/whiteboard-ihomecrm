@@ -8,10 +8,11 @@ import type { ZaloConversation } from "../types";
 const mocks = vi.hoisted(() => ({ link: vi.fn(), unlink: vi.fn(), search: vi.fn() }));
 vi.mock("@/hooks/useZaloChat", () => ({ useZaloOrgId: () => "org" }));
 vi.mock("@/hooks/chat-zalo/useZaloCrmProfile", () => ({
+  CUSTOMER_HITS: 20,
   useSearchCustomers: mocks.search,
   useLinkConversation: () => ({ mutate: mocks.link, isPending: false }),
   useUnlinkConversation: () => ({ mutate: mocks.unlink, isPending: false }),
-  useZaloCrmSummary: () => ({ data: { customer: { full_name: "Trần Mẫu" } }, isError: false }),
+  useZaloCrmSummary: () => ({ data: { customer: { full_name: "Trần Mẫu" }, stay: { contractId: "hd", roomId: "p", room: "205", building: "65NTG" } }, isError: false }),
 }));
 
 const conv = { id: "conv", name: "An" } as ZaloConversation;
@@ -48,6 +49,19 @@ it("chưa gõ gì thì gợi ý khách trùng số Zalo, kèm phòng và tình t
   expect(screen.getByText(/Đã trả phòng/)).toBeTruthy();
 });
 
+it("nhiều khách khớp hơn số dòng hiện ra thì nói còn nữa; vừa đủ thì thôi", () => {
+  const many = (count: number) => Array.from({ length: count }, (_, at) => ({ ...common, id: `khach-${at}`, full_name: `Khách số ${at}` }));
+  const show = (count: number) => {
+    mocks.search.mockReturnValue({ data: many(count), isFetching: false, isError: false });
+    render(<LinkCustomerDialog open onOpenChange={vi.fn()} conv={conv} />);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Khách" } });
+  };
+  show(21);
+  expect(screen.getAllByRole("button", { name: /^Gắn hồ sơ/ })).toHaveLength(20); expect(screen.getByText(/Còn khách khác khớp chữ này/)).toBeTruthy();
+  cleanup(); show(20);
+  expect(screen.getAllByRole("button", { name: /^Gắn hồ sơ/ })).toHaveLength(20); expect(screen.queryByText(/Còn khách khác/)).toBeNull();
+});
+
 it("Zalo không cho thấy số thì mời gõ, không tự tìm", () => {
   render(<LinkCustomerDialog open onOpenChange={vi.fn()} conv={conv} />);
   expect(mocks.search).toHaveBeenLastCalledWith("", "org");
@@ -57,8 +71,10 @@ it("Zalo không cho thấy số thì mời gõ, không tự tìm", () => {
 
 it("tháo hồ sơ phải hỏi lại, xong mới đóng hộp", () => {
   const close = vi.fn();
-  render(<LinkCustomerDialog open onOpenChange={close} conv={{ ...conv, customerId: "customer" }} />);
-  expect(screen.getByText("Trần Mẫu")).toBeTruthy();
+  // Tên gợi nhớ ghi phòng khác: dòng «Đang gắn với» phải nói phòng của khách trong hồ sơ, để thấy là đang gắn nhầm.
+  render(<LinkCustomerDialog open onOpenChange={close} conv={{ ...conv, name: "An - 103 - 32PVC", workBuilding: "32PVC", customerId: "customer" }} />);
+  expect(screen.getByText("Trần Mẫu").parentElement?.textContent).toBe("Trần Mẫu205 - 65NTG");
+  expect(screen.queryByText("103 - 32PVC")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Tháo" }));
   fireEvent.click(screen.getByRole("button", { name: "Thôi, để vậy" }));
   expect(mocks.unlink).not.toHaveBeenCalled();

@@ -47,12 +47,12 @@ Bấm **Gửi mã sang máy khác** rồi mở ảnh mã ở máy kia, lấy đi
 Trong bảng **Nick Zalo**:
 
 - **Bỏ chọn** một nick thì tin của nick đó tạm ẩn khỏi danh sách. Bấm **Xem cả N nick** để hiện lại.
-- Nút **ba chấm** cạnh từng nick có **Đồng bộ nhóm từ Zalo**, **Chỉ xem nick này**, **Quét QR để nối lại**, **Gỡ nick này**. Gỡ nick thì cả công ty thôi nhắn bằng nick đó, tin cũ vẫn còn.
+- Nút **ba chấm** cạnh từng nick có **Đồng bộ nhóm và nhãn**, **Giao cho quản lý**, **Chỉ xem nick này**, **Quét QR để nối lại**, **Gỡ nick này**. Bạn chỉ thấy những việc mình có quyền làm. Gỡ nick thì cả công ty thôi nhắn bằng nick đó, tin cũ vẫn còn.
 - Khi một nick mất kết nối, băng báo hiện ngay trên danh sách và trong cuộc chat của nick đó, bấm **Quét lại** là ra mã.
 
 **Bước 3**: Tìm và mở cuộc chat.
 
-- **Thẻ nhỏ cuối tên** cho biết phòng và toà, ví dụ `302 - 32PVC`. Thẻ lấy từ hồ sơ đã gắn; chưa gắn thì đọc từ tên gợi nhớ trong Zalo nếu tên ghi đủ phòng và toà. Nhóm sale và môi giới mang thẻ **Sale**.
+- **Thẻ nhỏ cuối tên** cho biết phòng và toà, ví dụ `302 - 32PVC`. Khách đã gắn hồ sơ thì thẻ ghi phòng trong hợp đồng đang còn hiệu lực. Chưa gắn thì thẻ ghi toà theo nhãn trong Zalo, kèm số phòng khi tên gợi nhớ ghi đúng toà đó, ví dụ `Hoa - 302 - 32PVC`. Nhóm sale và môi giới mang thẻ **Sale**.
 - Ô tìm nhận **tên, số phòng, toà, số điện thoại**. Gõ `302 32PVC` hay `32pvc 302` đều ra cùng một người, không cần gõ dấu.
 - Nút lọc: **Tất cả**, **Chưa đọc**, **Khách trọ**, **Nhóm sale**, **Danh bạ** (xếp theo tên, có cả người chưa nhắn lần nào) và **Phân loại** (nhãn đặt trong Zalo, cùng mục **Khách hỏi phòng**). Mỗi lúc chỉ một cách lọc; đổi cách lọc thì chữ đang tìm được xoá.
 - Mở một cuộc chat là đánh dấu đã đọc và báo «đã xem» sang Zalo. Trên máy tính, cuộc chat đầu danh sách mở sẵn nhưng chưa báo đã xem cho tới khi bạn bấm vào.
@@ -79,7 +79,9 @@ Mạng rớt đúng lúc gửi thì CRM không biết tin đã đi hay chưa. M�
 
 **Bước 6**: Xem và gắn hồ sơ khách. Chạm vào tên ở đầu cuộc chat để mở **Hồ sơ khách**: gọi điện, chép số, phòng, giá thuê, hợp đồng, công tắc **Ghim lên đầu**, **Tắt thông báo** và **Sale, môi giới**.
 
-Chưa có hồ sơ thì bấm **Gắn hồ sơ**, tìm khách theo tên, số điện thoại hoặc số phòng rồi bấm **Gắn**. Khách có cùng số điện thoại được gợi ý sẵn. Gắn nhầm thì mở lại, bấm **Tháo**; hồ sơ khách trong CRM vẫn còn nguyên. CRM cũng tự gắn khi số điện thoại Zalo khớp với khách trong công ty.
+Chưa có hồ sơ thì bấm **Gắn hồ sơ**, tìm khách theo tên, số điện thoại hoặc số phòng rồi bấm **Gắn**. Khách có cùng số điện thoại được gợi ý sẵn. Gắn nhầm thì mở lại, bấm **Tháo**; hồ sơ khách trong CRM vẫn còn nguyên. Phòng và hợp đồng luôn lấy từ hợp đồng đang còn hiệu lực, nên khách dời phòng hay trả phòng thì hồ sơ và thẻ phòng tự đổi theo.
+
+CRM cũng tự gắn khi số điện thoại Zalo khớp với khách trong công ty, và dò lại mỗi lần nick đăng nhập. Vì vậy cuộc chat bạn đã tháo có thể được gắn lại khi số điện thoại vẫn trùng. Gắn nhầm do hồ sơ khách ghi sai số thì sửa số ở hồ sơ đó.
 
 **Bước 7**: Xem **Lịch sử đã lưu**. Mở từ nút **Lịch sử** ở đầu cuộc chat hoặc trong hồ sơ. Đây là các tin CRM còn giữ, chỉ để xem; chọn ngày ở ô **Đến ngày** hoặc bấm **Cũ hơn**, **Mới hơn**. Với **nhóm**, đầu cuộc chat còn có **Tải thêm tin cũ** để xin Zalo gửi về tin cũ hơn, chờ vài giây mới thấy.
 
@@ -157,8 +159,9 @@ Mỗi lượt gửi, bỏ lượt hay lỗi đều ghi ở đây kèm lý do. Đ
 | Băng đỏ **Zalo mất kết nối** | Chương trình giữ phiên Zalo đã dừng: tin mới chưa về, tin gửi lúc này sẽ không đi. Báo người quản trị Zalo của công ty. |
 | Băng vàng **… cần quét mã lại** | Riêng nick đó rớt phiên. Bấm **Quét lại** và quét mã bằng điện thoại giữ nick. |
 | Tin đứng mãi ở **Đang gửi** | Nick mất kết nối hoặc chương trình nền đang bận. Xem băng báo ở đầu cuộc chat rồi nối lại nick. |
-| Bấm **Khách trọ** mà thiếu người | Chỉ hiện người đã gắn hợp đồng hoặc phòng, hoặc tên gợi nhớ trong Zalo có ghi toà. Mở hồ sơ rồi bấm **Gắn hồ sơ**. |
-| Nhóm Zalo vừa lập **chưa thấy trong CRM** | Mở bảng **Nick Zalo**, bấm ba chấm cạnh nick, chọn **Đồng bộ nhóm từ Zalo**. |
+| Bấm **Khách trọ** mà thiếu người, hoặc không thấy thẻ phòng | Chỉ hiện khách đã gắn hồ sơ có hợp đồng còn hiệu lực, hoặc người có **đúng một nhãn** trong Zalo và nhãn đó trùng tên toà. Mở hồ sơ rồi bấm **Gắn hồ sơ**, hoặc sửa nhãn trong app Zalo rồi đồng bộ lại. Nhãn chỉ đọc được khi nick đã giao cho người quản lý toà đó. |
+| Người đã trả phòng **vẫn nằm trong Khách trọ** | Người đó còn mang nhãn toà trong Zalo. Bỏ nhãn trong app Zalo rồi đồng bộ lại. |
+| Nhóm Zalo vừa lập **chưa thấy trong CRM** | Mở bảng **Nick Zalo**, bấm ba chấm cạnh nick, chọn **Đồng bộ nhóm và nhãn**. |
 | Không thấy **Thu hồi** ở một tin | Chỉ thu hồi được tin do bạn gửi. |
 | Bật **Tự động hoá** mà không thấy tin đi | Xem dòng chữ dưới công tắc và mục **Nhật ký**: chưa chọn người nhận, danh sách không đổi, ngoài giờ được gửi, hoặc nick mất kết nối. |
 | **Trả lời khi sale hỏi phòng** im lặng với một người | Xem người đó đã bật **Sale, môi giới** chưa, tin có từ khoá không, có nhắc tới tiền, cọc, hợp đồng không. |
