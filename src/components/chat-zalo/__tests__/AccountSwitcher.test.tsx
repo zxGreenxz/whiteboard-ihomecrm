@@ -14,27 +14,29 @@ const four: ZaloAccount[] = states.map((status, i) => ({ id: 'nick-00000' + i, n
 const show = (props: Partial<Parameters<typeof AccountSwitcher>[0]> = {}) => render(
   <MemoryRouter><AccountSwitcher open accounts={four} selectedIds={[]} {...calls} {...props} /></MemoryRouter>,
 );
-const openNick = (code: string) => fireEvent.click(screen.getByRole('button', { name: 'Việc với nick Tên trùng ' + code }));
-const backToList = () => fireEvent.click(screen.getByRole('button', { name: 'Về danh sách nick' }));
+// Tìm theo chữ và nhãn thay vì theo vai trò: các ca này mở nhiều lớp, tìm theo vai trò thì hụt giờ khi máy bận.
+const press = (text: string) => fireEvent.click(screen.getByText(text));
+const openNick = (code: string) => fireEvent.click(screen.getByLabelText('Việc với nick Tên trùng ' + code));
+const backToList = () => fireEvent.click(screen.getByLabelText('Về danh sách nick'));
 
 it('gỡ đúng nick trùng tên, giữ xác nhận riêng khi nick chờ QR hoặc lỗi', async () => {
   const remove = vi.fn().mockResolvedValue(true);
   show({ onDisconnect: remove, showAssignment: true });
   for (const code of ['000000', '000001', '000002']) {
     openNick(code);
-    expect(screen.getByRole('link', { name: 'Giao cho quản lý' }).getAttribute('href')).toBe('/my-day/ai?tab=settings');
-    expect(screen.getByRole('button', { name: 'Gỡ nick này' })).toBeTruthy();
+    expect(screen.getByText('Giao cho quản lý').closest('a')?.getAttribute('href')).toBe('/my-day/ai?tab=settings');
+    expect(screen.getByText('Gỡ nick này')).toBeTruthy();
     backToList();
   }
   openNick('000001');
-  fireEvent.click(screen.getByRole('button', { name: 'Gỡ nick này' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Thôi, để vậy' }));
+  press('Gỡ nick này');
+  press('Thôi, để vậy');
   expect(remove).not.toHaveBeenCalled();
   backToList();
   openNick('000002');
-  fireEvent.click(screen.getByRole('button', { name: 'Gỡ nick này' }));
+  press('Gỡ nick này');
   expect(screen.getByText('Gỡ nick Tên trùng 000002?')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Gỡ nick' }));
+  press('Gỡ nick');
   expect(await screen.findByText(/Đã gỡ nick Tên trùng 000002/)).toBeTruthy();
   expect(remove.mock.calls).toEqual([['nick-000002']]);
 });
@@ -48,7 +50,7 @@ it('không có quyền và không có phân công thì chỉ lọc, vẫn xem l�
   backToList();
   expect(screen.getAllByRole('checkbox')).toHaveLength(3);
   expect(screen.queryByText('Đã ngắt')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '1 nick đã ngắt' }));
+  press('1 nick đã ngắt');
   expect(screen.getByText('Đã ngắt')).toBeTruthy();
   fireEvent.click(screen.getByRole('checkbox', { name: /Đã ngắt/ }));
   expect(calls.onToggle).toHaveBeenCalledWith('nick-000003');
@@ -57,8 +59,8 @@ it('không có quyền và không có phân công thì chỉ lọc, vẫn xem l�
 it('không báo đã gỡ khi chưa đọc lại được trạng thái', async () => {
   show({ onDisconnect: vi.fn().mockResolvedValue(false) });
   openNick('000000');
-  fireEvent.click(screen.getByRole('button', { name: 'Gỡ nick này' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Gỡ nick' }));
+  press('Gỡ nick này');
+  press('Gỡ nick');
   expect(await screen.findByText(/Chưa xác nhận/)).toBeTruthy();
   expect(screen.queryByText(/Đã gỡ/)).toBeNull();
 });
@@ -66,10 +68,10 @@ it('không báo đã gỡ khi chưa đọc lại được trạng thái', async 
 it('mất phản hồi lúc gỡ cũng là chưa rõ kết quả; nick đã ngắt thì không còn việc gỡ', async () => {
   show({ onDisconnect: vi.fn().mockRejectedValue(new Error('private sql')) });
   openNick('000000');
-  fireEvent.click(screen.getByRole('button', { name: 'Gỡ nick này' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Gỡ nick' }));
+  press('Gỡ nick này');
+  press('Gỡ nick');
   expect((await screen.findByRole('status')).textContent).toMatch(/Chưa xác nhận/);
-  fireEvent.click(screen.getByRole('button', { name: '1 nick đã ngắt' }));
+  press('1 nick đã ngắt');
   openNick('000003');
   expect(screen.queryByText('Gỡ nick này')).toBeNull();
   expect(screen.getByRole('button', { name: 'Quét QR để nối lại' })).toBeTruthy();
