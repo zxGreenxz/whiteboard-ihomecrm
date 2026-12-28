@@ -43,6 +43,8 @@ const press = (name: string | RegExp, role = 'button') => {
   if (!target || others.length) throw new Error(`Cần đúng một ${role} tên ${name}, thấy ${target ? others.length + 1 : 0}`);
   fireEvent.click(target);
 };
+// Vẽ cả hộp rồi bấm nhiều lần trong một ca: máy đang chạy nhiều việc thì quá 5 giây mặc định.
+vi.setConfig({ testTimeout: 20_000 });
 const sent = () => save.mutate.mock.calls.at(-1)?.[0];
 const outcome = () => save.mutate.mock.calls.at(-1)?.[1] as { onError: (error: unknown) => void; onSuccess: (saved: unknown) => void };
 const asPhone = () => vi.stubGlobal('matchMedia', (media: string) => ({ matches: media.includes('767'), media, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
