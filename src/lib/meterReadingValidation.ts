@@ -33,6 +33,12 @@ export const meterReadingFormSchema = z.object({
   })).min(1, 'Vui lòng nhập ít nhất 1 chỉ số'),
 });
 
+// Khi thêm mới, máy chủ xác định kỳ từ ngày chốt. Số đầu và danh sách công tơ lấy theo tháng chọn.
+export const newMeterReadingFormSchema = meterReadingFormSchema.refine(
+  data => data.reading_date.slice(0, 7) === data.settlement_month,
+  { path: ['reading_date'], message: 'Ngày chốt phải thuộc tháng chốt đã chọn.' },
+);
+
 export type MeterReadingFormValues = z.infer<typeof meterReadingFormSchema>;
 
 /** Schema cho dòng import Excel */

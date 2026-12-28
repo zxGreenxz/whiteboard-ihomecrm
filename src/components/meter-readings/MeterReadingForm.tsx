@@ -51,6 +51,7 @@ import {
 } from '@/components/ui/table';
 import {
   meterReadingFormSchema,
+  newMeterReadingFormSchema,
   validateReadingValue,
   type MeterReadingFormValues,
 } from '@/lib/meterReadingValidation';
@@ -69,7 +70,6 @@ import { uploadFile, sanitizeStorageFileName } from '@/lib/storage';
 import { toast } from 'sonner';
 import { ImagePlus, Loader2 } from 'lucide-react';
 import { LoadingState } from '@/components/loading/LoadingState';
-import { todayISO } from '@/lib/collect';
 import { closingDayIn, vnTodayISO } from '@/lib/vnDate';
 import { focusFirstError } from '@/lib/formErrors';
 import {recordWriteMessage} from '@/lib/recordWriteOutcome';
@@ -162,17 +162,18 @@ const MeterReadingForm = ({ open, onOpenChange, reading, start }: MeterReadingFo
   const [validationErrors, setValidationErrors] = useState<Record<number, string>>({});
   const [imageErrors, setImageErrors] = useState<Record<number, string>>({});
 
-  const currentMonth = vnTodayISO().slice(0, 7);
+  const today = vnTodayISO();
+  const currentMonth = today.slice(0, 7);
 
   // Form setup with Zod validation
   const form = useForm<MeterReadingFormValues>({
-    resolver: zodResolver(meterReadingFormSchema),
+    resolver: isEditing ? zodResolver(meterReadingFormSchema) : zodResolver(newMeterReadingFormSchema),
     defaultValues: {
       building_id: '',
       room_id: '',
       meter_type: DEFAULT_METER_TYPE,
       settlement_month: currentMonth,
-      reading_date: todayISO(),
+      reading_date: today,
       readings: [],
     },
   });
@@ -213,7 +214,7 @@ const MeterReadingForm = ({ open, onOpenChange, reading, start }: MeterReadingFo
         room_id: reading.room_id || '',
         meter_type: reading.meter_type as 'ELECTRICITY' | 'WATER' | 'GAS' | null,
         settlement_month: reading.settlement_month || currentMonth,
-        reading_date: reading.reading_date || todayISO(),
+        reading_date: reading.reading_date || today,
         readings: [
           {
             meter_id: reading.meter_id,
@@ -231,7 +232,7 @@ const MeterReadingForm = ({ open, onOpenChange, reading, start }: MeterReadingFo
         room_id: '',
         meter_type: start?.type ?? DEFAULT_METER_TYPE,
         settlement_month: month,
-        reading_date: start?.day ?? todayISO(),
+        reading_date: start?.day ?? closingDayIn(month, today),
         readings: [],
       });
       setSelectedBuildingId(start?.buildingId ?? '');
@@ -239,7 +240,7 @@ const MeterReadingForm = ({ open, onOpenChange, reading, start }: MeterReadingFo
       setShowUnrecordedOnly(true);
       setValidationErrors({});
     }
-  }, [reading, open, form, currentMonth, start]);
+  }, [reading, open, form, currentMonth, today, start]);
 
   const metersList: UnrecordedMeter[] = unrecordedMeters ?? [];
 
@@ -570,7 +571,7 @@ const MeterReadingForm = ({ open, onOpenChange, reading, start }: MeterReadingFo
                           onChange={(e) => {
                             field.onChange(e.target.value);
                             if (!form.getValues('reading_date').startsWith(e.target.value)) {
-                              form.setValue('reading_date', closingDayIn(e.target.value, vnTodayISO()));
+                              form.setValue('reading_date', closingDayIn(e.target.value, vnTodayISO()), { shouldValidate: true });
                             }
                             setShowMetersTable(false);
                           }}

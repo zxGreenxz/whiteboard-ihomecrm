@@ -52,7 +52,7 @@ const readings = [
 ];
 const storageKey = 'flt:meter-readings:filters';
 
-function serve(rows = readings) {
+function serve(rows = readings, maxRows = Infinity, failOnceAt?: number) {
   const meters = [...readings.slice(0, 5), row('AMB', 2, 'ELECTRICITY', 0)]
     .map(r => ({ ...r, status: 'ACTIVE', id: r.meter_id, code: r.meter_code }));
   request.mockImplementation(async input => {
@@ -65,7 +65,11 @@ function serve(rows = readings) {
       return filter === 'eq.' + value;
     }));
     const start = Number(searchParams.get('offset'));
-    const end = start + Number(searchParams.get('limit'));
+    if (searchParams.get('select') === '*' && failOnceAt === start) {
+      failOnceAt = undefined;
+      return Response.json({ message: 'Không tải được trang' }, { status: 400 });
+    }
+    const end = start + Math.min(maxRows, Number(searchParams.get('limit')));
     return Response.json(result.slice(start, end), { headers: { 'Content-Range': '*/' + result.length } });
   });
 }
@@ -170,6 +174,44 @@ it('lọc từ trang 2 về trang 1, số liệu cộng cả các trang, không 
   expect(screen.getByText('Trang 1 / 1')).toBeTruthy();
 });
 
+it('điện thoại tải tiếp từ số dòng thực nhận khi máy chủ giới hạn trang, đổi lọc quay về đầu', async () => {
+  const source = Array.from({ length: 37 }, (_, i) => row('X' + i, i === 36 ? 1 : 0, 'ELECTRICITY', 10));
+  // Hạ trần máy chủ xuống 17 để thử tình huống vượt trần mà không cần 1.001 thẻ trong DOM.
+  serve(source, 17);
+  sessionStorage.setItem(storageKey, JSON.stringify({ month: '' }));
+  show(true);
+  const codes = () => [...document.querySelectorAll('.mtr-sub')].map(n => n.textContent?.split(' · ')[0]);
+  const check = async (length: number) => {
+    await waitFor(() => expect(codes()).toEqual(source.slice(0, length).map(r => r.reading_code)));
+  };
+  await check(17);
+  fireEvent.click(screen.getByRole('button', { name: 'Xem thêm (20)' }));
+  await check(34);
+  fireEvent.click(screen.getByRole('button', { name: 'Xem thêm (3)' }));
+  await check(37);
+  expect(screen.queryByRole('button', { name: /Xem thêm/ })).toBeNull();
+  const list = request.mock.calls.map(([url]) => new URL(String(url)).searchParams).filter(p => p.get('select') === '*');
+  expect(list.map(p => Number(p.get('offset')))).toEqual([0, 17, 34]);
+  fireEvent.change(screen.getByLabelText('Phòng'), { target: { value: 'L05' } });
+  await waitFor(() => expect(codes()).toEqual(['X36']));
+  fireEvent.change(screen.getByLabelText('Phòng'), { target: { value: '' } });
+  await check(17);
+});
+
+it('tải thêm bị lỗi vẫn giữ các dòng trước và cho thử lại đúng trang', async () => {
+  const source = Array.from({ length: 31 }, (_, i) => row('X' + i, 0, 'ELECTRICITY', 10));
+  serve(source, 30, 30);
+  show(true);
+  const next = await screen.findByRole('button', { name: 'Xem thêm (1)' });
+  fireEvent.click(next);
+  expect(await screen.findByText(/Không tải được trang tiếp theo/)).toBeTruthy();
+  expect(document.querySelectorAll('.mtr-sub')).toHaveLength(30);
+  fireEvent.click(screen.getByRole('button', { name: 'Xem thêm (1)' }));
+  await waitFor(() => expect(document.querySelectorAll('.mtr-sub')).toHaveLength(31));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByRole('button', { name: /Xem thêm/ })).toBeNull();
+});
+
 it('điện thoại giữ lọc từ máy tính, đổi phòng, loại, trạng thái, tháng và xoá phòng khi đổi toà', async () => {
   sessionStorage.setItem(storageKey, JSON.stringify({ month: '2026-12', room_ids: ['r1', 'r4'], meter_type: 'ELECTRICITY' }));
   show(true);
@@ -188,6 +230,7 @@ it('điện thoại giữ lọc từ máy tính, đổi phòng, loại, trạng 
   fireEvent.change(screen.getByLabelText('Phòng'), { target: { value: 'MB' } });
   fireEvent.change(type, { target: { value: 'GAS' } });
   await check('BG');
+  expect(screen.getByRole('img', { name: 'Công tơ gas' })).toBeTruthy();
   await waitFor(() => expect(screen.getByText('m³ gas').previousElementSibling?.textContent).toBe('3'));
   fireEvent.change(type, { target: { value: '' } });
   fireEvent.change(screen.getByLabelText('Toà nhà'), { target: { value: 'a' } });

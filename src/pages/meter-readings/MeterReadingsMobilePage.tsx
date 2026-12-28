@@ -1,13 +1,12 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Plus, FileSpreadsheet, Zap, Droplet, ChevronRight, X, Gauge, Camera } from "lucide-react";
+import { ArrowLeft, Plus, FileSpreadsheet, Zap, Droplet, Flame, ChevronRight, X, Gauge, Camera } from "lucide-react";
 import "@/styles/mobileApp.css";
 import "@/styles/financeMobile.css";
 import "@/styles/estateMobile.css";
-import { useMeterReadingsList, useMeterReadingStats } from "@/hooks/useMeterReadings";
+import { useMeterReadingPages, useMeterReadingStats } from "@/hooks/useMeterReadings";
 import { type MeterReadingFilters } from "@/components/meter-readings/MeterReadingFilters";
 import { useBuildings } from "@/hooks/useBuildings";
-import { usePagination } from "@/hooks/usePagination";
 import {
   changeReadingBuilding, METER_TYPE_OPTIONS, useMeterReadingFilters, useReadingRoomOptions,
 } from "@/components/meter-readings/useMeterReadingFilters";
@@ -43,6 +42,13 @@ function buildMonths(selected: string) {
   return out;
 }
 
+const meterDisplay = {
+  ELECTRICITY: { Icon: Zap, label: "Công tơ điện", style: "elec", unit: "kWh" },
+  WATER: { Icon: Droplet, label: "Công tơ nước", style: "water", unit: "m³" },
+  GAS: { Icon: Flame, label: "Công tơ gas", style: "bg-amber-50 text-amber-700", unit: "m³" },
+  OTHER: { Icon: Gauge, label: "Công tơ khác", style: "bg-slate-100 text-slate-600", unit: "" },
+};
+
 const TABS: { id: "all" | "APPROVED" | "UNAPPROVED"; label: string }[] = [
   { id: "all", label: "Tất cả" },
   { id: "APPROVED", label: "Đã duyệt" },
@@ -52,7 +58,7 @@ const TABS: { id: "all" | "APPROVED" | "UNAPPROVED"; label: string }[] = [
 /**
  * Ghi chỉ số — màn hình app full-screen mobile (web-app). Dựng theo handoff
  * Claude Design (iHomeCRM Mobile.dc.html · 1f). Nối dữ liệu thật:
- * useMeterReadingsList + useMeterReadingStats + lọc persisted như desktop.
+ * useMeterReadingPages + useMeterReadingStats + lọc persisted như desktop.
  * Thêm chỉ số / Import dùng lại dialog desktop. Scope .cm-stage/.cm-app.
  */
 export default function MeterReadingsMobilePage() {
@@ -66,13 +72,12 @@ export default function MeterReadingsMobilePage() {
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isCaptureOpen, setIsCaptureOpen] = useState(false);
   const [hasCaptureOpened, setHasCaptureOpened] = useState(false);
-  const pagination = usePagination(30);
 
   const buildingsQuery = useBuildings();
   const buildingsData = buildingsQuery.data ?? [];
   const buildings = buildingsData as BuildingWithRelations[];
 
-  const readingsQuery = useMeterReadingsList(filters, pagination);
+  const readingsQuery = useMeterReadingPages(filters);
   const { data: listResult, isLoading } = readingsQuery;
   const readings = listResult?.data ?? [];
   const totalCount = listResult?.totalCount ?? 0;
@@ -89,7 +94,6 @@ export default function MeterReadingsMobilePage() {
 
   const patch = (p: Partial<MeterReadingFilters>) => {
     setFilters({ ...filters, ...p });
-    pagination.setPageSize(30);
   };
 
   return (
@@ -105,7 +109,7 @@ export default function MeterReadingsMobilePage() {
               {/* Đang chờ: vạch xám thay số (chủ chốt 02/10/2026); lỗi giữ câu cũ. */}
               <p>
                 {monthLabel(filters.month)} ·{' '}
-                {readingsQuery.isError
+                {readingsQuery.isError && !readingsQuery.isFetchNextPageError
                   ? 'đang kiểm tra chỉ số'
                   : listResult
                     ? `${totalCount} chỉ số`
@@ -201,7 +205,7 @@ export default function MeterReadingsMobilePage() {
               ))}
             </div>
 
-            {readingsQuery.isError ? (
+            {readingsQuery.isError && !readingsQuery.isFetchNextPageError ? (
               <div role="alert" className="stub"><p>Không tải được danh sách chỉ số. <button type="button" onClick={() => void readingsQuery.refetch()}>Tải lại chỉ số</button></p></div>
             ) : isLoading || !listResult ? (
               <LoadingState label="chỉ số" variant="list" rows={5} onRetry={() => void readingsQuery.refetch()} />
@@ -210,13 +214,12 @@ export default function MeterReadingsMobilePage() {
             ) : (
               <div className="rowlist">
                 {readings.map((m) => {
-                  const water = m.meter_type === "WATER";
-                  const unit = m.meter_type === "ELECTRICITY" ? "kWh" : "m³";
+                  const { Icon, label, style, unit } = meterDisplay[m.meter_type] ?? meterDisplay.OTHER;
                   const ok = m.status === "APPROVED";
                   return (
                     <div className="mtr" key={m.id}>
-                      <span className={"mtr-ic " + (water ? "water" : "elec")}>
-                        {water ? <Droplet /> : <Zap />}
+                      <span className={"mtr-ic " + style} role="img" aria-label={label}>
+                        <Icon />
                       </span>
                       <div className="mtr-body">
                         <div className="mtr-l1">
@@ -239,9 +242,13 @@ export default function MeterReadingsMobilePage() {
                     </div>
                   );
                 })}
-                {totalCount > readings.length && (
-                  <button className="loadmore" onClick={() => pagination.setPageSize(pagination.pageSize + 30)}>
-                    Xem thêm ({totalCount - readings.length})
+                {readingsQuery.isFetchNextPageError && (
+                  <p role="alert" className="text-center text-sm text-red-700">Không tải được trang tiếp theo. Bấm Xem thêm để thử lại.</p>
+                )}
+                {readingsQuery.hasNextPage && (
+                  <button className="loadmore" disabled={readingsQuery.isFetching}
+                    onClick={() => void readingsQuery.fetchNextPage({ cancelRefetch: false })}>
+                    {readingsQuery.isFetchingNextPage ? "Đang tải…" : `Xem thêm (${totalCount - readings.length})`}
                   </button>
                 )}
               </div>

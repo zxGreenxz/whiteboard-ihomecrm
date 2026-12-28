@@ -2,7 +2,7 @@ import {persistentFinancialWorkflow} from '@/lib/persistentFinancialWorkflow';
 import {FinancialAlreadyRecordedError,FinancialWorkflowError,isConfirmedFinancialRejection} from '@/lib/financialWorkflow';
 import type {FinancialPendingRecord} from '@/lib/financialPending';
 import {confirmedRecordId,recordWriteMessage,repeatableWrite,settleZeroRowDelete} from '@/lib/recordWriteOutcome';
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { getSessionUser } from "@/lib/authSession";
 import type { Database } from "@/integrations/supabase/types";
@@ -168,30 +168,45 @@ function readingQuery(filters: MeterReadingFilters, columns: "*" | "meter_id, re
   return query;
 }
 
+async function loadReadingPage(filters: MeterReadingFilters, from: number, size: number) {
+  const { data, error, count } = await readingQuery(filters, "*")
+    .order("reading_date", { ascending: false })
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(from, from + size - 1);
+
+  if (error) throw error;
+  if (!Array.isArray(data) || typeof count !== "number" || !Number.isInteger(count) || count < 0
+    || (!data.length && from < count)) {
+    throw new Error("Chưa xác nhận được danh sách và tổng số chỉ số. Tải lại để kiểm tra.");
+  }
+  return { data: data as unknown as MeterReadingDetailed[], totalCount: count };
+}
+
 export const useMeterReadingsList = (
   filters: MeterReadingFilters,
   pagination: { page: number; pageSize: number }
-) => {
-  return useQuery({
-    queryKey: ["meter-readings", "list", filters, pagination.page, pagination.pageSize],
-    queryFn: async () => {
-      const from = (pagination.page - 1) * pagination.pageSize;
-      const { data, error, count } = await readingQuery(filters, "*")
-        .order("reading_date", { ascending: false })
-        .order("created_at", { ascending: false })
-        .order("id", { ascending: false })
-        .range(from, from + pagination.pageSize - 1);
+) => useQuery({
+  queryKey: ["meter-readings", "list", filters, pagination.page, pagination.pageSize],
+  queryFn: () => loadReadingPage(filters, (pagination.page - 1) * pagination.pageSize, pagination.pageSize),
+});
 
-      if (error) throw error;
-      if (!Array.isArray(data) || typeof count !== 'number' || !Number.isInteger(count) || count < 0) throw new Error('Chưa xác nhận được danh sách và tổng số chỉ số. Tải lại để kiểm tra.');
-
-      return {
-        data: data as unknown as MeterReadingDetailed[],
-        totalCount: count,
-      };
-    },
-  });
-};
+/** Điện thoại tải tiếp từ số dòng thực nhận, kể cả khi máy chủ giới hạn mỗi trang. */
+export const useMeterReadingPages = (filters: MeterReadingFilters) => useInfiniteQuery({
+  queryKey: ["meter-readings", "mobile", filters],
+  initialPageParam: 0,
+  queryFn: ({ pageParam }) => loadReadingPage(filters, pageParam, 30),
+  getNextPageParam: (last, _pages, offset) => {
+    const next = offset + last.data.length;
+    return next < last.totalCount ? next : undefined;
+  },
+  // Khi bỏ bộ lọc hoặc đổi màn hình, lần vào sau bắt đầu lại ở 30 dòng đầu.
+  gcTime: 0,
+  select: ({ pages }) => ({
+    data: pages.flatMap(page => page.data),
+    totalCount: pages.at(-1)?.totalCount ?? 0,
+  }),
+});
 
 type ActiveMeter = { id: string; code: string };
 type ReadingSummary = MeterReadingForStats & { meter_id: string | null; reading_code: string | null };

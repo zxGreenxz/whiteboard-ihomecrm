@@ -55,6 +55,40 @@ it('Tất cả phòng vẫn chặn chỉ số đã nhập thấp hơn chỉ số
   expect(io.save).not.toHaveBeenCalled();
 });
 
+it('không gửi nhầm tháng ở Tất cả phòng, giữ số đã nhập để sửa ngày rồi lưu', async () => {
+  io.save.mockResolvedValue([]);
+  render(<MeterReadingForm open onOpenChange={vi.fn()} reading={null}
+    start={{ buildingId: 'b1', month: '2026-12', day: '2026-12-31', type: 'ELECTRICITY' }} />);
+  fireEvent.change(await screen.findByLabelText('Chỉ số mới M1'), { target: { value: '12' } });
+  const day = screen.getByLabelText('Ngày chốt *');
+  const save = screen.getByRole('button', { name: 'Lưu' });
+  fireEvent.change(day, { target: { value: '01/01/2027' } });
+  fireEvent.blur(day);
+  fireEvent.click(save);
+  expect(await screen.findByText('Ngày chốt phải thuộc tháng chốt đã chọn.')).toBeTruthy();
+  expect(io.save).not.toHaveBeenCalled();
+  expect(screen.getByDisplayValue('12')).toBeTruthy();
+  fireEvent.change(day, { target: { value: '28/12/2026' } });
+  fireEvent.blur(day);
+  fireEvent.click(save);
+  await waitFor(() => expect(io.save).toHaveBeenCalledWith([
+    expect.objectContaining({ meter_id: 'm1', current_reading: 12, reading_date: '2026-12-28' }),
+  ]));
+  expect(io.save).toHaveBeenCalledTimes(1);
+});
+
+it('ngày và tháng chốt mặc định cùng theo giờ Việt Nam khi vừa qua giao thừa', () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime(new Date('2026-12-31T18:05:00Z'));
+    render(<MeterReadingForm open onOpenChange={vi.fn()} reading={null} />);
+    expect((screen.getByLabelText('Tháng chốt *') as HTMLInputElement).value).toBe('2027-01');
+    expect((screen.getByLabelText('Ngày chốt *') as HTMLInputElement).value).toBe('01/01/2027');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('đổi phòng sau khi lưu lỗi nạp đúng công tơ mới, không gửi lại số của phòng cũ', async () => {
   const previous = io.meters;
   try {
