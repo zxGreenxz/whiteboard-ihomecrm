@@ -1,4 +1,5 @@
 import {FinancialWorkflowError} from './financialWorkflowError';
+import {isLostConnectionText} from './lostConnectionText';
 /**
  * Mã lỗi cho biết máy chủ đã từ chối và lùi giao dịch. PGRST116 = lệnh ghi đòi đúng một dòng nhưng khớp 0
  * (hoặc nhiều) dòng: PostgREST huỷ giao dịch trước khi trả lỗi.
@@ -23,7 +24,9 @@ export function hasUnconfirmedResponse(error: unknown, seen = new Set<unknown>()
   const tuChoiCoMa = isKnownRejectionCode(record.code);
   return (Number.isFinite(status) && status >= 500 && status <= 599)
     || error instanceof TypeError
-    || (!xungDotCoCauTruc && /network|fetch|timeout|timed out|abort|econnreset|socket hang up/i.test(message))
+    // supabase-js gói TypeError đó thành đối tượng thường, tên lỗi còn ở đầu câu: «TypeError: Load failed» (iPhone).
+    || (!xungDotCoCauTruc && (/^TypeError:/.test(message) || isLostConnectionText(message)
+      || /network|fetch|timeout|timed out|abort|econnreset|socket hang up/i.test(message)))
     || (!tuChoiCoMa && /502|503|504/.test(message))
     || ['57014','PGRST003','ETIMEDOUT'].includes(String(record.code ?? ''))
     || hasUnconfirmedResponse(record.cause, seen)

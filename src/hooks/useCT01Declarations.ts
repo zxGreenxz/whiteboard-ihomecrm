@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import type { CT01Declaration, CT01FormData } from "@/types/customer";
 import type { Json } from "@/integrations/supabase/types";
 import { recordWriteMessage } from "@/lib/recordWriteOutcome";
-import { FinancialAlreadyRecordedError, FinancialWorkflowError } from "@/lib/financialWorkflowError";
+import { FinancialAlreadyRecordedError, RepeatableWriteUnknownError } from "@/lib/financialWorkflowError";
 import { hasUnconfirmedResponse } from "@/lib/operationOutcome";
 import { legacyWindow, settleLegacyPending } from "@/lib/legacyPendingExit";
 import { payloadFingerprint } from "@/lib/financialPending";
@@ -143,7 +143,8 @@ export const useCreateCT01Declaration = () => {
         unconfirmedCt01.delete(memoryKey);
         throw new FinancialAlreadyRecordedError(`Tờ khai CT01 mã ${id} đã có trên máy chủ (lần gửi trước đã ghi) nhưng bạn không xem được. Nhờ quản lý kiểm tra.`, [id]);
       }
-      throw new FinancialWorkflowError("Chưa xác nhận được kết quả lưu tờ khai CT01. Giữ nguyên thông tin rồi bấm lưu lại: máy gửi lại đúng mã tờ khai này nên không tạo trùng.", "unknown", [{ id, label: "Mã tờ khai đang chờ xác nhận" }], error);
+      // Lặp lại được: lần bấm sau gửi lại đúng mã, nên tờ khai không khoá.
+      throw new RepeatableWriteUnknownError("lưu tờ khai CT01", error, [{ id, label: "Mã tờ khai đang chờ xác nhận" }], "Giữ nguyên thông tin rồi bấm lưu lại: máy gửi lại đúng mã tờ khai này nên không tạo trùng.");
     },
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({

@@ -21,6 +21,8 @@ export default function CT01FormPage() {
   const { data: customer, isLoading } = customerQuery;
   const [failure,setFailure] = useState('');
   const [blocked,setBlocked] = useState(false);
+  // Lưu xong thì mở lại tờ khai từ hồ sơ khách: lỡ bấm lưu lần nữa không tạo tờ thứ hai y hệt. Bản vừa lưu vẫn in lại được.
+  const [savedCount,setSavedCount] = useState(0);
   const busy = useRef(false);
   const createDeclaration = useCreateCT01Declaration();
 
@@ -31,6 +33,7 @@ export default function CT01FormPage() {
     try {
       await createDeclaration.mutateAsync({ customerId: id, data: toCT01FormData(values) });
       setPrintData(values);
+      setSavedCount(count => count + 1);
       setTimeout(() => window.print(), 100);
     } catch (error) {
       setFailure(recordWriteMessage(error, 'lưu tờ khai CT01'));
@@ -90,6 +93,7 @@ export default function CT01FormPage() {
         <CardContent>
           {failure && <p role="alert" className="mb-3 text-sm text-destructive">{failure}</p>}
           <CT01Form
+            key={savedCount}
             customer={customer}
             onSubmit={handleSubmitAndPrint}
             isLoading={createDeclaration.isPending || blocked}

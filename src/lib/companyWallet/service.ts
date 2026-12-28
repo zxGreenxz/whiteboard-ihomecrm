@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { CreateIncomeExpenseInput } from '@/hooks/income-expenses/types';
 import type { Json } from '@/integrations/supabase/types';
 import { FinancialWorkflowError } from '@/lib/financialWorkflowError';
+import { isLostConnectionText } from '@/lib/lostConnectionText';
 import { loiLapPhieu } from '@/lib/thuChi/loiLapPhieu';
 import { companyWalletMutationSchema, companyWalletMutationReceiptSchema, companyWalletVoucherReceiptSchema, parseCompanyWalletSnapshot, type CompanyWalletMutation, type CompanyWalletMutationReceipt, type CompanyWalletSnapshot, type CompanyWalletVoucherReceipt } from './contract';
 
@@ -30,7 +31,7 @@ export function mapCompanyWalletError(error: unknown, writing = false): CompanyW
  // Tháng đã chốt lợi nhuận, sổ đã chốt: máy chủ từ chối kèm câu cho người bấm, chưa ghi gì.
  const tuChoi = writing ? loiLapPhieu(error) : null;
  if (tuChoi instanceof FinancialWorkflowError) return new CompanyWalletError('conflict', tuChoi.message, error, false, code);
- const network = error instanceof TypeError || code === '' && typeof error === 'object' && error !== null && 'message' in error && /network|fetch|timeout/i.test(String(error.message));
+ const network = error instanceof TypeError || code === '' && typeof error === 'object' && error !== null && 'message' in error && (isLostConnectionText(error.message) || /network|fetch|timeout/i.test(String(error.message)));
  return new CompanyWalletError(network ? 'network' : 'internal', writing ? 'Chưa xác nhận kết quả. Giữ nguyên yêu cầu và gửi lại để kiểm tra.' : 'Không tải được dữ liệu ví Công ty. Vui lòng thử lại.', error, writing, code);
 }
 /** All voucher fields map into the existing writer; recurring/non-canonical inputs fail closed. */

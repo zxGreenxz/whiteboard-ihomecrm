@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Json } from '@/integrations/supabase/types';
 import { EXIT_KINDS } from '@/lib/contractExitCases';
+import { hasUnconfirmedResponse } from '@/lib/operationOutcome';
 
 // Nháp bước quyết toán của hồ sơ Chờ quyết toán (migration 20261030104546). Nháp chỉ giữ số người dùng TỰ ĐIỀN để
 // mở lại form; công nợ, cọc đã thu và chỉ số đã chốt bằng ảnh luôn đọc lại lúc mở. Đổi ý nghĩa trường ⇒ tăng `schema`.
@@ -102,6 +103,7 @@ export function exitSettlementDraftErrorMessage(error: unknown): string {
   if (code === 'PT409') return 'Bản nháp vừa được người khác lưu hoặc hồ sơ đã quyết toán. Tải lại để xem bản mới nhất.';
   if (code === '42501') return 'Bạn không có quyền quyết toán hồ sơ ở tòa nhà này.';
   if (code === '22023' || error instanceof z.ZodError) return 'Nội dung nháp không hợp lệ hoặc quá dài.';
+  if (hasUnconfirmedResponse(error)) return 'Chưa xác nhận được bản nháp vì mất kết nối hoặc máy chủ chưa trả lời. Số đang điền vẫn giữ trên màn hình; bấm lại để thử lần nữa.';
   return (error as ExitSettlementDraftRpcError | null)?.message || 'Không lưu được bản nháp quyết toán.';
 }
 /** "10:45 30/10 bởi Tên" — ai lưu nháp, lúc nào. */

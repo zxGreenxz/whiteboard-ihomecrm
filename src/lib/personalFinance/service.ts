@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isLostConnectionText } from '@/lib/lostConnectionText';
 import { normalizeMutation, parseReceipt, parseSnapshot, type Mutation, type Receipt, type Snapshot } from './contract';
 
 export type FinanceErrorKind = 'validation' | 'permission' | 'conflict' | 'network' | 'internal';
@@ -17,7 +18,7 @@ export function mapFinanceError(error: unknown): PersonalFinanceError {
  if (['42501', 'PGRST301', 'PGRST302'].includes(code)) return new PersonalFinanceError('permission', 'Bạn không có quyền thực hiện thao tác này.', error);
  if (['PT409', '40001', '23505', '23514', '23503'].includes(code)) return new PersonalFinanceError('conflict', 'Dữ liệu đã thay đổi hoặc còn liên kết. Vui lòng tải lại và kiểm tra.', error);
  if (code.startsWith('22') || code === '23502') return new PersonalFinanceError('validation', 'Thông tin chưa hợp lệ. Vui lòng kiểm tra lại.', error);
- if (error instanceof TypeError || code === '' && typeof error === 'object' && error !== null && 'message' in error && /fetch|network|timeout/i.test(String(error.message))) return new PersonalFinanceError('network', 'Không thể kết nối. Bạn có thể thử lại thao tác này.', error);
+ if (error instanceof TypeError || code === '' && typeof error === 'object' && error !== null && 'message' in error && (isLostConnectionText(error.message) || /fetch|network|timeout/i.test(String(error.message)))) return new PersonalFinanceError('network', 'Không thể kết nối. Bạn có thể thử lại thao tác này.', error);
  return new PersonalFinanceError('internal', 'Không thể xử lý dữ liệu ví cá nhân.', error);
 }
 export function createPersonalFinanceService(client: PersonalFinanceRpcClient, ownerId: string) {

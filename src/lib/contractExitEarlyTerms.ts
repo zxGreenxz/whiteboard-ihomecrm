@@ -5,6 +5,7 @@
 import { z } from 'zod';
 import type { Json } from '@/integrations/supabase/types';
 import type { ExtraChargeItem } from '@/lib/contractValidation';
+import { hasUnconfirmedResponse } from '@/lib/operationOutcome';
 
 export const EARLY_REASONS = ['SALE_ASSISTED', 'SELF_FOUND', 'LANDLORD_AGREEMENT'] as const;
 export type EarlyReason = typeof EARLY_REASONS[number];
@@ -230,5 +231,6 @@ export function exitEarlyTermsErrorMessage(error: unknown): string {
   if (e?.code === '23505') return 'Mã yêu cầu đã dùng cho dữ liệu khác. Tải lại hồ sơ rồi làm lại.';
   if (e?.code === '22023') return e.message ? `Dữ liệu chưa hợp lệ: ${e.message}` : 'Dữ liệu chưa hợp lệ.';
   if (e?.code === '55000') return e.message || 'Hồ sơ chưa đủ điều kiện cho thao tác này.';
+  if (hasUnconfirmedResponse(error)) return 'Chưa xác nhận được kết quả vì mất kết nối hoặc máy chủ chưa trả lời. Kiểm tra lại hồ sơ xem đã lưu chưa rồi mới làm tiếp.';
   return e?.message || (error instanceof Error ? error.message : 'Chưa xử lý được hồ sơ trả phòng trước hạn.');
 }

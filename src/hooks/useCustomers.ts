@@ -268,12 +268,13 @@ export const useCreateCustomer = (options: {silent?:boolean} = {}) => {
       const person={name:customerData.full_name,phone:customerData.phone,idNumber:customerData.id_number};
       const {createWithClientMemory,personMatchKeys}=await import('@/lib/clientRecordCreate');
       if(!clientId)await checkLegacyCustomerPending(personMatchKeys(person));
-      const {row,replayed}=await createWithClientMemory<Customer&{id:string}>({
+      // Chưa rõ kết quả thì báo «bấm lại» và không khoá form, như các màn tạo khác: lần bấm sau gửi lại đúng mã này.
+      const {row,replayed}=await repeatableWrite('tạo khách hàng',()=>createWithClientMemory<Customer&{id:string}>({
         table:'customers',userId:user.id,organizationId:payload.organization_id,payload,person,clientId,
         personOf:row=>({name:row.full_name,phone:row.phone,idNumber:row.id_number}),
         operation:'tạo khách hàng',describe:row=>`Khách hàng ${String(row.full_name ?? '')}`.trim(),
         alreadyNote:vehicles?.length?'Xe nhập ở lần này chưa được lưu; thêm xe trong trang khách.':undefined,
-      });
+      }));
       const customer=row as Customer;
       if(!vehicles?.length)return {customer,replayed};
       // Khách đã có. Bước lưu xe hỏng thì báo «chưa lưu được xe» kèm mã khách, không giữ dấu nào: người dùng mở

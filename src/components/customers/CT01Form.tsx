@@ -53,10 +53,13 @@ export function CT01Form({ customer, onSubmit, isLoading }: CT01FormProps) {
     },
   });
 
+  // Phải đọc trong lượt vẽ: react-hook-form chỉ theo dõi «đã sửa» khi đó. Đọc trong effect thì luôn ra «chưa sửa», và mỗi lần
+  // lưu hỏng form lại điền từ hồ sơ khách, xoá mất chữ vừa gõ.
+  const { isDirty } = form.formState;
   const loadedCustomerId = useRef<string>();
   useEffect(() => {
     if (customer) {
-      if (loadedCustomerId.current === customer.id && (form.formState.isDirty || isLoading)) return;
+      if (loadedCustomerId.current === customer.id && (isDirty || isLoading)) return;
       loadedCustomerId.current = customer.id;
       const filled = autoFillCT01FromCustomer(customer);
       form.reset({
@@ -77,7 +80,7 @@ export function CT01Form({ customer, onSubmit, isLoading }: CT01FormProps) {
         family_members: filled.family_members ?? [],
       });
     }
-  }, [customer, form, isLoading]);
+  }, [customer, form, isDirty, isLoading]);
 
   return (
     <Form {...form}>

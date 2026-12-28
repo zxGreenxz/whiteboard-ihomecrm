@@ -3,6 +3,7 @@ import type { Json } from '@/integrations/supabase/types';
 import type { ExtraChargeItem, RefundItem } from '@/lib/contractValidation';
 import { buildMeterBoundaryPayload,type MeterBoundaryInput } from '@/lib/contractMeterBoundaries';
 import { buildEarlyTermsPayload,type EarlyTermsChoice } from '@/lib/contractExitEarlyTerms';
+import { hasUnconfirmedResponse } from '@/lib/operationOutcome';
 
 export const EXIT_KINDS = ['NATURAL_EXPIRY', 'EARLY_RETURN', 'FORFEIT'] as const;
 export type ExitKind = typeof EXIT_KINDS[number];
@@ -145,5 +146,7 @@ export function contractExitErrorMessage(error:unknown):string {
   if(code==='PT409'||code==='40001') return 'Hồ sơ đã thay đổi. Vui lòng tải lại trước khi tiếp tục.';
   if(code==='42501') return 'Bạn không có quyền thực hiện thao tác trong tổ chức hoặc tòa nhà này.';
   if(code==='23505') return 'Mã yêu cầu đã được dùng với dữ liệu khác. Vui lòng tải lại hồ sơ.';
+  // Lần gửi có thể đã ghi. Form giữ mã yêu cầu theo nội dung, nên bấm lại với đúng thông tin này thì máy chủ trả kết quả cũ.
+  if(hasUnconfirmedResponse(error)) return 'Chưa xác nhận được kết quả vì mất kết nối hoặc máy chủ chưa trả lời. Giữ nguyên thông tin rồi bấm lại: máy gửi lại đúng yêu cầu này nên không ghi trùng.';
   return message || 'Không thể xử lý hồ sơ trả phòng.';
 }

@@ -12,6 +12,7 @@ vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ sel
 vi.mock('@/lib/authSession', () => ({ getSessionUser: async () => ({ id: 'actor' }) }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() } }));
 
+import { recordWriteBlocked, recordWriteMessage } from '@/lib/recordWriteOutcome';
 import { useCreateCustomer } from '../useCustomers';
 
 // Bộ nhớ «lần tạo chưa rõ kết quả» sống theo tab; mỗi test bắt đầu sạch. Nạp động để tệp test chạy được cả trên
@@ -52,6 +53,17 @@ describe('tạo khách: lệnh không tới máy chủ', () => {
     expect(second.id).toBe(first.id);
     expect(io.server.rows.customers).toHaveLength(1);
     expect(pendingKeys()).toEqual([]);
+  });
+
+  // 28/12/2026 (thử trên Chrome): câu báo dặn bấm lưu lại mà form khoá luôn nút Lưu. Người dùng phải tải lại trang, và tải
+  // lại là quên mã đã gửi nên lần nhập sau có thể tạo khách thứ hai.
+  it('kết quả chưa rõ không khoá form: gửi lại là an toàn nên nút Lưu phải còn bấm được', async () => {
+    io.server.failNext('customers', 'insert', 'drop-after');
+    io.server.failNext('customers', 'read', 'drop-before');
+    const error = await create()(an).catch((reason: unknown) => reason);
+    expect(error).toMatchObject({ outcome: 'unknown', completed: [{ id: customerInserts()[0].id }] });
+    expect(recordWriteBlocked(error)).toBe(false);
+    expect(recordWriteMessage(error, 'lưu khách hàng')).toMatch(/Chưa xác nhận được kết quả tạo khách hàng\. Bấm lại/);
   });
 
   it('đóng rồi mở lại hộp (hook mới) vẫn gửi lại cùng mã cho cùng khách', async () => {

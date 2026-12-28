@@ -14,6 +14,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: (table: str
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org-a' }) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
+import { recordWriteBlocked, recordWriteMessage } from '@/lib/recordWriteOutcome';
 import { forgetUnconfirmedCt01, useCreateCT01Declaration } from '../useCT01Declarations';
 
 const form = (name = 'Người khai mẫu'): CT01FormData => ({ registration_authority: 'Công an phường mẫu', full_name: name, date_of_birth: '1990-01-01', gender: 'Nam', id_number: '000000000000', family_members: [] });
@@ -51,6 +52,14 @@ describe('tờ khai CT01 (cách D, không giữ dấu)', () => {
     expect(saved.id).toBe(insertedIds()[0]);
     expect(rows()).toHaveLength(1);
     expect(pendingKeys()).toEqual([]);
+  });
+
+  it('kết quả chưa rõ không khoá tờ khai: câu báo dặn bấm lưu lại thì nút lưu phải còn bấm được', async () => {
+    io.server.failNext('ct01_declarations', 'insert', 'drop-after');
+    io.server.failNext('ct01_declarations', 'read', 'drop-before');
+    const error = await save().catch((reason: unknown) => reason);
+    expect(recordWriteMessage(error, 'lưu tờ khai CT01')).toMatch(/Chưa xác nhận được kết quả lưu tờ khai CT01\. Giữ nguyên thông tin rồi bấm lưu lại/);
+    expect(recordWriteBlocked(error)).toBe(false);
   });
 
   it('lần trước đã ghi (mất phản hồi) mà lần này đổi nội dung: báo đã lưu với thông tin lúc đó kèm mã, không coi là đã lưu nội dung mới', async () => {
