@@ -166,8 +166,15 @@ export const STATUS_META: Record<RoomStatus, { label: string; short: string }> =
   locked: { label: "Đã chốt tạm", short: "Chốt tạm" },
 };
 
-export const fmtPrice = (p: number): string =>
-  Number.isInteger(p) ? String(p) : p.toFixed(1).replace(".", ",");
+/** Giá (triệu) in đủ số lẻ như `priceText` của trang link: 3,75 triệu là «3,75». Làm tròn một số lẻ («3,8») thì báo khách sai 50.000đ. */
+export const fmtPrice = (p: number): string => String(Math.round(p * 1000) / 1000).replace(".", ",");
+
+/** Giá gọn của chip ở bảng nhanh: 4 → «4tr», 4,2 → «4tr2», 3,75 → «3tr75». Trước đây làm tròn một số lẻ nên 3,75 thành
+ *  «3tr8», còn 3,95 thành «3tr10». */
+export const priceTr = (p: number): string => {
+  const [whole, dec] = String(Math.round(p * 1000) / 1000).split(".");
+  return dec ? `${whole}tr${dec}` : `${whole}tr`;
+};
 
 /* ---- layout constants (đơn vị px trong canvas, sẽ scale-to-fit) ---- */
 const RW = 150, RH = 118, GAP = 14, M = 18, CORRIDOR = 40;

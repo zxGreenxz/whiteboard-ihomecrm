@@ -4,7 +4,7 @@ import { isRoomVideo } from '@/lib/roomMedia';
 import { testMediaSource } from '@/lib/storage/testMedia';
 import { Icon, amenIcon } from "./icons";
 import {
-  STATUS_META, fmtPrice, GENERAL_POLICY,
+  STATUS_META, fmtPrice, priceTr, GENERAL_POLICY,
   type Room, type Building, type FloorPlan as FloorPlanData, type RoomStatus,
 } from "./sampleData";
 import { saleLockRemaining } from "@/lib/roomSaleLockRpc";
@@ -127,11 +127,6 @@ export function ListView({ rooms, onOpen }: { rooms: Room[]; onOpen: (r: Room) =
 }
 
 /* ===== Overview (bảng nhanh tất cả tòa) ===== */
-function priceTr(p: number): string {
-  const whole = Math.floor(p);
-  const dec = Math.round((p - whole) * 10);
-  return dec ? `${whole}tr${dec}` : `${whole}tr`;
-}
 
 export function OverviewView({
   buildings, showRented, bandTest, onOpen, onQuickDeposit, canQuickDeposit,
