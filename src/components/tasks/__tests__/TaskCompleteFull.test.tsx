@@ -971,7 +971,7 @@ describe("số liệu đổi hoặc về chậm", () => {
     ["đã chọn mà lần đọc phiên bị lỗi", "phiên", "Kiểm tra FULL luôn"],
   ])("%s, việc đổi sang làm từ xa rồi đổi lại trong lúc ảnh đang tải lên: ảnh đó vẫn dùng được (%s %s)", async (_name, failed, choice) => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    h.facts = facts({ source_kind: "OWNER" });
+    h.facts = facts({ source_kind: "SELF" });
     if (failed) cacheRoute([DUE]);
     else holdRoute();
     if (failed === "phiên") h.sessions = null;
@@ -986,13 +986,13 @@ describe("số liệu đổi hoặc về chậm", () => {
     } else await later(4100);
     fireEvent.click(button("Chụp ảnh & hoàn thành"));
     fireEvent.click(camera());
-    await reread(TOA, { source_kind: "OWNER", job_type: { ...facts().job_type, on_site: false } });
+    await reread(TOA, { source_kind: "SELF", job_type: { ...facts().job_type, on_site: false } });
     await later(4100);
     // Đổi lại rồi thì cả tuyến lẫn phiên đọc lại còn treo.
     holdRoute();
     const read = h.from.getMockImplementation()!;
     h.from.mockImplementation((table: string) => (table === "inspection_sessions" ? chain(new Promise(() => {})) : read(table)));
-    await reread(TOA, { source_kind: "OWNER" });
+    await reread(TOA, { source_kind: "SELF" });
     await later(100);
     expect(button("Chụp ảnh & hoàn thành").disabled).toBe(false);
     await act(async () => uploaded());

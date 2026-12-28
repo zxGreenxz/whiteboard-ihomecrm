@@ -4,14 +4,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import type { ContractExitCase, ExitKind } from '@/lib/contractExitCases';
+import { EXIT_KIND_LABELS } from '@/lib/contractExitLabels';
 import { isTransferReason, type EarlyReason } from '@/lib/contractExitEarlyTerms';
 import { EarlyReasonChoice } from './ExitEarlyTermsPanel';
-
-export const EXIT_KIND_LABELS: Record<ExitKind, string> = {
-  NATURAL_EXPIRY: 'Hết hạn hợp đồng',
-  EARLY_RETURN: 'Trả phòng trước hạn',
-  FORFEIT: 'Bỏ cọc',
-};
 
 const RETURN_NOTE_SAMPLES: Record<ExitKind, string> = {
   NATURAL_EXPIRY: 'Khách trả phòng do hết hạn hợp đồng.',
