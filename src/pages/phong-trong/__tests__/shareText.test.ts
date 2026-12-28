@@ -4,7 +4,7 @@
 // buildShareText / statusLines.
 import { describe, expect, it, vi } from 'vitest';
 import { mapPayloadToBuildings, parseRoomSalePayload, type RpcPayload } from '../supabaseData';
-import { buildShareText } from '../shareText';
+import { buildShareText, promoNotice } from '../shareText';
 import { autoStatusLines, statusLines } from '../roomListTable';
 
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { storage: { from: () => ({ getPublicUrl: (path: string) => ({ data: { publicUrl: path } }) }) } } }));
@@ -47,6 +47,89 @@ describe('tin «Chia sẻ» gửi khách', () => {
     expect(buildShareText(roomOf('trong'))).toBe([
       '🏠 Toà A — Phòng 301', '• Giá: 4 triệu/tháng', '• Tình trạng: Trống sẵn', '• Nội thất: máy lạnh', '• Địa chỉ: 102 Lê Văn Thọ',
     ].join('\n'));
+  });
+});
+
+// Chủ chốt 06/12/2026: thưởng sale chỉ sale thấy. Ô «Khuyến mãi» (sale_note) trên production đang gõ kiểu
+// «Flash Sale Giảm còn 3TR8 cho HĐ Tới 31/8 + Thưởng Sale 500K».
+describe('tin «Chia sẻ» không mang phần của sale', () => {
+  const roomWith = (extra: Partial<RpcPayload['rooms'][number]>) => mapPayloadToBuildings(parseRoomSalePayload({
+    buildings: payload.buildings,
+    rooms: [{ ...base, id: 'p', floor: 1, name: '305', status_public: 'free', sale_state: 'READY', ...extra }],
+  }), { includeInternal: true })[0].rooms[0];
+
+  const LEFT_OUT = 'Tin gửi khách đã bỏ thưởng sale, ưu đãi còn thiếu bạn tự ghi thêm';
+
+  it('ô Khuyến mãi gõ chung giá ưu đãi với thưởng sale: chỉ gửi giá ưu đãi, không bảo ghi thêm', () => {
+    const room = roomWith({ sale_note: 'Flash Sale Giảm còn 3TR8 cho HĐ Tới 31/8 + Thưởng Sale 500K' });
+    const text = buildShareText(room);
+    expect(text).toContain('• Khuyến mãi: Hợp đồng tới 31/8 còn 3,8 triệu/tháng');
+    expect(text).not.toMatch(/thưởng|500k/i);
+    expect(promoNotice(room)).toBe('Tin gửi khách đã bỏ thưởng sale');
+  });
+
+  it('giá ưu đãi hai số lẻ giữ nguyên, không làm tròn', () => {
+    expect(buildShareText(roomWith({ sale_note: 'Giảm còn 3tr65 cho HĐ tới 31/8 + Thưởng Sale 500K' })))
+      .toContain('• Khuyến mãi: Hợp đồng tới 31/8 còn 3,65 triệu/tháng');
+  });
+
+  it('có thưởng sale mà không đọc chắc được giá ưu đãi: bỏ cả dòng Khuyến mãi, nhắc ghi thêm', () => {
+    const room = roomWith({ sale_note: 'Ký 1 năm giảm 200k suốt HĐ, Thưởng Sale 1 triệu' });
+    const text = buildShareText(room);
+    expect(text).not.toContain('Khuyến mãi');
+    expect(text).not.toMatch(/thưởng|1 triệu/i);
+    expect(promoNotice(room)).toBe(LEFT_OUT);
+  });
+
+  it('giá ưu đãi vào tin nhưng ưu đãi khác gõ cạnh thưởng thì rơi: nhắc ghi thêm', () => {
+    const room = roomWith({ sale_note: 'Giảm còn 3tr8 cho HĐ tới 31/8, tặng 1 tháng phí dịch vụ + Thưởng Sale 500K' });
+    const text = buildShareText(room);
+    expect(text).toContain('• Khuyến mãi: Hợp đồng tới 31/8 còn 3,8 triệu/tháng\n');
+    expect(text).not.toMatch(/thưởng|500k|tặng/i);
+    expect(promoNotice(room)).toBe(LEFT_OUT);
+  });
+
+  it('ưu đãi gõ liền một câu với thưởng: cả câu không vào tin, nhắc ghi thêm', () => {
+    const room = roomWith({ sale_note: 'Giảm 200k suốt HĐ thưởng sale 500k' });
+    const text = buildShareText(room);
+    expect(text).not.toContain('Khuyến mãi');
+    expect(text).not.toMatch(/thưởng|500k/i);
+    expect(promoNotice(room)).toBe(LEFT_OUT);
+  });
+
+  it('giá ưu đãi bị xếp vào phần của sale (chữ «sale» lệch mẫu): không vào tin, nhắc ghi thêm', () => {
+    for (const note of ['Sale 3tr5 cho HĐ tới 31/8', 'Giá sale 3tr2 cho HĐ tới 30/6', 'Sale còn 3tr5 tháng đầu']) {
+      const room = roomWith({ sale_note: note });
+      expect(buildShareText(room), note).not.toContain('Khuyến mãi');
+      expect(promoNotice(room), note).toBe(LEFT_OUT);
+    }
+  });
+
+  it('ô chỉ có phần của sale: không bảo ghi thêm', () => {
+    for (const note of ['Thưởng Sale 500K', 'Hỗ trợ xăng 100k', 'Hỗ trợ tiền xăng 100k', 'Hỗ trợ sale 200k', 'Hoa hồng 40%']) {
+      const room = roomWith({ sale_note: note });
+      expect(buildShareText(room), note).not.toContain('Khuyến mãi');
+      expect(promoNotice(room), note).toBe('Tin gửi khách đã bỏ thưởng sale');
+    }
+  });
+
+  it('chữ «sale» trong câu giá ưu đãi đọc được (giá đăng 4 triệu), ô không có thưởng: giữ nguyên chữ đã gõ', () => {
+    const note = 'Giá sale còn 3tr2 cho HĐ tới 30/6, tặng 1 tháng phí dịch vụ';
+    const room = roomWith({ sale_note: note });
+    expect(buildShareText(room)).toContain(`• Khuyến mãi: ${note}`);
+    expect(promoNotice(room)).toBe('');
+  });
+
+  it('ô Khuyến mãi không nhắc gì tới sale: giữ nguyên chữ đã gõ', () => {
+    const room = roomWith({ sale_note: 'Ký 1 năm giảm 200k suốt HĐ' });
+    expect(buildShareText(room)).toContain('• Khuyến mãi: Ký 1 năm giảm 200k suốt HĐ');
+    expect(promoNotice(room)).toBe('');
+  });
+
+  it('ô chỉ có khoảng trắng: không in dòng Khuyến mãi', () => {
+    const room = roomWith({ sale_note: '  \n ' });
+    expect(buildShareText(room)).not.toContain('Khuyến mãi');
+    expect(promoNotice(room)).toBe('');
   });
 });
 

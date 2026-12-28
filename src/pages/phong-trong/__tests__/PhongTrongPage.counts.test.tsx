@@ -28,3 +28,10 @@ it('phòng đang chuẩn bị không cộng vào phòng trống sẵn', () => {
   render(<PhongTrongPage buildings={[{ ...building, rooms: [{ ...room, saleFact: { kind: 'preparing', label: 'Đang chuẩn bị', availableOn: null } }] }]} />);
   expect(screen.getByText(/0 trống sẵn · 0 sắp trống · 0 pass · 1 đang chuẩn bị/)).toBeTruthy();
 });
+
+it('khu vực lạ còn lưu từ bản trước (tên cụm «JOEY»): coi như Tất cả, không ra danh sách rỗng', () => {
+  sessionStorage.setItem('flt:phong-trong:district', JSON.stringify('JOEY'));
+  render(<PhongTrongPage buildings={[building]} />);
+  expect(screen.getByText('1 tòa · 1 đang chào')).toBeTruthy();
+  expect(document.querySelector('.dist-chip.on')?.textContent).toBe('Tất cả');
+});

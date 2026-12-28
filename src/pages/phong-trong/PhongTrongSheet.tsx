@@ -2,11 +2,11 @@ import { hasPrecontractDeposit } from './depositHold';
 import React, { useEffect, useState, useRef, useLayoutEffect } from "react";
 import { Icon, amenIcon } from "./icons";
 import { STATUS_META, fmtPrice, genInfoLines, type Room, type Building } from "./sampleData";
-import { corsFetchUrl } from "@/lib/storage/r2Config";
 import { isUnavailableTestMedia, TEST_MEDIA_MESSAGE, testMediaSource } from '@/lib/storage/testMedia';
 import { saleLockRemaining } from "@/lib/roomSaleLockRpc";
 import { EXIT_HOLD_STATUS_LABEL, exitHoldLines, isExitHeld } from "./exitHold";
-import { buildShareText } from "./shareText";
+import { buildShareText, promoNotice } from "./shareText";
+import { copyText, fetchMedia, inLots, PER_SHARE, readDevice, saveToDownloads, savingWay, shareFiles } from "./sale-link/photoFiles";
 
 import { isRoomVideo, roomAlbum } from '@/lib/roomMedia';
 
@@ -72,7 +72,7 @@ function Lightbox({ images, index, onClose, onSaveAll }: {
         {/* Chỉ render ảnh KHI mở lightbox (opacity:0 vẫn tải) — tránh preload trùng cả bộ ảnh. */}
         {index != null && images.map((src, i) => (
           <div className="lb-slide" key={i}>
-            {isRoomVideo(src) ? <video src={testMediaSource(src)} controls playsInline preload="none" aria-label={`Video phòng ${i + 1}`} /> : <img src={testMediaSource(src)} alt={"Ảnh " + (i + 1)} loading={i === index ? "eager" : "lazy"} decoding="async" />}
+            {isRoomVideo(src) ? <video src={testMediaSource(src)} controls playsInline preload="none" aria-label={`Video phòng ${i + 1}`} /> : <img src={testMediaSource(src)} alt={"Ảnh " + (i + 1)} draggable={false} loading={i === index ? "eager" : "lazy"} decoding="async" />}
           </div>
         ))}
       </div>
@@ -85,43 +85,56 @@ function Lightbox({ images, index, onClose, onSaveAll }: {
   );
 }
 
-// Web Share API level 2 (chia sẻ kèm File[]). iOS/Android hỗ trợ; desktop thường không.
-type ShareNav = Navigator & {
-  canShare?: (d: { files?: File[] }) => boolean;
-  share?: (d: { title?: string; text?: string; files?: File[] }) => Promise<void>;
-};
-
 function roomImages(r: Room): string[] {
   return (r.images ?? []).filter(url => !isRoomVideo(url));
 }
+/** Khoá bộ ảnh: đổi phòng hoặc đổi ảnh (danh sách tự làm mới) thì tải lại và chia lô lại từ đầu. */
+const photoSetKey = (r: Room) => [r.id, ...roomImages(r)].join("\n");
 
 // Tải TOÀN BỘ ảnh phòng thành File[] (tên theo Tòa-Phòng-STT) để chia sẻ / tải về.
-// allSettled: 1 ảnh lỗi không làm hỏng cả batch.
+// allSettled: 1 ảnh lỗi không làm hỏng cả batch. fetchMedia đi qua Worker /file (có CORS) và
+// bỏ trang lỗi (HTTP 404, JSON), nên số ảnh báo cho người dùng là số ảnh thật.
 async function fetchImageFiles(r: Room): Promise<File[]> {
   const results = await Promise.allSettled(roomImages(r).map(async (src, i) => {
     if (isUnavailableTestMedia(src)) throw new Error(TEST_MEDIA_MESSAGE);
-    // Ảnh R2 công khai: fetch qua Worker /file (có CORS) để tải/chia sẻ được.
-    const res = await fetch(corsFetchUrl(src));
-    const blob = await res.blob();
-    const ext = (blob.type.split("/")[1] || "jpg").split("+")[0];
-    const name = `${r.buildingName}-${r.code}-${String(i + 1).padStart(2, "0")}.${ext}`;
-    return new File([blob], name, { type: blob.type || "image/jpeg" });
+    return fetchMedia(src, `${r.buildingName}-${r.code}-${String(i + 1).padStart(2, "0")}`);
   }));
   return results.filter((s): s is PromiseFulfilledResult<File> => s.status === "fulfilled").map((s) => s.value);
 }
 
-type FilesCacheEntry = { key: string; promise: Promise<File[]>; done: boolean };
+/** `files` có khi đã tải xong: cú bấm dùng thẳng, không chờ, để navigator.share còn nằm trong cú bấm. */
+type FilesCacheEntry = { key: string; promise: Promise<File[]>; files: File[] | null };
+/** Con trỏ lô cho từng nút, theo bộ ảnh. `refused`: máy đã từ chối khi ảnh có sẵn, tức từ chối thật. */
+type Batch = { key: string; next: number; refused: boolean };
+type BatchKind = "download" | "share";
+type ShareResult = "done" | "closed" | "refused";
+
+const HOLD_HINT = "Nhấn giữ từng ảnh để lưu";
+const isAbort = (e: unknown) => typeof e === "object" && e !== null && "name" in e && e.name === "AbortError";
+
+/** Như shareFiles nhưng kèm chữ: lô đầu của nút Chia sẻ. */
+async function shareWithText(data: { title: string; text: string; files: File[] }): Promise<ShareResult> {
+  try {
+    await navigator.share(data);
+    return "done";
+  } catch (e) {
+    return isAbort(e) ? "closed" : "refused";
+  }
+}
+
+/** Máy báo trước là không nhận lô này (loại tệp lạ) thì khỏi gọi share. */
+function canShareLot(files: File[]): boolean {
+  try { return typeof navigator.canShare !== "function" || navigator.canShare({ files }); } catch { return false; }
+}
 
 export function DetailSheet({
-  room, show, onClose, onToast, saved, toggleSave, onGo, buildings, onQuickDeposit, onLock, onReleaseLock, canReleaseLock,
+  room, show, onClose, onToast, onGo, buildings, onQuickDeposit, onLock, onReleaseLock, canReleaseLock,
   onReopenHold, onExtendHold,
 }: {
   room: Room | null;
   show: boolean;
   onClose: () => void;
   onToast: (m: string) => void;
-  saved: string[];
-  toggleSave: (id: string) => void;
   onGo: (r: Room) => void;
   buildings: Building[];
   /** Có quyền tạo cọc nhanh → hiện nút "Tạo cọc giữ phòng" (phòng chưa thuê). */
@@ -138,32 +151,51 @@ export function DetailSheet({
   const [lb, setLb] = useState<number | null>(null);
   const rid = room ? room.id : null;
   useEffect(() => { setLb(null); }, [rid]);
-  // Cache File[] ảnh theo phòng: Android/iOS đòi navigator.share chạy TRONG user
-  // gesture (~5s); tải 10+ ảnh xong mới share là quá hạn → share bị từ chối.
-  // Lần bấm đầu lo tải + cache, bấm lại thì share ngay lập tức từ cache.
+  // Cache File[] ảnh theo bộ ảnh của phòng: iPhone/Android đòi navigator.share chạy TRONG cú
+  // bấm (~5 giây); bấm rồi mới tải 10+ ảnh là quá hạn, máy từ chối. Ảnh đã sẵn thì dùng ngay.
   const filesCache = useRef<FilesCacheEntry | null>(null);
   const ensureFiles = (rm: Room): FilesCacheEntry => {
-    if (!filesCache.current || filesCache.current.key !== rm.id) {
-      const entry: FilesCacheEntry = { key: rm.id, promise: Promise.resolve([]), done: false };
+    const key = photoSetKey(rm);
+    if (!filesCache.current || filesCache.current.key !== key) {
+      const entry: FilesCacheEntry = { key, promise: Promise.resolve([]), files: null };
       entry.promise = fetchImageFiles(rm).then((fs) => {
-        entry.done = true;
-        if (!fs.length && filesCache.current === entry) filesCache.current = null; // lỗi hết -> cho phép thử lại
+        if (fs.length) entry.files = fs;
+        else if (filesCache.current === entry) filesCache.current = null; // lỗi hết -> cho phép thử lại
         return fs;
       });
       filesCache.current = entry;
     }
     return filesCache.current;
   };
+  const batches = useRef<Record<BatchKind, Batch | null>>({ download: null, share: null });
+  const batchOf = (kind: BatchKind, key: string): Batch => {
+    const current = batches.current[kind];
+    if (current && current.key === key) return current;
+    const fresh: Batch = { key, next: 0, refused: false };
+    batches.current[kind] = fresh;
+    return fresh;
+  };
   // Tải sẵn ảnh ngay khi mở sheet → cú chạm "Tải ảnh"/"Chia sẻ" đầu tiên thường đã có
   // ảnh trong cache, share/download chạy gọn trong cửa sổ user-gesture (~5s) nên không
-  // bị Android/iOS từ chối. Mạng quá chậm chưa kịp -> fallback "bấm lại" bên dưới.
+  // bị Android/iOS từ chối. Mạng quá chậm chưa kịp -> mời "bấm lại" một lần bên dưới.
+  const photoKey = room ? photoSetKey(room) : null;
   useEffect(() => {
     if (show && room) ensureFiles(room);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rid, show]);
+  }, [photoKey, show]);
+  // Bộ ảnh đang mở: chờ ảnh xong mà người dùng đã sang phòng khác hoặc đóng thẻ thì bỏ lượt đó.
+  const shownKey = useRef<string | null>(null);
+  useEffect(() => { shownKey.current = show ? photoKey : null; }, [show, photoKey]);
+  // Một lượt tải/chia sẻ một lúc. Bấm thêm khi bảng chia sẻ chưa đóng thì máy báo InvalidStateError;
+  // tính lỗi đó là "từ chối thật" sẽ đẩy nhầm sang nhấn giữ.
+  const busy = useRef(false);
+  const oneAtATime = (run: () => Promise<void>) => async () => {
+    if (busy.current) return;
+    busy.current = true;
+    try { await run(); } finally { busy.current = false; }
+  };
   if (!room) return null;
   const r = room;
-  const isSaved = saved.includes(r.id);
   const images = roomAlbum(r.images ?? []);
 
   // Phong cung toa (con trong) de chuyen nhanh truoc/sau
@@ -199,78 +231,113 @@ export function DetailSheet({
       || "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(r.buildingAddr);
     window.open(url, "_blank");
   };
-  // Gửi khách: KÈM TOÀN BỘ ảnh + text (Web Share API level 2). Máy không hỗ trợ
-  // -> copy text vào clipboard. Mạng chậm làm hết hạn gesture (NotAllowedError)
-  // -> ảnh đã nằm trong cache, toast mời bấm lại; lần 2 share ngay không chờ.
-  const shareRoom = async (copyFallbackMsg: string) => {
+  // Đường 'hold' (khung web trong Zalo/Facebook, máy không nhận tệp, hoặc máy đã từ chối thật):
+  // mở ảnh lớn ở ảnh đầu để nhấn giữ từng ảnh.
+  const openHold = (msg: string = HOLD_HINT) => {
+    setLb((cur) => cur ?? Math.max(0, images.findIndex((src) => !isRoomVideo(src))));
+    onToast(msg);
+  };
+  /** Ảnh hỏng không lấy được: nói rõ để người dùng không tưởng đã đủ bộ. */
+  const missedNote = (got: number) => {
+    const missed = roomImages(r).length - got;
+    return missed > 0 ? ` (${missed} ảnh không lấy được)` : "";
+  };
+  /** Câu báo khi xong lô cuối. Một lô đủ ảnh thì bảng chia sẻ đã là phản hồi, khỏi báo. */
+  const doneMessage = (verb: "lưu" | "gửi", got: number, lots: number): string | null => {
+    const note = missedNote(got);
+    if (note) return `Đã ${verb} ${got} ảnh${note}`;
+    return lots > 1 ? `Đã ${verb} đủ ${got} ảnh` : null;
+  };
+  /** Gửi lô kế tiếp, tối đa PER_SHARE ảnh: Chrome từ chối cả lượt khi quá 10 tệp. Mỗi cú bấm một lô. */
+  const shareNextLot = async (kind: BatchKind, files: File[], withText?: { title: string; text: string }) => {
+    const batch = batchOf(kind, photoSetKey(r));
+    const lots = inLots(files, PER_SHARE);
+    if (batch.next >= lots.length) batch.next = 0;
+    const index = batch.next;
+    const lot = lots[index] ?? [];
+    // canShare báo không nhận lô này: từ chối thật dù ảnh sẵn hay chưa, khỏi mời bấm lại.
+    const blocked = !canShareLot(lot);
+    const result: ShareResult = blocked ? "refused"
+      : index === 0 && withText ? await shareWithText({ ...withText, files: lot })
+        : await shareFiles(lot);
+    const last = index + 1 >= lots.length;
+    if (result === "done") batch.next = last ? 0 : index + 1; // xong hết thì lần sau làm lại từ đầu
+    const sent = result === "done" ? Math.min(files.length, (index + 1) * PER_SHARE) : 0;
+    return { result, batch, sent, left: result === "done" && !last ? files.length - sent : 0, lots: lots.length, blocked, first: index === 0 };
+  };
+
+  // Gửi khách: ảnh (theo lô ≤ 10) + chữ. Lô đầu kèm chữ, lô sau chỉ ảnh. Phòng không có ảnh
+  // hay máy không chia sẻ tệp: chỉ chia sẻ chữ, không được thì chép chữ.
+  const doShare = oneAtATime(async () => {
     const text = buildShareText(r, building);
+    // Tin đã bỏ thưởng sale gõ trong ô Khuyến mãi: nói cho người gửi biết; ưu đãi của khách cũng rơi thì nhắc tự ghi thêm.
+    const promoHint = promoNotice(r);
+    const withHint = (msg: string | null) => [msg, promoHint].filter(Boolean).join(". ");
     const title = r.buildingName + " · " + r.code;
-    const nav = navigator as ShareNav;
-    const entry = ensureFiles(r);
-    if (!entry.done) onToast("Đang chuẩn bị ảnh + thông tin nhà…");
-    const files = await entry.promise;
-    if (files.length && nav.share && nav.canShare && nav.canShare({ files })) {
-      try {
-        await nav.share({ title, text, files });
+    const key = photoSetKey(r);
+    if (roomImages(r).length && readDevice().sharesFiles && !batchOf("share", key).refused) {
+      // ready: ảnh có sẵn TRƯỚC cú bấm, nên máy từ chối lúc đó là từ chối thật, không phải hết hạn cử chỉ.
+      // Có sẵn thì `entry.files ?? await …` không chờ gì: navigator.share chạy ngay trong cú bấm.
+      const entry = ensureFiles(r);
+      const ready = entry.files !== null;
+      if (!ready) onToast("Đang chuẩn bị ảnh + thông tin nhà…");
+      const files = entry.files ?? await entry.promise;
+      if (shownKey.current !== key) return;
+      if (files.length) {
+        const step = await shareNextLot("share", files, { title, text });
+        if (step.result === "closed") return; // tự đóng bảng: im lặng, bấm lại gửi đúng lô này
+        if (step.result === "done") {
+          const msg = step.left ? `Đã gửi ${step.sent}/${files.length} ảnh — bấm Chia sẻ lần nữa để gửi ${step.left} ảnh còn lại`
+            : doneMessage("gửi", files.length, step.lots);
+          const shown = step.first ? withHint(msg) : msg; // chữ chỉ đi cùng lô đầu
+          if (shown) onToast(shown);
+          return;
+        }
+        // Ảnh chưa sẵn lúc bấm: chờ tải làm hết hạn cử chỉ. Lần sau ảnh đã trong cache nên chỉ mời một lần.
+        if (!ready && !step.blocked) { onToast("Ảnh đã sẵn sàng — bấm Chia sẻ lần nữa"); return; }
+        step.batch.refused = true;
+        openHold((await copyText(text)) ? withHint("Đã chép thông tin phòng — nhấn giữ từng ảnh để lưu") : HOLD_HINT);
         return;
-      } catch (e) {
-        const name = (e as DOMException)?.name;
-        if (name === "AbortError") return; // user tự huỷ share sheet
-        if (name === "NotAllowedError") { onToast("Ảnh đã sẵn sàng — bấm Chia sẻ lần nữa"); return; }
-        // lỗi khác -> rơi xuống share text
       }
     }
-    if (nav.share) {
-      try { await nav.share({ title, text }); return; }
-      catch (e) { if ((e as DOMException)?.name === "AbortError") return; }
+    if (typeof navigator.share === "function") {
+      try { await navigator.share({ title, text }); if (promoHint) onToast(promoHint); return; }
+      catch (e) { if (isAbort(e)) return; }
     }
-    try { await navigator.clipboard.writeText(text); onToast(copyFallbackMsg); return; } catch { /* */ }
+    if (await copyText(text)) { onToast(withHint("Đã copy thông tin phòng — ảnh vui lòng gửi kèm thủ công")); return; }
     onToast("Không chia sẻ được — bấm thử lại");
-  };
-  const doShare = () => shareRoom("Đã copy thông tin phòng — ảnh vui lòng gửi kèm thủ công");
+  });
 
-  // "Tải ảnh": gom TOÀN BỘ ảnh rồi mở share sheet 1 lần → trên iOS/Android chọn
-  // "Lưu N ảnh" để lưu thẳng vào Thư viện ảnh (không còn tải đè từng tấm vào Files).
-  // Desktop / máy không hỗ trợ share file → tải từng ảnh bằng <a download>.
-  const doDownload = async () => {
-    const nav = navigator as ShareNav;
+  // "Tải ảnh": iPhone (máy chia sẻ tệp) mở bảng chia sẻ chỉ có ảnh, chọn "Lưu hình ảnh" để vào
+  // Thư viện; mỗi lần ≤ 10 ảnh. Máy tính, Android mở bằng trình duyệt: tải vào thư mục Tải về.
+  // Khung web trong Zalo/Facebook: nhấn giữ từng ảnh.
+  const doDownload = oneAtATime(async () => {
+    const key = photoSetKey(r);
+    const way = batchOf("download", key).refused ? "hold" : savingWay(readDevice());
+    if (way === "hold") { openHold(); return; }
     const entry = ensureFiles(r);
-    if (!entry.done) onToast("Đang chuẩn bị ảnh…");
-    const files = await entry.promise;
+    const ready = entry.files !== null;
+    if (!ready) onToast("Đang chuẩn bị ảnh…");
+    const files = entry.files ?? await entry.promise;
+    if (shownKey.current !== key) return;
     if (!files.length) { onToast("Không tải được ảnh"); return; }
-
-    if (nav.share && nav.canShare && nav.canShare({ files })) {
-      try {
-        await nav.share({ files }); // chỉ ảnh → share sheet nổi bật "Lưu N ảnh" vào Ảnh
-        return;
-      } catch (e) {
-        const name = (e as DOMException)?.name;
-        // Người dùng bấm Huỷ trên share sheet → dừng, không tải đè hàng loạt.
-        if (name === "AbortError") { onToast("Đã huỷ tải ảnh"); return; }
-        // Gesture hết hạn vì chờ tải ảnh → cache đã có, mời bấm lại (lần 2 mở ngay).
-        if (name === "NotAllowedError") { onToast("Ảnh đã sẵn sàng — bấm Tải ảnh lần nữa"); return; }
-        // Lỗi khác → rơi xuống tải <a download> bên dưới.
-      }
+    if (way === "files") {
+      await saveToDownloads(files);
+      // Trình duyệt có thể chặn bớt, nên chỉ báo đã gửi lệnh, không báo "đã tải".
+      onToast(`Đã gửi lệnh tải ${files.length} ảnh — xem thư mục Tải về${missedNote(files.length)}`);
+      return;
     }
-
-    // Desktop / không hỗ trợ share file: tải lần lượt bằng <a download>.
-    let ok = 0;
-    for (let i = 0; i < files.length; i++) {
-      try {
-        const url = URL.createObjectURL(files[i]);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = files[i].name;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 4000);
-        ok++;
-        await new Promise((rs) => setTimeout(rs, 350)); // né trình duyệt chặn tải hàng loạt
-      } catch { /* bỏ qua ảnh lỗi */ }
+    const step = await shareNextLot("download", files);
+    if (step.result === "closed") return;
+    if (step.result === "refused") {
+      if (!ready && !step.blocked) { onToast("Ảnh đã sẵn sàng — bấm Tải ảnh lần nữa"); return; }
+      step.batch.refused = true;
+      openHold();
+      return;
     }
-    onToast(ok ? `Đã tải ${ok}/${files.length} ảnh về máy` : "Không tải được ảnh");
-  };
+    if (step.left) onToast(`Đã lưu ${step.sent}/${files.length} ảnh — bấm Tải ảnh lần nữa để lưu ${step.left} ảnh còn lại`);
+    else { const done = doneMessage("lưu", files.length, step.lots); if (done) onToast(done); }
+  });
 
   return (
     <>
@@ -415,9 +482,6 @@ export function DetailSheet({
           <button className="btn btn-nav" disabled={!next} onClick={() => next && onGo(next)} title="Phòng sau">
             <Icon.Chevron />
           </button>
-          <button className="btn btn-ghost" onClick={() => { toggleSave(r.id); onToast(isSaved ? "Đã bỏ lưu" : "Đã lưu phòng quan tâm"); }}>
-            {isSaved ? <Icon.HeartFill style={{ color: "var(--st-soon)" }} /> : <Icon.Heart />}
-          </button>
         </div>
       </div>
       <Lightbox images={images} index={show ? lb : null} onClose={() => setLb(null)} onSaveAll={roomImages(r).length ? doDownload : undefined} />
@@ -426,5 +490,5 @@ export function DetailSheet({
 }
 
 export function Toast({ msg, show }: { msg: string; show: boolean }) {
-  return (<div className={"toast" + (show ? " show" : "")}><Icon.Check />{msg}</div>);
+  return (<div className={"pt-toast" + (show ? " show" : "")}><Icon.Check />{msg}</div>);
 }
