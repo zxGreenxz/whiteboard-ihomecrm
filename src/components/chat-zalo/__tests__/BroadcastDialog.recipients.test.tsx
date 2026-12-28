@@ -212,7 +212,7 @@ it('gửi xong mà hộp vẫn mở thì trắng lại, không để sẵn nút 
 it('lọc theo toà, khách trọ, nhóm sale rồi chọn cả phần đang lọc', async () => {
   const props = {
     ...propsFor(0),
-    onSend: vi.fn().mockResolvedValue(2),
+    onSend: vi.fn().mockResolvedValue(3),
     conversations: [
       conv('1', 'Đông - 103 - 32PVC', { workBuilding: '32PVC' }),
       conv('2', 'Hà', { phone: '0900000201', contractId: 'hd-2', stay: { contractId: 'hd-2', roomId: 'p-201', room: '201', building: '32PVC' } }),
@@ -220,29 +220,31 @@ it('lọc theo toà, khách trọ, nhóm sale rồi chọn cả phần đang l�
       conv('5', 'Nhóm chia phòng', { isGroup: true, isSalePartner: true }), conv('6', 'Môi giới lẻ', { isSalePartner: true }),
       // Tên tự đặt trên Zalo, chưa gắn hồ sơ và không có nhãn toà: không tính là người của toà nào.
       conv('7', 'Tú - 9 - 32PVC'),
+      // Đã dời sang 32PVC mà nhãn Zalo còn ghi toà cũ: theo thẻ, tức là theo hợp đồng, chứ không theo nhãn.
+      conv('8', 'Vy', { workBuilding: '405PVB', contractId: 'hd-8', stay: { contractId: 'hd-8', roomId: 'p-8', room: '8', building: '32PVC' } }),
     ],
   };
   render(<BroadcastDialog {...props} />);
   const names = () => within(screen.getByRole('group', { name: 'Nơi nhận' })).queryAllByRole('checkbox').map(row => row.textContent);
   click('Khách trọ', 'span.vien');
-  expect(names()).toEqual(['Đông', 'Hà', 'Lan', 'Khách tới sau'].map(name => expect.stringContaining(name)));
+  expect(names()).toEqual(['Đông', 'Hà', 'Lan', 'Khách tới sau', 'Vy'].map(name => expect.stringContaining(name)));
   click('Nhóm sale', 'span.vien');
   expect(names()).toEqual([expect.stringContaining('Nhóm chia phòng')]);
 
   click('Theo toà');
   const menu = screen.getByRole('dialog', { name: 'Chọn toà' });
   expect(within(menu).getByText('Chỉ tính những người có thẻ ghi số phòng hoặc tên toà.')).toBeTruthy();
-  expect(within(menu).getAllByRole('button').map(row => row.textContent)).toEqual(['Toà 32PVC2 nơi', 'Toà 405PVB1 nơi', 'Toà Mẫu1 nơi']);
+  expect(within(menu).getAllByRole('button').map(row => row.textContent)).toEqual(['Toà 32PVC3 nơi', 'Toà 405PVB1 nơi', 'Toà Mẫu1 nơi']);
   fireEvent.click(within(menu).getByText('Toà 32PVC'));
-  expect(names()).toEqual([expect.stringContaining('Đông103 - 32PVC'), expect.stringContaining('Hà201 - 32PVC')]);
-  click('Chọn cả 2');
-  expect(screen.getByText('Bỏ chọn cả 2')).toBeTruthy();
+  expect(names()).toEqual(['Đông103 - 32PVC', 'Hà201 - 32PVC', 'Vy8 - 32PVC'].map(name => expect.stringContaining(name)));
+  click('Chọn cả 3');
+  expect(screen.getByText('Bỏ chọn cả 3')).toBeTruthy();
   click('Tất cả');
-  expect(names()).toHaveLength(7);
+  expect(names()).toHaveLength(8);
   write();
   confirm();
-  fireEvent.click(sendButton(2));
-  await waitFor(() => expect(props.onSend).toHaveBeenCalledWith(['1', '2'], 'Nội dung mẫu'));
+  fireEvent.click(sendButton(3));
+  await waitFor(() => expect(props.onSend).toHaveBeenCalledWith(['1', '2', '8'], 'Nội dung mẫu'));
 });
 
 it.each(['+84 900 000 201', '84900000201', '0900 000 201'])('tìm được nơi nhận khi gõ số «%s»', typed => {
@@ -250,6 +252,42 @@ it.each(['+84 900 000 201', '84900000201', '0900 000 201'])('tìm được nơi 
   fireEvent.change(screen.getByPlaceholderText('Tên, số phòng, toà'), { target: { value: typed } });
   expect(screen.queryByText('Đông')).toBeNull();
   expect(screen.getByText('Hà')).toBeTruthy();
+});
+
+it('tìm theo số phòng thì không lẫn người mà mã cuộc chat tình cờ có số đó', () => {
+  render(<BroadcastDialog {...propsFor(0)} conversations={[conv('ma-302', 'Đông'), conv('ma-1', 'Hà - 302 - 32PVC', { workBuilding: '32PVC' })]} />);
+  fireEvent.change(screen.getByPlaceholderText('Tên, số phòng, toà'), { target: { value: '302' } });
+  expect(screen.queryByText('Đông')).toBeNull();
+  expect(screen.getByText('Hà')).toBeTruthy();
+});
+
+it('số cạnh từng nhãn chỉ đếm cuộc chat đang chọn được; danh sách tải chưa đủ thì chưa ghi số', () => {
+  const props = {
+    ...propsFor(0), accounts: [nick('account-a', 'Nick A'), nick('account-b', 'Nick B', 'disconnected')],
+    conversations: [conv('1', 'Đông', { labelIds: [1] }), conv('2', 'Hà', { labelIds: [1] }), conv('3', 'Lan', { accountId: 'account-b', labelIds: [4] })],
+  };
+  const label = (accountId: string, labelId: number, name: string, conversationCount?: number) => ({ accountId, labelId, name, conversationCount });
+  const { unmount } = render(<BroadcastDialog {...props} labels={[label('account-a', 1, 'Khách quen', 2), label('account-b', 4, 'Khách cũ', 1)]} />);
+  const rows = () => within(screen.getByRole('dialog', { name: 'Phân loại' })).getAllByRole('button').map(row => row.textContent);
+  click('Phân loại');
+  expect(rows()).toEqual(['Khách quen2', 'Khách cũ0']);
+  unmount();
+  render(<BroadcastDialog {...props} labels={[label('account-a', 1, 'Khách quen')]} />);
+  click('Phân loại');
+  expect(rows()).toEqual(['Khách quen']);
+});
+
+it('đã chọn nhóm thì chỉ cách nhắc cả nhóm, tin có sẵn @all thì nói trước là cả nhóm đều được nhắc', () => {
+  const templates = [{ id: 't1', title: 'Cúp nước', body: 'Mai cúp nước nha @all' }];
+  render(<BroadcastDialog {...propsFor(0)} templates={templates} conversations={[conv('1', 'Đông'), conv('2', 'Hội sale', { isGroup: true })]} />);
+  const told = () => screen.queryAllByText(/@all/, { selector: 'p' }).map(line => line.textContent);
+  click('Đông');
+  click('Cúp nước');
+  expect(told()).toEqual([]);
+  click('Hội sale');
+  expect(told()).toEqual(['Tin có @all nên mọi người trong nhóm bạn chọn đều được nhắc.']);
+  write('Mai cúp nước nha');
+  expect(told()).toEqual(['Gõ @all để nhắc cả nhóm.']);
 });
 
 it('xem lại nơi đã chọn, bỏ bớt một nơi hoặc đổi chữ thì phải xác nhận lại', () => {
@@ -349,6 +387,21 @@ it('điện thoại: hai màn nối nhau, lùi về bước 1 vẫn giữ ngư�
   await waitFor(() => expect(props.onSend).toHaveBeenCalledExactlyOnceWith(['1', '3'], 'Chào cả nhà'));
 });
 
+it('đang chọn dở mà vừa gắn hồ sơ khách, hai dòng hoá ra cùng một người thì chỉ còn một tin', async () => {
+  const props = {
+    ...propsFor(0), onSend: vi.fn().mockResolvedValue(2), accounts: [nick('account-a', 'Nick A'), nick('account-b', 'Nick B')],
+    conversations: [conv('Hoa qua A', 'Hoa', { threadId: 'p1' }), conv('Hoa qua B', 'Hoa', { threadId: 'p2', accountId: 'account-b' }), conv('Tú qua A', 'Tú', { threadId: 'p3' })],
+  };
+  const ui = render(<BroadcastDialog {...props} />);
+  click('Chọn cả 3');
+  ui.rerender(<BroadcastDialog {...props} conversations={props.conversations.map(c => (c.name === 'Hoa' ? { ...c, customerId: 'kh-hoa' } : c))} />);
+  expect(screen.getByText('Đã chọn qua nick khác')).toBeTruthy();
+  write();
+  confirm();
+  fireEvent.click(sendButton(2));
+  await waitFor(() => expect(props.onSend).toHaveBeenCalledWith(['Hoa qua A', 'Tú qua A'], 'Nội dung mẫu'));
+});
+
 it('một nhóm hay một người mà hai nick cùng thấy thì chỉ nhận một tin, bấm dòng kia là đổi nick', async () => {
   const props = {
     ...propsFor(0),
@@ -356,7 +409,9 @@ it('một nhóm hay một người mà hai nick cùng thấy thì chỉ nhận m
     accounts: [nick('account-a', 'Nick A'), nick('account-b', 'Nick B')],
     conversations: [
       conv('nhóm qua A', 'Hội sale', { isGroup: true, threadId: 'g1' }), conv('nhóm qua B', 'Hội sale', { isGroup: true, threadId: 'g1', accountId: 'account-b' }),
-      conv('Lan qua A', 'Lan - 5 - 405PVB', { threadId: 'p1', workBuilding: '405PVB' }), conv('Lan qua B', 'Lan - 5 - 405PVB', { threadId: 'p1', workBuilding: '405PVB', accountId: 'account-b' }),
+      // Mỗi nick thấy Lan dưới một mã Zalo khác nhau, nhận ra nhờ số điện thoại.
+      ...[['Lan qua A', 'account-a', 'p1'], ['Lan qua B', 'account-b', 'p2']].map(([id = '', accountId, threadId]) =>
+        conv(id, 'Lan - 5 - 405PVB', { accountId, threadId, phone: '0900000105', workBuilding: '405PVB' })),
     ],
   };
   render(<BroadcastDialog {...props} />);

@@ -24,6 +24,8 @@ interface Props {
   onBuildingChange?: (thread: string, building: string) => void;
   /** Chưa có danh sách toà thì chưa cho đổi. */
   buildingDisabled?: boolean;
+  /** Tên nick khác đang gửi tới đúng nơi này. Có rồi thì không chọn thêm ở đây, kẻo một nơi nhận hai lần. */
+  takenBy?: (conversation: ZaloConversation) => string | undefined;
   value: string[];
   onChange: (ids: string[]) => void;
 }
@@ -34,7 +36,7 @@ const NO_BUILDINGS: Building[] = [];
 
 /** Mục «Người nhận»: chọn nhóm và môi giới nhận tin phòng trống, mỗi nhóm có thể chỉ nhận phòng của một toà. */
 export default function RecipientPicker({
-  conversations, labels = NO_LABELS, saleAction, buildings = NO_BUILDINGS, groupBuildings = {}, onBuildingChange, buildingDisabled, value, onChange,
+  conversations, labels = NO_LABELS, saleAction, buildings = NO_BUILDINGS, groupBuildings = {}, onBuildingChange, buildingDisabled, takenBy, value, onChange,
 }: Props) {
   const { plate } = useChatPlates();
   const [search, setSearch] = useState('');
@@ -57,6 +59,7 @@ export default function RecipientPicker({
     return value.filter(id => !known.has(id));
   }, [candidates, value]);
 
+  const free = shown.filter(conv => chosen.has(conv.id) || !takenBy?.(conv));
   const query = search.trim();
   const filtering = !!query || !!activeLabel;
 
@@ -80,8 +83,8 @@ export default function RecipientPicker({
         <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginTop: 8 }}>
           <b style={{ flex: 1 }} aria-live="polite">Đã chọn {chosen.size}</b>
           {/* Chọn hết là cộng thêm những dòng đang hiện, không đụng tới nơi đã chọn mà bộ lọc đang ẩn. */}
-          <button type="button" className="link" disabled={!shown.length} onClick={() => onChange([...new Set([...value, ...shown.map(conv => conv.id)])])}>
-            {filtering ? `Chọn cả ${shown.length}` : 'Chọn hết'}
+          <button type="button" className="link" disabled={!free.length} onClick={() => onChange([...new Set([...value, ...free.map(conv => conv.id)])])}>
+            {filtering ? `Chọn cả ${free.length}` : 'Chọn hết'}
           </button>
           <button type="button" className="link" disabled={!chosen.size} onClick={() => onChange([])}>Bỏ hết</button>
         </div>
@@ -100,12 +103,14 @@ export default function RecipientPicker({
           </div>
         )}
         {shown.map(conv => {
-          const { id, threadId, isGroup, isSalePartner } = conv, on = chosen.has(id), { name, tag } = plate(conv);
+          const { id, threadId, isGroup, isSalePartner } = conv, on = chosen.has(id), sender = takenBy?.(conv), { name, tag } = plate(conv);
           const markSale = isSalePartner ? 'Bỏ khỏi nhóm sale' : 'Đánh dấu là nhóm sale';
           return (
             <div key={id} className="ng-dong">
               <PickRow
-                on={on} name={name} tag={tag} sub={describeConversation(conv)}
+                on={on} name={name} tag={tag} disabled={!on && !!sender}
+                sub={!sender ? describeConversation(conv) : on ? `Nick ${sender} cũng đang gửi nơi này` : `Đã chọn qua nick ${sender}`}
+                title={on || !sender ? undefined : 'Mỗi nơi chỉ nhận qua một nick. Muốn đổi thì bỏ chọn ở nick kia và lưu trước.'}
                 onToggle={() => onChange(on ? value.filter(other => other !== id) : [...value, id])}
                 avatar={<ZaloAvatar url={conv.avatarUrl} initials={conv.initials} tone={conv.tone} size={40} fontSize={14} />}
               />
@@ -151,7 +156,7 @@ function BuildingScope({ name, buildings, value, disabled, onChange }: ScopeProp
           {buildings.map(({ id, code, name: title, address }) => <option key={id} value={id}>{[code, title || address].filter(Boolean).join(' · ')}</option>)}
         </select>
       </label>
-      {value && <small>Luôn gửi từng phòng kèm ảnh, rồi tới câu liên hệ.</small>}
+      {value && <small>Luôn gửi từng phòng kèm ảnh, rồi tới câu liên hệ có @all.</small>}
     </>
   );
 }

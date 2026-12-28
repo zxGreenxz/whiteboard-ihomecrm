@@ -151,6 +151,31 @@ it('đang chọn dở nơi nhận thì hỏi lại trước khi sang nick khác:
   expect(screen.getByText('Đã chọn 1')).toBeTruthy();
 });
 
+it('một nhóm có ở hai nick: nick này đang gửi thì nick kia không chọn thêm được, lưu xong mới đổi nick', () => {
+  const shared = ['a', 'b'].map(accountId => ({ ...conversations[0]!, id: `${accountId}-chung`, name: 'Nhóm chung', threadId: 'thread-chung', accountId }));
+  config.recipients = ['a-1', 'a-chung'];
+  render(view({ section: 'recipients', conversations: [...conversations, ...shared] }));
+  expect(screen.getByRole('checkbox', { name: /Nhóm chung/ }).textContent).not.toContain('Đã chọn qua');
+  press(/^Nick B/, 'radio');
+  const row = () => screen.getByRole('checkbox', { name: /Nhóm chung/ });
+  expect(row()).toHaveProperty('disabled', true);
+  expect(row().textContent).toContain('Đã chọn qua nick Nick A');
+  press('Chọn hết');
+  expect(screen.getByText('Đã chọn 1')).toBeTruthy();
+  press('Bỏ thay đổi');
+
+  press(/^Nick A/, 'radio');
+  press(/Nhóm chung/, 'checkbox');
+  press('Lưu');
+  config.recipients = ['a-1'];
+  act(() => mutate.mock.calls[0][1].onSuccess({ enabled: true, config: { ...config } }));
+  press(/^Nick B/, 'radio');
+  expect(row()).toHaveProperty('disabled', false);
+  fireEvent.click(row());
+  press('Lưu');
+  expect(mutate.mock.calls[1][0]).toMatchObject({ accountId: 'b', add: ['b-chung'], remove: [] });
+});
+
 it('chưa nick nào có nơi nhận thì mở nick đang xem; nick mất kết nối chỉ hiện khi còn giữ nơi nhận', () => {
   const lost: ZaloAccount = { id: 'c', name: 'Nick C', kind: 'personal', status: 'disconnected' };
   config.recipients = [];

@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
-import { addPlaces, buildingName, callsEveryone, countPlaces, dropPlaces, pageOf, reachable, togglePlace, type Places } from '../recipients';
+import {
+  addPlaces, buildingName, callsEveryone, countPlaces, dropPlaces, NO_PLACES, pageOf, placeFinder, reachable, togglePlace, type Places,
+} from '../recipients';
 import type { ZaloAccount, ZaloConversation } from '../types';
 
 it('không lặp chữ «Toà» khi tên toà đã có sẵn', () => {
@@ -13,32 +15,52 @@ it('trang đang xem không vượt quá trang cuối khi danh sách ngắn lại
   expect(pageOf([], 4)).toEqual({ last: 0, current: 0, visible: [] });
 });
 
-const chat = (id: string, accountId: string, threadId: string, isGroup = true) => ({ id, accountId, threadId, isGroup } as ZaloConversation);
+const chat = (id: string, accountId: string, threadId: string, isGroup = true, more: Partial<ZaloConversation> = {}) =>
+  ({ id, accountId, threadId, isGroup, phone: '', ...more } as ZaloConversation);
 const nick = (id: string, name: string, status: ZaloAccount['status'] = 'connected'): ZaloAccount => ({ id, name, kind: 'personal', status });
 
-it('một nhóm hay một người mà hai nick cùng thấy vẫn là một nơi, chỉ giữ một cuộc chat', () => {
-  // Nhóm và người trùng số thì vẫn là hai nơi khác nhau.
-  const groupA = chat('nhóm qua a', 'a', '10'), groupB = chat('nhóm qua b', 'b', '10');
-  const rows = [groupA, groupB, chat('người qua a', 'a', '10', false), chat('người qua b', 'b', '10', false)];
-  const ids = (places: Places) => [...places.values()].map(({ id }) => id);
-  expect(countPlaces(rows)).toBe(2);
-  const all = addPlaces(new Map(), rows);
-  expect(ids(all)).toEqual(['nhóm qua a', 'người qua a']);
-  expect(ids(addPlaces(new Map(), rows, 1))).toEqual(['nhóm qua a']);
+// Zalo cho mỗi nick thấy cùng một người dưới một mã khác nhau, nên các mã ở đây cố ý khác nhau.
+const PHONE = { phone: '0900000201' }, FILE = { customerId: 'kh-hoa' };
+it.each<[string, boolean, Partial<ZaloConversation>[]]>([
+  ['cùng số điện thoại', true, [PHONE, PHONE]],
+  ['cùng hồ sơ khách, chưa nick nào thấy số', true, [FILE, FILE]],
+  ['cùng hồ sơ khách, một nick thấy số', true, [{ ...PHONE, ...FILE }, FILE]],
+  ['nối qua nick thứ ba biết cả số lẫn hồ sơ', true, [PHONE, FILE, { ...PHONE, ...FILE }]],
+  ['chỉ trùng tên và ảnh', false, [{ name: 'Hoa', avatarUrl: 'https://example.test/hoa.jpg' }, { name: 'Hoa', avatarUrl: 'https://example.test/hoa.jpg' }]],
+  ['hai người chung một hồ sơ, mỗi người một số', false, [{ ...FILE, phone: '0900000201' }, { ...FILE, phone: '0900000202' }]],
+])('hai nick nhắn với một người, %s: coi là một nơi = %s', (_, same, rows) => {
+  const chats = rows.map((more, n) => chat(`chat-${n}`, `nick-${n}`, `ma-${n}`, false, more));
+  expect(countPlaces(chats, placeFinder(chats))).toBe(same ? 1 : rows.length);
+});
 
-  const switched = togglePlace(all, groupB);
+it('vợ chồng chung một hồ sơ khách mà cùng nhắn với một nick là hai người, không ai bị bớt', () => {
+  const couple = [chat('chồng', 'a', 'ma-1', false, { ...PHONE, ...FILE }), chat('vợ', 'a', 'ma-2', false, FILE)];
+  expect(countPlaces(couple, placeFinder(couple))).toBe(2);
+});
+
+it('mỗi nơi chỉ giữ một cuộc chat: chọn, đổi nick, chọn thêm cả danh sách, bỏ', () => {
+  // Nhóm và người trùng mã thì vẫn là hai nơi khác nhau.
+  const groupA = chat('nhóm qua a', 'a', '10'), groupB = chat('nhóm qua b', 'b', '10');
+  const rows = [groupA, groupB, chat('người qua a', 'a', '10', false, PHONE), chat('người qua b', 'b', '11', false, PHONE)];
+  const placeOf = placeFinder(rows), ids = (places: Places) => [...places.values()].map(({ id }) => id);
+  expect(countPlaces(rows, placeOf)).toBe(2);
+  const all = addPlaces(NO_PLACES, rows, placeOf);
+  expect(ids(all)).toEqual(['nhóm qua a', 'người qua a']);
+  expect(ids(addPlaces(NO_PLACES, rows, placeOf, 1))).toEqual(['nhóm qua a']);
+
+  const switched = togglePlace(all, groupB, placeOf);
   expect(ids(switched)).toEqual(['nhóm qua b', 'người qua a']);
   // Chọn thêm cả danh sách thì nơi đã chọn giữ nguyên nick.
-  expect(ids(addPlaces(switched, rows))).toEqual(['nhóm qua b', 'người qua a']);
-  expect(ids(togglePlace(switched, groupB))).toEqual(['người qua a']);
-  expect(ids(dropPlaces(switched, [groupA]))).toEqual(['người qua a']);
+  expect(ids(addPlaces(switched, rows, placeOf))).toEqual(['nhóm qua b', 'người qua a']);
+  expect(ids(togglePlace(switched, groupB, placeOf))).toEqual(['người qua a']);
+  expect(ids(dropPlaces(switched, [groupA], placeOf))).toEqual(['người qua a']);
 });
 
 it('nick mất kết nối: bỏ cuộc chat của nick đó ra, chỉ đếm nơi không nick nào khác nhắn được', () => {
   const rows = [chat('a1', 'a', '1'), chat('b1', 'b', '1'), chat('b2', 'b', '2'), chat('c2', 'c', '2'), chat('c3', 'c', '3', false)];
   const ihome = nick('a', 'Ihome');
-  expect(reachable(rows)).toEqual({ rows, lost: '' });
-  expect(reachable(rows, [ihome, nick('b', 'Joey'), nick('c', 'Nathan')])).toEqual({ rows, lost: '' });
+  expect(reachable(rows)).toMatchObject({ rows, lost: '' });
+  expect(reachable(rows, [ihome, nick('b', 'Joey'), nick('c', 'Nathan')])).toMatchObject({ rows, lost: '' });
 
   const one = reachable(rows, [ihome, nick('b', 'Joey'), nick('c', 'Nathan', 'disconnected')]);
   expect(one.rows.map(({ id }) => id)).toEqual(['a1', 'b1', 'b2']);
@@ -46,7 +68,13 @@ it('nick mất kết nối: bỏ cuộc chat của nick đó ra, chỉ đếm n�
 
   const two = reachable(rows, [ihome, nick('b', 'Joey', 'error'), nick('c', 'Nathan', 'waiting_scan')]);
   expect(two.rows.map(({ id }) => id)).toEqual(['a1']);
-  expect(two.lost).toBe('2 nick đang mất kết nối nên 2 nơi của các nick này chưa gửi được.');
+  expect(two.lost).toBe('Nick Joey và Nathan đang mất kết nối nên 2 nơi của các nick này chưa gửi được.');
+
+  // Nick mất kết nối chỉ kể tên khi thật sự có nơi không gửi được.
+  const three = reachable([...rows, chat('d4', 'd', '4', false)], [ihome, nick('b', 'Joey'), nick('c', 'Nathan', 'error'), nick('d', 'Kho', 'error'), nick('e', 'Phụ', 'error')]);
+  expect(three.lost).toBe('Nick Nathan và Kho đang mất kết nối nên 2 nơi của các nick này chưa gửi được.');
+  const four = reachable([...rows, chat('d4', 'd', '4')], [ihome, nick('b', 'Joey', 'error'), nick('c', 'Nathan', 'error'), nick('d', 'Kho', 'error')]);
+  expect(four.lost).toBe('Nick Joey, Nathan và Kho đang mất kết nối nên 3 nơi của các nick này chưa gửi được.');
 });
 
 it.each([

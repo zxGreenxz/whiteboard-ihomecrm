@@ -226,6 +226,25 @@ describe('lưu', () => {
     expect(has('Lưu')).toBe(false);
   });
 
+  it('ô «Giờ mới» đang để đúng giờ vừa bỏ thì giờ đó không quay lại lúc lưu; đang để giờ khác thì vẫn giữ', () => {
+    server.configs = loaded(rows({ schedule: { time: '08:48', extraTimes: ['16:30'] } }));
+    render(dialog());
+    const pick = (value: string) => fireEvent.change(screen.getByLabelText('Giờ mới'), { target: { value } });
+    press('Thêm giờ');
+    pick('16:30');
+    press('Bỏ giờ 16:30');
+    expect(screen.queryByLabelText('Giờ mới')).toBeNull();
+    press('Lưu');
+    expect(sent()).toMatchObject({ changes: { schedule: { time: '08:48', extraTimes: [] } } });
+
+    press('Bỏ thay đổi');
+    press('Thêm giờ');
+    pick('12:15');
+    press('Bỏ giờ 16:30');
+    press('Lưu');
+    expect(sent()).toMatchObject({ changes: { schedule: { time: '08:48', extraTimes: ['12:15'] } } });
+  });
+
   it('nội dung tin: xem thử bỏ dòng @all khi lượt gửi không gửi dòng đó, và nói rõ khi nào mới gửi', () => {
     server.configs = loaded(rows({ template: { introText: 'Còn 10 phòng\n@all' } }));
     render(dialog({ section: 'content' }));

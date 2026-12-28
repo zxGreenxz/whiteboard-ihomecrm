@@ -9,8 +9,8 @@ import type { ForwardMediaResult } from '@/lib/zaloForwardMedia';
 import { contactMatches, conversationHasLabel } from './conversationState';
 import { forwardMediaCaption, forwardMediaIssue, forwardMediaName, forwardMediaTitle, forwardSource } from './forwardMediaState';
 import LabelFilter from './LabelFilter';
-import RecipientList, { Pager } from './RecipientList';
-import { addPlaces, callsEveryone, countPlaces, nickNames, pageOf, placeOf, reachable, sentTo, togglePlace, type Places, type SentTo } from './recipients';
+import RecipientList, { Pager, StaleNote } from './RecipientList';
+import { addPlaces, callsEveryone, CALLS_ALL, countPlaces, dropPlaces, NO_PLACES, pageOf, sentTo, togglePlace, useRecipients, type SentTo } from './recipients';
 import SendResult, { SentRow } from './SendResult';
 import type { ZaloAccount, ZaloConversation, ZaloLabel, ZaloMessage } from './types';
 import Ic from './ui/Ic';
@@ -47,17 +47,16 @@ interface Session {
   queued?: number | null;
 }
 const EMPTY_SESSION: Session = { phase: 'idle' };
-const NO_PLACES: Places = new Map();
 const MAX_RECIPIENTS = 100;
 
 /** Keep mounted: an unknown request survives closing the dialog and switching source media. */
 export default function ForwardMediaDialog({
-  open, onOpenChange, messages, conversations, labels, accounts, sending, onSend, text, onSendText, from, onOpenChat,
+  open, onOpenChange, messages, conversations, labels: allLabels, accounts, sending, onSend, text, onSendText, from, onOpenChat,
 }: Props) {
   const { plate } = useChatPlates();
   const [sessions, setSessions] = useState<Record<string, Session>>({});
   const sessionsRef = useRef(sessions);
-  const [picked, setPicked] = useState(NO_PLACES);
+  const { rows, lost, placeOf, nicks, labels, chosen, setPicked, stale } = useRecipients(conversations, accounts, allLabels);
   const [search, setSearch] = useState('');
   const [labelFilter, setLabelFilter] = useState<string | null>(null);
   const [page, setPage] = useState(0);
@@ -66,22 +65,18 @@ export default function ForwardMediaDialog({
   const shownKey = useRef(sourceKey);
   useEffect(() => { shownKey.current = sourceKey; }, [sourceKey]);
   // Mỗi lần mở là chọn lại từ đầu: người chọn dở ở lần trước không được nằm sẵn trong lượt gửi này.
-  useLayoutEffect(() => { if (open) { setSearch(''); setLabelFilter(null); setPage(0); setPicked(NO_PLACES); } }, [open, sourceKey]);
+  useLayoutEffect(() => { if (open) { setSearch(''); setLabelFilter(null); setPage(0); setPicked(NO_PLACES); } }, [open, sourceKey, setPicked]);
 
   const session = sessions[sourceKey] ?? EMPTY_SESSION;
   const { submission, phase } = session;
   const shownMessages = submission?.messages ?? messages;
   const issue = body ? null : forwardMediaIssue(shownMessages);
   const busy = sending || phase === 'sending';
-  const { rows, lost } = useMemo(() => reachable(conversations, accounts), [conversations, accounts]);
-  // Nơi nào không còn nhắn được thì tự rời danh sách đã chọn, nên số trên nút luôn là số nơi sẽ gửi.
-  const chosen = useMemo(() => addPlaces(NO_PLACES, rows.filter(row => picked.get(placeOf(row))?.id === row.id)), [rows, picked]);
   const count = chosen.size;
   const atCap = count >= MAX_RECIPIENTS;
   const callsAll = callsEveryone(body) && [...chosen.values()].some(row => row.isGroup);
   const close = () => onOpenChange(false);
   const openChat = onOpenChat && ((id: string) => { close(); onOpenChat(id); });
-  const nicks = useMemo(() => nickNames(labels, accounts), [labels, accounts]);
   const filtered = useMemo(() => {
     const matches = contactMatches(typedPhone(search));
     return rows.filter(conversation => {
@@ -92,7 +87,7 @@ export default function ForwardMediaDialog({
     });
   }, [rows, search, labelFilter, nicks, plate]);
   const { last, current, visible } = useMemo(() => pageOf(filtered, page), [filtered, page]);
-  const places = useMemo(() => countPlaces(filtered), [filtered]);
+  const places = useMemo(() => countPlaces(filtered, placeOf), [filtered, placeOf]);
   const allOn = filtered.length > 0 && filtered.every(conversation => chosen.has(placeOf(conversation)));
 
   // Update the captured source, never whichever dialog happens to be open when a request resolves.
@@ -101,7 +96,7 @@ export default function ForwardMediaDialog({
     sessionsRef.current = next;
     setSessions(next);
   }, []);
-  const toggle = useCallback((conversation: ZaloConversation) => setPicked(togglePlace(chosen, conversation)), [chosen]);
+  const toggle = useCallback((conversation: ZaloConversation) => setPicked(togglePlace(chosen, conversation, placeOf)), [chosen, placeOf, setPicked]);
   const startOver = () => update(sourceKey, () => EMPTY_SESSION);
 
   /** Chụp lại nơi nhận lúc bấm gửi, rồi bỏ lựa chọn: lượt sau phải chọn lại từ đầu. */
@@ -116,7 +111,7 @@ export default function ForwardMediaDialog({
   const submitMedia = async () => {
     const now = sessionsRef.current[sourceKey] ?? EMPTY_SESSION;
     if (sending || now.phase === 'sending' || now.phase === 'confirmed') return;
-    if (!now.submission && (forwardMediaIssue(messages) || !count)) return;
+    if (!now.submission && (forwardMediaIssue(messages) || !count || stale.length)) return;
     const request = now.submission ?? freeze();
     update(sourceKey, previous => ({ ...previous, submission: request, phase: 'sending' }));
     try {
@@ -129,7 +124,7 @@ export default function ForwardMediaDialog({
   };
   const submitText = async () => {
     const now = sessionsRef.current[sourceKey] ?? EMPTY_SESSION;
-    if (!onSendText || sending || now.submission || !count) return;
+    if (!onSendText || sending || now.submission || !count || stale.length) return;
     const request = freeze();
     update(sourceKey, previous => ({ ...previous, submission: request, phase: 'sending' }));
     let queued: number | null;
@@ -167,8 +162,9 @@ export default function ForwardMediaDialog({
       open={open} onClose={close} title={!submission ? 'Gửi cho ai?' : phase === 'sending' ? 'Đang gửi' : 'Kết quả gửi'}
       top={<>
         <Preview messages={shownMessages} text={body} from={from} />
-        {callsAll && <p className="phu" style={{ margin: '0 0 12px', fontSize: 13.5 }}>Tin có @all nên mọi người trong nhóm bạn chọn đều được nhắc.</p>}
+        {callsAll && <p className="phu" style={{ margin: '0 0 12px', fontSize: 13.5 }}>{CALLS_ALL}</p>}
         {issue && <p id="forward-media-unavailable" role="alert" className="gui-loi" style={{ margin: '0 0 12px' }}>{issue}</p>}
+        <StaleNote count={stale.length} onDrop={() => setPicked(dropPlaces(chosen, stale, placeOf))} />
         {!submission && <SearchBox value={search} onChange={value => { setSearch(value); setPage(0); }} label="Tìm nơi nhận" placeholder="Tên, số phòng, toà" />}
       </>}
       footer={phase === 'confirmed' ? (
@@ -180,7 +176,7 @@ export default function ForwardMediaDialog({
         <button
           type="button" className="nut day" onClick={() => void (body ? submitText() : submitMedia())}
           aria-describedby={issue && !submission ? 'forward-media-unavailable' : undefined}
-          disabled={busy || (!submission && (!!issue || !count || (!!body && !onSendText)))}
+          disabled={busy || (!submission && (!!issue || !count || !!stale.length || (!!body && !onSendText)))}
         >
           {busy ? spinner : phase === 'unknown' ? 'Kiểm tra lại' : count ? `Gửi tới ${count} nơi` : 'Chọn nơi nhận'}
         </button>
@@ -194,12 +190,12 @@ export default function ForwardMediaDialog({
             <span className="phu" role="status">{atCap ? `Đã đủ ${MAX_RECIPIENTS} nơi cho một lần gửi.` : ''}</span>
             {count > 0 && <button type="button" className="link" disabled={busy} onClick={() => setPicked(NO_PLACES)}>Bỏ chọn</button>}
             {filtered.length > 0 && !allOn && !atCap && (
-              <button type="button" className="link" disabled={busy} onClick={() => setPicked(addPlaces(chosen, filtered, MAX_RECIPIENTS))}>{places > MAX_RECIPIENTS ? `Chọn ${MAX_RECIPIENTS} nơi đầu` : `Chọn cả ${places}`}</button>
+              <button type="button" className="link" disabled={busy} onClick={() => setPicked(addPlaces(chosen, filtered, placeOf, MAX_RECIPIENTS))}>{places > MAX_RECIPIENTS ? `Chọn ${MAX_RECIPIENTS} nơi đầu` : `Chọn cả ${places}`}</button>
             )}
           </div>
           <div role="group" aria-label="Nơi nhận">
             <RecipientList
-              rows={visible} chosen={chosen} labels={labels} onToggle={toggle} avatar={40} disabled={busy}
+              rows={visible} chosen={chosen} placeOf={placeOf} labels={labels} onToggle={toggle} avatar={40} disabled={busy}
               full={atCap ? `Mỗi lần gửi nhiều nhất ${MAX_RECIPIENTS} nơi` : undefined}
             />
           </div>

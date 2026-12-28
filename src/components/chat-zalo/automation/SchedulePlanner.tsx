@@ -24,6 +24,11 @@ export default function SchedulePlanner({ value, onChange, newTime, onNewTime, e
 
   // Giờ đầu tiên là giờ chính: bỏ nó thì giờ kế tiếp lên thay.
   const setTimes = ([time = value.time, ...extraTimes]: string[]) => onChange({ ...value, time, extraTimes: extraTimes.sort() });
+  const remove = (gone: string) => {
+    setTimes([value.time, ...value.extraTimes].filter(time => time !== gone));
+    // Ô «Giờ mới» đang để đúng giờ vừa bỏ thì bỏ luôn, không thì lúc lưu giờ đó lại vào lịch.
+    if (gone === newTime) { onNewTime(null); setAdding(null); }
+  };
   const add = () => {
     if (times.includes(shown)) { setAdding({ taken: true }); return; }
     onChange(withTime(value, shown));
@@ -40,7 +45,7 @@ export default function SchedulePlanner({ value, onChange, newTime, onNewTime, e
             <span key={time} style={times.length === 1 ? { paddingRight: 14 } : undefined}>
               <span className="so">{time}</span>
               {times.length > 1 && (
-                <button type="button" className="nb" aria-label={`Bỏ giờ ${time}`} onClick={() => setTimes([value.time, ...value.extraTimes].filter(other => other !== time))}>
+                <button type="button" className="nb" aria-label={`Bỏ giờ ${time}`} onClick={() => remove(time)}>
                   <Ic icon={X} size="xs" />
                 </button>
               )}

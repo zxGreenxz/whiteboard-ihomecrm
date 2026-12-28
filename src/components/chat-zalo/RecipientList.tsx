@@ -1,9 +1,11 @@
 // Danh sách nơi nhận, dùng chung cho «Gửi hàng loạt» và «Gửi cho người khác».
 import { memo, useMemo } from 'react';
+import { TriangleAlert } from 'lucide-react';
 import { zaloLabelKey } from './conversationState';
 import { labelColor } from './LabelFilter';
-import { placeOf, type Places } from './recipients';
+import type { PlaceOf, Places } from './recipients';
 import type { ZaloConversation, ZaloLabel } from './types';
+import Ic from './ui/Ic';
 import { PickRow } from './ui/bits';
 import { useChatPlates } from './ui/plates';
 import ZaloAvatar from './ZaloAvatar';
@@ -12,6 +14,7 @@ import './guiTin.css';
 interface Props {
   rows: ZaloConversation[];
   chosen: Places;
+  placeOf: PlaceOf;
   labels: ZaloLabel[];
   onToggle: (conversation: ZaloConversation) => void;
   avatar: number;
@@ -21,7 +24,7 @@ interface Props {
 }
 
 /** Tới 400 dòng nên ghi nhớ lại: gõ chữ ở ô nội dung không vẽ lại cả danh sách. */
-const RecipientList = memo(function RecipientList({ rows, chosen, labels, onToggle, avatar, full, disabled }: Props) {
+const RecipientList = memo(function RecipientList({ rows, chosen, placeOf, labels, onToggle, avatar, full, disabled }: Props) {
   const { plate, describe } = useChatPlates();
   const labelByKey = useMemo(() => new Map(labels.map(label => [zaloLabelKey(label), label])), [labels]);
   return (
@@ -46,6 +49,17 @@ const RecipientList = memo(function RecipientList({ rows, chosen, labels, onTogg
   );
 });
 export default RecipientList;
+
+/** Có nơi đã chọn mà không còn nhắn được thì chặn gửi cho tới khi người dùng tự bỏ, để không ai bị bớt mà không hay. */
+export function StaleNote({ count, onDrop }: { count: number; onDrop: () => void }) {
+  if (!count) return null;
+  return (
+    <div role="alert" className="canh vang" style={{ marginBottom: 14 }}>
+      <Ic icon={TriangleAlert} size="sm" /><span className="gi">{count} nơi đã chọn không còn nhắn được nữa.</span>
+      <button type="button" className="link" onClick={onDrop}>Bỏ {count} nơi này</button>
+    </div>
+  );
+}
 
 /** Danh bạ dài hơn một trang thì có hai nút lật trang ở cuối. */
 export function Pager({ page, last, onPage }: { page: number; last: number; onPage: (page: number) => void }) {

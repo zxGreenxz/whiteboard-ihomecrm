@@ -135,6 +135,37 @@ it('không có nhãn nào thì không hiện bộ lọc phân loại', () => {
   expect(nut('Chọn cả 1')).toBeTruthy();
 });
 
+it('tìm môi giới bằng số điện thoại, gõ hay dán kiểu nào cũng ra', () => {
+  const sale = [{ ...conv('co-so', 'acc-ihome', [], 'sale'), phone: '0900000201' }, conv('khong-so', 'acc-ihome', [], 'sale')] as ZaloConversation[];
+  render(<RecipientPicker conversations={sale} value={[]} onChange={vi.fn()} />);
+  for (const typed of ['0900000201', '0900 000 201', '+84 900 000 201']) {
+    go(typed);
+    expect(hien('co-so')).toBe(true);
+    expect(hien('khong-so')).toBe(false);
+    go('');
+  }
+});
+
+it('nơi nick khác đang gửi rồi thì không chọn thêm được, «Chọn hết» cũng chừa ra; lỡ chọn ở cả hai thì vẫn bỏ được', () => {
+  const onChange = vi.fn();
+  const view = (value: string[]) => (
+    <RecipientPicker conversations={conversations} value={value} onChange={onChange} takenBy={({ id }) => (id === 'nhom-ihome-1' ? 'Tâm' : undefined)} />
+  );
+  const { rerender } = render(view([]));
+  const row = () => screen.getByRole('checkbox', { name: /nhom-ihome-1/ });
+  expect(row()).toHaveProperty('disabled', true);
+  expect(row().textContent).toContain('Đã chọn qua nick Tâm');
+  bam('Chọn hết');
+  expect(onChange).toHaveBeenLastCalledWith(['sale-ihome-1', 'sale-ihome-2', 'nhom-tam-1']);
+  go('nhom-ihome');
+  expect(nut('Chọn cả 0')).toHaveProperty('disabled', true);
+
+  rerender(view(['nhom-ihome-1']));
+  expect(row().textContent).toContain('Nick Tâm cũng đang gửi nơi này');
+  fireEvent.click(row());
+  expect(onChange).toHaveBeenLastCalledWith([]);
+});
+
 it('đánh dấu nhóm độc lập với chọn người nhận lịch', () => {
   const toggle = vi.fn();
   const choose = vi.fn();
@@ -175,7 +206,7 @@ it('chọn toà cho nhóm đang nhận tin; toà đã xoá vẫn hiện là đan
     />
   );
   const { rerender } = render(view({}));
-  const note = () => screen.queryByText('Luôn gửi từng phòng kèm ảnh, rồi tới câu liên hệ.');
+  const note = () => screen.queryByText('Luôn gửi từng phòng kèm ảnh, rồi tới câu liên hệ có @all.');
   expect(screen.getByText('Gửi phòng của mọi toà')).toBeTruthy();
   expect(note()).toBeNull();
   fireEvent.change(screen.getByLabelText('Phạm vi phòng của Hội thoại nhom-toa'), { target: { value: 'toa-1' } });

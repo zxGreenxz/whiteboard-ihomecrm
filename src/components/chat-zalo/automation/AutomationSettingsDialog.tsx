@@ -19,7 +19,7 @@ import RecipientPicker from './RecipientPicker';
 import RunLog from './RunLog';
 import SchedulePlanner from './SchedulePlanner';
 import TemplateBuilder from './TemplateBuilder';
-import { broadcastPayload, freshDraft, isDirty, loadDraft, recipientsByNick, type Draft } from './draft';
+import { broadcastPayload, freshDraft, isDirty, loadDraft, otherSender, recipientsByNick, type Draft } from './draft';
 import { runsHint } from './nhanCheDo';
 import { canReply } from './schedule';
 import { SECTION_ORDER, SECTIONS, sectionHints, type AutomationSection } from './sections';
@@ -160,6 +160,7 @@ export default function AutomationSettingsDialog({
     // Nick mất kết nối vẫn hiện khi còn giữ nơi nhận, để gỡ ra được.
     const counts = recipientsByNick(broadcast.recipients, conversations);
     const nicks = accounts.filter(item => item.id === accountId || item.status === 'connected' || counts.has(item.id));
+    const senderOf = otherSender(broadcast.recipients, conversations, accountId);
     // Nút của từng nick đã ghi số nơi; chỉ có một nút mà vẫn thiếu thì nói tổng, kẻo tưởng mất.
     const note = nicks.length > 1 ? 'Mỗi nick Zalo chọn riêng.' : total > chosen.length ? `Cả công ty đang có ${total} nơi nhận.` : '';
     return (
@@ -180,6 +181,7 @@ export default function AutomationSettingsDialog({
         {(conversations.length > 0 || !(loading?.isLoading || loading?.isError)) && (
           <RecipientPicker
             key={accountId} conversations={mine} labels={myLabels} saleAction={saleAction}
+            takenBy={conv => { const id = senderOf(conv); return id && (accounts.find(item => item.id === id)?.name ?? 'khác'); }}
             value={chosen} onChange={ids => setBroadcast(now => ({ recipients: [...now.recipients.filter(id => !myIds.has(id)), ...ids] }))}
             buildings={buildings.data} buildingDisabled={!buildings.data} groupBuildings={broadcast.groupBuildings}
             onBuildingChange={(thread, building) => setBroadcast(now => {

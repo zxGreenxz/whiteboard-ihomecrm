@@ -174,6 +174,19 @@ it('limits a bulk selection to 100 explicit recipients', async () => {
   expect(send.mock.calls[0]![0]).not.toContain('100');
 });
 
+it('đã đủ 100 nơi vẫn đổi được nick của một nơi đang chọn', () => {
+  const group = { threadId: 'group-1' };
+  const rows = [...Array.from({ length: 101 }, (_, index) => conv(String(index))), { ...conv('200', 'account-b', true), ...group }];
+  rows[0] = { ...conv('0', 'account-a', true), ...group };
+  show(<ForwardMediaDialog {...props} conversations={rows} onSend={vi.fn()} />);
+  press('Chọn 100 nơi đầu');
+  expect(row('100')).toHaveProperty('disabled', true);
+  choose('200');
+  expect(row('200').getAttribute('aria-checked')).toBe('true');
+  expect(row('0').getAttribute('aria-checked')).toBe('false');
+  expect(screen.getByRole('button', { name: 'Gửi tới 100 nơi' })).toBeTruthy();
+});
+
 it('danh bạ dài lật được sang trang sau, và mở được cuộc chat từ màn kết quả', async () => {
   const send = vi.fn().mockResolvedValue({ recipients: [queued('400')] });
   const openChat = vi.fn(), openChange = vi.fn();
@@ -283,29 +296,40 @@ it('đóng rồi mở lại là chọn từ đầu: người chọn dở ở l�
   expect(sendText).toHaveBeenCalledExactlyOnceWith(['B'], 'Phòng còn trống nha chị');
 });
 
-it('nick mất kết nối hoặc cuộc chat không còn: tự rời danh sách đã chọn, không còn ai thì không gửi', async () => {
-  const send = vi.fn().mockResolvedValue({ recipients: [queued('A')] });
+it.each(['ảnh', 'chữ'])('%s: đang chọn mà nick mất kết nối thì nói ra và chặn gửi, chỉ bớt người khi người dùng tự bỏ', async kind => {
+  const send = vi.fn().mockResolvedValue(kind === 'chữ' ? 1 : { recipients: [queued('A')] });
+  const base = kind === 'chữ' ? { ...textProps, onSendText: send } : { ...props, onSend: send };
   const lostB = accounts.map(account => (account.id === 'account-b' ? { ...account, status: 'disconnected' as const } : account));
-  const view = show(<ForwardMediaDialog {...props} onSend={send} />);
+  const view = show(<ForwardMediaDialog {...base} />);
   choose('A'); choose('B');
-  expect(screen.getByRole('button', { name: 'Gửi tới 2 nơi' })).toBeTruthy();
-  view.rerender(<ForwardMediaDialog {...props} accounts={lostB} onSend={send} />);
+  view.rerender(<ForwardMediaDialog {...base} accounts={lostB} />);
   expect(screen.getByText('Nick Zalo B đang mất kết nối nên 1 nơi của nick này chưa gửi được.')).toBeTruthy();
   expect(screen.queryByRole('checkbox', { name: /Người nhận B/ })).toBeNull();
-  expect(screen.getByRole('button', { name: 'Gửi tới 1 nơi' })).toHaveProperty('disabled', false);
-  view.rerender(<ForwardMediaDialog {...props} accounts={lostB} conversations={[]} onSend={send} />);
-  const none = screen.getByRole('button', { name: 'Chọn nơi nhận' });
-  expect(none).toHaveProperty('disabled', true);
-  fireEvent.click(none);
+  expect(screen.getByRole('alert').textContent).toContain('1 nơi đã chọn không còn nhắn được nữa.');
+  const both = () => screen.getByRole('button', { name: 'Gửi tới 2 nơi' });
+  expect(both()).toHaveProperty('disabled', true);
+  fireEvent.click(both());
+
+  // Nick nối lại kịp thì gửi được như cũ.
+  view.rerender(<ForwardMediaDialog {...base} />);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(both()).toHaveProperty('disabled', false);
+
+  view.rerender(<ForwardMediaDialog {...base} accounts={lostB} conversations={[]} />);
+  expect(screen.getByRole('alert').textContent).toContain('2 nơi đã chọn không còn nhắn được nữa.');
+  view.rerender(<ForwardMediaDialog {...base} accounts={lostB} />);
+  press('Bỏ 1 nơi này');
   expect(send).not.toHaveBeenCalled();
-  view.rerender(<ForwardMediaDialog {...props} accounts={lostB} onSend={send} />);
   await act(async () => press('Gửi tới 1 nơi'));
   expect(send).toHaveBeenCalledExactlyOnceWith(['A'], expect.any(String));
 });
 
-it('một nhóm mà hai nick cùng vào thì chỉ nhận một lần, bấm dòng kia là đổi nick', async () => {
+it.each([
+  ['một nhóm', true, { threadId: 'group-1' }, { threadId: 'group-1' }],
+  ['một người', false, { threadId: 'ma-1', phone: '0900000201' }, { threadId: 'ma-2', phone: '0900000201' }],
+])('%s mà hai nick cùng nhắn thì chỉ nhận một lần, bấm dòng kia là đổi nick', async (_, isGroup, viaA, viaB) => {
   const send = vi.fn().mockResolvedValue({ recipients: [queued('B')] });
-  const same = [conv('A', 'account-a', true), conv('B', 'account-b', true)].map(group => ({ ...group, threadId: 'group-1' }));
+  const same = [{ ...conv('A', 'account-a', isGroup), ...viaA }, { ...conv('B', 'account-b', isGroup), ...viaB }];
   show(<ForwardMediaDialog {...props} conversations={same} onSend={send} />);
   const ticked = () => ['A', 'B'].map(name => row(name).getAttribute('aria-checked'));
   press('Chọn cả 1');

@@ -1,15 +1,15 @@
 // Gửi hàng loạt: chọn nơi nhận, soạn tin, xem lại rồi mới gửi. Điện thoại là hai màn nối nhau, máy tính là một hộp hai cột.
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Building2, Check, ChevronRight, Loader2, TriangleAlert, X } from 'lucide-react';
+import { Building2, Check, ChevronRight, Loader2, X } from 'lucide-react';
 import clsx from 'clsx';
 import { usePhoneViewport } from '@/hooks/use-mobile';
 import { focusFirstError } from '@/lib/formErrors';
 import { typedPhone } from '@/lib/vnPhone';
 import { contactMatches, conversationHasLabel, isTenantConversation } from './conversationState';
 import LabelFilter from './LabelFilter';
-import RecipientList, { Pager } from './RecipientList';
+import RecipientList, { Pager, StaleNote } from './RecipientList';
 import {
-  addPlaces, buildingName, countPlaces, dropPlaces, nickNames, pageOf, placeOf, reachable, sentTo, togglePlace, type Places, type SentBatch,
+  addPlaces, buildingName, callsEveryone, CALLS_ALL, countPlaces, dropPlaces, pageOf, sentTo, togglePlace, useRecipients, type Places, type SentBatch,
 } from './recipients';
 import SendResult from './SendResult';
 import type { ZaloAccount, ZaloConversation, ZaloLabel } from './types';
@@ -98,12 +98,13 @@ export default function BroadcastDialog(props: Props) {
   ) : null;
 }
 
-function Composer({ conversations, accounts, labels, templates, notice, onOpenChange, submit }: Props & { submit: (batch: SentBatch) => void }) {
+function Composer({ conversations, accounts, labels: allLabels, templates, notice, onOpenChange, submit }: Props & { submit: (batch: SentBatch) => void }) {
   const phone = usePhoneViewport();
   const { plate } = useChatPlates();
   const field = useId();
   const listBox = useRef<HTMLDivElement>(null);
-  const [selected, setSelected] = useState<Places>(() => new Map());
+  const { rows, lost, placeOf, nicks, labels, chosen: selected, setPicked, stale } = useRecipients(conversations, accounts, allLabels);
+  const chosen = useMemo(() => [...selected.values()], [selected]);
   const [filter, setFilter] = useState<Filter>({ by: 'all' });
   const [buildingAt, setBuildingAt] = useState<MenuAt | null>(null);
   const [search, setSearch] = useState('');
@@ -117,13 +118,8 @@ function Composer({ conversations, accounts, labels, templates, notice, onOpenCh
   const total = selected.size;
   const close = () => onOpenChange(false);
 
-  const { rows, lost } = useMemo(() => reachable(conversations, accounts), [conversations, accounts]);
-  const byId = useMemo(() => new Map(rows.map(c => [c.id, c])), [rows]);
   // Toà ghi trên thẻ, để người dùng thấy ai mang chữ «32PVC» thì đúng người đó nằm trong toà 32PVC.
   const buildings = useMemo(() => new Map(rows.map(c => [c.id, plate(c).tag?.building])), [rows, plate]);
-  const nicks = useMemo(() => nickNames(labels, accounts), [accounts, labels]);
-  const chosen = useMemo(() => [...selected.values()].map(c => byId.get(c.id) ?? c), [selected, byId]);
-  const stale = [...selected.values()].filter(c => !byId.has(c.id) || c.accountId !== byId.get(c.id)?.accountId);
   const source = filter.by === 'chosen' ? chosen : rows;
   const filtered = useMemo(() => {
     const matches = contactMatches(typedPhone(search));
@@ -134,11 +130,11 @@ function Composer({ conversations, accounts, labels, templates, notice, onOpenCh
       if (filter.by === 'label' && !conversationHasLabel(c, filter.label)) return false;
       if (!search.trim()) return true;
       const { name, tag } = plate(c);
-      return matches(c, [c.id, nicks.get(c.accountId ?? ''), name, tag?.text].join(' '));
+      return matches(c, [nicks.get(c.accountId ?? ''), name, tag?.text].join(' '));
     });
   }, [source, filter, search, buildings, nicks, plate]);
   const { last, current, visible } = useMemo(() => pageOf(filtered, page), [filtered, page]);
-  const places = useMemo(() => countPlaces(filtered), [filtered]);
+  const places = useMemo(() => countPlaces(filtered, placeOf), [filtered, placeOf]);
   const outside = total - visible.filter(c => selected.get(placeOf(c))?.id === c.id).length;
   const allOn = filtered.length > 0 && filtered.every(c => selected.has(placeOf(c)));
   // Đang tìm trong nơi đã chọn thì chỉ thấy một phần người nhận, nên chưa thể coi là đã xem lại hết.
@@ -148,14 +144,14 @@ function Composer({ conversations, accounts, labels, templates, notice, onOpenCh
   useLayoutEffect(() => { if (listBox.current) listBox.current.scrollTop = 0; }, [filter, search, current]);
 
   const choose = useCallback((next: Places) => {
-    setSelected(next);
+    setPicked(next);
     setChecked(false);
     setErrors({});
     if (!next.size) setFilter(now => (now.by === 'chosen' ? { by: 'all' } : now));
-  }, []);
-  const toggle = useCallback((c: ZaloConversation) => choose(togglePlace(selected, c)), [selected, choose]);
-  const add = (some: ZaloConversation[]) => choose(addPlaces(selected, some));
-  const drop = (some: ZaloConversation[]) => choose(dropPlaces(selected, some));
+  }, [setPicked]);
+  const toggle = useCallback((c: ZaloConversation) => choose(togglePlace(selected, c, placeOf)), [selected, placeOf, choose]);
+  const add = (some: ZaloConversation[]) => choose(addPlaces(selected, some, placeOf));
+  const drop = (some: ZaloConversation[]) => choose(dropPlaces(selected, some, placeOf));
   const show = (next: Filter) => { setFilter(next); setSearch(''); setPage(0); };
   const backToPick = () => { setWriting(false); setChecked(false); };
   const write = (value: string) => {
@@ -234,11 +230,11 @@ function Composer({ conversations, accounts, labels, templates, notice, onOpenCh
           <div className="gui-dau">
             <span className="phu" aria-live="polite">{outside > 0 ? `${outside} nơi đã chọn ngoài danh sách này` : ''}</span>
             {allOn && <button type="button" className="link" onClick={() => drop(filtered)}>Bỏ chọn cả {places}</button>}
-            {!allOn && last > 0 && <button type="button" className="link" onClick={() => add(visible)}>Chọn {countPlaces(visible)} đang hiện</button>}
+            {!allOn && last > 0 && <button type="button" className="link" onClick={() => add(visible)}>Chọn {countPlaces(visible, placeOf)} đang hiện</button>}
             {!allOn && filtered.length > 0 && <button type="button" className="link" onClick={() => add(filtered)}>Chọn cả {places}</button>}
           </div>
         )}
-        <RecipientList rows={visible} chosen={selected} labels={labels} onToggle={toggle} avatar={phone ? 40 : 36} />
+        <RecipientList rows={visible} chosen={selected} placeOf={placeOf} labels={labels} onToggle={toggle} avatar={phone ? 40 : 36} />
         {!filtered.length && <p className="phu gui-trong">Không có ai trong phần lọc này.</p>}
       </div>
       <Pager page={current} last={last} onPage={setPage} />
@@ -247,12 +243,7 @@ function Composer({ conversations, accounts, labels, templates, notice, onOpenCh
 
   const compose = (
     <>
-      {stale.length > 0 && (
-        <div role="alert" className="canh vang" style={{ marginBottom: 14 }}>
-          <Ic icon={TriangleAlert} size="sm" /><span className="gi">{stale.length} nơi đã chọn không còn nhắn được nữa.</span>
-          <button type="button" className="link" onClick={() => drop(stale)}>Bỏ {stale.length} nơi này</button>
-        </div>
-      )}
+      <StaleNote count={stale.length} onDrop={() => drop(stale)} />
       <div className="khoi" style={{ padding: '14px 16px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <b style={{ flex: 1, fontSize: 16 }} aria-live="polite">{total ? `Gửi tới ${total} nơi` : 'Chưa chọn ai'}</b>
@@ -291,7 +282,9 @@ function Composer({ conversations, accounts, labels, templates, notice, onOpenCh
         placeholder="Viết tin gửi cho mọi người đã chọn" onChange={event => write(event.target.value)}
       />
       {errors.message && <p role="alert" className="gui-loi">{errors.message}</p>}
-      {chosen.some(c => c.isGroup) && <p className="phu" style={{ marginTop: 6, fontSize: 13.5 }}>Gõ @all để nhắc cả nhóm.</p>}
+      {chosen.some(c => c.isGroup) && (
+        <p className="phu" style={{ marginTop: 6, fontSize: 13.5 }}>{callsEveryone(message) ? CALLS_ALL : 'Gõ @all để nhắc cả nhóm.'}</p>
+      )}
       {!!templates?.length && (
         <>
           <div className="nhan" style={{ marginTop: 16 }}>Dùng mẫu tin</div>

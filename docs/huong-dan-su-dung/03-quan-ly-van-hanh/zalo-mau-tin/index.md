@@ -37,10 +37,10 @@ Gửi quá nhiều tin trong thời gian ngắn có thể khiến Zalo khoá nic
 - Lọc theo **Theo toà**, **Khách trọ**, **Nhóm sale** hoặc **Phân loại**, hoặc gõ vào ô tìm: tên, số phòng, toà.
 - Bấm từng dòng để chọn, hoặc **Chọn cả N** để chọn hết phần đang lọc. Ví dụ nhắn cả toà 32PVC: bấm **Theo toà**, chọn **Toà 32PVC**, rồi bấm **Chọn cả N**.
 - Đổi cách lọc không làm mất những nơi đã chọn; dòng nhỏ phía trên cho biết còn bao nhiêu nơi đã chọn nằm ngoài phần đang xem. Bấm **Đã chọn N** để xem lại đủ.
-- Một người hoặc một nhóm có ở nhiều nick thì chỉ nhận **một tin**, gửi từ nick của dòng bạn chọn. Dòng ở nick kia ghi «Đã chọn qua nick khác».
+- Một nhóm có ở nhiều nick thì chỉ nhận **một tin**, gửi từ nick của dòng bạn chọn. Dòng ở nick kia ghi «Đã chọn qua nick khác», bấm vào đó là đổi nick. Với từng người cũng vậy, khi CRM nhận ra họ nhờ số điện thoại Zalo hoặc hồ sơ khách đã gắn. Người chưa có cả hai mà nhắn với hai nick thì hiện thành hai dòng, bạn tự bỏ bớt một.
 - Nick đang mất kết nối thì người của nick đó không hiện để chọn, đầu danh sách ghi rõ còn thiếu mấy nơi. Quét mã nối lại nick rồi mở lại **Gửi hàng loạt**.
 
-Toà của một người lấy từ hợp đồng đang còn hiệu lực trong hồ sơ đã gắn, chưa gắn thì lấy theo nhãn toà trong Zalo. Ai không có cả hai thì không nằm trong **Theo toà**. Ngược lại, người đã trả phòng mà còn mang nhãn toà thì vẫn nằm trong đó. Với tin quan trọng hãy xem lại từng tên và so số người với số phòng của toà.
+Toà của một người lấy từ hợp đồng đang còn hiệu lực trong hồ sơ đã gắn, chưa gắn thì lấy theo nhãn toà trong Zalo. Ai không có cả hai thì không nằm trong **Theo toà**; người đã đánh dấu **Sale, môi giới** cũng vậy, trừ khi đang thuê phòng. Ngược lại, người đã trả phòng mà còn mang nhãn toà thì vẫn nằm trong đó. Với tin quan trọng hãy xem lại từng tên và so số người với số phòng của toà.
 
 **Bước 3**: Soạn tin. Viết vào ô **Nội dung tin** hoặc bấm một mẫu ở **Dùng mẫu tin** rồi sửa lại; ô đang có chữ bạn viết thì mẫu được nối xuống dưới. Có nhóm trong danh sách thì gõ `@all` để nhắc cả nhóm.
 

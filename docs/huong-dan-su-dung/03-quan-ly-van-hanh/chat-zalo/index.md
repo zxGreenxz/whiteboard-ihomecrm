@@ -91,7 +91,7 @@ CRM cũng tự gắn khi số điện thoại Zalo khớp với khách trong cô
 
 Máy tính: cột bên phải, mục **Tự động hoá**. Điện thoại: nút ba chấm **Thêm** trên danh sách => **Tự động hoá**. Có hai công tắc, dưới mỗi công tắc ghi rõ đang chạy, đang tắt hay còn thiếu gì và lượt tới lúc nào.
 
-Các phần cài đặt: **Lịch gửi**, **Người nhận**, **Nội dung tin**, **Giữ an toàn**, **Tự động trả lời**, **Nhật ký**. Sửa xong phải bấm **Lưu**; thoát khi chưa lưu thì màn hình hỏi lại.
+Các phần cài đặt: **Lịch gửi**, **Người nhận**, **Nội dung tin**, **Giữ an toàn**, **Tự động trả lời**, **Nhật ký**. Sửa xong phải bấm **Lưu** (điện thoại: **Lưu thay đổi**); thoát khi chưa lưu thì màn hình hỏi lại.
 
 ### Gửi phòng trống cho sale
 
@@ -110,7 +110,7 @@ Ba công tắc ở **Tự điều chỉnh**:
 - **Phòng vừa trống thì gửi thêm**: gom các phòng vừa trống trong ít phút vào một tin.
 
 ::: warning Ai nhận tin: phải tự chọn, máy không đoán
-Mục **Người nhận** chỉ hiện **nhóm Zalo** và người đã bật **Sale, môi giới** trong hồ sơ. **Mỗi nick chọn riêng**: công ty có nhiều nick thì chọn nick ở đầu mục, số cạnh tên nick là số nơi nick đó đang gửi. Mỗi nơi nhận có thể giới hạn chỉ nhận phòng của một toà.
+Mục **Người nhận** chỉ hiện **nhóm Zalo** và người đã bật **Sale, môi giới** trong hồ sơ. **Mỗi nick chọn riêng**: công ty có nhiều nick thì chọn nick ở đầu mục, số cạnh tên nick là số nơi nick đó đang gửi. Nơi nào nick khác đang gửi rồi thì ghi «Đã chọn qua nick …» và không chọn thêm được, để nhóm khỏi nhận hai lần; muốn đổi thì bỏ chọn ở nick kia, lưu, rồi chọn ở nick này. Nhóm có thể giới hạn chỉ nhận phòng của một toà; nhóm đó luôn nhận từng phòng kèm ảnh, rồi tới câu liên hệ có `@all`.
 :::
 
 Mục **Nội dung tin** cho xem trước đúng tin sale sẽ thấy, với một phòng ví dụ.

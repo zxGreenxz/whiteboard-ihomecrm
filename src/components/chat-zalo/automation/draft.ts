@@ -2,6 +2,7 @@
 import type { ZaloAutomationRow } from '@/hooks/useZaloChat';
 import { chuanHoaAutoReply, chuanHoaBroadcast } from '../automationConfig';
 import type { CauHinhAutoReply, CauHinhBroadcast } from '../automationConfig';
+import { placeFinder } from '../recipients';
 import type { ZaloConversation } from '../types';
 import { withTime } from './schedule';
 
@@ -48,6 +49,13 @@ export function recipientsByNick(recipients: readonly string[], conversations: r
   const chosen = new Set(recipients), counts = new Map<string, number>();
   for (const { id, accountId } of conversations) if (accountId && chosen.has(id)) counts.set(accountId, (counts.get(accountId) ?? 0) + 1);
   return counts;
+}
+
+/** Tra xem một nơi đang nhận tin qua nick nào khác `accountId`. Hai nick cùng chọn một nơi thì nơi đó nhận hai lần mỗi lượt. */
+export function otherSender(recipients: readonly string[], conversations: readonly ZaloConversation[], accountId?: string) {
+  const chosen = new Set(recipients), placeOf = placeFinder(conversations), senders = new Map<string, string>();
+  for (const conv of conversations) if (conv.accountId && conv.accountId !== accountId && chosen.has(conv.id)) senders.set(placeOf(conv), conv.accountId);
+  return (conv: ZaloConversation) => senders.get(placeOf(conv));
 }
 
 /**
