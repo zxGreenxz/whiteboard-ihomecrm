@@ -35,7 +35,9 @@ export function recordWriteMessage(error: unknown, operation: string, options: F
  */
 export function recordWriteNotice(error: unknown, operation: string, failedTitle: string, options: FeedbackOptions = {}): [string, { description: string }] {
   const feedback = friendlyError(error, failedTitle, {...options, operation});
-  return [feedback.outcome === 'unknown' ? feedback.title : failedTitle, { description: recordWriteMessage(error, operation, options) }];
+  if (feedback.outcome !== 'unknown') return [failedTitle, { description: recordWriteMessage(error, operation, options) }];
+  // Lỗi app tự gói có câu riêng kèm mã đối chiếu; lỗi mạng thô thì tiêu đề đã nói đủ, nội dung không lặp lại.
+  return [feedback.title, { description: error instanceof FinancialWorkflowError ? recordWriteMessage(error, operation) : feedback.description }];
 }
 
 /**

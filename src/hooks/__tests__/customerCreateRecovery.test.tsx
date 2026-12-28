@@ -111,6 +111,56 @@ describe('tạo khách: lệnh tới nhưng mất phản hồi', () => {
   });
 });
 
+// 28/12/2026: nút Lưu không còn khoá khi chưa rõ kết quả, nên người dùng có thể sửa địa chỉ, ngày sinh… rồi bấm lại.
+describe('tạo khách: sửa ô khác tên và SĐT giữa hai lần bấm', () => {
+  const cu = { ...an, permanent_address: 'Số 1 đường Mẫu' };
+  const moi = { ...an, permanent_address: 'Số 2 đường Mẫu' };
+
+  it('lần trước đã ghi: báo khách đã tạo với thông tin lúc đó, không báo đã lưu khi địa chỉ mới chưa được ghi', async () => {
+    const mutate = create();
+    io.server.failNext('customers', 'insert', 'drop-after');
+    io.server.failNext('customers', 'read', 'drop-before');
+    await expect(mutate(cu)).rejects.toMatchObject({ outcome: 'unknown' });
+    await expect(mutate(moi)).rejects.toMatchObject({ outcome: 'failure', message: expect.stringMatching(/với thông tin lúc đó.*Mở bản ghi đó để kiểm tra và sửa/) });
+    expect(io.server.rows.customers).toHaveLength(1);
+    expect(io.server.rows.customers[0]).toMatchObject({ permanent_address: 'Số 1 đường Mẫu' });
+  });
+
+  it('lần 1 đã ghi, lần 2 (đã sửa) mất trên đường: lần 3 vẫn báo thông tin cũ, không coi là đã lưu', async () => {
+    const mutate = create();
+    io.server.failNext('customers', 'insert', 'drop-after');
+    io.server.failNext('customers', 'read', 'drop-before');
+    await expect(mutate(cu)).rejects.toMatchObject({ outcome: 'unknown' });
+    io.server.failNext('customers', 'insert', 'drop-before');
+    io.server.failNext('customers', 'read', 'drop-before');
+    await expect(mutate(moi)).rejects.toMatchObject({ outcome: 'unknown' });
+    await expect(mutate(moi)).rejects.toMatchObject({ outcome: 'failure', message: expect.stringContaining('với thông tin lúc đó') });
+    expect(io.server.rows.customers).toHaveLength(1);
+  });
+
+  it('lần 1 mất trên đường, lần 2 (đã sửa) đã ghi: lần 3 nhận đúng khách đó, không báo nhầm là thông tin cũ', async () => {
+    const mutate = create();
+    io.server.failNext('customers', 'insert', 'drop-before');
+    io.server.failNext('customers', 'read', 'drop-before');
+    await expect(mutate(cu)).rejects.toMatchObject({ outcome: 'unknown' });
+    io.server.failNext('customers', 'insert', 'drop-after');
+    io.server.failNext('customers', 'read', 'drop-before');
+    await expect(mutate(moi)).rejects.toMatchObject({ outcome: 'unknown' });
+    await expect(mutate(moi)).resolves.toMatchObject({ replayed: true, customer: { permanent_address: 'Số 2 đường Mẫu' } });
+    expect(io.server.rows.customers).toHaveLength(1);
+  });
+
+  it('chỉ thêm xe giữa hai lần: khách đã có thì lưu xe cho đúng khách đó', async () => {
+    const mutate = create();
+    io.server.failNext('customers', 'insert', 'drop-after');
+    io.server.failNext('customers', 'read', 'drop-before');
+    await expect(mutate(cu)).rejects.toMatchObject({ outcome: 'unknown' });
+    const result = await mutate({ ...cu, vehicles: [{ vehicle_type: 'MOTORBIKE', vehicle_name: 'Wave', license_plate: '59A1' }] });
+    expect(io.server.rows.customers).toHaveLength(1);
+    expect(io.server.rows.vehicles).toMatchObject([{ customer_id: result.customer.id }]);
+  });
+});
+
 describe('tạo khách: mã đã có trên máy chủ (review lượt 1)', () => {
   it('khách của lần gửi chưa rõ đã bị xoá: lần bấm sau tạo lại bằng mã MỚI, không báo «đã tạo»', async () => {
     const mutate = create();

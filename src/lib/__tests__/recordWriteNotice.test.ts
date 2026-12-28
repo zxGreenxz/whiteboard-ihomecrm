@@ -17,7 +17,11 @@ describe('tiêu đề hộp báo khi ghi hỏng', () => {
     ['mất kết nối trên Chrome', { message: 'TypeError: Failed to fetch', code: '', details: '', hint: '' }, 'Chưa xác nhận được kết quả tạo khách hàng'],
   ])('chưa rõ kết quả (%s): không khẳng định là chưa tạo được', (_case, error, title) => {
     expect(notice(error)[0]).toBe(title);
-    expect(notice(error)[1].description).toContain('Chưa xác nhận được kết quả tạo khách hàng');
+  });
+
+  it('nội dung nói tiếp tiêu đề, không lặp lại tiêu đề', () => {
+    expect(notice(repeatable())[1].description).toMatch(/^Chưa xác nhận được kết quả tạo khách hàng\. /);
+    expect(notice({ message: 'TypeError: Load failed', code: '' })[1].description).toMatch(/^Chưa nhận được xác nhận từ máy chủ\. /);
   });
 
   it('giữ lời dặn và mã đối chiếu của thao tác lặp lại được', () => {
@@ -56,6 +60,17 @@ describe('friendlyError với kết quả chưa rõ do app tự gói', () => {
     ['tiêu đề «chưa hoàn tất»', 'Chưa hoàn tất tạo dịch vụ', 'tạo dịch vụ', 'Chưa hoàn tất tạo dịch vụ'],
   ])('%s', (_case, fallback, operation, title) => {
     expect(friendlyError(new RepeatableWriteUnknownError('xóa tầng'), fallback, { operation }).title).toBe(title);
+  });
+
+  // Chín nơi ghép `${title} ${description}` đưa tiêu đề có dấu chấm; trước đây tiêu đề thay thế làm rơi dấu đó.
+  it.each([
+    ['không đủ quyền', { code: '42501', message: 'permission denied' }, 'Không đủ quyền.'],
+    ['mất kết nối trên iPhone', { code: '', message: 'TypeError: Load failed' }, 'Chưa xác nhận được kết quả xóa tầng.'],
+    ['hết phiên', { code: 'PGRST301', message: 'JWT expired' }, 'Phiên đăng nhập đã hết hạn.'],
+    ['không rõ lý do', { code: '', message: 'x' }, 'Chưa xóa tầng.'],
+  ])('tiêu đề có dấu chấm thì tiêu đề thay thế cũng có, để ghép câu không dính (%s)', (_case, error, title) => {
+    expect(friendlyError(error, 'Chưa xóa tầng.', { operation: 'xóa tầng' }).title).toBe(title);
+    expect(friendlyError(error, 'Chưa xóa tầng', { operation: 'xóa tầng' }).title).toBe(title.slice(0, -1));
   });
 
   it.each(['failure', 'partial'] as const)('kết quả đã rõ (%s): giữ tiêu đề của nơi gọi', outcome => {

@@ -65,3 +65,14 @@ it('lưu xong thì tờ khai trở về theo hồ sơ khách: lỡ bấm lưu l�
   await waitFor(() => expect(print).toHaveBeenCalledTimes(2));
   expect(screen.getByText('Chỉ in')).toBeTruthy();
 });
+
+it('mở tờ khai của khách khác: bắt đầu từ hồ sơ khách đó, không mang chữ đang gõ của khách trước sang', () => {
+  const an = io.customer;
+  const { rerender } = render(<CT01FormPage />);
+  fireEvent.change(authority(), { target: { value: 'Công an phường A' } });
+  io.customer = { ...an, id: 'c2', full_name: 'Khách Bình' };
+  rerender(<CT01FormPage />);
+  io.customer = an;
+  expect(authority().value).toBe('');
+  expect(screen.getByDisplayValue('Khách Bình')).toBeTruthy();
+});

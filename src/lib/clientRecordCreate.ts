@@ -15,7 +15,9 @@
 //   lại khác người đang tạo, xem `samePerson`), không bao giờ ghi đè hay trùng. Bộ nhớ này sống theo tab, không ghi vào trình duyệt, không chặn gì: tải lại trang là quên.
 import { supabase } from '@/integrations/supabase/client';
 import { FinancialAlreadyRecordedError, FinancialWorkflowError } from './financialWorkflowError';
+import { payloadFingerprint } from './financialPending';
 import { hasUnconfirmedResponse } from './operationOutcome';
+import { savedBeforeEdit } from './sentFields';
 
 // Đợt 9 (tạo mới ở màn thiết lập, `createRecordOnce`): production 26/11/2026, mọi bảng dưới đây có `id uuid default
 // gen_random_uuid()`, các trigger BEFORE INSERT (`set_user_id_from_auth`, `autofill_org_strict`, sinh mã phiếu/mẫu/tên
@@ -31,7 +33,11 @@ export type ClientCreateTable =
   | 'income_expense_templates';
 type Row = { id: string };
 
-interface UnconfirmedCreate { id: string; matchKeys: string[]; at: number }
+interface UnconfirmedCreate {
+  id: string; matchKeys: string[]; at: number;
+  /** Dấu vân tay nội dung của MỌI lần đã gửi mã này: chưa biết lần nào tới được máy chủ. */
+  prints?: readonly string[];
+}
 const unconfirmed = new Map<string, UnconfirmedCreate[]>();
 /** Giữ tối đa chừng này lần gửi chưa rõ cho mỗi (bảng, người, công ty); cũ hơn một ngày thì bỏ. */
 const MEMORY_LIMIT = 20;
@@ -86,13 +92,15 @@ export interface ClientIdChoice {
   id: string;
   /** Mã này là của một lần gửi trước còn chưa biết chắc kết quả (đang gửi, hoặc chưa rõ). */
   reused: boolean;
+  /** Dấu vân tay nội dung của các lần đã gửi mã này (nếu nơi gọi có nhớ). */
+  prints?: readonly string[];
 }
 
 /** Chọn mã cho lần tạo này: dùng lại mã của lần gửi chưa biết chắc kết quả gần nhất của cùng người, không có thì mã mới. */
 export function pickClientId(table: ClientCreateTable, userId: string, organizationId: string, matchKeys: readonly string[]): ClientIdChoice {
   const entries = liveEntries(memoryKey(table, userId, organizationId), Date.now());
   const same = [...entries].reverse().find(entry => entry.matchKeys.some(key => matchKeys.includes(key)));
-  return same ? { id: same.id, reused: true } : { id: crypto.randomUUID(), reused: false };
+  return same ? { id: same.id, reused: true, prints: same.prints } : { id: crypto.randomUUID(), reused: false };
 }
 
 /** Nhớ mã của một lần gửi chưa biết chắc kết quả (ghi TRƯỚC khi gửi, để lần bấm khi lệnh cũ còn treo cũng dùng lại). */
@@ -214,14 +222,16 @@ export type CreateWithMemoryOutcome<T> = { row: T; replayed: boolean; clientId: 
 
 /**
  * Tạo một bản ghi; mã của lần gửi chưa biết chắc kết quả được nhớ (từ TRƯỚC khi gửi) để lần bấm sau của cùng người
- * gửi lại đúng mã. Dòng đọc lại mang thông tin khác người đang tạo (người dùng sửa giữa hai lần): không ghi gì thêm,
+ * gửi lại đúng mã. Dòng đọc lại mang thông tin khác thứ đang tạo (người dùng sửa giữa hai lần): không ghi gì thêm,
  * ném `FinancialAlreadyRecordedError` nêu mã bản ghi đã có; lần bấm sau là lượt mới. Dòng đã bị xoá: tạo lại bằng mã mới.
  */
 export async function createWithClientMemory<T extends Row>(input: CreateWithMemoryInput): Promise<CreateWithMemoryOutcome<T>> {
   const matchKeys = memoryMatchKeys(input.person);
   const { table, userId, organizationId } = input;
-  const choice = input.clientId ? { id: input.clientId, reused: false } : pickClientId(table, userId, organizationId, matchKeys);
-  rememberUnconfirmed(table, userId, organizationId, { id: choice.id, matchKeys });
+  const choice: ClientIdChoice = input.clientId ? { id: input.clientId, reused: false } : pickClientId(table, userId, organizationId, matchKeys);
+  const print = payloadFingerprint(input.payload);
+  let prints = [...(choice.prints ?? []), print];
+  rememberUnconfirmed(table, userId, organizationId, { id: choice.id, matchKeys, prints });
   let id = choice.id;
   let outcome: ClientCreateOutcome<T>;
   try {
@@ -230,7 +240,8 @@ export async function createWithClientMemory<T extends Row>(input: CreateWithMem
       // Lần trước đã tạo rồi bị xoá: bản ghi đó không còn dùng được. Lần bấm này là một lần tạo mới, mã mới.
       forgetUnconfirmed(table, userId, organizationId, id);
       id = crypto.randomUUID();
-      rememberUnconfirmed(table, userId, organizationId, { id, matchKeys });
+      prints = [print];
+      rememberUnconfirmed(table, userId, organizationId, { id, matchKeys, prints });
       outcome = await insertWithClientId<T>(table, id, input.payload, input.operation);
     }
   } catch (error) {
@@ -241,9 +252,10 @@ export async function createWithClientMemory<T extends Row>(input: CreateWithMem
     throw error;
   }
   forgetUnconfirmed(table, userId, organizationId, id);
-  if (outcome.replayed && !input.clientId && !samePerson(input.personOf(outcome.row as unknown as Record<string, unknown>), input.person)) {
+  const row = outcome.row as unknown as Record<string, unknown>;
+  if (outcome.replayed && !input.clientId && (!samePerson(input.personOf(row), input.person) || savedBeforeEdit(row, input.payload, prints))) {
     throw new FinancialAlreadyRecordedError(
-      `${input.describe(outcome.row as unknown as Record<string, unknown>)} đã được tạo ở lần gửi trước với thông tin lúc đó (mã ${outcome.row.id}). Mở bản ghi đó để kiểm tra và sửa nếu cần; bấm lưu lại nếu vẫn muốn tạo thêm.${input.alreadyNote ? ` ${input.alreadyNote}` : ''}`,
+      `${input.describe(row)} đã được tạo ở lần gửi trước với thông tin lúc đó (mã ${outcome.row.id}). Mở bản ghi đó để kiểm tra và sửa nếu cần; bấm lưu lại nếu vẫn muốn tạo thêm.${input.alreadyNote ? ` ${input.alreadyNote}` : ''}`,
       [outcome.row.id],
     );
   }

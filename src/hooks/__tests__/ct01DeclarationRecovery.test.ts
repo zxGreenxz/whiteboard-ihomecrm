@@ -71,6 +71,32 @@ describe('tờ khai CT01 (cách D, không giữ dấu)', () => {
     await expect(save(form('Người khai đã sửa'))).resolves.toMatchObject({ full_name: 'Người khai đã sửa' });
     expect(rows()).toHaveLength(2);
   });
+
+  // 28/12/2026 (Codex soát): nút Lưu không còn khoá nên sửa chữ giữa hai lần bấm là chuyện thường. Trước đây chỉ nhớ nội dung
+  // của lần gửi cuối: lần 2 mất trên đường là quên nội dung lần 1, lần 3 báo «đã lưu» trong khi máy chủ giữ nội dung cũ.
+  it('lần 1 đã ghi, sửa chữ, lần 2 mất trên đường: lần 3 không báo đã lưu nội dung mới khi máy chủ giữ nội dung cũ', async () => {
+    io.server.failNext('ct01_declarations', 'insert', 'drop-after');
+    io.server.failNext('ct01_declarations', 'read', 'drop-before');
+    await expect(save()).rejects.toMatchObject({ outcome: 'unknown' });
+    io.server.failNext('ct01_declarations', 'insert', 'drop-before');
+    io.server.failNext('ct01_declarations', 'read', 'drop-before');
+    await expect(save(form('Người khai đã sửa'))).rejects.toMatchObject({ outcome: 'unknown' });
+    await expect(save(form('Người khai đã sửa'))).rejects.toMatchObject({ alreadyRecorded: true, recordIds: [insertedIds()[0]], message: expect.stringContaining('thông tin lúc đó') });
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toMatchObject({ full_name: 'Người khai mẫu' });
+  });
+
+  it('lần 1 mất trên đường, sửa chữ, lần 2 đã ghi mà mất phản hồi: lần 3 báo đã lưu, vì máy chủ giữ đúng nội dung mới', async () => {
+    io.server.failNext('ct01_declarations', 'insert', 'drop-before');
+    io.server.failNext('ct01_declarations', 'read', 'drop-before');
+    await expect(save()).rejects.toMatchObject({ outcome: 'unknown' });
+    io.server.failNext('ct01_declarations', 'insert', 'drop-after');
+    io.server.failNext('ct01_declarations', 'read', 'drop-before');
+    await expect(save(form('Người khai đã sửa'))).rejects.toMatchObject({ outcome: 'unknown' });
+    await expect(save(form('Người khai đã sửa'))).resolves.toMatchObject({ id: insertedIds()[0], full_name: 'Người khai đã sửa' });
+    expect(rows()).toHaveLength(1);
+  });
+
   it('dấu cũ gieo sẵn (khoá chung theo khách): thấy tờ khai quanh giờ kẹt ⇒ chỉ báo «có thể đã lưu» kèm mã, gỡ dấu; lần lưu sau tạo bình thường', async () => {
     const stuckAt = new Date(Date.now() - 10 * 60_000);
     io.server.rows.ct01_declarations = [{ id: 'ct01-legacy', customer_id: 'customer-1', user_id: 'actor', organization_id: 'org-a', created_at: stuckAt.toISOString() }];

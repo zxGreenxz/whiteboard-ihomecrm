@@ -112,12 +112,11 @@ const LEGACY_REASONS: Record<string, readonly string[]> = {
 };
 /**
  * Chưa rõ kết quả mà lấy tiêu đề «Chưa xóa được …» của nơi gọi là khẳng định sai: máy chủ có thể đã ghi. Tiêu đề vốn không
- * khẳng định thì giữ. Nơi ghép tiêu đề với nội dung thành một câu đưa tiêu đề có dấu chấm; giữ đúng dấu đó.
+ * khẳng định thì giữ.
  */
 function unknownTitle(fallbackTitle: string, operation?: string): string {
   if (/^Chưa (?:xác nhận|xác minh|hoàn tất|rõ) /.test(fallbackTitle)) return fallbackTitle;
-  const title = operation ? `Chưa rõ đã ${operation} hay chưa` : 'Chưa xác nhận được kết quả thao tác';
-  return fallbackTitle.endsWith('.') ? `${title}.` : title;
+  return operation ? `Chưa rõ đã ${operation} hay chưa` : 'Chưa xác nhận được kết quả thao tác';
 }
 export function friendlyError(error: unknown, fallbackTitle = 'Chưa thực hiện được thao tác', options: FeedbackOptions = {}): FriendlyError {
   const record = details(error);
@@ -129,7 +128,12 @@ export function friendlyError(error: unknown, fallbackTitle = 'Chưa thực hi�
     description: 'Chưa xác định được nguyên nhân. Giữ thông tin đang nhập và kiểm tra lại trạng thái trước khi tiếp tục; nếu vẫn gặp lỗi, liên hệ quản trị viên.',
     operation: options.operation, fieldErrors: {}, outcome: 'failure', recovery: 'reload', code: code || undefined, cause: error,
   };
-  const result = (change: Partial<FriendlyError>): FriendlyError => ({ ...base, ...change });
+  // Nơi ghép tiêu đề với nội dung thành một đoạn đưa tiêu đề có dấu chấm: tiêu đề thay thế giữ dấu đó, để không ra câu dính
+  // «Không đủ quyền Bạn không có quyền …».
+  const result = (change: Partial<FriendlyError>): FriendlyError => {
+    const title = change.title ?? fallbackTitle;
+    return { ...base, ...change, title: fallbackTitle.endsWith('.') && !title.endsWith('.') ? `${title}.` : title };
+  };
   if(error instanceof FinancialWorkflowError){
     const title=error.outcome==='unknown'?unknownTitle(fallbackTitle,options.operation):fallbackTitle;
     return result({title,description:workflowFeedbackDescription(error),outcome:error.outcome,recovery:error.outcome==='failure'?'reload':'reconcile'});
