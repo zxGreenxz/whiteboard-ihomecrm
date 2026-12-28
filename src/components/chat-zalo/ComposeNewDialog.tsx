@@ -8,6 +8,7 @@ import Ic from './ui/Ic';
 import { ChatSheet } from './ui/Layer';
 import { useChatPlates } from './ui/plates';
 import ZaloAvatar from './ZaloAvatar';
+import './hoSo.css';
 
 interface Props {
   open: boolean;
@@ -80,8 +81,8 @@ export default function ComposeNewDialog({ open, onOpenChange, accounts, convers
       {!sender ? <p className="phu" style={{ paddingBottom: 14 }}>Chưa có nick Zalo nào đang nối. Nối nick trước rồi quay lại đây.</p> : <>
         <label className="nhan" htmlFor="compose-phone">Số điện thoại</label>
         <input
-          ref={input} id="compose-phone" name="compose-phone" className="truong so" type="tel" autoComplete="off" enterKeyHint="search" placeholder="0900 000 000"
-          style={{ fontSize: 18 }} aria-invalid={wrong} aria-describedby={wrong ? 'compose-phone-error' : undefined} value={phone}
+          ref={input} id="compose-phone" name="compose-phone" className="truong so lon" type="tel" autoComplete="off" enterKeyHint="search" placeholder="0900 000 000"
+          aria-invalid={wrong} aria-describedby={wrong ? 'compose-phone-error' : undefined} value={phone}
           // Chỉ tách nhóm khi đang gõ ở cuối; sửa giữa chừng mà đổi chữ thì con trỏ nhảy về cuối.
           onChange={({ target: { value, selectionStart } }) => setPhone(selectionStart === value.length ? grouped(value) : value)}
           onKeyDown={event => { if (event.key === 'Enter') submit(); }}

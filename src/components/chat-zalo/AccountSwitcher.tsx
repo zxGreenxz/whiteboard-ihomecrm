@@ -36,13 +36,14 @@ interface Props {
   onRetry?: () => void;
 }
 
-type Look = { text: string; tone: 'xanh' | 'cam' | 'do' | 'xam' };
+/** Không có màu riêng thì chữ xám. */
+type Look = { text: string; tone?: 'xanh' | 'cam' | 'do' };
 const STATUS: Record<AccountStatus, Look> = {
   connected: { text: 'Đang kết nối', tone: 'xanh' },
   connecting: { text: 'Đang đăng nhập', tone: 'cam' },
   waiting_scan: { text: 'Đang chờ quét QR', tone: 'cam' },
   error: { text: 'Cần quét QR lại', tone: 'cam' },
-  disconnected: { text: 'Đã ngắt', tone: 'xam' },
+  disconnected: { text: 'Đã ngắt' },
 };
 const LOST: Look = { text: 'Mất kết nối', tone: 'do' };
 const UNSURE = 'Chưa xác nhận được kết quả gỡ nick. Tải lại trang để kiểm tra.';
@@ -84,15 +85,14 @@ function NickSheet({
   };
 
   const row = (account: ZaloAccount) => {
-    const { text, tone } = lookOf(account);
     const code = codeOf(account);
     return (
       <div key={account.id} style={{ display: 'flex', alignItems: 'center', gap: 4, borderTop: '1px solid var(--ke2)' }}>
-        <button type="button" className="chon-dong" style={{ border: 0 }} role="checkbox" aria-checked={selectedIds.includes(account.id)} onClick={() => onToggle(account.id)}>
+        <button type="button" className="chon-dong" style={{ border: 0, minWidth: 0 }} role="checkbox" aria-checked={selectedIds.includes(account.id)} onClick={() => onToggle(account.id)}>
           <Tick on={selectedIds.includes(account.id)} /><NickAvatar account={account} size={40} />
           <span className="gi">
             <span className="ten-the"><span className="cat">{account.name}</span>{code && <span className="phu" style={{ flex: 'none', fontSize: 12.5, fontWeight: 500 }}>{code}</span>}</span>
-            <span className={clsx('tt', tone)}>{text}</span>
+            <NickStatus {...lookOf(account)} />
           </span>
         </button>
         {account.status !== 'connected' && <button type="button" className="nut gon" aria-label={`Quét QR để nối lại ${nameOf(account)}`} onClick={() => reconnect(account.id)}>Quét QR</button>}
@@ -102,7 +102,6 @@ function NickSheet({
   };
 
   if (one) {
-    const { text, tone } = lookOf(one);
     return (
       <ChatSheet
         open onClose={onClose} title={nameOf(one)} width={420} locked={busy}
@@ -111,7 +110,7 @@ function NickSheet({
           <b className="t gi cat" style={{ marginLeft: -8 }}>{nameOf(one)}</b>
         </>}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 13, padding: '2px 0 14px' }}><NickAvatar account={one} size={48} /><span className={clsx('tt', tone)}>{text}</span></div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 13, padding: '2px 0 14px' }}><NickAvatar account={one} size={48} /><NickStatus {...lookOf(one)} /></div>
         {one.history && <OldMessages history={one.history} />}
         {canSync && <SyncGroupsButton account={one} row />}
         {showAssignment && <Link to="/my-day/ai?tab=settings" className="viec" onClick={onClose}><Ic icon={UserRound} /><span className="gi">Giao cho quản lý</span></Link>}
@@ -154,6 +153,8 @@ function NickSheet({
 const NickAvatar = ({ account, size }: { account: ZaloAccount; size: number }) => (
   <ZaloAvatar url={account.avatarUrl} initials={(account.name || 'Z').slice(0, 2)} tone="emerald" size={size} fontSize={Math.round(size * .34)} />
 );
+
+const NickStatus = ({ text, tone }: Look) => <span className={clsx('tt', tone)} style={tone ? undefined : { color: 'var(--nhat)' }}>{text}</span>;
 
 const NickSkeleton = () => <>{[52, 40, 60].map(width => (
   <div key={width} className="chon-dong"><span className="xam tron-xam" /><span className="gi"><span className="xam" style={{ width: `${width}%` }} /><span className="xam" style={{ width: '34%', marginTop: 8 }} /></span></div>

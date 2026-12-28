@@ -1,5 +1,4 @@
 import { Link } from 'react-router-dom';
-import clsx from 'clsx';
 import { useZaloCrmSummary, type ZaloCrmSummary } from '@/hooks/chat-zalo/useZaloCrmProfile';
 import { formatISODateVN } from '@/lib/vnDate';
 import { contractStay, STAY_TEXT } from './contractStay';
@@ -50,13 +49,14 @@ export default function CrmInfoCard({ conv, onLinkCrm, canOpenContract = true }:
   const { customer, contract, room } = data ?? {};
   const stay = contract && contractStay(contract);
   const pill = stay ? stay.label : customer?.status && CUSTOMER_STATUS[customer.status];
+  const live = stay?.live ?? customer?.status === 'RENTING';
   const place = room && roomText(room);
   const otherPhone = customer?.phone && conv.phone && lastDigits(customer.phone) !== lastDigits(conv.phone) ? customer.phone : null;
   return (
     <>
       {isError && <ReadError stale what="hồ sơ khách" error={error} onRetry={retry} style={{ marginBottom: 10 }} />}
       <div className="khoi hd">
-        <div className="dau-hd"><b>{contract ? 'Hợp đồng' : 'Hồ sơ khách'}</b>{pill && <span className={clsx('nhan-tt', !(stay?.live ?? customer?.status === 'RENTING') && 'xam')}>{pill}</span>}</div>
+        <div className="dau-hd"><b>{contract ? 'Hợp đồng' : 'Hồ sơ khách'}</b>{pill && <span className="nhan-tt" style={live ? undefined : { background: 'var(--ke2)', color: 'var(--vua)' }}>{pill}</span>}</div>
         {contract?.start_date && contract.end_date && stay && <>
           <div className="moc-hd">
             <span className="so">{formatISODateVN(contract.start_date)}</span>

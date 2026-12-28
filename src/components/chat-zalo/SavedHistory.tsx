@@ -12,6 +12,7 @@ import Ic from './ui/Ic';
 import { ChatScreen } from './ui/Layer';
 import { useChatPlates } from './ui/plates';
 import ZaloAvatar from './ZaloAvatar';
+import './hoSo.css';
 
 const STEP: CSSProperties = { minHeight: 44, padding: '0 9px', color: 'var(--xanh)' };
 
@@ -42,7 +43,7 @@ export function SavedHistory({ conv, account, members, contacts, close }: Props)
       lead={<ZaloAvatar url={conv.avatarUrl} initials={conv.initials} tone={conv.tone} size={40} fontSize={14} />}
       top={
         <div style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 8, ...(phone ? { padding: '4px 16px 12px' } : { padding: '6px 22px 12px', borderBottom: '1px solid var(--ke)' }) }}>
-          <span className="phu" aria-hidden="true" style={{ flex: 'none', fontSize: 13.5 }}>Đến ngày</span>
+          <span className="phu den-ngay" aria-hidden="true" style={{ flex: 'none', fontSize: 13.5 }}>Đến ngày</span>
           <span className="truong so gia" style={{ flex: 1, minWidth: 0, maxWidth: 190, gap: 5, minHeight: 44, padding: '8px 9px 8px 11px', fontSize: 14 }}>
             <span aria-hidden="true">{formatISODateVN(shownDay)}</span><Ic icon={CalendarDays} size="sm" />
             {/* Ô ngày nằm trong suốt trên chữ. Máy tính chỉ mở lịch khi bấm đúng hình tờ lịch của ô, nên tự mở. */}
