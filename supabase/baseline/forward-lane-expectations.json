@@ -521,6 +521,12 @@
       "tu": "20261227060005_giu_no_hoa_don_khi_hoan_thu_huy_phuc_hoi.sql",
       "thongDiep": "Hàm app_private.reopen_invoice_sources_v1() phải là VOLATILE",
       "why": "Diễn tập PostgreSQL 17.10 ngày 27/12/2026. Tệp 20261226140605 đã lùi. Tệp 20261227060005 dừng trước dòng 21, chưa tạo hàm mở nợ có dấu 8a9e2845… Dòng 28–31 của tệp này nhận NULL khi tra chữ ký, chốt VOLATILE dừng ngay. Giao dịch của tệp này đã lùi."
+    },
+    "20261227153010_tin_hieu_tuc_thi_ihome.sql": {
+      "kyVong": "cascade",
+      "tu": "20261226132500_doi_soat_chuyen_khoan_bo_do.sql",
+      "thongDiep": "type \"app_private.bank_transactions\" does not exist",
+      "why": "Diễn tập PostgreSQL 17.10 ngày 27/12/2026 trên dbf565fd. Khi dựng từ schema rỗng, 20261226132500 dừng theo sổ vì thiếu public.phieu_thu_chi_v1, nên không tạo được kiểu dòng bank_transactions. Khai báo biến trong hàm báo tiền vào tại dòng 219 của luồng phục hồi dừng đúng lỗi này và hoàn tác cả tệp. Trên cụm tạm có đủ DDL ngân hàng gốc và trên Supabase TEST 5, toàn bộ tệp chạy hai lượt thành công."
     }
   }
 }
