@@ -482,8 +482,10 @@ for (const width of [390, 1280]) {
   });
 }
 
-for (const now of [true, false]) {
-  test(`hoàn thành việc tại toà quá hạn FULL: phải chọn mới xong được, chọn ${now ? 'luôn thì mở phiên FULL' : 'để sau thì xong như thường'}`, async ({ page, context }) => {
+// Đổi giữa bề rộng điện thoại và máy tính thì trang dựng lại, hộp đang mở đóng theo: mỗi ca giữ một kiểu màn.
+for (const [now, widths] of [[true, [320, 390]], [false, [1280]]] as const) {
+  test(`hoàn thành việc tại toà quá hạn FULL ở ${widths.at(-1)}px: phải chọn mới xong được, chọn ${now ? 'luôn thì mở phiên FULL' : 'để sau thì xong như thường'}`, async ({ page, context }) => {
+    await page.setViewportSize({ width: widths[0], height: 844 });
     const errors = trackConsoleErrors(page);
     const job = repairJob();
     const writes: Record<string, unknown>[] = [];
@@ -514,7 +516,7 @@ for (const now of [true, false]) {
     await expect(ask).toContainText(`${BUILDING.name} đã quá hạn kiểm tra FULL 2 ngày.`);
     const capture = page.getByRole('button', { name: 'Chụp ảnh & hoàn thành' });
     await expect(capture).toBeDisabled();
-    for (const width of [1280, 320, 390]) {
+    for (const width of widths) {
       await page.setViewportSize({ width, height: 844 });
       expect(await ask.evaluate(el => el.scrollWidth - el.clientWidth), `tràn ngang ở ${width}px`).toBeLessThanOrEqual(0);
       await test.info().attach('Hỏi FULL ' + width, { body: await page.screenshot(), contentType: 'image/png' });
