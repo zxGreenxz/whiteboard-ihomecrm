@@ -41,21 +41,23 @@ const codes = buildingCodes([
 ]);
 const stay = (room: string, building = '32PVC') => ({ contractId: `hd-${room}`, roomId: `p-${room}`, room, building });
 
+const placed = (text: string) => ({ text, sale: false, building: text.split(' - ').at(-1) });
+
 describe('namePlate', () => {
   it('tên gợi nhớ đi cùng nhãn toà thì phòng lên thẻ, tên chỉ còn tên người; toà viết kiểu nào cũng nhận ra', () => {
     const plate = (name: string, workBuilding: string) => namePlate(conversation({ name, workBuilding }), codes);
-    expect(plate('Đông - 103 - 32PVC', '32PVC')).toEqual({ name: 'Đông', tag: { text: '103 - 32PVC', sale: false } });
-    expect(plate('An - mb - 45ttt (ở ghép)', '45/3 Trần Thái Tông')).toEqual({ name: 'An (ở ghép)', tag: { text: 'MB - 45TTT', sale: false } });
-    expect(plate('Tú - 101 - 80DS', '80DS3')).toEqual({ name: 'Tú', tag: { text: '101 - 80DS3', sale: false } });
+    expect(plate('Đông - 103 - 32PVC', '32PVC')).toEqual({ name: 'Đông', tag: placed('103 - 32PVC') });
+    expect(plate('An - mb - 45ttt (ở ghép)', '45/3 Trần Thái Tông')).toEqual({ name: 'An (ở ghép)', tag: placed('MB - 45TTT') });
+    expect(plate('Tú - 101 - 80DS', '80DS3')).toEqual({ name: 'Tú', tag: placed('101 - 80DS3') });
     expect(namePlate(conversation({ name: '302 - 32PVC', peerName: 'Hoa Nguyễn', workBuilding: '32PVC' }), codes).name).toBe('Hoa Nguyễn');
   });
   it('hợp đồng còn hiệu lực thắng tên gợi nhớ, và chỗ lệch vẫn thấy được', () => {
     const khach = (room: string, building?: string) => namePlate(conversation({ name: 'Đông - 103 - 32PVC', workBuilding: '32PVC', stay: stay(room, building) }), codes);
-    expect(khach('205', '65NTG')).toEqual({ name: 'Đông - 103 - 32PVC', tag: { text: '205 - 65NTG', sale: false } });
-    expect(khach('P103')).toEqual({ name: 'Đông', tag: { text: 'P103 - 32PVC', sale: false } });
+    expect(khach('205', '65NTG')).toEqual({ name: 'Đông - 103 - 32PVC', tag: placed('205 - 65NTG') });
+    expect(khach('P103')).toEqual({ name: 'Đông', tag: placed('P103 - 32PVC') });
   });
   it('tên gợi nhớ ghi một toà, nhãn ghi toà khác thì thẻ chỉ nói toà của nhãn', () => {
-    expect(namePlate(conversation({ name: 'Đông - 103 - 32PVC', workBuilding: '65NTG' }), codes)).toEqual({ name: 'Đông - 103 - 32PVC', tag: { text: '65NTG', sale: false } });
+    expect(namePlate(conversation({ name: 'Đông - 103 - 32PVC', workBuilding: '65NTG' }), codes)).toEqual({ name: 'Đông - 103 - 32PVC', tag: placed('65NTG') });
   });
   it('không có nhãn toà thì tên là do người đó tự đặt, không đọc thành phòng', () => {
     expect(namePlate(conversation({ name: 'Phòng trọ - 302 - 32PVC' }), codes)).toEqual({ name: 'Phòng trọ - 302 - 32PVC', tag: null });
@@ -63,14 +65,14 @@ describe('namePlate', () => {
   it('môi giới mang thẻ Sale dù tên có ghi phòng, trừ khi chính họ đang thuê', () => {
     const sale = conversation({ name: 'Tuấn - 302 - 32PVC', workBuilding: '32PVC', isSalePartner: true });
     expect(namePlate(sale, codes)).toEqual({ name: 'Tuấn - 302 - 32PVC', tag: { text: 'Sale', sale: true } });
-    expect(namePlate({ ...sale, stay: stay('302') }, codes)).toEqual({ name: 'Tuấn', tag: { text: '302 - 32PVC', sale: false } });
+    expect(namePlate({ ...sale, stay: stay('302') }, codes)).toEqual({ name: 'Tuấn', tag: placed('302 - 32PVC') });
   });
   it('chỉ biết toà thì thẻ ghi mã ngắn của toà; không biết gì thì không có thẻ', () => {
-    expect(namePlate(conversation({ workBuilding: '45/3 Trần Thái Tông' }), codes).tag).toEqual({ text: '45TTT', sale: false });
+    expect(namePlate(conversation({ workBuilding: '45/3 Trần Thái Tông' }), codes).tag).toEqual(placed('45TTT'));
     expect(namePlate(conversation(), codes).tag).toBeNull(); expect(namePlate(conversation({ stay: null }), codes).tag).toBeNull();
   });
   it('danh sách toà chưa về thì tạm tin tên gợi nhớ, để thẻ khỏi nháy', () => {
-    expect(namePlate(conversation({ name: 'An - MB - 45TTT', workBuilding: '45/3 Trần Thái Tông' }))).toEqual({ name: 'An', tag: { text: 'MB - 45TTT', sale: false } });
+    expect(namePlate(conversation({ name: 'An - MB - 45TTT', workBuilding: '45/3 Trần Thái Tông' }))).toEqual({ name: 'An', tag: placed('MB - 45TTT') });
   });
   it('tên nhóm không bị đọc thành phòng', () => {
     expect(namePlate(conversation({ name: 'Nhóm - 302 - 32PVC', isGroup: true, isSalePartner: true }), codes))

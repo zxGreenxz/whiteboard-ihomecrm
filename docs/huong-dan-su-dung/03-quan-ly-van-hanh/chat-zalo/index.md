@@ -62,7 +62,7 @@ Muốn nhắn cho người chưa có trong danh sách, bấm **Soạn tin mới*
 
 **Bước 4**: Nhắn tin. Gõ vào ô soạn rồi bấm nút gửi. Trên máy tính **Enter** để gửi, **Shift + Enter** để xuống dòng; trên điện thoại phím xuống dòng của bàn phím chỉ xuống dòng, không gửi.
 
-- Hàng nút **Gửi thêm**: **Mẫu tin**, **Ảnh**, **Chụp** (mở máy ảnh, chỉ trên điện thoại), **Tệp**, **Ghi âm**, sticker và biểu tượng cảm xúc. Mỗi lần gửi tối đa 12 ảnh, mỗi tệp tối đa 25 MB. Máy tính kéo thả hoặc dán ảnh vào cuộc chat cũng được.
+- Hàng nút **Gửi thêm**: **Mẫu tin**, **Ảnh**, **Chụp** (mở máy ảnh, chỉ trên điện thoại), **Tệp**, **Ghi âm**, sticker và biểu tượng cảm xúc. Mỗi lần gửi tối đa 12 ảnh, mỗi tệp tối đa 25 MB. Máy tính kéo thả hoặc dán ảnh vào cuộc chat cũng được. Vừa có ảnh vừa đang trả lời hoặc nhắc tên ai thì chữ đi sau ảnh, thành một tin riêng.
 - Gõ `/` ở đầu ô soạn để chọn nhanh **mẫu tin**; trong nhóm gõ `@` để **nhắc tên** từng người hoặc cả nhóm.
 - Chữ đang gõ dở ở lại với đúng cuộc chat đó khi bạn mở cuộc khác, và mất khi rời trang.
 - Dưới tin của bạn có dòng **Đang gửi**, **Đã gửi** hoặc **Đã xem**. Tin lỗi ghi **Chưa gửi được** kèm nút **Gửi lại**.
@@ -71,9 +71,9 @@ Muốn nhắn cho người chưa có trong danh sách, bấm **Soạn tin mới*
 Mạng rớt đúng lúc gửi thì CRM không biết tin đã đi hay chưa. Mở Zalo xem lại cuộc chat trước, đừng gửi ngay lần nữa kẻo khách nhận hai lần.
 :::
 
-**Bước 5**: Việc với từng tin. **Giữ tay** vào tin (máy tính: rê chuột hoặc chuột phải) để thả cảm xúc, **Trả lời**, **Chép chữ**, **Lưu về máy** (ảnh, video, tệp), **Gửi cho người khác**, **Thu hồi ở cả hai phía** (chỉ tin của bạn) và **Xoá ở phía bạn**.
+**Bước 5**: Việc với từng tin. **Giữ tay** vào tin (máy tính: rê chuột hoặc chuột phải) để thả cảm xúc, **Trả lời**, **Chép chữ**, **Lưu về máy** (ảnh, video, tệp), **Gửi cho người khác**, **Thu hồi ở cả hai phía** (chỉ tin của bạn) và **Xoá ở phía bạn**. Tin còn ghi **Đang gửi** thì chưa thu hồi hay xoá được, chờ gửi xong đã.
 
-- **Gửi cho người khác** đưa tin hoặc ảnh sang nhiều cuộc chat, tối đa 100 nơi một lần, xem lại rồi mới gửi.
+- **Gửi cho người khác** đưa tin hoặc ảnh sang nhiều cuộc chat, tối đa 100 nơi một lần, xem lại rồi mới gửi. Mỗi lần mở là chọn người lại từ đầu.
 - Chạm vào ảnh hay video để xem lớn; nhiều ảnh thì lướt qua từng tấm.
 - **Tìm tin** ở đầu cuộc chat (điện thoại: nút ba chấm => **Tìm trong cuộc chat**) tìm chữ trong các tin đang mở và nhảy tới từng chỗ khớp.
 
@@ -158,11 +158,11 @@ Mỗi lượt gửi, bỏ lượt hay lỗi đều ghi ở đây kèm lý do. Đ
 | Danh sách **trống** | Chưa nối nick Zalo nào, hoặc đang bỏ chọn hết các nick. Bấm dòng tình trạng nick để xem. |
 | Băng đỏ **Zalo mất kết nối** | Chương trình giữ phiên Zalo đã dừng: tin mới chưa về, tin gửi lúc này sẽ không đi. Báo người quản trị Zalo của công ty. |
 | Băng vàng **… cần quét mã lại** | Riêng nick đó rớt phiên. Bấm **Quét lại** và quét mã bằng điện thoại giữ nick. |
-| Tin đứng mãi ở **Đang gửi** | Nick mất kết nối hoặc chương trình nền đang bận. Xem băng báo ở đầu cuộc chat rồi nối lại nick. |
+| Tin đứng mãi ở **Đang gửi** | Nick mất kết nối hoặc chương trình nền đang bận. Xem băng báo ở đầu cuộc chat rồi nối lại nick. Tin vẫn nằm chờ và tự đi khi nick nối lại, nên đừng gửi thêm lần nữa. |
 | Bấm **Khách trọ** mà thiếu người, hoặc không thấy thẻ phòng | Chỉ hiện khách đã gắn hồ sơ có hợp đồng còn hiệu lực, hoặc người có **đúng một nhãn** trong Zalo và nhãn đó trùng tên toà. Mở hồ sơ rồi bấm **Gắn hồ sơ**, hoặc sửa nhãn trong app Zalo rồi đồng bộ lại. Nhãn chỉ đọc được khi nick đã giao cho người quản lý toà đó. |
 | Người đã trả phòng **vẫn nằm trong Khách trọ** | Người đó còn mang nhãn toà trong Zalo. Bỏ nhãn trong app Zalo rồi đồng bộ lại. |
 | Nhóm Zalo vừa lập **chưa thấy trong CRM** | Mở bảng **Nick Zalo**, bấm ba chấm cạnh nick, chọn **Đồng bộ nhóm và nhãn**. |
-| Không thấy **Thu hồi** ở một tin | Chỉ thu hồi được tin do bạn gửi. |
+| Không thấy **Thu hồi** ở một tin | Chỉ thu hồi được tin do bạn gửi và đã gửi xong. |
 | Bật **Tự động hoá** mà không thấy tin đi | Xem dòng chữ dưới công tắc và mục **Nhật ký**: chưa chọn người nhận, danh sách không đổi, ngoài giờ được gửi, hoặc nick mất kết nối. |
 | **Trả lời khi sale hỏi phòng** im lặng với một người | Xem người đó đã bật **Sale, môi giới** chưa, tin có từ khoá không, có nhắc tới tiền, cọc, hợp đồng không. |
 | Điện thoại **không báo** khi có tin Zalo mới | CRM chưa báo tin Zalo ra điện thoại hay trình duyệt. Mở màn **Chat Zalo** để xem. |

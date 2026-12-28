@@ -2,7 +2,12 @@ import { isTenantConversation } from './conversationState';
 import type { LiveStay, ZaloConversation } from './types';
 
 /** Thẻ nhỏ đứng sau cùng trên tên: «302 - 32PVC» hoặc «Sale». */
-export interface ChatTag { text: string; sale: boolean }
+export interface ChatTag {
+  text: string;
+  sale: boolean;
+  /** Toà ghi trên thẻ, để gom người cùng toà. */
+  building?: string;
+}
 export interface RoomPlace { room?: string | null; building?: string | null }
 interface Building { name: string | null; code?: string | null }
 
@@ -51,7 +56,7 @@ export function splitRoomAlias(alias: string): { name: string; room: string; bui
 /** Thẻ «302 - 32PVC». Không biết cả phòng lẫn toà thì không có thẻ. */
 export function placeTag({ room, building }: RoomPlace): ChatTag | null {
   const text = [room, building].filter(Boolean).join(' - ');
-  return text ? { text, sale: false } : null;
+  return text ? { text, sale: false, building: building ?? undefined } : null;
 }
 /** Để so hai cách ghi một phòng: có nơi ghi «P204», có nơi ghi «204». */
 export const roomNumber = (room?: string | null) => upper(room).replace(/^P(?=\d)/, '');
