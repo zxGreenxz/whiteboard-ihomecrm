@@ -519,12 +519,12 @@ for (const [now, widths] of [[true, [320, 390]], [false, [1280]]] as const) {
     for (const width of widths) {
       await page.setViewportSize({ width, height: 844 });
       expect(await ask.evaluate(el => el.scrollWidth - el.clientWidth), `tràn ngang ở ${width}px`).toBeLessThanOrEqual(0);
-      await test.info().attach('Hỏi FULL ' + width, { body: await page.screenshot(), contentType: 'image/png' });
+      await test.info().attach('Hỏi FULL ' + width, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
     }
     await ask.getByRole('button', { name: now ? 'Kiểm tra FULL luôn' : 'Để sau' }).click();
     await expect(ask).toContainText(now ? 'Hoàn thành việc này xong sẽ có nút bắt đầu kiểm tra FULL.' : 'Hạn FULL của toà vẫn giữ nguyên.');
     await expect(capture).toBeEnabled();
-    await test.info().attach('Đã chọn', { body: await page.screenshot(), contentType: 'image/png' });
+    await test.info().attach('Đã chọn', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
 
     await capture.click();
     await expect(page.getByText(/Trong phạm vi/)).toBeVisible({ timeout: 20_000 });
@@ -534,12 +534,12 @@ for (const [now, widths] of [[true, [320, 390]], [false, [1280]]] as const) {
     expect(writes).toEqual([expect.objectContaining({ status: 'COMPLETED' })]);
     const start = page.getByRole('button', { name: 'Bắt đầu kiểm tra FULL ' + BUILDING.name });
     await expect(start).toHaveCount(now ? 1 : 0);
-    await test.info().attach('Xong việc', { body: await page.screenshot(), contentType: 'image/png' });
+    await test.info().attach('Xong việc', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
     if (now) {
       await start.click();
       await expect(page.getByRole('heading', { name: new RegExp(`Kiểm tra nhà · ${BUILDING.name}`) })).toBeVisible();
       await expect(page.getByRole('button', { name: /Tủ điện tổng/ })).toBeVisible();
-      await test.info().attach('Vào phiên FULL', { body: await page.screenshot(), contentType: 'image/png' });
+      await test.info().attach('Vào phiên FULL', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
     }
     expect(appErrors(errors)).toEqual([]);
   });

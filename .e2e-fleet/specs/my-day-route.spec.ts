@@ -266,11 +266,14 @@ test('hạn FULL 3 ngày: ngoài chỉ hiện toà bắt buộc, báo vướng g
   await page.setViewportSize({width:390,height:844});
   await page.getByRole('button',{name:'Xếp tuyến'}).click();
   await expect(page.getByText('2 toà trong tuyến')).toBeVisible();
-  const route=page.getByLabel('Tuyến cần ghé');
+  const route=page.getByLabel('Tuyến cần ghé'), rest=page.getByLabel('Tất cả toà còn lại');
   await expect(route.getByText('Hạn FULL: Thứ Ba, 21/07')).toBeVisible();
-  await expect(route.getByText('Hạn FULL: Thứ Năm, 23/07')).toBeVisible();
-  await expect(route.getByRole('button',{name:'Kiểm tra sớm'})).toHaveCount(1);
-  await test.info().attach('Xếp tuyến 390',{body:await page.screenshot(),contentType:'image/png'});
+  await expect(rest.getByText('Hạn FULL: Thứ Năm, 23/07')).toBeVisible();
+  await expect(rest.getByRole('button',{name:'Kiểm tra sớm'})).toHaveCount(1);
+  for (const [name,part] of [['Tuyến cần ghé',route],['Toà còn lại',rest]] as const){
+    await part.scrollIntoViewIfNeeded();
+    await test.info().attach('Xếp tuyến 390 · '+name,{body:await page.screenshot({animations:'disabled'}),contentType:'image/png'});
+  }
   expect(consoleErrors).toEqual([]);
 });
 
