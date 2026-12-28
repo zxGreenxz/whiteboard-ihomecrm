@@ -21,10 +21,11 @@ export default function ZaloAvatar({ url, initials, tone, size = 46, fontSize = 
   if (url && !err) {
     return (
       <img
-        src={url}
-        alt={initials}
+        // Safari nạp ảnh ngay khi gặp src, nên referrerPolicy và loading phải đứng trước.
         referrerPolicy="no-referrer"
         loading="lazy"
+        src={url}
+        alt={initials}
         onError={() => setErr(true)}
         style={{ width: size, height: size, borderRadius: '50%', objectFit: 'cover', flex: 'none', background: base.background as string }}
       />

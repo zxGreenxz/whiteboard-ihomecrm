@@ -1,0 +1,76 @@
+import { useEffect, useRef, type MouseEvent, type PointerEvent } from 'react';
+import type { MenuAt } from './Layer';
+
+const HOLD_MS = 400;
+/** Ngón tay xê dịch quá ngần này là đang cuộn, không phải đang giữ. */
+const DRIFT_PX = 8;
+/** Nhấc tay ra rồi, cú chạm thừa của trình duyệt tới trong khoảng này. */
+const RELEASE_MS = 400;
+
+/** Nuốt cú chạm sinh ra khi nhấc tay, để không vừa mở menu vừa bấm trúng dòng hay nút nằm ngay dưới ngón tay. */
+function swallowNextClick() {
+  const eat = (event: Event) => { event.preventDefault(); event.stopPropagation(); };
+  const stop = () => {
+    window.removeEventListener('pointerup', release, true);
+    window.removeEventListener('pointercancel', release, true);
+    window.removeEventListener('click', eat, true);
+  };
+  const release = () => { window.setTimeout(stop, RELEASE_MS); };
+  window.addEventListener('click', eat, true);
+  window.addEventListener('pointerup', release, true);
+  window.addEventListener('pointercancel', release, true);
+  return stop;
+}
+
+/**
+ * Giữ ngón tay 0,4 giây, bấm chuột phải hoặc phím menu trên bàn phím đều mở cùng một menu. Android tự báo «chuột phải»
+ * sau khi giữ, nên lượt báo đó bị bỏ qua khi menu vừa mở. Không truyền `onOpen` thì để nguyên cho trình duyệt.
+ */
+export function useLongPress(onOpen: ((at: MenuAt) => void) | undefined) {
+  const hold = useRef<{ timer: number; x: number; y: number }>();
+  const openedAt = useRef(0);
+  const stopEating = useRef<() => void>();
+  const latest = useRef(onOpen);
+  latest.current = onOpen;
+
+  const clear = () => {
+    if (hold.current) window.clearTimeout(hold.current.timer);
+    hold.current = undefined;
+  };
+  useEffect(() => () => {
+    if (hold.current) window.clearTimeout(hold.current.timer);
+    stopEating.current?.();
+  }, []);
+
+  if (!onOpen) return {};
+  return {
+    onPointerDown: (event: PointerEvent) => {
+      if (event.pointerType === 'mouse' || !event.isPrimary) return;
+      clear();
+      const { clientX: x, clientY: y } = event;
+      const timer = window.setTimeout(() => {
+        hold.current = undefined;
+        openedAt.current = Date.now();
+        stopEating.current?.();
+        stopEating.current = swallowNextClick();
+        latest.current?.({ x, y });
+      }, HOLD_MS);
+      hold.current = { timer, x, y };
+    },
+    onPointerMove: (event: PointerEvent) => {
+      const start = hold.current;
+      if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > DRIFT_PX) clear();
+    },
+    onPointerUp: clear,
+    onPointerCancel: clear,
+    onPointerLeave: clear,
+    onContextMenu: (event: MouseEvent) => {
+      event.preventDefault();
+      clear();
+      if (Date.now() - openedAt.current < 1000) return;
+      const rect = event.currentTarget.getBoundingClientRect();
+      const byKey = !event.clientX && !event.clientY;
+      latest.current?.(byKey ? { x: rect.left + 16, y: rect.top + 16 } : { x: event.clientX, y: event.clientY });
+    },
+  };
+}

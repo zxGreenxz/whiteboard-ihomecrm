@@ -5,7 +5,7 @@ import { roomDetailLink } from "@/lib/roomNavigation";
 // Mỗi nhóm tự có trạng thái riêng (đang tải / lỗi / có kết quả): một nhóm hỏng không che hai nhóm
 // còn lại, và lỗi luôn hiện thành lỗi có nút thử lại — không bao giờ thành «không tìm thấy».
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type TouchEvent } from "react";
+import { useRef, type CSSProperties, type ReactNode, type TouchEvent } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight, Home, Receipt, SearchX, User, type LucideIcon } from "lucide-react";
 import {
@@ -13,6 +13,7 @@ import {
   type HomeSearchCustomerRow,
   type HomeSearchGroup,
 } from "@/hooks/useHomeSearch";
+import { useKeyboardInset } from "@/hooks/useKeyboardInset";
 import { compactSearchText, matchesCustomerNameEnd } from "@/lib/homeSearch";
 import type { RoomListRow } from "@/types/room";
 import type { CustomerStatus } from "@/types/customer";
@@ -21,8 +22,6 @@ import { fmtBillingMonth, fmtShort, placeLabel } from "./homeFormat";
 
 /** Kéo danh sách quá ngần này thì hạ bàn phím để thấy hết kết quả (như ô tìm của iOS/Android). */
 const DRAG_DISMISS_PX = 12;
-/** Phần màn hình bị che dưới ngưỡng này không phải bàn phím (thanh công cụ trình duyệt co giãn). */
-const KEYBOARD_MIN_PX = 80;
 
 const INVOICE_TAG: Record<InvoiceStatus, { tone: string; label: string }> = {
   PAID: { tone: "t-green", label: "Đã thu" },
@@ -43,35 +42,6 @@ const CUSTOMER_STATUS_LABEL: Record<CustomerStatus, string | null> = {
 function joinWords(words: readonly string[], last: "và" | "hay"): string {
   if (words.length <= 1) return words[0] ?? "";
   return `${words.slice(0, -1).join(", ")} ${last} ${words[words.length - 1]}`;
-}
-
-/**
- * Chiều cao phần màn hình đang bị bàn phím ảo che. iOS và Android (Chrome ≥ 108) không co khung
- * trang khi bàn phím mở, nên danh sách phải tự đệm đáy thì mới cuộn tới được dòng cuối.
- */
-function useKeyboardInset(): number {
-  const [inset, setInset] = useState(0);
-  useEffect(() => {
-    const viewport = window.visualViewport;
-    if (!viewport) return;
-    const update = () => {
-      // Đang phóng to bằng hai ngón: vùng nhìn nhỏ lại không phải vì bàn phím.
-      if (Math.abs(viewport.scale - 1) > 0.01) {
-        setInset(0);
-        return;
-      }
-      const covered = window.innerHeight - viewport.height - viewport.offsetTop;
-      setInset(covered > KEYBOARD_MIN_PX ? Math.round(covered) : 0);
-    };
-    update();
-    viewport.addEventListener("resize", update);
-    viewport.addEventListener("scroll", update);
-    return () => {
-      viewport.removeEventListener("resize", update);
-      viewport.removeEventListener("scroll", update);
-    };
-  }, []);
-  return inset;
 }
 
 const SkeletonRows = ({ count }: { count: number }) => (
