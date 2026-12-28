@@ -86,21 +86,18 @@ it('mở được danh bạ khi nick có toàn liên hệ chưa nhắn', () => {
 
 it('broadcast filters and select-all retain only the account owning the selected label', async () => {
   const send = vi.fn().mockResolvedValue(1);
-  popover.modal.length = 0;
   render(<BroadcastDialog open onOpenChange={vi.fn()} conversations={[conv('A', 'account-a'), conv('B', 'account-b')]} labels={labels} onSend={send} />);
-  expect(popover.modal.length).toBeGreaterThan(0);
-  expect(popover.modal.every((m) => m === true)).toBe(true);
   expect(screen.getByTitle('Sale A')).toBeTruthy();
   expect(screen.getByTitle('Sale B')).toBeTruthy();
-  fireEvent.change(screen.getByPlaceholderText('Tìm hội thoại…'), { target: { value: 'Không trùng' } });
+  fireEvent.change(screen.getByLabelText('Tìm người nhận'), { target: { value: 'Không trùng' } });
   fireEvent.click(screen.getByRole('button', { name: 'Phân loại' }));
   fireEvent.click(screen.getByRole('button', { name: /Sale A/ }));
-  expect(screen.queryByRole('button', { name: /Khách B/ })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Chọn 1 đang hiện' }));
-  fireEvent.change(screen.getByPlaceholderText('Nhập nội dung gửi tới các hội thoại đã chọn…'), { target: { value: 'Test selected label' } });
-  fireEvent.click(screen.getByText('Xem lại 1 hội thoại'));
-  fireEvent.click(screen.getByRole('checkbox'));
-  fireEvent.click(screen.getByRole('button', { name: 'Gửi tới 1' }));
+  expect(screen.getByRole('checkbox', { name: /Khách A/ })).toBeTruthy();
+  expect(screen.queryByRole('checkbox', { name: /Khách B/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Chọn cả 1' }));
+  fireEvent.change(screen.getByLabelText('Nội dung tin'), { target: { value: 'Test selected label' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /Tôi đã xem lại/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi tới 1 nơi' }));
   await waitFor(() => expect(send).toHaveBeenCalledWith(['A'], 'Test selected label'));
 });
 

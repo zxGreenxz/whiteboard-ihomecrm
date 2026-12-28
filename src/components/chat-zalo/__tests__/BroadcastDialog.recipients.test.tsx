@@ -1,23 +1,31 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import BroadcastDialog from '../BroadcastDialog';
 import type { ZaloAccount, ZaloConversation } from '../types';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+const conv = (id: string, name: string, more: Partial<ZaloConversation> = {}) => ({
+  id, accountId: 'account-a', name, sub: '', phone: '', initials: 'N', tone: 'emerald', profile: { kind: 'unknown' }, ...more,
+} as ZaloConversation);
 const propsFor = (count: number, accountId = 'account-a') => ({
   open: true,
   onOpenChange: vi.fn(),
   onSend: vi.fn().mockResolvedValue(count),
   labels: [],
   accounts: [{ id: accountId, name: 'Tài khoản mẫu' } as ZaloAccount],
-  conversations: Array.from({ length: count }, (_, n) => ({
-    id: String(n + 1), accountId, name: 'Nhóm ' + (n + 1), sub: '', phone: '', initials: 'N', tone: 'emerald',
-  } as ZaloConversation)),
+  conversations: Array.from({ length: count }, (_, n) => conv(String(n + 1), 'Nhóm ' + (n + 1), { accountId })),
   initialMessage: 'Nội dung mẫu',
 });
-const click = (text: string) => fireEvent.click(screen.getByText(text));
+const click = (text: string | RegExp, selector?: string) => fireEvent.click(screen.getByText(text, selector ? { selector } : undefined));
+// Danh sách tới 400 dòng nên tìm theo chữ, tìm theo vai trò mất vài giây mỗi lần.
+const sendButton = (count: number) => screen.getByText(`Gửi tới ${count} nơi`, { selector: 'button' });
+const confirm = () => click(/^Tôi đã xem lại/);
+const body = () => screen.getByLabelText('Nội dung tin') as HTMLTextAreaElement;
+const usePhone = () => vi.stubGlobal('matchMedia', (query: string) => ({
+  matches: query.includes('767'), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+}));
 
 it.each([399, 400, 401, 405])('chọn đúng hàng đang hiện khi có %i kết quả', async count => {
   const props = propsFor(count);
@@ -25,12 +33,11 @@ it.each([399, 400, 401, 405])('chọn đúng hàng đang hiện khi có %i kết
   props.onSend.mockResolvedValue(length);
   render(<BroadcastDialog {...props} />);
   expect(screen.getAllByText(/^Nhóm \d+$/)).toHaveLength(length);
-  click(`Chọn ${length} đang hiện`);
-  click(`Xem lại ${length} hội thoại`);
+  click(count > 400 ? `Chọn ${length} đang hiện` : `Chọn cả ${length}`);
   expect(props.onSend).not.toHaveBeenCalled();
-  expect(screen.getByText(`Gửi tới ${length}`)).toHaveProperty('disabled', true);
-  fireEvent.click(screen.getByRole('checkbox'));
-  click(`Gửi tới ${length}`);
+  expect(sendButton(length)).toHaveProperty('disabled', true);
+  confirm();
+  fireEvent.click(sendButton(length));
   expect(props.onSend).toHaveBeenCalledWith(props.conversations.slice(0, length).map(c => c.id), props.initialMessage);
   await waitFor(() => expect(props.onOpenChange).toHaveBeenCalledWith(false));
 });
@@ -39,49 +46,53 @@ it('chọn toàn bộ, đổi lọc, xem trang sau và bỏ từng người trư
   const props = propsFor(405);
   props.onSend.mockResolvedValue(403);
   render(<BroadcastDialog {...props} />);
-  click('Chọn toàn bộ 405 kết quả');
-  fireEvent.change(screen.getByPlaceholderText('Tìm hội thoại…'), { target: { value: 'Nhóm 403' } });
-  expect(screen.getByText(/404 ngoài danh sách đang hiện/)).toBeTruthy();
-  click('Xem lại 405 hội thoại');
+  click('Chọn cả 405');
+  fireEvent.change(screen.getByLabelText('Tìm người nhận'), { target: { value: 'Nhóm 403' } });
+  expect(screen.getByText('404 nơi đã chọn ngoài danh sách này')).toBeTruthy();
+  confirm();
+  click(/^Đã chọn/);
   click('Trang sau');
   click('Nhóm 402');
-  const search = screen.getByPlaceholderText('Tìm trong danh sách đã chọn…');
+  const search = screen.getByLabelText('Tìm trong nơi đã chọn');
   fireEvent.change(search, { target: { value: 'Nhóm 399' } });
-  expect(screen.getByText('Gửi tới 404')).toHaveProperty('disabled', true);
+  expect(sendButton(404)).toHaveProperty('disabled', true);
+  expect(screen.queryByText(/^Tôi đã xem lại/)).toBeNull();
   click('Nhóm 399');
-  fireEvent.change(search, { target: { value: '' } });
-  fireEvent.click(screen.getByRole('checkbox'));
-  click('Gửi tới 403');
+  click('Xoá chữ tìm để xem lại đủ 403 nơi');
+  expect(sendButton(403)).toHaveProperty('disabled', true);
+  confirm();
+  fireEvent.click(sendButton(403));
   expect(props.onSend).toHaveBeenCalledWith(props.conversations.map(c => c.id).filter(id => !['399', '402'].includes(id)), props.initialMessage);
   await waitFor(() => expect(props.onOpenChange).toHaveBeenCalledWith(false));
 });
 
-it('hội thoại không còn khả dụng chặn gửi, đổi tài khoản bỏ toàn bộ lựa chọn cũ', () => {
+it('cuộc chat không còn nhắn được chặn gửi, đổi nick bỏ toàn bộ lựa chọn cũ', () => {
   const props = propsFor(2);
   const ui = render(<BroadcastDialog {...props} />);
-  click('Chọn 2 đang hiện');
-  click('Xem lại 2 hội thoại');
+  click('Chọn cả 2');
+  confirm();
+  expect(sendButton(2)).toHaveProperty('disabled', false);
   ui.rerender(<BroadcastDialog {...props} conversations={props.conversations.slice(0, 1)} />);
-  expect(screen.getByText('Gửi tới 2')).toHaveProperty('disabled', true);
-  click('Bỏ 1 hội thoại không còn khả dụng');
-  fireEvent.click(screen.getByRole('checkbox'));
-  expect(screen.getByText('Gửi tới 1')).toHaveProperty('disabled', false);
+  expect(sendButton(2)).toHaveProperty('disabled', true);
+  click('Bỏ 1 nơi này');
+  expect(sendButton(1)).toHaveProperty('disabled', true);
+  confirm();
+  expect(sendButton(1)).toHaveProperty('disabled', false);
   ui.rerender(<BroadcastDialog {...propsFor(2, 'account-b')} />);
-  expect(screen.getByText('Xem lại 0 hội thoại')).toBeTruthy();
+  expect(screen.getByText('Chưa chọn ai')).toBeTruthy();
   expect(props.onSend).not.toHaveBeenCalled();
 });
 
 it('kết nối lại cùng mã với Zalo khác phải chọn lại người nhận', () => {
   const props = propsFor(2);
-  const first = { ...props.accounts[0], zaloUid: 'user-1' };
+  const first = { ...props.accounts[0], zaloUid: 'user-1' } as ZaloAccount;
   const ui = render(<BroadcastDialog {...props} accounts={[first]} />);
-  click('Chọn 2 đang hiện');
-  click('Xem lại 2 hội thoại');
-  fireEvent.click(screen.getByRole('checkbox'));
+  click('Chọn cả 2');
+  confirm();
   ui.rerender(<BroadcastDialog {...props} accounts={[{ ...first, name: 'Đổi tên hiển thị' }]} />);
-  expect(screen.getByText('Gửi tới 2')).toHaveProperty('disabled', false);
+  expect(sendButton(2)).toHaveProperty('disabled', false);
   ui.rerender(<BroadcastDialog {...props} accounts={[{ ...first, zaloUid: 'user-2' }]} />);
-  expect(screen.getByText('Xem lại 0 hội thoại')).toBeTruthy();
+  expect(screen.getByText('Chưa chọn ai')).toBeTruthy();
   expect(props.onSend).not.toHaveBeenCalled();
 });
 
@@ -90,29 +101,41 @@ it.each(['thiếu', 'mất'])('phản hồi %s khóa đợt, không được t�
   if (scenario === 'thiếu') props.onSend.mockResolvedValue(1);
   else props.onSend.mockRejectedValue(new Error('Mất phản hồi'));
   const ui = render(<BroadcastDialog {...props} />);
-  click('Chọn 2 đang hiện');
-  click('Xem lại 2 hội thoại');
-  fireEvent.click(screen.getByRole('checkbox'));
-  click('Gửi tới 2');
-  await screen.findByRole('alert');
+  click('Chọn cả 2');
+  confirm();
+  fireEvent.click(sendButton(2));
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toContain(scenario === 'thiếu' ? 'Mới xếp được 1 trong 2 nơi' : 'Chưa rõ tin đã đi hay chưa');
+  expect(alert.textContent).toContain('Đừng gửi lại cả danh sách');
+  expect(alert.textContent).not.toContain('Mất phản hồi');
   ui.rerender(<BroadcastDialog {...props} accounts={props.accounts.map(a => ({ ...a, zaloUid: 'user-2' }))} />);
-  expect(screen.getAllByText(/Cần đối chiếu/)).toHaveLength(2);
-  expect(screen.queryByText('Kết thúc đợt và soạn tin mới')).toBeNull();
+  expect(screen.getAllByText('Chưa rõ, qua Tài khoản mẫu')).toHaveLength(2);
+  expect(screen.queryByText('Soạn lại từ đầu')).toBeNull();
+
+  // Bấm «Tôi đã xem hết, đóng lại» chỉ đóng hộp: mở lại vẫn thấy kết quả, không soạn chồng đợt mới.
+  click('Tôi đã xem hết, đóng lại');
+  expect(props.onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+  ui.rerender(<BroadcastDialog {...props} open={false} />);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  ui.rerender(<BroadcastDialog {...props} />);
+  expect(screen.getAllByText('Chưa rõ, qua Tài khoản mẫu')).toHaveLength(2);
+  expect(screen.queryByText(/^Gửi tới/)).toBeNull();
   expect(props.onSend).toHaveBeenCalledTimes(1);
 });
 
-it('chỉ cho soạn đợt mới nếu máy chủ xác nhận 0 hội thoại đã xếp hàng', async () => {
+it('chỉ cho soạn đợt mới nếu máy chủ xác nhận 0 cuộc chat đã xếp hàng', async () => {
   const props = propsFor(2);
   props.onSend.mockResolvedValue(0);
   render(<BroadcastDialog {...props} />);
-  click('Chọn 2 đang hiện');
-  click('Xem lại 2 hội thoại');
-  fireEvent.click(screen.getByRole('checkbox'));
-  click('Gửi tới 2');
-  await screen.findByRole('alert');
-  click('Kết thúc đợt và soạn tin mới');
-  expect(screen.getByText('Xem lại 0 hội thoại')).toBeTruthy();
-  expect(screen.getByRole('textbox', { name: 'Nội dung' })).toHaveProperty('value', '');
+  click('Chọn cả 2');
+  confirm();
+  fireEvent.click(sendButton(2));
+  expect((await screen.findByRole('alert')).textContent).toContain('Chưa nơi nào được xếp hàng gửi');
+  expect(screen.getAllByText('Chưa gửi, qua Tài khoản mẫu')).toHaveLength(2);
+  expect(screen.queryByText('Tôi đã xem hết, đóng lại')).toBeNull();
+  click('Soạn lại từ đầu');
+  expect(screen.getByText('Chưa chọn ai')).toBeTruthy();
+  expect(body().value).toBe('');
   expect(props.onSend).toHaveBeenCalledTimes(1);
 });
 
@@ -120,9 +143,158 @@ it('mở lại khi đợt trước đang chạy thì chưa cho soạn và gửi 
   const props = propsFor(2);
   const ui = render(<BroadcastDialog {...props} sending />);
   expect(screen.getByRole('status').textContent).toContain('Đang xếp hàng đợt gửi trước');
-  expect(screen.queryByRole('textbox', { name: 'Nội dung' })).toBeNull();
-  expect(screen.queryByRole('button', { name: /Xem lại|Gửi tới/ })).toBeNull();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByRole('button', { name: /Chọn cả|Gửi tới/ })).toBeNull();
   ui.rerender(<BroadcastDialog {...props} sending={false} />);
-  expect(screen.getByText('Xem lại 0 hội thoại')).toBeTruthy();
+  expect(screen.getByText('Chưa chọn ai')).toBeTruthy();
   expect(props.onSend).not.toHaveBeenCalled();
+});
+
+it('đang xếp hàng thì che hẳn phần soạn, đóng rồi mở lại vẫn không gửi chồng, xong thì hộp trắng lại', async () => {
+  const props = propsFor(2);
+  let finish!: (queued: number) => void;
+  props.onSend.mockImplementation(() => new Promise<number>(resolve => { finish = resolve; }));
+  const ui = render(<BroadcastDialog {...props} />);
+  const covered = () => {
+    expect(screen.getByRole('status').textContent).toContain('Đang xếp hàng gửi tới 2 nơi.');
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByText(/^Gửi tới/)).toBeNull();
+  };
+  click('Chọn cả 2');
+  confirm();
+  const button = sendButton(2);
+  fireEvent.click(button);
+  fireEvent.click(button);
+  covered();
+
+  ui.rerender(<BroadcastDialog {...props} open={false} />);
+  ui.rerender(<BroadcastDialog {...props} />);
+  covered();
+  await act(async () => finish(2));
+  expect(props.onOpenChange).toHaveBeenCalledWith(false);
+  expect(screen.getByText('Chưa chọn ai')).toBeTruthy();
+  expect(props.onSend).toHaveBeenCalledTimes(1);
+});
+
+it('gửi xong mà hộp vẫn mở thì trắng lại, không để sẵn nút gửi lần nữa', async () => {
+  const props = propsFor(2);
+  render(<BroadcastDialog {...props} />);
+  click('Chọn cả 2');
+  confirm();
+  fireEvent.click(sendButton(2));
+  await waitFor(() => expect(screen.getByText('Chưa chọn ai')).toBeTruthy());
+  expect(sendButton(0)).toHaveProperty('disabled', true);
+  expect(props.onSend).toHaveBeenCalledTimes(1);
+});
+
+it('lọc theo toà, khách trọ, nhóm sale rồi chọn cả phần đang lọc', async () => {
+  const props = {
+    ...propsFor(0),
+    onSend: vi.fn().mockResolvedValue(2),
+    conversations: [
+      conv('1', 'Đông - 103 - 32PVC', { roomId: 'room-1' }), conv('2', 'Hà - 201 - 32PVC'), conv('3', 'Lan - 5 - 405PVB'),
+      conv('4', 'Khách tới sau', { workBuilding: 'Toà Mẫu' }), conv('5', 'Nhóm chia phòng', { isGroup: true, isSalePartner: true }),
+      conv('6', 'Môi giới lẻ', { isSalePartner: true }),
+    ],
+  };
+  render(<BroadcastDialog {...props} />);
+  const names = () => within(screen.getByRole('group', { name: 'Nơi nhận' })).queryAllByRole('checkbox').map(row => row.textContent);
+  click('Khách trọ', 'span.vien');
+  expect(names()).toEqual([expect.stringContaining('Đông'), expect.stringContaining('Khách tới sau')]);
+  click('Nhóm sale', 'span.vien');
+  expect(names()).toEqual([expect.stringContaining('Nhóm chia phòng')]);
+
+  click('Theo toà');
+  const menu = screen.getByRole('dialog', { name: 'Chọn toà' });
+  expect(within(menu).getAllByRole('button').map(row => row.textContent)).toEqual(['Toà 32PVC2 nơi', 'Toà 405PVB1 nơi', 'Toà Mẫu1 nơi']);
+  fireEvent.click(within(menu).getByText('Toà 32PVC'));
+  expect(names()).toEqual([expect.stringContaining('Đông103 - 32PVC'), expect.stringContaining('Hà201 - 32PVC')]);
+  click('Chọn cả 2');
+  expect(screen.getByText('Bỏ chọn cả 2')).toBeTruthy();
+  click('Tất cả');
+  expect(names()).toHaveLength(6);
+  confirm();
+  fireEvent.click(sendButton(2));
+  await waitFor(() => expect(props.onSend).toHaveBeenCalledWith(['1', '2'], 'Nội dung mẫu'));
+});
+
+it('xem lại nơi đã chọn, bỏ bớt một nơi hoặc đổi chữ thì phải xác nhận lại', () => {
+  const props = { ...propsFor(3), templates: [{ id: 't1', title: 'Nhắc đóng cửa', body: 'Nhớ đóng cửa sau 22 giờ nhé.' }] };
+  render(<BroadcastDialog {...props} />);
+  click('Chọn cả 3');
+  expect(screen.getByText('Tài khoản mẫu').parentElement?.textContent).toBe('Gửi bằng nick Tài khoản mẫu, 3 nơi');
+  confirm();
+  click('Xem');
+  fireEvent.click(screen.getByLabelText('Bỏ Nhóm 2'));
+  expect(sendButton(2)).toHaveProperty('disabled', true);
+  confirm();
+  expect(sendButton(2)).toHaveProperty('disabled', false);
+  click('Nhắc đóng cửa');
+  expect(body().value).toBe('Nhớ đóng cửa sau 22 giờ nhé.');
+  expect(sendButton(2)).toHaveProperty('disabled', true);
+  confirm();
+  fireEvent.change(body(), { target: { value: 'Câu khác' } });
+  expect(sendButton(2)).toHaveProperty('disabled', true);
+});
+
+it('chưa chọn ai hoặc chưa viết gì thì ô xác nhận nói rõ còn thiếu gì', () => {
+  const props = { ...propsFor(1), initialMessage: '' };
+  render(<BroadcastDialog {...props} />);
+  confirm();
+  expect(screen.getAllByRole('alert').map(alert => alert.textContent)).toEqual(['Chọn ít nhất một nơi nhận.', 'Viết nội dung tin trước đã.']);
+  expect(screen.getByRole('checkbox', { name: /Tôi đã xem lại/ }).getAttribute('aria-checked')).toBe('false');
+  click('Chọn cả 1');
+  expect(screen.queryByRole('alert')).toBeNull();
+  confirm();
+  expect(screen.getByRole('alert').textContent).toBe('Viết nội dung tin trước đã.');
+  expect(body().getAttribute('aria-invalid')).toBe('true');
+  expect(props.onSend).not.toHaveBeenCalled();
+});
+
+it('mở thẳng cuộc chat từ màn kết quả', async () => {
+  const props = { ...propsFor(2), onOpenChat: vi.fn() };
+  props.onSend.mockResolvedValue(1);
+  render(<BroadcastDialog {...props} />);
+  click('Chọn cả 2');
+  confirm();
+  fireEvent.click(sendButton(2));
+  fireEvent.click(await screen.findByRole('button', { name: 'Mở chat với Nhóm 2' }));
+  expect(props.onOpenChat).toHaveBeenCalledExactlyOnceWith('2');
+  expect(props.onOpenChange).toHaveBeenCalledWith(false);
+});
+
+it('điện thoại: hai màn nối nhau, lùi về bước 1 vẫn giữ người đã chọn và chữ đã viết', async () => {
+  usePhone();
+  const props = { ...propsFor(3), initialMessage: '' };
+  props.onSend.mockResolvedValue(2);
+  render(<BroadcastDialog {...props} />);
+  expect(screen.getByText('Bước 1: chọn người nhận')).toBeTruthy();
+  expect(screen.queryByLabelText('Nội dung tin')).toBeNull();
+  const next = () => screen.getByText('Soạn tin', { selector: 'button' });
+  expect(next()).toHaveProperty('disabled', true);
+  click('Nhóm 1');
+  click('Nhóm 3');
+
+  // Thanh dưới cùng bấm được để xem lại những nơi đã chọn, bấm lần nữa thì về danh sách đủ.
+  click('Đã chọn 2 nơi');
+  expect(screen.queryByText('Nhóm 2')).toBeNull();
+  click('Đã chọn 2 nơi');
+  expect(screen.getByText('Nhóm 2')).toBeTruthy();
+
+  fireEvent.click(next());
+  expect(screen.getByText('Bước 2: soạn tin')).toBeTruthy();
+  fireEvent.change(body(), { target: { value: 'Chào cả nhà' } });
+  confirm();
+  expect(sendButton(2)).toHaveProperty('disabled', false);
+  fireEvent.click(screen.getByLabelText('Về chọn người nhận'));
+  await waitFor(() => expect(screen.queryByLabelText('Nội dung tin')).toBeNull());
+  expect(screen.getByText('Đã chọn 2 nơi')).toBeTruthy();
+  expect(props.onOpenChange).not.toHaveBeenCalled();
+  fireEvent.click(next());
+  expect(body().value).toBe('Chào cả nhà');
+  expect(sendButton(2)).toHaveProperty('disabled', true);
+  confirm();
+  fireEvent.click(sendButton(2));
+  await waitFor(() => expect(props.onSend).toHaveBeenCalledExactlyOnceWith(['1', '3'], 'Chào cả nhà'));
 });
