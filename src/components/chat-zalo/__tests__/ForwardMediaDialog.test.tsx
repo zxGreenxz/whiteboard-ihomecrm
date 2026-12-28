@@ -8,12 +8,6 @@ import { describeConversation, namePlate } from '../roomTag';
 import type { ZaloConversation, ZaloLabel, ZaloMessage } from '../types';
 import { PlatesProvider } from '../ui/plates';
 
-// Native popup layout/focus is covered in the local browser check; retain the real label choices.
-vi.mock('@/components/ui/popover', () => ({
-  Popover: ({ children }: PropsWithChildren) => <>{children}</>,
-  PopoverTrigger: ({ children }: PropsWithChildren) => <>{children}</>,
-  PopoverContent: ({ children }: PropsWithChildren) => <div>{children}</div>,
-}));
 vi.mock('@/hooks/chat-zalo/useSignedMediaUrl', () => ({ useSignedMediaUrl: (url: string) => url }));
 vi.mock('@/hooks/chat-zalo/useMediaThuLai', () => ({ useMediaThuLai: (url: string) => ({ src: url, loi: false, onError: vi.fn() }) }));
 

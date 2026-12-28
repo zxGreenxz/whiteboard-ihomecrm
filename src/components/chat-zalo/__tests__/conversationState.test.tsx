@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { PropsWithChildren } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { conversationHasLabel, countZaloLabels, filterConversations, hasCrmLink, isTenantConversation, selectedZaloAccounts, zaloLabelKey } from '../conversationState';
 import type { ZaloConversation, ZaloLabel } from '../types';
@@ -14,16 +13,7 @@ it('không giữ tài khoản ngoài danh sách được phép, không tự ch�
   expect(selectedZaloAccounts(accounts, ['a'])).toEqual([]);
   expect(selectedZaloAccounts(accounts, null)).toEqual(accounts);
 });
-// Keep the real LabelFilter and its account-aware choices. Portal/focus behavior
-// of a nested Dialog + Popover belongs to the browser test, not this data-flow case.
-// `modal` được ghi lại: trong Dialog, Popover không modal bị khoá cuộn của Dialog
-// nuốt thao tác cuộn danh sách nhãn.
-const popover = vi.hoisted(() => ({ modal: [] as unknown[] }));
-vi.mock('@/components/ui/popover', () => ({
-  Popover: ({ children, modal }: PropsWithChildren<{ modal?: boolean }>) => { popover.modal.push(modal); return <>{children}</>; },
-  PopoverTrigger: ({ children }: PropsWithChildren) => <>{children}</>,
-  PopoverContent: ({ children }: PropsWithChildren) => <div>{children}</div>,
-}));
+
 const crm = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock('@/hooks/chat-zalo/useZaloCrmProfile', () => ({ useZaloCrmSummary: (id: string, linked: boolean) => {
   crm.read(id, linked);
