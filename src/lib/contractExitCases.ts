@@ -140,9 +140,10 @@ export async function listContractExitCases(invoke:ContractExitRpcInvoker,filter
   return {items:result.items!,total:result.total!,limit:result.limit!,offset:result.offset!,server_today:result.server_today,server_now:result.server_now};
 }
 export function contractExitErrorMessage(error:unknown):string {
-  const code=(error as ContractExitRpcError|null)?.code;
+  const {code,message}=(error as ContractExitRpcError|null)??{};
+  if(code==='PT409' && typeof message==='string' && message.startsWith('Công nợ chuyển kỳ')) return message;
   if(code==='PT409'||code==='40001') return 'Hồ sơ đã thay đổi. Vui lòng tải lại trước khi tiếp tục.';
   if(code==='42501') return 'Bạn không có quyền thực hiện thao tác trong tổ chức hoặc tòa nhà này.';
   if(code==='23505') return 'Mã yêu cầu đã được dùng với dữ liệu khác. Vui lòng tải lại hồ sơ.';
-  return (error as ContractExitRpcError|null)?.message || 'Không thể xử lý hồ sơ trả phòng.';
+  return message || 'Không thể xử lý hồ sơ trả phòng.';
 }

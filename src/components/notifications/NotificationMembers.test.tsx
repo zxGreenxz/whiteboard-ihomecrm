@@ -12,6 +12,7 @@ vi.mock("@/lib/mobileRuntime", async (original) => ({
 vi.mock("@/lib/authSession", () => ({ getSessionUserId: async () => h.actor }));
 vi.mock("@/lib/actionFeedback", () => ({ notifyActionError: vi.fn() }));
 import NotificationMembers from "./NotificationMembers";
+import { readMember } from "@/hooks/useNotificationMembers";
 import { planChange, parseTime, windowWarning } from "@/lib/notifications/batch";
 import { parseNotificationPreferences, NOTIFICATION_EVENT_KEYS } from "@/hooks/useNotificationSettings";
 import { notificationGroups } from "@/lib/notifications/groups";
@@ -40,6 +41,24 @@ function mount(canEdit = true, staleTime = 0) {
 }
 beforeEach(() => h.rpc.mockReset().mockResolvedValue({ data: roster }));
 afterEach(cleanup);
+it("đọc danh sách và biên nhận 21 loại cũ, vẫn từ chối dữ liệu thiếu một phần", async () => {
+  const old = row("Đức Tâm", "2");
+  delete old.preferences.SALE_DEPOSIT_INBOX;
+  delete old.preferences.BANK_INCOMING;
+  const receipt = readMember(old, "org", old.user_id);
+  expect(Object.keys(receipt.prefs)).toHaveLength(21);
+  expect(receipt.prefs.BANK_INCOMING).toBeUndefined();
+  h.rpc.mockResolvedValueOnce({ data: { ...roster, members: [old] } });
+  mount();
+  fireEvent.click(await screen.findByText(old.name));
+  expect(screen.getAllByRole("switch").length).toBeGreaterThan(0);
+  expect(screen.queryByText("Giấy cọc mới từ sale")).toBeNull();
+  const incomplete = row("Mai", "3");
+  delete incomplete.preferences.BANK_INCOMING;
+  expect(() => readMember(incomplete, "org", incomplete.user_id)).toThrow();
+  delete old.preferences.CAMERA;
+  expect(() => readMember(old, "org", old.user_id)).toThrow();
+});
 it("lọc người thiếu thiết bị, sao chép liên kết chung và kiểm tra lại sau đăng ký", async () => {
   const deviceRoster = (active_devices: number) => ({ data: { ...roster, members: [{ ...one, active_devices }, { ...two, active_devices: 2 }] } });
   h.rpc.mockResolvedValueOnce(deviceRoster(0)).mockResolvedValueOnce(deviceRoster(1));

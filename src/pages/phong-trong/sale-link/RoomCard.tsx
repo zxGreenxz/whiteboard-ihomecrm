@@ -4,6 +4,7 @@ import type { Room } from '../sampleData';
 import { useRoomImpression } from '../useTracking';
 import { roomPhotos, type Offer } from './offers';
 import { CopyButton, DealLine, PriceText, StatusBadge } from './parts';
+import { Photo } from './Photo';
 import { areaName, dealText, featureText, passContact, placeText, priceText, roomTitle, salePay, statusText } from './roomWords';
 
 /**
@@ -31,11 +32,10 @@ function Collage({ room, near }: { room: Room; near: boolean }) {
   const photos = roomPhotos(room);
   const last = photos.length - 1;
   const shown = last < 3 ? photos : [photos[0], photos[Math.floor(last / 2)], photos[last]];
-  const onCover = () => setCovered(true);
   return (
     <span className={`sl-photos n${shown.length}`}>
       {shown.map((src, index) => (near && (covered || !index)
-        ? <img key={src} src={src} decoding="async" alt={index ? '' : `Ảnh phòng ${room.code}, toà ${room.buildingName}`} onLoad={onCover} onError={onCover} />
+        ? <Photo key={src} src={src} alt={index ? '' : `Ảnh phòng ${room.code}, toà ${room.buildingName}`} onSettled={() => setCovered(true)} />
         : <i key={src} />))}
       {!shown.length && <span className="sl-no-photo"><ImageOff />Chưa có ảnh</span>}
       {last >= 3 && <span className="sl-more">+{photos.length - 3}</span>}

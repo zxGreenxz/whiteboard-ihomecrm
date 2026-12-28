@@ -34,9 +34,17 @@ it('không dùng kết quả cũ khi đổi tiền cọc trong lúc đang tải'
 it.each([
   { period_end: '2026-09-30' }, { required_deposit: 100 }, { quote_key: '' },
   { invoice_id: null, invoice_status: 'PAID' }, { billed_rent: null },
+  { future_invoices: [{ billing_month: '2026-13', rent_amount: 3000000 }] },
+  { future_invoices: [{ billing_month: '2026-11', rent_amount: -1 }] },
 ])('không chấp nhận báo giá thiếu dữ kiện hoặc sai kỳ/cọc (%#)', async invalid => {
   h.rpc.mockResolvedValue({data:{ ...firstQuote, ...invalid },error:null});
   await expect(readRoomTransferQuote('org', input)).rejects.toThrow(/xem trước/);
+});
+
+it('đọc danh sách tờ lập trước cho tháng sau, giữ nguyên khoá do máy chủ ký', async () => {
+  const future_invoices = [{ billing_month: '2026-11', rent_amount: 3000000 }];
+  h.rpc.mockResolvedValue({ data: { ...firstQuote, future_invoices }, error: null });
+  await expect(readRoomTransferQuote('org', input)).resolves.toMatchObject({ future_invoices, quote_key: firstQuote.quote_key });
 });
 
 it('chuyển trong thời gian miễn tiền trước kỳ tính đầu: báo giá bắt đầu sau ngày chuyển và không tính ngày phòng cũ', async () => {

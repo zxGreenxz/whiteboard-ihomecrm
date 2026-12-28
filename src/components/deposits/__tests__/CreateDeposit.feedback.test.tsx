@@ -8,11 +8,11 @@ import { financialPending } from '@/lib/financialPending';
 const h = vi.hoisted(() => ({
   create: vi.fn(), hold: vi.fn(), bonus: vi.fn(), close: vi.fn(), success: vi.fn(), error: vi.fn(),
   actor: '', roomsError: false, roomsRetry: vi.fn(),
-  exitRows: [] as unknown[], exitCalls: [] as [unknown, boolean | undefined][],
+  exitRows: [] as unknown[], exitCalls: [] as [unknown, boolean | undefined][], exitFailed: false, retryExit: vi.fn(),
 }));
 // Không gọi máy chủ: băng báo phòng chờ khách sang nhượng đọc qua hook này.
 vi.mock('@/hooks/contracts/useContractExitEarlyTerms', () => ({ useContractExitEarlyTerms: (filter: unknown, enabled?: boolean) => {
-  h.exitCalls.push([filter, enabled]); return { data: h.exitRows, isError: false, error: null, refetch: vi.fn() };
+  h.exitCalls.push([filter, enabled]); return { data: h.exitRows, isError: h.exitFailed, error: null, refetch: h.retryExit };
 } }));
 const roomId = '00000000-0000-4000-8000-000000000001';
 const customerId = '00000000-0000-4000-8000-000000000002';
@@ -94,7 +94,7 @@ beforeAll(() => {
   globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 });
 beforeEach(() => {
-  vi.clearAllMocks(); h.actor = userId; localStorage.clear(); h.roomsError = false; h.exitRows = []; h.exitCalls = [];
+  vi.clearAllMocks(); h.actor = userId; localStorage.clear(); h.roomsError = false; h.exitRows = []; h.exitCalls = []; h.exitFailed = false;
   h.create.mockResolvedValue(result(false)); h.hold.mockResolvedValue({}); h.bonus.mockResolvedValue({ voucherId: bonusId, code: 'PC-01', amount: 200000 });
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -240,6 +240,16 @@ it('tên khách gợi nhớ gửi customerHint, không gửi customerId và khô
   expect(input).toMatchObject({ roomId, customerHint: 'anh Tuấn', receipt: { amount: 500000, accountId: bookId } });
   expect(input).not.toHaveProperty('customerId');
   await waitFor(() => expect(h.success).toHaveBeenCalledWith(expect.not.stringContaining('gắn khách thật')));
+});
+it('hộp cọc báo mất kết nối hồ sơ trả phòng tại chỗ và cho thử lại', async () => {
+  h.exitFailed = true;
+  view();
+  fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: roomId } });
+  const notice = await screen.findByText(/Chưa kiểm được phòng có đang chờ khách sang nhượng không/);
+  expect(notice.getAttribute('role')).toBe('status');
+  fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+  expect(h.retryExit).toHaveBeenCalledOnce();
+  expect(h.error).not.toHaveBeenCalled();
 });
 it('phòng đang chờ khách sang nhượng: báo khách cọc là khách nhận, vẫn cho cọc', async () => {
   h.exitRows = [exitTermsRow({ room_id: roomId })];

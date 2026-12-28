@@ -107,6 +107,10 @@ describe('contract return request boundary', () => {
     await listContractExitCases(invoke,{buildingIds:[],state:'PENDING',limit:10,offset:0},contractId);
     expect(invoke).toHaveBeenCalledWith('list_contract_exit_cases_v1',expect.objectContaining({p_building_ids:null,p_state:'PENDING'}));
   });
+  it.each(['thiếu hoặc lệch nguồn', 'không khớp nguồn'])('báo đối chiếu hoá đơn khi công nợ chuyển kỳ %s',reason=>{
+    const message = `Công nợ chuyển kỳ ${reason}. Đối chiếu hoá đơn trước khi quyết toán.`;
+    expect(contractExitErrorMessage({code:'PT409',message})).toBe(message);
+  });
   it('gives a concise actionable CAS/permission error and retains unknown canonical messages',()=>{
     expect(contractExitErrorMessage({code:'PT409'})).toContain('tải lại');
     expect(contractExitErrorMessage({code:'40001'})).toContain('tải lại');

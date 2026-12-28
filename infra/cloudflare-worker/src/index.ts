@@ -2,13 +2,18 @@
 // ihome-storage Worker — cổng lưu trữ R2.
 //   PUT /upload?key=<bucket>/<path>   (Authorization: Bearer <supabase jwt>)
 //       → ghi object vào R2, trả { ok, url }. Egress đọc về sau = $0 (qua img.<domain>).
+//         Là ảnh thì tạo luôn bản nhẹ sau khi đã trả lời, người đăng không phải đợi.
+//   GET /light?key=<bucket>/<path>    → bản nhẹ của ảnh phòng; kho chưa có thì tạo rồi cất lại.
 //   GET /sign?key=<bucket>/<path>&exp=<s>  → presigned GET cho file riêng tư (Phase 2).
 //   GET /                              → health check.
 // Đọc CÔNG KHAI KHÔNG qua Worker (đi thẳng custom domain img.<domain> của bucket).
 // =============================================================================
 
+import { FOREVER, lightPhoto } from './light-photo';
+
 export interface Env {
   FILES: R2Bucket;
+  IMAGES: ImagesBinding;
   SUPABASE_URL: string;
   SUPABASE_ANON_KEY: string;
   R2_PUBLIC_BASE: string;
@@ -75,7 +80,7 @@ const ALLOWED_UPLOAD_MIME = new Set([
 ]);
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const origin = req.headers.get('Origin');
     const headers = corsHeaders(env, origin);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
@@ -128,7 +133,7 @@ export default {
         if (existing) return json({ error: 'object already exists' }, 409, headers);
 
         const cacheControl =
-          req.headers.get('X-Cache-Control') || 'public, max-age=31536000, immutable';
+          req.headers.get('X-Cache-Control') || FOREVER;
 
         // Đọc thân có chốt kích thước cứng (phòng khi Content-Length nói dối).
         let buf: ArrayBuffer;
@@ -158,6 +163,8 @@ export default {
         await env.FILES.put(key, buf, {
           httpMetadata: { contentType, cacheControl },
         });
+        // Hỏng cũng không sao: người xem đầu tiên gọi /light là tạo lại.
+        if (!isVideo) ctx.waitUntil(lightPhoto(env, key).catch(() => null));
         return json({ ok: true, url: `${env.R2_PUBLIC_BASE}/${key}` }, 200, headers);
       }
 
@@ -174,10 +181,18 @@ export default {
           status: 200,
           headers: {
             'Content-Type': obj.httpMetadata?.contentType || 'application/octet-stream',
-            'Cache-Control': 'public, max-age=31536000, immutable',
+            'Cache-Control': FOREVER,
             'Access-Control-Allow-Origin': '*',
           },
         });
+      }
+
+      if (url.pathname === '/light' && req.method === 'GET') {
+        const key = safeKey(url.searchParams.get('key'));
+        if (!key?.startsWith(`${R2_UPLOAD_ALLOWED_BUCKET}/`)) return json({ error: 'forbidden' }, 403, headers);
+        const light = await lightPhoto(env, key);
+        if (!light) return json({ error: 'not found' }, 404, headers);
+        return new Response(light, { headers: { 'Content-Type': 'image/webp', 'Cache-Control': FOREVER } });
       }
 
       if (url.pathname === '/sign' && req.method === 'GET') {

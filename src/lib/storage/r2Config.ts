@@ -60,6 +60,20 @@ export function corsFetchUrl(value: string): string {
 }
 
 /**
+ * Đường dẫn bản nhẹ của một ảnh phòng, xếp theo thứ tự thử: có sẵn trong kho, nhờ cổng lưu trữ tạo (rồi cất vào kho cho
+ * lượt sau), cuối cùng là ảnh gốc. Tên trong kho phải khớp `lightKey` ở infra/cloudflare-worker/src/light-photo.ts.
+ */
+export function lightPhotoUrls(src: string): string[] {
+  const ref = parseR2Ref(src);
+  if (!ref || !STORAGE_GATEWAY || !isR2PublicBucket(ref.bucket)) return [src];
+  return [
+    `${r2PublicUrl(`light-800/${ref.bucket}`, ref.path)}.webp`,
+    `${STORAGE_GATEWAY}/light?key=${encodeURIComponent(`${ref.bucket}/${ref.path}`)}`,
+    src,
+  ];
+}
+
+/**
  * Tách { bucket, path } từ một URL R2 đã lưu (khớp R2_PUBLIC_BASE). Trả null nếu
  * không phải URL R2. Dùng để nhận diện giá trị đã migrate sang R2.
  */

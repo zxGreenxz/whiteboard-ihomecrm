@@ -151,7 +151,7 @@ ${physical('p_forfeit_date')}
     RETURN jsonb_build_object('contract_id',p_contract_id); END $fn$;
     CREATE FUNCTION public.terminate_contract_move_out_impl(p_contract_id uuid,p_move_out_date date,p_deposit_refund numeric,p_penalty_fee numeric,p_excess_rent numeric,p_outstanding_debt numeric,p_notes text,p_extra_charges jsonb,p_shortfall_mode text,p_receipt_account_id uuid,p_refund_items jsonb) RETURNS jsonb LANGUAGE plpgsql AS $fn$
     DECLARE v_contract record; BEGIN SELECT * INTO v_contract FROM contracts WHERE id=p_contract_id FOR UPDATE; ${legacyGuard}
-    INSERT INTO canonical_calls VALUES('MOVE_OUT',p_contract_id,p_move_out_date,jsonb_build_object('deposit_refund',p_deposit_refund));
+    INSERT INTO canonical_calls VALUES('MOVE_OUT',p_contract_id,p_move_out_date,jsonb_build_object('deposit_refund',p_deposit_refund,'receipt',p_receipt_account_id));
 ${physical('p_move_out_date')}
     INSERT INTO contract_terminations(contract_id,organization_id,actual_move_out_date,status,termination_type) VALUES(p_contract_id,v_contract.organization_id,p_move_out_date,'COMPLETED','NORMAL');
     INSERT INTO income_expenses(type,name,contract_id,organization_id,system_source,approval_status) VALUES('EXPENSE','Hoàn cọc',p_contract_id,v_contract.organization_id,'termination.refund','UNAPPROVED');
@@ -391,6 +391,83 @@ describe('trước vá — tái hiện lỗ trên định nghĩa đang chạy', 
     expect(await contractRow(before)).toMatchObject({ status: 'TERMINATED' });
     expect(await count(before, 'SELECT 1 FROM contract_terminations')).toBe(0);
   }));
+});
+
+describe('sổ nhận tiền khi trả phòng', () => {
+  const ownBook = '00000000-0000-4000-8000-000000000081';
+  const named = '00000000-0000-4000-8000-000000000082';
+  const selected = '00000000-0000-4000-8000-000000000083';
+  const pay = "SELECT terminate_contract_move_out($1,'2026-10-21',100,0,0,$2,NULL,'[]'::jsonb,$3,$4,'[]'::jsonb) AS result";
+
+  // Giữ hàm ngoài thật. Lõi mẫu ghi lại sổ nhận được để đối chiếu với sổ vừa xét quyền.
+  async function setup() {
+    await after.exec(`
+      ALTER TABLE public.accounts ADD COLUMN user_id uuid, ADD COLUMN name text,
+        ADD COLUMN stopped_at timestamptz, ADD COLUMN is_default boolean, ADD COLUMN created_at timestamptz DEFAULT now();
+      INSERT INTO public.accounts(id,organization_id,user_id,name) VALUES
+        ('${ownBook}','${org}','${actor}','Tiền mặt cá nhân'),
+        ('${named}','${org}','${actor}','Sổ Thu'),
+        ('${selected}','${org}','${actor}','Sổ bổ sung'),
+        (gen_random_uuid(),gen_random_uuid(),'${actor}','Khác công ty Thu');
+      UPDATE public.accounts SET is_default = organization_id <> '${org}';
+      CREATE FUNCTION app_private.member_of_org_v1(uuid,uuid) RETURNS uuid LANGUAGE sql AS $$
+        SELECT '${actor}'::uuid WHERE $1='${org}' AND $2=auth.uid() $$;
+      CREATE FUNCTION app_private.receiving_cashbook_ids_v1(uuid,uuid,text,uuid) RETURNS uuid[] LANGUAGE sql AS $$
+        SELECT ARRAY(SELECT id FROM public.accounts WHERE id='${ownBook}' AND organization_id=$1
+          AND $2 IS NULL AND $3='TM' AND $4='${actor}' AND stopped_at IS NULL AND deleted_at IS NULL AND NOT is_virtual) $$;
+      CREATE OR REPLACE FUNCTION app_private.authorize_tenant_action_v3(uuid,uuid,text,uuid,uuid)
+        RETURNS TABLE(allowed boolean) LANGUAGE plpgsql AS $$
+        BEGIN
+          IF $3='thu_tien.collect' THEN PERFORM set_config('test.checked_book',$5::text,true); END IF;
+          RETURN QUERY SELECT $1=auth.uid() AND $2=ANY(public.my_org_ids()) AND $4='${building}' AND $3=ANY(public.test_perms());
+        END $$;
+      ${thanHamSong('public.terminate_contract_move_out').sql}
+    `);
+    await grantPerms(after, FULL + ',thu_tien.collect');
+  }
+  it.each([
+    ['chọn cụ thể', selected, selected],
+    ['ưu tiên sổ cá nhân', null, ownBook],
+    ['sổ riêng ngưng, dùng sổ Thu cùng công ty', null, named],
+  ] as const)('%s, chuyển đúng sổ đã xét quyền cho lệnh ghi', (_, input, expected) => scenario(after, async () => {
+    await setup();
+    if (expected === named) await after.query('UPDATE accounts SET stopped_at=now() WHERE id=$1', [ownBook]);
+    await asUser(after, pay, [contract, 500, 'PAID', input]);
+    const result = await after.query<Row>("SELECT current_setting('test.checked_book') checked, args->>'receipt' received FROM canonical_calls WHERE kind='MOVE_OUT'");
+    expect(result.rows).toEqual([{ checked: expected, received: expected }]);
+  }));
+
+  it('phân biệt thiếu quyền thu, sổ đã ngưng và không còn sổ để chọn', () => scenario(after, async () => {
+    await setup();
+    await grantPerms(after, FULL);
+    await rejectedAsUser(after, pay, [contract, 500, 'PAID', selected], '42501', /receipt permission/);
+    await grantPerms(after, FULL + ',thu_tien.collect');
+    await after.query('UPDATE accounts SET stopped_at=now() WHERE organization_id=$1', [org]);
+    await rejectedAsUser(after, pay, [contract, 500, 'PAID', selected], '22023', /^Sổ nhận tiền này đã ngưng dùng\. Chọn sổ khác\.$/);
+    await rejectedAsUser(after, pay, [contract, 500, 'PAID', null], '22023', /Chọn sổ nhận tiền/);
+    expect(await count(after, 'SELECT 1 FROM canonical_calls')).toBe(0);
+  }));
+
+  it.each([
+    ['khác công ty', 'organization_id=gen_random_uuid()'],
+    ['đã xoá', 'deleted_at=now()'],
+    ['ảo', 'is_virtual=true'],
+  ])('không tiết lộ trạng thái sổ %s khi trả phòng', (_, change) => scenario(after, async () => {
+    await setup();
+    await after.query(`UPDATE accounts SET stopped_at=now(), ${change} WHERE id=$1`, [selected]);
+    await rejectedAsUser(after, pay, [contract, 500, 'PAID', selected], '42501', /Receipt account is outside the contract organization/);
+    expect(await count(after, 'SELECT 1 FROM canonical_calls')).toBe(0);
+  }));
+
+  it.each([['DEBT', 500], ['PAID', 100], ['PAID', 0]] as const)(
+    '%s, nợ %s, không nhận tiền thì không đòi sổ', (mode, amount) => scenario(after, async () => {
+      await setup();
+      await grantPerms(after, FULL);
+      await after.query('DELETE FROM accounts');
+      await asUser(after, pay, [contract, amount, mode, null]);
+      expect(await count(after, "SELECT 1 FROM canonical_calls WHERE kind='MOVE_OUT' AND args->>'receipt' IS NULL")).toBe(1);
+    }),
+  );
 });
 
 describe('sau vá — thanh lý đòi contracts.terminate ở mọi đường', () => {

@@ -16,6 +16,7 @@ import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { useIsCompanyOwner } from "@/hooks/useIsCompanyOwner";
 import { usePhongTrongStyles } from "@/pages/phong-trong/usePhongTrongStyles";
 import { canUse } from "@/lib/permissionPages";
+import { useSaleDepositLink } from "./useSaleDepositLink";
 
 type TabKey = "rooms" | "deposits" | "tokens" | "settings" | "images" | "pass" | "floorplan" | "analytics";
 
@@ -75,6 +76,7 @@ function SalePhongDesktopPage() {
     setTabDirty(false);
     setTab(next as TabKey);
   };
+  const inboxKey = useSaleDepositLink(showInbox, tabBusy, () => changeTab("deposits"));
 
   return (
     <MainLayout>
@@ -128,7 +130,7 @@ function SalePhongDesktopPage() {
 
           <TabsContent value="rooms" className="mt-4"><SaleRoomWorkspace onBusyChange={setTabBusy} /></TabsContent>
           {showInbox && <TabsContent value="deposits" className="mt-4">
-            <Suspense fallback={<span role="status">Đang tải giấy cọc…</span>}><SaleDepositInbox /></Suspense>
+            <Suspense fallback={<span role="status">Đang tải giấy cọc…</span>}><SaleDepositInbox key={inboxKey} /></Suspense>
           </TabsContent>}
           <TabsContent value="tokens" className="mt-4"><ShareTokensTab /></TabsContent>
           <TabsContent value="settings" className="mt-4"><DisplaySettingsTab onBusyChange={setTabBusy} /></TabsContent>

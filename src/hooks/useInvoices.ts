@@ -138,7 +138,7 @@ const INVOICE_LIST_SELECT = `
   ),
   building:buildings!invoices_building_id_fkey (id, name, name_sort, default_account_id_tt, default_account_id_tk),
   room:rooms!invoices_room_id_fkey (id, name, name_sort),
-  invoice_items (id, type, accounting_class, description, unit_price, quantity, coefficient, amount, service_id, previous_reading, current_reading, from_date, to_date, sort_order),
+  invoice_items (id, type, accounting_class, description, unit_price, quantity, coefficient, amount, service_id, previous_reading, current_reading, from_date, to_date, sort_order, room_transfer_electric_charge_id),
   payments (id, amount, payment_date, payment_method, notes, receipt_image_url, collection_id, reversed_at)
   ,invoice_adjustments (id, organization_id, invoice_id, revision, idempotency_key, reason, before_snapshot, after_snapshot, before_total, after_total, delta, adjusted_by, adjusted_at, review_status, checked_by, checked_at)
 `;
@@ -785,10 +785,10 @@ export const useBulkCancelInvoices = () => {
 
       if (invoiceIds.length === 0) return { done: 0, skipped: 0, failed: 0, completedIds: [] as string[], failures: [] as CancelFailure[] };
 
-      // RPC cancel KHÔNG guard status/paid ở DB → lọc trước bằng canCancelInvoice.
+      // Lọc trước trên web. Máy chủ vẫn kiểm lại khi khoá từng hoá đơn.
       const { data: rows, error: fetchError } = await supabase
         .from('invoices')
-        .select('id, organization_id, status, paid_amount, deleted_at')
+        .select('id, organization_id, billing_month, status, paid_amount, deleted_at')
         .in('id', invoiceIds);
       if (fetchError) throw fetchError;
 
@@ -805,6 +805,8 @@ export const useBulkCancelInvoices = () => {
           deleted_at: row.deleted_at,
         }) || (row.status==='CANCELLED' && !row.deleted_at && hasPendingCancel(row)),
       );
+      // Tháng sau có thể đã gánh nợ tháng trước. Huỷ tờ gánh trước để bỏ liên kết nợ.
+      eligible.sort((a, b) => (b.billing_month ?? '').localeCompare(a.billing_month ?? ''));
 
       const completedIds:string[]=[];
       const failures: CancelFailure[] = [];

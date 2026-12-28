@@ -64,6 +64,7 @@ export const LEGACY_NOTIFICATION_EVENT_KEYS = ["E1", "E2", "E3", "E4", "E5", "E6
 export const ADDITIONAL_NOTIFICATION_KEYS = [
   "JOB_BLOCKED", "ROUTE", "CHECK", "DEVICE", "LEAVE", "ATTENDANCE", "BONUS",
   "EXIT_HOLD", "CAMERA", "HERMES_SCHEDULE", "ZALO",
+  "SALE_DEPOSIT_INBOX", "BANK_INCOMING",
 ] as const;
 export const SERVER_REMINDER_EVENT_KEYS = ["BILLING", "CONTRACT_EXPIRY", "DEPOSIT", ...ADDITIONAL_NOTIFICATION_KEYS] as const;
 export const NOTIFICATION_EVENT_KEYS = [...LEGACY_NOTIFICATION_EVENT_KEYS, ...SERVER_REMINDER_EVENT_KEYS] as const;
@@ -115,6 +116,8 @@ export const NOTIFICATION_EVENT_LABELS: Record<
     desc: "Việc được giao, bản tin sáng, sổ ngày và nhắc việc sắp tới hạn / quá hạn. Hermes cũng báo tiến độ, hoàn tất và huỷ việc.",
   },
   JOB_BLOCKED: { title: "Báo vướng công việc", desc: "Nhân viên báo có trở ngại cần hỗ trợ." },
+  SALE_DEPOSIT_INBOX: { title: "Giấy cọc mới từ sale", desc: "Báo riêng cho chủ công ty khi có hồ sơ mới trong Sale phòng." },
+  BANK_INCOMING: { title: "Tiền vào chưa liên kết", desc: "Báo cho chủ có quyền đối soát. Các khoản mới dùng chung một chuông chưa đọc." },
   ROUTE: { title: "Tuyến kiểm tra hôm nay", desc: "Danh sách các toà nên ghé trong ngày." },
   CHECK: { title: "Kiểm tra nhà sau thu tiền", desc: "Nhắc hoàn tất lượt kiểm tra để chốt ngày công." },
   DEVICE: { title: "Sự cố thiết bị khi kiểm tra", desc: "Báo sự cố và kết quả duyệt lượt kiểm tra nhà." },

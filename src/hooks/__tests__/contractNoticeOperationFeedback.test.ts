@@ -71,6 +71,8 @@ it.each([
   [{code:'42501', message:'Không có quyền thao tác hợp đồng tại tòa nhà này'}, /không đủ quyền/i],
   [{code:'P0001', message:'Phòng mới đã có hợp đồng đang hiệu lực'}, /chọn phòng khác/i],
   [{code:'55000', message:'Phòng mới không còn trống'}, /chọn phòng khác/i],
+  [{code:'55000', message:'Hóa đơn có làm tròn hoặc cấn trừ credit đang hiệu lực; đảo giao dịch trong Lịch sử thanh toán trước khi điều chỉnh'}, /Lịch sử thanh toán hoàn tác lần thu đó, chuyển phòng, rồi thu lại/],
+  [{code:'55000', message:'Nợ đã chuyển sang hóa đơn sau; cần tất toán hoặc xử lý hóa đơn sau trước khi điều chỉnh'}, /Huỷ hoá đơn tháng sau, chuyển phòng, rồi lập lại/],
   [{code:'PT409', message:'Hợp đồng đã thay đổi; vui lòng tải lại trước khi tiếp tục'}, /hợp đồng đã thay đổi/i],
   [{code:'22023', message:'Ngày chuyển phải sau lần chuyển phòng gần nhất'}, /sau lần chuyển gần nhất/i],
 ] as const)('chuyển phòng phản hồi đúng nguyên nhân máy chủ trả về (%#)', async (error, expected) => {

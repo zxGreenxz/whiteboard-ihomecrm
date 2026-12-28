@@ -17,6 +17,19 @@ it('chỉ giải thích cách đưa việc và các họ nhắc có công tắc 
 });
 const sw=(name:string)=>screen.getByRole('switch',{name}) as HTMLButtonElement;
 
+it.each([
+ ['SALE_DEPOSIT_INBOX', 'Giấy cọc mới từ sale'],
+ ['BANK_INCOMING', 'Tiền vào chưa liên kết'],
+])('chuông %s chỉ có trong app và chỉ hiện khi máy chủ hỗ trợ', (key,title)=>{
+ const ui=render(<NotificationPreferencesCard organizationId="org-a"/>);
+ expect(screen.queryByText(title)).toBeNull();
+ m.prefs[key]={event_key:key,...row(true,true)};
+ ui.rerender(<NotificationPreferencesCard organizationId="org-a"/>);
+ expect(screen.queryByRole('switch',{name:'Đẩy về máy · '+title})).toBeNull();
+ fireEvent.click(sw('Trong app · '+title));
+ expect(m.mutate.mock.calls[0][0]).toEqual({key,field:'in_app',value:false});
+});
+
 it('gạt một công tắc chỉ gửi đúng khoá × trường đó',()=>{
  render(<NotificationPreferencesCard organizationId="org-a"/>);
  fireEvent.click(sw('Đẩy về máy · Phiếu của tôi được chi hoặc bị huỷ'));

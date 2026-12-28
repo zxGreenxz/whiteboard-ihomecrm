@@ -15,31 +15,52 @@ const prior=vi.hoisted(()=>vi.fn());
 vi.mock('@/hooks/useRoomTransferElectric',()=>({useTransferCharges:prior}));
 const api = vi.hoisted(() => ({ create: vi.fn(), toast: vi.fn(), debt: vi.fn(), plan: vi.fn(), quote: vi.fn(), read: vi.fn(), rents: vi.fn(), readFilter: vi.fn(), saveReading: vi.fn(), withMeter: false, services: vi.fn(), sourceBlocked: false, vehiclesFetching: false, vehicles: [] as { license_plate: string; vehicle_type: string; parking_fee: number }[] }));
 const credit = vi.hoisted(() => ({ amount: 50000 }));
-vi.mock('@/hooks/useInvoices', () => ({ useCreateInvoice: () => ({ mutate: api.create, mutateAsync: api.create, isPending: false }), useExcessAmount: () => ({ data: credit.amount }) }));
+const reissue = vi.hoisted(() => ({
+  secondCredit: undefined as number | undefined,
+  noDiscount: { applicable: false, amountPerMonth: 0, label: '' },
+  periodReading: null as number | null,
+  periodQuery: vi.fn(),
+}));
+vi.mock('@/hooks/useInvoices', () => ({ useCreateInvoice: () => ({ mutate: api.create, mutateAsync: api.create, isPending: false }), useExcessAmount: (id: string) => ({ data: id === 'c2' ? reissue.secondCredit : credit.amount }) }));
 vi.mock('@/lib/invoiceRentSupport', async original => ({ ...await original<typeof import('@/lib/invoiceRentSupport')>(), readInvoiceRentSupportPlan: api.plan, quoteInvoiceRentSupport: api.quote, readSavedInvoiceSupportRequest: api.read }));
 let contractRent = 1000000;
-vi.mock('@/hooks/useContracts', () => ({ useContracts: () => ({ data: [{ id: 'c1', status: 'ACTIVE', discounts: { version: 2 }, rent_price: contractRent, room_id: api.withMeter ? 'r1' : undefined, room: { id: 'r1', name: 'Room', building_id: 'b1' } }] }) }));
+vi.mock('@/hooks/useContracts', () => ({ useContracts: () => ({
+  data: (reissue.secondCredit === undefined ? ['c1'] : ['c1', 'c2']).map(id => ({
+    id, status: 'ACTIVE', discounts: reissue.secondCredit === undefined ? { version: 2 } : null,
+    rent_price: contractRent, room_id: api.withMeter ? 'r1' : undefined, room: { id: 'r1', name: 'Room', building_id: 'b1' },
+  })),
+}) }));
 vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => ({ data: [], isError: api.sourceBlocked }) }));
 vi.mock('@/hooks/useRooms', () => ({ useRooms: () => ({ data: [] }) }));
 vi.mock('@/hooks/useVehicles', () => ({ useVehicles: () => ({ data: { data: api.vehicles }, isFetching: api.vehiclesFetching }) }));
 vi.mock('@/hooks/useBuildingServices', () => ({ useBuildingServices: api.services }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: api.toast }) }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org1' }) }));
-vi.mock('@/lib/invoiceHelpers', () => ({ computePreviousDebt: api.debt, getContractDiscountSlot: async (_: string, { billingMonth }: { billingMonth: string }) => ({ supportRevision: 2, billingMonth, amountPerMonth: billingMonth === '2026-12' ? 100000 : 300000, applicable: true, label: 'Hỗ trợ' }) }));
+vi.mock('@/lib/invoiceHelpers', () => ({ computePreviousDebt: api.debt, getContractDiscountSlot: async (_: string, { billingMonth }: { billingMonth: string }) => reissue.secondCredit === undefined
+  ? { supportRevision: 2, billingMonth, amountPerMonth: billingMonth === '2026-12' ? 100000 : 300000, applicable: true, label: 'Hỗ trợ' }
+  : reissue.noDiscount }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {
   rpc: api.rents,
   from: (table: string) => {
+    let fields = '';
+    const order: string[] = [];
     const query = {
-      select: () => query, eq: () => query, is: () => query, neq: () => query, order: () => query,
+      select: (columns: string) => { fields = columns; return query; }, eq: () => query, is: () => query, neq: () => query,
+      order: (key: string, options: { ascending: boolean }) => { if (!options.ascending) order.push(key); return query; },
       or: (filter: string) => { api.readFilter(filter); return query; },
       insert: api.saveReading,
-      limit: (count: number) => table === 'meter_readings' && count === 1
-        ? { data: api.readFilter.mock.lastCall?.[0]?.includes('CPH') ? [] : [{ id:'CPH-latest' }], error: null }
-        : query,
+      limit: (count: number) => {
+        if (table !== 'meter_readings' || count !== 1) return query;
+        reissue.periodQuery(fields, order);
+        const rows = reissue.periodReading == null ? [] : [{ id: 'period', current_reading: reissue.periodReading, previous_reading: 790 }];
+        return { data: api.readFilter.mock.lastCall?.[0]?.includes('CPH') ? rows : [{ id:'CPH-latest' }], error: null };
+      },
       maybeSingle: async () => ({ data: null }),
       then: (resolve: (response: { data: unknown[] }) => void) => resolve({
         data: table === 'meters'
           ? [{ id: 'm1' }]
+          : reissue.periodReading != null
+          ? [{ id: 'period', reading_date: '2026-11-30', created_at: '2026-11-30T02:00:00Z', current_reading: reissue.periodReading }]
           : [
               { id: 'read-1', reading_date: '2026-11-30', created_at: '2026-10-31T02:00:00Z', current_reading: 1000 },
               { id: 'read-2', reading_date: '2026-11-25', created_at: '2026-11-25T02:00:00Z', current_reading: 1200 },
@@ -55,9 +76,14 @@ vi.mock('./invoice-entry/InvoiceEntryShell', () => ({ InvoiceEntryShell: ({ ctl,
   <input aria-label="Tiền điện" value={ctl.v.electric_amount} onChange={e => ctl.set.electric(Number(e.target.value))} />
   <input aria-label="Tiền nước" value={ctl.v.water_amount} onChange={e => ctl.set.water(Number(e.target.value))} />
   <input aria-label="PDV" value={ctl.v.pdv_amount} onChange={e => ctl.set.pdv(Number(e.target.value))} />
-  <input aria-label="Chỉ số đầu" value={ctl.v.prev_reading ?? ''} readOnly /><input aria-label="Giảm trừ" value={ctl.v.discount_amount} onChange={e => ctl.set.discount(Number(e.target.value))} /><input aria-label="Giá thuê" value={ctl.v.rent_price} onChange={e => ctl.set.rent(Number(e.target.value))} /><input aria-label="Ngày thuê từ" value={ctl.v.period_start_date ?? ''} onChange={e => ctl.set.periodStart(e.target.value)} /><button type="button" onClick={ctl.set.addExtra}>Thêm khoản</button><button type="button" onClick={() => ctl.set.extraDescription(0, 'Xe của anh A')}>Đổi tên dòng đầu</button><button type="button" onClick={() => ctl.set.extraPrice(0, 90000)}>Sửa giá dòng đầu</button><button type="button" onClick={() => ctl.set.removeExtra(0)}>Xoá dòng đầu</button><output aria-label="Nợ cũ">{ctl.v.previous_debt}</output><output aria-label="Khoản thêm">{(ctl.v.custom_items ?? []).map(item => `${item.description || 'tự thêm'}=${item.unit_price}`).join(' | ')}</output><div>{validationError}</div>{notice}<button type="submit" disabled={submit.disabled}>Tạo</button></form> }));
+  <input aria-label="Ghi chú giảm" value={ctl.v.discount_notes ?? ''} onChange={e => ctl.set.discountNotes(e.target.value)} />
+  <output aria-label="Dư đã trừ">{ctl.v.applied_credit}</output>
+  <input aria-label="Chỉ số đầu" value={ctl.v.prev_reading ?? ''} onChange={e => ctl.set.prev(Number(e.target.value))} /><input aria-label="Giảm trừ" value={ctl.v.discount_amount} onChange={e => ctl.set.discount(Number(e.target.value))} /><input aria-label="Giá thuê" value={ctl.v.rent_price} onChange={e => ctl.set.rent(Number(e.target.value))} /><input aria-label="Ngày thuê từ" value={ctl.v.period_start_date ?? ''} onChange={e => ctl.set.periodStart(e.target.value)} /><button type="button" onClick={ctl.set.addExtra}>Thêm khoản</button><button type="button" onClick={() => ctl.set.extraDescription(0, 'Xe của anh A')}>Đổi tên dòng đầu</button><button type="button" onClick={() => ctl.set.extraPrice(0, 90000)}>Sửa giá dòng đầu</button><button type="button" onClick={() => ctl.set.removeExtra(0)}>Xoá dòng đầu</button><output aria-label="Nợ cũ">{ctl.v.previous_debt}</output><output aria-label="Khoản thêm">{(ctl.v.custom_items ?? []).map(item => `${item.description || 'tự thêm'}=${item.unit_price}`).join(' | ')}</output><div>{validationError}</div>{notice}<button type="submit" disabled={submit.disabled}>Tạo</button></form> }));
 afterEach(cleanup);
 beforeEach(() => {
+  reissue.secondCredit = undefined;
+  reissue.periodReading = null;
+  reissue.periodQuery.mockClear();
   api.toast.mockClear();
   prior.mockReturnValue({data:[]});
   api.readFilter.mockClear(); api.saveReading.mockReset().mockResolvedValue({error:null});
@@ -461,3 +487,72 @@ it('mốc chuyển phòng và thanh lý không thay chỉ số điện cuối th
     meter_id: 'm1', previous_reading: 1200, current_reading: 1251, settlement_month: '2026-11',
   }));
 });
+
+for (const debtAtSource of [false, true]) {
+  const mode = debtAtSource ? 'bật' : 'tắt';
+  const debt = { total: 0, sources: [], priorRows: debtAtSource ? [] : undefined };
+
+  it.each([860, 840, 850])(`lập lại hoá đơn lẻ, nợ tại nguồn ${mode}, sổ đang 850 và nhập %i`, async current => {
+    api.debt.mockResolvedValue(debt);
+    api.withMeter = true;
+    reissue.periodReading = 850;
+    if (current < 850) {
+      api.saveReading.mockResolvedValueOnce({ error: { code: '23514', message: 'meter_readings_current_gte_previous' } });
+    }
+    open();
+    await waitFor(() => expect(screen.getByLabelText('Chỉ số đầu')).toHaveProperty('value', '850'));
+    fireEvent.change(screen.getByLabelText('Chỉ số đầu'), { target: { value: '800' } });
+    fireEvent.change(screen.getByLabelText('Số cuối'), { target: { value: String(current) } });
+    const submit = screen.getByRole('button', { name: 'Tạo' });
+    await waitFor(() => expect(submit).toHaveProperty('disabled', false));
+    fireEvent.click(submit);
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
+    expect(api.create.mock.calls[0][0].items).toContainEqual(expect.objectContaining({
+      previous_reading: 800, current_reading: current, quantity: current - 800,
+    }));
+    expect(api.saveReading).toHaveBeenCalledTimes(current === 850 ? 0 : 1);
+    expect(reissue.periodQuery).toHaveBeenCalledWith(expect.stringContaining('current_reading'), ['created_at', 'id']);
+    if (current !== 850) expect(api.saveReading).toHaveBeenCalledWith(expect.objectContaining({
+      meter_id: 'm1', previous_reading: 800, current_reading: current, settlement_month: '2026-11',
+    }));
+    if (current === 840) {
+      expect((await screen.findByRole('alert')).textContent).toMatch(/chưa ghi xong chỉ số điện.*840.*850/);
+      expect(screen.getByRole('link', { name: 'Mở hoá đơn đã lưu' })).toBeTruthy();
+      expect(submit).toHaveProperty('disabled', true);
+    } else expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each([
+    { first: 1180000, second: 0, manual: 0 },
+    { first: 1180000, second: 425000, manual: 0 },
+    { first: 1180000, second: 1180000, manual: 0 },
+    { first: 0, second: 0, manual: 250000 },
+  ])(`đổi hợp đồng khi nợ tại nguồn ${mode}, dư $first sang $second, giảm tay $manual`, async ({ first, second, manual }) => {
+    api.debt.mockResolvedValue(debt);
+    contractRent = 3000000;
+    credit.amount = first;
+    reissue.secondCredit = second;
+    const client = open();
+    const submit = screen.getByRole('button', { name: 'Tạo' });
+    const discount = screen.getByLabelText('Giảm trừ');
+    const notes = screen.getByLabelText('Ghi chú giảm');
+    await waitFor(() => expect(submit).toHaveProperty('disabled', false));
+    await waitFor(() => expect(discount).toHaveProperty('value', String(first)));
+    if (manual) fireEvent.change(discount, { target: { value: String(manual) } });
+    fireEvent.change(notes, { target: { value: 'Ghi riêng hợp đồng đầu' } });
+    // Có sẵn dữ liệu khách sau. Không được trông chờ một lần tải muộn để điền lại tiền dư.
+    client.setQueryData(['contract-discount-slot', 'c2', '2026-11'], reissue.noDiscount);
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'ArrowDown' });
+    fireEvent.keyDown(screen.getByRole('option', { name: 'c2 - Room' }), { key: 'Enter' });
+    await waitFor(() => expect(submit).toHaveProperty('disabled', false));
+    expect(discount).toHaveProperty('value', String(second));
+    expect(screen.getByLabelText('Dư đã trừ').textContent).toBe(String(second));
+    const expectedNote = second ? `Nợ ${second.toLocaleString('vi-VN')} Tiền Thối` : '';
+    expect(notes).toHaveProperty('value', expectedNote);
+    fireEvent.click(submit);
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
+    expect(api.create.mock.calls[0][0]).toMatchObject({
+      contract_id: 'c2', discount_amount: second, discount_notes: expectedNote || null, applied_credit: second,
+    });
+  });
+}

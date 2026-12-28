@@ -88,6 +88,8 @@ export interface ResilientChannelOptions {
   bind: (channel: RealtimeChannel) => RealtimeChannel;
   /** Làm tươi dữ liệu sau một khoảng có thể đã lỡ event. Không được ném. */
   onResync: () => void;
+  /** Bù khoảng trống giữa lần tải HTTP đầu tiên và lúc Postgres thực sự phát thay đổi. */
+  resyncOnFirstReady?: boolean;
   /** Nhãn cho console.warn; mặc định là id. */
   label?: string;
   hiddenThresholdMs?: number;
@@ -112,6 +114,7 @@ export function subscribeResilient(options: ResilientChannelOptions): () => void
   let current: RealtimeChannel | null = null;
   let everSubscribed = false;
   let needResync = false;
+  let firstReady = options.resyncOnFirstReady === true;
   /** Server đã báo postgres_changes của kênh hiện tại lỗi và chưa báo 'ok' lại. */
   let postgresChangesError = false;
   let lastResyncAt = Number.NEGATIVE_INFINITY;
@@ -235,7 +238,8 @@ export function subscribeResilient(options: ResilientChannelOptions): () => void
 
   /** Server xác nhận kênh đã nhận được thay đổi của database. */
   const daSanSang = () => {
-    const daTaiTruoc = choTinHieuDb;
+    const daTaiTruoc = choTinHieuDb || firstReady;
+    firstReady = false;
     choTinHieuDb = false;
     if (readyTimer !== null) {
       clearReady();
