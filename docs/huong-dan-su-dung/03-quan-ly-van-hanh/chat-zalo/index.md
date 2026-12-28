@@ -156,7 +156,7 @@ Mỗi lượt gửi, bỏ lượt hay lỗi đều ghi ở đây kèm lý do. Đ
 | Tình huống | Cách xử lý |
 | --- | --- |
 | Danh sách **trống** | Chưa nối nick Zalo nào, hoặc đang bỏ chọn hết các nick. Bấm dòng tình trạng nick để xem. |
-| Băng đỏ **Zalo mất kết nối** | Chương trình giữ phiên Zalo đã dừng: tin mới chưa về, tin gửi lúc này sẽ không đi. Báo người quản trị Zalo của công ty. |
+| Băng đỏ **Zalo mất kết nối** | Chương trình giữ phiên Zalo đã dừng: tin mới chưa về, tin bạn gửi nằm chờ và tự đi khi nối lại, nên đừng gửi thêm lần nữa. Báo người quản trị Zalo của công ty. |
 | Băng vàng **… cần quét mã lại** | Riêng nick đó rớt phiên. Bấm **Quét lại** và quét mã bằng điện thoại giữ nick. |
 | Tin đứng mãi ở **Đang gửi** | Nick mất kết nối hoặc chương trình nền đang bận. Xem băng báo ở đầu cuộc chat rồi nối lại nick. Tin vẫn nằm chờ và tự đi khi nick nối lại, nên đừng gửi thêm lần nữa. |
 | Bấm **Khách trọ** mà thiếu người, hoặc không thấy thẻ phòng | Chỉ hiện khách đã gắn hồ sơ có hợp đồng còn hiệu lực, hoặc người có **đúng một nhãn** trong Zalo và nhãn đó trùng tên toà. Mở hồ sơ rồi bấm **Gắn hồ sơ**, hoặc sửa nhãn trong app Zalo rồi đồng bộ lại. Nhãn chỉ đọc được khi nick đã giao cho người quản lý toà đó. |

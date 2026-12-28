@@ -16,7 +16,7 @@ describe('ZaloWorkerBanner', () => {
     const onOpenNicks = vi.fn();
     render(<ZaloWorkerBanner status={{ online: false, heartbeatAt: '2026-09-05T07:56:26Z' }} accounts={[acc('a', 'connected')]} onOpenNicks={onOpenNicks} onReconnect={() => {}} />);
     expect(screen.getByRole('alert').textContent).toMatch(/Zalo mất kết nối từ \d{2}:\d{2} ngày \d{2}\/\d{2}\./);
-    expect(screen.getByRole('alert').textContent).toContain('Tin mới chưa về, tin gửi lúc này sẽ không đi.');
+    expect(screen.getByRole('alert').textContent).toContain('Tin mới chưa về, tin bạn gửi sẽ chờ tới khi nối lại.');
     fireEvent.click(screen.getByRole('button', { name: 'Xem nick' }));
     expect(onOpenNicks).toHaveBeenCalled();
   });
