@@ -166,11 +166,21 @@ async function enterSupportSchedule(page: Page, dialog: ReturnType<Page['getByRo
   await dialog.getByLabel('Hỗ trợ mỗi tháng giai đoạn 1', { exact: true }).fill('300000');
   await dialog.getByRole('button', { name: 'Thêm giai đoạn kế tiếp' }).click();
   await dialog.getByLabel('Số tháng giai đoạn 2', { exact: true }).fill('9');
-  await dialog.getByLabel('Hỗ trợ mỗi tháng giai đoạn 2', { exact: true }).fill('100000');
+  const lastAmount = dialog.getByLabel('Hỗ trợ mỗi tháng giai đoạn 2', { exact: true });
+  await lastAmount.fill('100000');
+  await lastAmount.blur();
   await expect(dialog.getByText('09/2026 · 10/2026 · 11/2026')).toBeVisible();
   await expect(dialog.getByText(/Tổng hỗ trợ khách: 1.800.000/)).toBeVisible();
-  await billingEnd.locator('..').getByRole('button', { name: 'Mở lịch' }).click();
-  await page.getByRole('grid').locator('button[name="day"]:not(.day-outside)').filter({ hasText: /^30$/ }).click();
+  // Đưa con trỏ về phần tính tiền trước khi mở lịch để việc rời ô hỗ trợ không đóng lịch.
+  await billingEnd.scrollIntoViewIfNeeded();
+  await billingEnd.focus();
+  await expect(billingEnd).toBeFocused();
+  const calendar = billingEnd.locator('..').getByRole('button', { name: 'Mở lịch' });
+  await calendar.click();
+  await expect(calendar).toHaveAttribute('aria-expanded', 'true');
+  const day30 = page.getByRole('grid').locator('button[name="day"]:not(.day-outside)').filter({ hasText: /^30$/ });
+  await expect(day30).toBeVisible();
+  await day30.click();
   const warning = page.getByRole('alertdialog', { name: 'Kiểm tra ngày cuối tháng' });
   await expect(warning).toContainText('Tháng 10/2026 kết thúc vào ngày 31/10/2026.');
   await expect(warning).toContainText('Giữ ngày 30/10/2026 sẽ ghi nhận hóa đơn đầu tiên vào kỳ 09/2026');
