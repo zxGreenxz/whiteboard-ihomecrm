@@ -2,7 +2,7 @@
 // lời, tin được trích). Thuần, kiểm được không cần DOM.
 import { linkMediaAnToan, tenTrang } from '@/lib/zaloContent';
 import { normalizeVn } from './threadItems';
-import type { ZaloCard, ZaloGroupMembers, ZaloMessage } from './types';
+import type { ZaloCard, ZaloMessage } from './types';
 
 export interface TextPiece { text: string; /** Trúng chữ đang tìm. */ hit: boolean }
 export interface TextSegment { kind: 'text' | 'link' | 'mention'; href?: string; pieces: TextPiece[] }
@@ -36,23 +36,17 @@ function findLinks(text: string): Mark[] {
   return found;
 }
 
-function findMentions(text: string, names: readonly string[]): Mark[] {
-  const found: Mark[] = [];
+/** Những chỗ nhắc tên trong tin, tính cả dấu @. `names` xếp tên dài trước. */
+export function findMentions(text: string, names: readonly string[]): { start: number; end: number; name: string }[] {
+  const found: { start: number; end: number; name: string }[] = [];
   if (!names.length) return found;
   for (let at = text.indexOf('@'); at !== -1; at = text.indexOf('@', at + 1)) {
     if (LETTER.test(text.charAt(at - 1))) continue;
     const from = at + 1;
     const name = names.find(one => text.startsWith(one, from) && !LETTER.test(text.charAt(from + one.length)));
-    if (name) found.push({ start: at, end: from + name.length, kind: 'mention' });
+    if (name) found.push({ start: at, end: from + name.length, name });
   }
   return found;
-}
-
-/** Tên có thể được nhắc trong nhóm, tên dài đứng trước để «An Bình» không bị nhận thành «An». */
-export function mentionNames(members: ZaloGroupMembers | undefined): string[] {
-  const names = new Set(['Tất cả', 'All']);
-  for (const member of Object.values(members ?? {})) if (member.name) names.add(member.name);
-  return [...names].sort((a, b) => b.length - a.length);
 }
 
 /** Chỗ trúng chữ đang tìm, tính trên chữ gốc. Gõ không dấu vẫn trúng chữ có dấu. */
@@ -96,7 +90,8 @@ export function segmentText(text: string, { term, names = NOBODY }: { term?: str
   };
   const segments: TextSegment[] = [];
   let cursor = 0;
-  for (const mark of [...findLinks(text), ...findMentions(text, names)].sort((a, b) => a.start - b.start)) {
+  const mentions = findMentions(text, names).map(({ start, end }): Mark => ({ start, end, kind: 'mention' }));
+  for (const mark of [...findLinks(text), ...mentions].sort((a, b) => a.start - b.start)) {
     if (mark.start < cursor) continue;
     if (mark.start > cursor) segments.push({ kind: 'text', pieces: cut(cursor, mark.start) });
     segments.push({ kind: mark.kind, href: mark.href, pieces: cut(mark.start, mark.end) });
@@ -127,12 +122,11 @@ export function captionOf(message: ZaloMessage): string {
 export const searchableText = (message: ZaloMessage): string =>
   message.type === 'sys' || message.call ? '' : message.type ? captionOf(message) : message.text ?? '';
 
-/** Thời lượng từ mili giây, ví dụ 0:14. */
-export function clock(ms: number | undefined): string {
-  if (!ms || ms < 0) return '';
-  const seconds = Math.max(1, Math.round(ms / 1000));
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-}
+/** Số giây viết kiểu đồng hồ, ví dụ 0:14. */
+export const minutes = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+
+/** Thời lượng từ mili giây; không rõ thì bỏ trống. */
+export const clock = (ms: number | undefined): string => !ms || ms < 0 ? '' : minutes(Math.max(1, Math.round(ms / 1000)));
 
 /** Tin mình gửi ghi `duration_ms`, video khách gửi ghi `duration`, cùng là mili giây. */
 export function mediaLength(message: ZaloMessage): number | undefined {

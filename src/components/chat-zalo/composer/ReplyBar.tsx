@@ -1,23 +1,15 @@
-import { X, Reply } from 'lucide-react';
-import { EMERALD } from '../zaloTheme';
+import { X } from 'lucide-react';
+import { Quote } from '../MessageBubble';
+import { inSentence } from '../roomTag';
+import type { ZaloReply } from '../types';
+import Ic from '../ui/Ic';
 
-interface Props {
-  replyTo: { name: string; text: string };
-  onCancel: () => void;
-}
-
-/** Thanh quote phía trên ô soạn khi đang trả lời một tin. */
-export default function ReplyBar({ replyTo, onCancel }: Props) {
+/** Tin đang được trả lời, nằm ngay trên ô soạn. */
+export default function ReplyBar({ reply, onCancel }: { reply: ZaloReply; onCancel: () => void }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 9, background: 'hsl(152 40% 96%)', border: '1px solid hsl(152 40% 88%)', borderRadius: 10, padding: '6px 10px', marginBottom: 8 }}>
-      <Reply size={15} color={EMERALD} style={{ flex: 'none' }} />
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 11.5, fontWeight: 700, color: 'hsl(152 69% 28%)' }}>Trả lời {replyTo.name}</div>
-        <div style={{ fontSize: 12, color: 'hsl(210 10% 45%)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{replyTo.text}</div>
-      </div>
-      <button onClick={onCancel} title="Huỷ trả lời" style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'hsl(210 10% 50%)', display: 'flex', padding: 3, flex: 'none' }}>
-        <X size={15} />
-      </button>
+    <div className="traloi">
+      <Quote {...reply} name={`Trả lời ${reply.name === 'Bạn' ? 'chính bạn' : inSentence(reply.name)}`} />
+      <button type="button" className="nb" aria-label="Bỏ trả lời" onClick={onCancel}><Ic icon={X} size="sm" /></button>
     </div>
   );
 }

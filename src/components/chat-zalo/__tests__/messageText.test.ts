@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { captionOf, clock, contactPhone, fileBadge, fileName, fileSize, mentionNames, messageSummary, plainLabel, segmentText } from '../messageText';
+import { captionOf, clock, contactPhone, fileBadge, fileName, fileSize, messageSummary, plainLabel, segmentText } from '../messageText';
 import type { ZaloCard, ZaloMessage } from '../types';
 
 const flat = (text: string, options?: Parameters<typeof segmentText>[1]) =>
@@ -32,8 +32,7 @@ describe('tách chữ của tin', () => {
   });
 
   it('tô lời nhắc tên, tên dài thắng tên ngắn, không nhận nhầm chữ dài hơn', () => {
-    const names = mentionNames({ 1: { name: 'An' }, 2: { name: 'An Phát' }, 3: {} });
-    expect(names).toEqual(['An Phát', 'Tất cả', 'All', 'An']);
+    const names = ['An Phát', 'Tất cả', 'An'];
     expect(flat('@An Phát ơi, @An xem giúp @Anh nhé @Tất cả', { names })).toEqual([
       ['mention', '@An Phát'], ['text', ' ơi, '], ['mention', '@An'], ['text', ' xem giúp @Anh nhé '], ['mention', '@Tất cả'],
     ]);

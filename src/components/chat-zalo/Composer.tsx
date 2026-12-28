@@ -1,318 +1,315 @@
-import { MAX_ALBUM, MAX_MEDIA_BYTES, ZaloMediaSendError } from '@/hooks/chat-zalo/useZaloMedia';
-import { actionErrorMessage } from '@/lib/actionFeedback';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Image as ImageIcon, Paperclip, Mic, Send, Loader2 } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { ArrowUp, Camera, Image, Loader2, MessageSquareText, Mic, Paperclip, Smile, Sticker, TriangleAlert, type LucideIcon } from 'lucide-react';
+import clsx from 'clsx';
 import { toast } from 'sonner';
-import { EMERALD } from './zaloTheme';
-import TemplatePicker from './TemplatePicker';
-import EmojiPicker from './composer/EmojiPicker';
-import StickerPicker from './composer/StickerPicker';
-import AttachmentTray, { type PendingFile } from './composer/AttachmentTray';
-import VoiceRecorder from './composer/VoiceRecorder';
-import ReplyBar from './composer/ReplyBar';
-import SuggestDropdown, { type SuggestItem } from './composer/SuggestDropdown';
+import { MAX_ALBUM, MAX_MEDIA_BYTES, useStickerSearch, ZaloMediaSendError, type StickerItem } from '@/hooks/chat-zalo/useZaloMedia';
+import { usePhoneViewport } from '@/hooks/use-mobile';
 import type { ZaloTemplateItem } from '@/hooks/useZaloChat';
-import type { StickerItem } from '@/hooks/chat-zalo/useZaloMedia';
+import { actionErrorMessage } from '@/lib/actionFeedback';
+import { isZaloSendRejected } from '@/lib/zaloActionFeedback';
+import { useChatDraft, type ChatDraft, type ChatDrafts, type ReplyTarget } from './chatDrafts';
+import AttachmentTray from './composer/AttachmentTray';
+import EmojiPicker from './composer/EmojiPicker';
+import MentionBar from './composer/MentionBar';
+import ReplyBar from './composer/ReplyBar';
+import StickerPicker from './composer/StickerPicker';
+import VoiceRecorder from './composer/VoiceRecorder';
+import { matchPeople, mentionTerm, readMentions, type Mention, type MentionPerson } from './mentions';
+import { inSentence } from './roomTag';
+import TemplatePicker from './TemplatePicker';
+import { normalizeVn } from './threadItems';
+import Ic from './ui/Ic';
+
+export interface OutgoingText { body: string; mentions: Mention[]; reply: ReplyTarget | null }
 
 interface Props {
   conversationId: string;
-  draft: string;
-  onDraft: (v: string) => void;
-  onSend: () => void;
-  /** đang gửi text (busy-lock chống double-Enter) */
-  sending?: boolean;
-  sendBlocked?: boolean;
-  sendError?: string;
-  onClearUnconfirmed?: () => void;
-  templates: ZaloTemplateItem[];
-  onPickTemplate: (body: string) => void;
-  /** thanh trả lời (quote) */
-  replyTo?: { name: string; text: string } | null;
-  onCancelReply?: () => void;
-  /** gửi media: ảnh (nhiều) / tệp (1) */
-  onSendMedia?: (kind: 'image' | 'file', files: File[], caption: string) => Promise<unknown>;
-  mediaSending?: boolean;
-  /** gửi voice */
-  onSendVoice?: (blob: Blob, durationMs: number, mime: string) => Promise<unknown>;
-  voiceSending?: boolean;
-  /** sticker */
-  accountId?: string | null;
-  onSendSticker?: (s: StickerItem) => void;
-  /** tệp kéo-thả từ ChatThread */
-  externalFiles?: File[] | null;
-  onExternalConsumed?: () => void;
-  /** best-effort "đang gõ" */
-  onTyping?: () => void;
-  /** mở dialog quản lý mẫu tin (chỉ truyền khi có quyền) */
+  /** Nick đang nhắn, để tìm sticker. */
+  accountId: string;
+  /** Tên trong chữ gợi ý của ô soạn. */
+  name: string;
+  /** Người nhắc tên được bằng dấu @; chỉ nhóm mới có. */
+  people?: MentionPerson[];
+  drafts: ChatDrafts;
+  /** Bỏ trống khi chưa tải xong. */
+  templates?: ZaloTemplateItem[];
+  /** Mở phần sửa mẫu tin, chỉ có khi được phép. */
   onManageTemplates?: () => void;
+  onSend: (message: OutgoingText) => Promise<unknown>;
+  onSendFiles: (kind: 'image' | 'file', files: File[], caption: string) => Promise<unknown>;
+  onSendVoice: (blob: Blob, durationMs: number, mime: string) => Promise<unknown>;
+  onSendSticker: (sticker: StickerItem) => void;
+  /** Tệp vừa kéo thả vào khung chat. */
+  dropped: File[] | null;
+  onDropped: () => void;
+  onTyping?: () => void;
 }
 
-const iconBtn = {
-  width: 32, height: 32, border: 'none', background: 'transparent', borderRadius: 7,
-  color: 'hsl(210 10% 45%)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
-} as const;
+type Panel = 'templates' | 'emoji' | 'sticker';
+const NOBODY: MentionPerson[] = [];
+const MIN_HEIGHT = 44, MAX_HEIGHT = 112;
 
-interface MediaDraft {
-  pending: PendingFile[];
-  pendingKind: 'image' | 'file';
-  caption: string;
-  mediaError: string;
-  mediaBlocked: boolean;
-  sending: boolean;
-}
-const EMPTY_MEDIA_DRAFT: MediaDraft = { pending: [], pendingKind: 'image', caption: '', mediaError: '', mediaBlocked: false, sending: false };
-type UpdateMediaDraft = (update: (previous: MediaDraft) => MediaDraft) => void;
+/** Ô soạn của một cuộc chat, kèm khay ảnh, khay trả lời, các bảng chọn và thanh ghi âm. Nơi gọi đặt `key` theo cuộc chat. */
+export default function Composer({
+  conversationId, accountId, name, people = NOBODY, drafts, templates, onManageTemplates, onSend, onSendFiles, onSendVoice, onSendSticker, dropped, onDropped, onTyping,
+}: Props) {
+  const phone = usePhoneViewport();
+  const draft = useChatDraft(drafts, conversationId);
+  const { text, reply, files, sending } = draft;
+  const locked = !!draft.doubt;
+  const update = useCallback((change: Parameters<ChatDrafts['update']>[1]) => drafts.update(conversationId, change), [drafts, conversationId]);
+  const stickers = useStickerSearch();
 
-/** Tệp và kết quả chưa xác nhận thuộc đúng hội thoại, kể cả khi một lần gửi hoàn tất ở nền. */
-export default function Composer(props: Props) {
-  const [drafts, setDrafts] = useState<Record<string, MediaDraft>>({});
-  const urls = useRef(new Set<string>());
-  useEffect(() => {
-    const current = new Set(Object.values(drafts).flatMap(d => d.pending.flatMap(p => p.previewUrl ? [p.previewUrl] : [])));
-    urls.current.forEach(url => { if (!current.has(url)) URL.revokeObjectURL(url); });
-    urls.current = current;
-  }, [drafts]);
-  useEffect(() => () => { urls.current.forEach(url => URL.revokeObjectURL(url)); }, []);
-  const id = props.conversationId;
-  const update: UpdateMediaDraft = change => setDrafts(previous => ({ ...previous, [id]: change(previous[id] ?? EMPTY_MEDIA_DRAFT) }));
-  return <ComposerSession key={id} {...props} mediaDraft={drafts[id] ?? EMPTY_MEDIA_DRAFT} updateMediaDraft={update} />;
-}
-
-/** Phiên ghi âm/ô soạn được ngắt khi đổi hội thoại; bản nháp tệp vẫn nằm trong kho theo hội thoại. */
-function ComposerSession({
-  draft, onDraft, onSend, sending, sendBlocked, sendError, onClearUnconfirmed, templates, onPickTemplate,
-  replyTo, onCancelReply,
-  onSendMedia, mediaSending: parentMediaSending, onSendVoice, voiceSending,
-  accountId, onSendSticker,
-  externalFiles, onExternalConsumed, onTyping, onManageTemplates,
-  mediaDraft, updateMediaDraft,
-}: Props & { mediaDraft: MediaDraft; updateMediaDraft: UpdateMediaDraft }) {
-  const taRef = useRef<HTMLTextAreaElement>(null);
-  const imgInputRef = useRef<HTMLInputElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  // Busy-lock: khoá NGAY trong keydown, thả khi mutation xong — double-Enter
-  // sinh 2 cli id khác nhau nên server không dedup được (bài học WEB2 §13.16).
-  const sendLock = useRef(false);
-  const { pending, pendingKind, caption, mediaError, mediaBlocked } = mediaDraft;
-  const mediaSending = parentMediaSending || mediaDraft.sending;
-  const setPending = (value: PendingFile[] | ((previous: PendingFile[]) => PendingFile[])) => updateMediaDraft(previous => ({ ...previous, pending: typeof value === 'function' ? value(previous.pending) : value }));
-  const setCaption = (value: string) => updateMediaDraft(previous => ({ ...previous, caption: value }));
-  const setMediaError = (value: string) => updateMediaDraft(previous => ({ ...previous, mediaError: value }));
-  const setMediaBlocked = (value: boolean) => updateMediaDraft(previous => ({ ...previous, mediaBlocked: value }));
+  const box = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const cameraInput = useRef<HTMLInputElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [panel, setPanel] = useState<Panel | null>(null);
   const [recording, setRecording] = useState(false);
-  const mediaLock = useRef(false);
-  const [suggestIdx, setSuggestIdx] = useState(0);
+  const [range, setRange] = useState({ start: text.length, end: text.length });
 
-  useEffect(() => { if (!sending) sendLock.current = false; }, [sending]);
+  // Chữ tự gõ thì con trỏ đã đúng chỗ. Chữ do nút chèn vào, hoặc được trả lại khi gửi hỏng, thì phải tự đặt lại con trỏ.
+  const typed = useRef(text);
+  const caretAfter = useRef<number | null>(null);
+  const write = (value: string, caret = value.length) => { caretAfter.current = caret; update({ text: value }); };
+  useLayoutEffect(() => {
+    const field = input.current;
+    if (!field) return;
+    field.style.height = 'auto';
+    field.style.height = `${Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, field.scrollHeight + 2))}px`;
+    if (typed.current === text) return;
+    typed.current = text;
+    const at = Math.min(caretAfter.current ?? text.length, text.length);
+    caretAfter.current = null;
+    setRange({ start: at, end: at });
+    if (document.activeElement === field) field.setSelectionRange(at, at);
+  }, [text, recording]);
 
-  // textarea auto-grow (tối đa ~5 dòng)
+  const replyId = reply?.messageId;
+  const lastReply = useRef(replyId);
   useEffect(() => {
-    const ta = taRef.current;
-    if (!ta) return;
-    ta.style.height = 'auto';
-    ta.style.height = `${Math.min(ta.scrollHeight, 110)}px`;
-  }, [draft]);
+    if (lastReply.current === replyId) return;
+    lastReply.current = replyId;
+    if (replyId) input.current?.focus({ preventScroll: true });
+  }, [replyId]);
 
-  // Quick reply: draft bắt đầu bằng "/" → gợi ý mẫu tin
-  const slashItems: SuggestItem[] = useMemo(() => {
-    if (!draft.startsWith('/')) return [];
-    const q = draft.slice(1).toLowerCase();
-    return templates
-      .filter((t) => !q || t.title.toLowerCase().includes(q) || t.body.toLowerCase().includes(q))
-      .slice(0, 8)
-      .map((t) => ({ key: t.id, label: t.title, sub: t.body.slice(0, 80) }));
-  }, [draft, templates]);
-  useEffect(() => { setSuggestIdx(0); }, [slashItems.length]);
+  useEffect(() => {
+    if (!panel || phone) return;
+    const outside = (event: PointerEvent) => { if (event.target instanceof Node && !box.current?.contains(event.target)) setPanel(null); };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [panel, phone]);
 
-  const addFiles = (files: File[], kind?: 'image' | 'file') => {
-    if (!files.length || !onSendMedia || mediaBlocked) return;
-    if (mediaSending || mediaLock.current) {
-      toast.error('Đang gửi tệp. Hãy chọn thêm khi gửi xong.');
-      return;
-    }
-    const allImages = files.every((f) => f.type.startsWith('image/'));
-    const k = kind || (allImages ? 'image' : 'file');
-    // Giữ nguyên cả bản soạn nếu lô mới không thể gửi đủ.
-    if (k === 'image' && !allImages) {
-      setMediaError('Hãy chọn ảnh hoặc dùng nút Đính kèm tệp để gửi loại tệp khác.');
-      return;
-    }
-    if (k === 'file' && files.length > 1) {
-      setMediaError('Chỉ gửi được một tệp hoặc một nhóm ảnh mỗi lần. Hãy chọn lại.');
-      return;
-    }
-    if (pending.length && (pendingKind === 'file' || k === 'file')) {
-      setMediaError('Chưa thêm tệp mới. Hãy gửi hoặc bỏ tệp đang chọn trước.');
-      return;
-    }
-    if (pending.length + files.length > MAX_ALBUM) {
-      setMediaError(`Tối đa ${MAX_ALBUM} ảnh mỗi lần gửi. Chưa thêm ${files.length} ảnh vừa chọn.`);
-      return;
-    }
-    if (files.some(file => !file.size || file.size > MAX_MEDIA_BYTES)) {
-      setMediaError('Chưa thêm tệp. Hãy chọn tệp có nội dung và không quá 25 MB mỗi tệp.');
-      return;
-    }
-    const added = files.map(file => ({
-      file, previewUrl: file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined,
-    }));
-    updateMediaDraft(previous => ({
-      ...previous, pendingKind: k, pending: [...previous.pending, ...added], mediaError: '',
-    }));
+  // Gõ «/» ở đầu là tìm mẫu tin, gõ «@» trong nhóm là nhắc tên.
+  const slash = text.startsWith('/') ? normalizeVn(text.slice(1)).trim() : null;
+  const shownTemplates = useMemo(() => slash ? templates?.filter(({ title, body }) => normalizeVn(`${title} ${body}`).includes(slash)) : templates, [templates, slash]);
+  const [ignored, setIgnored] = useState('');
+  const term = people.length && slash === null && ignored !== text ? mentionTerm(text.slice(0, range.end)) : null;
+  const matches = useMemo(() => term === null ? NOBODY : matchPeople(people, term), [people, term]);
+  const hint = slash !== null ? `/${slash}` : term === null ? '' : `@${term}`;
+  const choices = slash !== null ? shownTemplates?.length ?? 0 : matches.length;
+  const [moved, setMoved] = useState({ hint: '', index: 0 });
+  // Mới gõ mỗi dấu @ thì chưa đứng ở ai, để phím Enter không vô tình nhắc cả nhóm.
+  const current = moved.hint === hint ? moved.index : slash !== null || term ? 0 : -1;
+
+  const pickTemplate = (body: string) => { write(body); setPanel(null); if (!phone) input.current?.focus(); };
+  const mention = ({ name: person, uid }: MentionPerson) => {
+    const start = range.end - (term ?? '').length;
+    update(now => ({ picked: new Map(now.picked).set(person, uid) }));
+    write(`${text.slice(0, start)}${person} ${text.slice(range.end)}`, start + person.length + 1);
+    input.current?.focus({ preventScroll: true });
+  };
+  const insert = (emoji: string) => {
+    const start = Math.min(range.start, text.length);
+    write(text.slice(0, start) + emoji + text.slice(Math.min(range.end, text.length)), start + emoji.length);
   };
 
-  // tệp kéo-thả từ ChatThread
+  const addFiles = (added: File[], as?: 'image' | 'file') => {
+    const now = drafts.get(conversationId);
+    if (!added.length || now.doubt) return;
+    if (now.sending) { toast.error('Đang gửi tệp. Hãy chọn thêm khi gửi xong.'); return; }
+    const photos = added.every(file => file.type.startsWith('image/'));
+    const kind = as ?? (photos ? 'image' : 'file');
+    // Lô mới không gửi được trọn thì không nhận gì, và giữ nguyên những gì đã chọn trước.
+    const refusal = kind === 'image' && !photos ? 'Hãy chọn ảnh, hoặc bấm nút Tệp để gửi loại khác.'
+      : kind === 'file' && added.length > 1 ? 'Chỉ gửi được một tệp hoặc một nhóm ảnh mỗi lần. Hãy chọn lại.'
+      : now.files.length && (now.kind === 'file' || kind === 'file') ? 'Chưa thêm tệp mới. Hãy gửi hoặc bỏ tệp đang chọn trước.'
+      : now.files.length + added.length > MAX_ALBUM ? `Tối đa ${MAX_ALBUM} ảnh mỗi lần gửi. Chưa thêm ${added.length} ảnh vừa chọn.`
+      : added.some(file => !file.size || file.size > MAX_MEDIA_BYTES) ? 'Chưa thêm tệp. Hãy chọn tệp có nội dung và không quá 25 MB mỗi tệp.' : '';
+    if (refusal) { update({ error: refusal }); return; }
+    const pending = added.map(file => ({ file, previewUrl: kind === 'image' ? URL.createObjectURL(file) : undefined }));
+    update({ kind, files: [...now.files, ...pending], error: '' });
+  };
   useEffect(() => {
-    if (externalFiles && externalFiles.length) {
-      addFiles(externalFiles);
-      onExternalConsumed?.();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [externalFiles]);
+    if (!dropped?.length) return;
+    addFiles(dropped);
+    onDropped();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mỗi lượt thả chỉ nhận một lần
+  }, [dropped]);
+  const onPaste = (event: ClipboardEvent) => {
+    const pasted = Array.from(event.clipboardData.files);
+    if (!pasted.length) return;
+    event.preventDefault();
+    addFiles(pasted);
+  };
 
-  const sendMedia = async () => {
-    if (!pending.length || !onSendMedia || mediaSending || mediaBlocked || mediaLock.current) return;
-    mediaLock.current = true;
-    updateMediaDraft(previous => ({ ...previous, sending: true }));
-    setMediaError('');
+  const mediaFailed = (error: unknown, fallback: string, left: (now: ChatDraft) => ChatDraft['doubt']) => {
+    const known = error instanceof ZaloMediaSendError ? error : null;
+    update(now => known?.outcomeUnknown ? { sending: false, doubt: left(now) } : { sending: false, error: known?.message ?? actionErrorMessage(error, fallback) });
+  };
+
+  // Chữ rời ô soạn ngay khi bấm gửi. Hỏng thì trả lại, đứng trước phần vừa gõ thêm trong lúc chờ.
+  const sendText = async () => {
+    const { text: raw, reply: quoted, picked } = drafts.get(conversationId);
+    const body = raw.trim();
+    if (!body) return;
+    const lead = raw.length - raw.trimStart().length;
+    update({ text: '', reply: null, picked: new Map(), error: '' });
     try {
-      await onSendMedia(pendingKind, pending.map((p) => p.file), caption);
-      setPending([]);
-      setCaption('');
-    } catch (error) { setMediaError(error instanceof ZaloMediaSendError ? error.message : actionErrorMessage(error,'Chưa gửi được tệp Zalo')); if(error instanceof ZaloMediaSendError && error.outcomeUnknown) setMediaBlocked(true); }
-    finally { mediaLock.current = false; updateMediaDraft(previous => ({ ...previous, sending: false })); }
-  };
-
-  const pickSuggest = (item: SuggestItem) => {
-    const t = templates.find((x) => x.id === item.key);
-    if (t) onDraft(t.body);
-  };
-
-  const trySend = () => {
-    if (sendLock.current || sending || sendBlocked) return;
-    if (!draft.trim()) return;
-    sendLock.current = true;
-    onSend();
-  };
-
-  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (slashItems.length) {
-      if (e.key === 'ArrowDown') { e.preventDefault(); setSuggestIdx((i) => Math.min(i + 1, slashItems.length - 1)); return; }
-      if (e.key === 'ArrowUp') { e.preventDefault(); setSuggestIdx((i) => Math.max(i - 1, 0)); return; }
-      if (e.key === 'Enter' || e.key === 'Tab') {
-        e.preventDefault();
-        const chosen = slashItems[suggestIdx];
-        if (chosen) pickSuggest(chosen);
-        return;
-      }
-      if (e.key === 'Escape') { onDraft(''); return; }
-    }
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      trySend();
+      await onSend({ body, mentions: readMentions(body, people, picked), reply: quoted });
+    } catch (error) {
+      const together = (now: ChatDraft) => [raw.slice(lead), now.text].filter(part => part.trim()).join('\n');
+      update(now => now.doubt ? { text: [now.text, body].filter(Boolean).join('\n') }
+        : isZaloSendRejected(error) ? { text: together(now), reply: now.reply ?? quoted, picked, error: actionErrorMessage(error, 'Chưa gửi được tin nhắn') }
+        : { text: body, reply: quoted, picked, doubt: { text: now.text, reply: now.reply, files: now.files } });
     }
   };
+  const send = async () => {
+    const now = drafts.get(conversationId);
+    if (now.sending || now.doubt) return;
+    setPanel(null);
+    if (!now.files.length) { await sendText(); return; }
+    // Zalo không trích được tin khác vào ảnh hay tệp: đang trả lời thì gửi tệp trước, chữ đi sau dưới dạng câu trả lời.
+    const caption = now.reply ? '' : now.text.trim();
+    update({ sending: true, error: '' });
+    try {
+      await onSendFiles(now.kind, now.files.map(({ file }) => file), caption);
+    } catch (error) {
+      mediaFailed(error, 'Chưa gửi được tệp', latest => ({ text: latest.reply ? latest.text : '', reply: latest.reply, files: [] }));
+      return;
+    }
+    update({ sending: false, files: [], ...caption && { text: '' } });
+    if (now.reply) await sendText();
+  };
+  const sendVoice = async (blob: Blob, durationMs: number, mime: string) => {
+    if (drafts.get(conversationId).sending) return;
+    update({ sending: true, error: '' });
+    try {
+      await onSendVoice(blob, durationMs, mime);
+      update({ sending: false });
+      setRecording(false);
+    } catch (error) {
+      mediaFailed(error, 'Chưa gửi được tin thoại', ({ text: words, reply: quoted, files: chosen }) => ({ text: words, reply: quoted, files: chosen }));
+    }
+  };
+  const discard = () => { update(now => ({ ...now.doubt, doubt: null, error: '' })); setRecording(false); };
 
-  const insertAtCaret = (text: string) => {
-    const ta = taRef.current;
-    if (!ta) { onDraft(draft + text); return; }
-    const s = ta.selectionStart ?? draft.length;
-    const epos = ta.selectionEnd ?? draft.length;
-    onDraft(draft.slice(0, s) + text + draft.slice(epos));
-    requestAnimationFrame(() => { ta.focus(); ta.selectionStart = ta.selectionEnd = s + text.length; });
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    // Bộ gõ tiếng Việt của máy đang ghép chữ: phím này là của bộ gõ.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    const enter = event.key === 'Enter' && !event.shiftKey && !phone;
+    if (choices && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      event.preventDefault();
+      setMoved({ hint, index: (current + (event.key === 'ArrowDown' ? 1 : current < 0 ? 0 : -1) + choices) % choices });
+    } else if (hint && current >= 0 && current < choices && (enter || (event.key === 'Tab' && !event.shiftKey))) {
+      event.preventDefault();
+      const template = slash === null ? undefined : shownTemplates?.[current], person = matches[current];
+      if (template) pickTemplate(template.body);
+      else if (person) mention(person);
+    } else if (enter) {
+      event.preventDefault();
+      void send();
+    }
+  };
+  const onEscape = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape') return;
+    if (slash !== null) write('');
+    else if (matches.length) setIgnored(text);
+    else if (panel) { setPanel(null); input.current?.focus(); }
+    else if (reply && !locked) update({ reply: null });
   };
 
-  const onPaste = (e: React.ClipboardEvent) => {
-    const files: File[] = [];
-    for (const item of e.clipboardData.items) {
-      if (item.kind === 'file') {
-        const f = item.getAsFile();
-        if (f) files.push(f);
-      }
-    }
-    if (files.length) {
-      e.preventDefault();
-      addFiles(files);
-    }
-  };
+  const shownPanel = slash !== null ? 'templates' : panel;
+  const open = (next: Panel) => { setPanel(shownPanel === next ? null : next); if (phone) input.current?.blur(); };
+  const tool = (icon: LucideIcon, label: string, act: () => void, { which, media }: { which?: Panel; media?: boolean } = {}) => (
+    <button
+      key={label} type="button" title={phone ? undefined : label} className={clsx(which && shownPanel === which && 'chon')} aria-pressed={which ? shownPanel === which : undefined}
+      disabled={locked || (media && sending)} onMouseDown={event => event.preventDefault()} onClick={act}
+    ><Ic icon={icon} />{label}</button>
+  );
+  const tools = [
+    tool(MessageSquareText, 'Mẫu tin', () => open('templates'), { which: 'templates' }),
+    tool(Smile, 'Emoji', () => open('emoji'), { which: 'emoji' }),
+    tool(Sticker, 'Sticker', () => open('sticker'), { which: 'sticker' }),
+    tool(Image, 'Ảnh', () => photoInput.current?.click(), { media: true }),
+    phone && tool(Camera, 'Chụp', () => cameraInput.current?.click(), { media: true }),
+    tool(Paperclip, 'Tệp', () => fileInput.current?.click(), { media: true }),
+    tool(Mic, 'Ghi âm', () => { setPanel(null); setRecording(true); }, { media: true }),
+  ];
+  const choicePanel = shownPanel === 'templates' ? (
+    <TemplatePicker templates={shownTemplates} filtered={!!slash} current={slash === null ? undefined : current} onPick={pickTemplate} onManage={onManageTemplates} />
+  ) : shownPanel === 'emoji' ? <EmojiPicker onPick={insert} />
+    : shownPanel === 'sticker' ? <StickerPicker accountId={accountId} search={stickers} onPick={sticker => { setPanel(null); onSendSticker(sticker); }} />
+    : null;
+
+  const ready = !sending && !locked && (files.length > 0 || !!text.trim());
+  const field = (
+    <textarea
+      ref={input} className="cuon" rows={1} value={text} readOnly={sending || locked} aria-label="Nội dung tin nhắn"
+      placeholder={files.length ? 'Viết thêm vài chữ' : people.length ? 'Nhắn cả nhóm, gõ @ để nhắc tên' : `Nhắn ${inSentence(name)}${phone ? '' : ', gõ / để chèn mẫu tin'}`}
+      onChange={event => {
+        const { value, selectionStart, selectionEnd } = event.target;
+        typed.current = value;
+        setRange({ start: selectionStart, end: selectionEnd });
+        update({ text: value });
+        setPanel(now => now === 'emoji' ? now : null);
+        onTyping?.();
+      }}
+      onSelect={event => setRange({ start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd })}
+      onFocus={() => { if (phone) setPanel(null); }} onKeyDown={onKeyDown} onPaste={onPaste}
+    />
+  );
+  // Bấm Gửi không làm ô soạn mất con trỏ, nên bàn phím điện thoại không đóng rồi mở lại.
+  const sendButton = (
+    <button type="button" className={phone ? 'tron' : 'nut'} aria-label="Gửi" disabled={!ready} onMouseDown={event => event.preventDefault()} onClick={() => void send()}>
+      {!phone && 'Gửi'}<Ic icon={sending ? Loader2 : ArrowUp} bold={phone} size={phone ? 'md' : 'sm'} className={sending ? 'xoay' : undefined} />
+    </button>
+  );
 
   return (
-    <div style={{ flex: 'none', borderTop: '1px solid hsl(210 20% 90%)', background: '#fff', padding: '12px 16px 14px' }}>
-      {replyTo && onCancelReply && <ReplyBar replyTo={replyTo} onCancel={onCancelReply} />}
-      {sendError && <div role="alert" className="mb-2 rounded border border-destructive p-2 text-sm text-destructive"><p>{sendError}</p><button type="button" className="underline" onClick={onClearUnconfirmed}>Đã kiểm tra cuộc trò chuyện · bỏ bản soạn này</button></div>}
-      {mediaError && <p role="alert" className="mb-2 break-words rounded border border-destructive p-2 text-sm text-destructive">{mediaError}</p>}
-      {mediaBlocked && <button type="button" className="mb-2 text-sm underline" onClick={() => {setMediaBlocked(false);setMediaError('');setPending([]);setCaption('');setRecording(false);}}>Đã kiểm tra cuộc trò chuyện · bỏ bản soạn này</button>}
-      <AttachmentTray
-        items={pending}
-        caption={caption}
-        onCaption={setCaption}
-        onRemove={(i) => updateMediaDraft(previous => ({
-          ...previous, pending: previous.pending.filter((_, x) => x !== i),
-          caption: previous.pending.length > 1 ? previous.caption : '', mediaError: '',
-        }))}
-        onSend={sendMedia}
-        onCancel={() => { if(!mediaBlocked){setPending([]);setCaption('');setMediaError('');} }}
-        uploading={!!mediaSending} blocked={mediaBlocked}
-      />
-      {recording && onSendVoice ? (
-        <VoiceRecorder
-          sending={voiceSending || mediaDraft.sending} blocked={mediaBlocked}
-          onCancel={() => setRecording(false)}
-          onDone={async (blob, dur, mime) => {
-            if (mediaLock.current || mediaDraft.sending) return;
-            mediaLock.current = true;
-            updateMediaDraft(previous => ({ ...previous, sending: true }));
-            try {
-              await onSendVoice(blob, dur, mime);
-              setRecording(false);
-            } catch (error) { setMediaError(error instanceof ZaloMediaSendError ? error.message : actionErrorMessage(error,'Chưa gửi được bản ghi âm')); if(error instanceof ZaloMediaSendError && error.outcomeUnknown) setMediaBlocked(true); }
-            finally { mediaLock.current = false; updateMediaDraft(previous => ({ ...previous, sending: false })); }
-          }}
-        />
-      ) : (
-        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10 }}>
-          <div style={{ flex: 1, minWidth: 0, position: 'relative', border: '1.5px solid hsl(210 20% 88%)', borderRadius: 14, background: 'hsl(210 20% 98%)', padding: '7px 12px 9px' }}>
-            {slashItems.length > 0 && (
-              <SuggestDropdown title="Mẫu tin — Enter để chèn" items={slashItems} activeIndex={suggestIdx} onHover={setSuggestIdx} onPick={pickSuggest} />
-            )}
-            <textarea
-              ref={taRef}
-              value={draft}
-              rows={1}
-              onChange={(e) => { onDraft(e.target.value); onTyping?.(); }}
-              onKeyDown={onKeyDown}
-              onPaste={onPaste}
-              placeholder="Nhập tin nhắn… gõ / để chèn mẫu, Shift+Enter xuống dòng"
-              style={{ width: '100%', border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: 13.5, color: 'hsl(160 30% 14%)', padding: '6px 0', outline: 'none', resize: 'none', lineHeight: 1.45 }}
-            />
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 3, marginTop: 3 }}>
-              <EmojiPicker onPick={insertAtCaret} />
-              {onSendMedia && (
-                <>
-                  <button style={iconBtn} title="Gửi ảnh" disabled={mediaSending || mediaBlocked} onClick={() => imgInputRef.current?.click()}><ImageIcon size={18} /></button>
-                  <button style={iconBtn} title="Đính kèm tệp" disabled={mediaSending || mediaBlocked} onClick={() => fileInputRef.current?.click()}><Paperclip size={18} /></button>
-                </>
-              )}
-              {onSendVoice && (
-                <button style={iconBtn} title="Ghi âm" disabled={mediaSending || mediaBlocked} onClick={() => setRecording(true)}><Mic size={18} /></button>
-              )}
-              {onSendSticker && <StickerPicker accountId={accountId} onPick={onSendSticker} />}
-              <span style={{ width: 1, height: 18, background: 'hsl(210 20% 88%)', margin: '0 4px' }} />
-              <TemplatePicker templates={templates} onPick={onPickTemplate} onManage={onManageTemplates} />
-            </div>
-          </div>
-          <button
-            onClick={trySend}
-            disabled={sending || sendBlocked}
-            title="Gửi"
-            style={{ width: 46, height: 46, borderRadius: 13, border: 'none', background: EMERALD, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: sending ? 'default' : 'pointer', opacity: sending ? 0.75 : 1, boxShadow: '0 6px 14px -5px hsl(152 69% 31% / .7)', flex: 'none' }}
-          >
-            {sending ? <Loader2 size={20} className="animate-spin" /> : <Send size={20} />}
-          </button>
+    <div ref={box} className="soan" onKeyDown={onEscape}>
+      {locked && (
+        <div className="canh vang dai" role="alert">
+          <Ic icon={TriangleAlert} />
+          <span className="gi"><b>Chưa rõ tin này đã gửi chưa.</b> Mở Zalo xem lại, đừng gửi lần nữa kẻo khách nhận trùng.<br />
+            <button type="button" className="link" onClick={discard}>Đã xem, bỏ bản nháp</button></span>
         </div>
       )}
-      <input ref={imgInputRef} type="file" accept="image/*" multiple hidden onChange={(e) => { addFiles(Array.from(e.target.files || []), 'image'); e.target.value = ''; }} />
-      <input ref={fileInputRef} type="file" hidden onChange={(e) => { addFiles(Array.from(e.target.files || []), 'file'); e.target.value = ''; }} />
+      {draft.error && <p className="canh dai" role="alert">{draft.error}</p>}
+      {reply && <ReplyBar reply={reply.quote} onCancel={() => update({ reply: null })} />}
+      <AttachmentTray items={files} frozen={sending || locked} onAdd={() => photoInput.current?.click()} onRemove={index => update(now => ({ files: now.files.filter((_, at) => at !== index), error: '' }))} />
+      {recording ? <VoiceRecorder sending={sending} locked={locked} onSend={(...clip) => void sendVoice(...clip)} onClose={() => setRecording(false)} /> : (
+        <>
+          {matches.length > 0 && <MentionBar people={matches} current={current} onPick={mention} />}
+          {phone ? (
+            <>
+              <div className="o-nhap">{field}{sendButton}</div>
+              <div className="congcu" role="group" aria-label="Gửi thêm">{tools}</div>
+              {choicePanel}
+            </>
+          ) : (
+            <>
+              <div className="cc-bao">{choicePanel}<div className="cc" role="group" aria-label="Gửi thêm">{tools}</div></div>
+              <div className="o-nhap">{field}{sendButton}</div>
+              <p className="phu">Enter để gửi, Shift + Enter để xuống dòng</p>
+            </>
+          )}
+        </>
+      )}
+      <input ref={photoInput} type="file" accept="image/*" multiple hidden onChange={event => { addFiles(Array.from(event.target.files ?? []), 'image'); event.target.value = ''; }} />
+      <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={event => { addFiles(Array.from(event.target.files ?? []), 'image'); event.target.value = ''; }} />
+      <input ref={fileInput} type="file" hidden onChange={event => { addFiles(Array.from(event.target.files ?? []), 'file'); event.target.value = ''; }} />
     </div>
   );
 }

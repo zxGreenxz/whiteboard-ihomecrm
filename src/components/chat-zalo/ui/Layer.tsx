@@ -59,9 +59,10 @@ export function Layer({
       }}
       onCloseAutoFocus={event => {
         event.preventDefault();
-        const back = opener.current;
-        // Trả con trỏ về nút vừa bấm. Không trả về ô chữ trên điện thoại (bàn phím bật lại), cũng không giành của hộp khác.
-        if (!back?.isConnected || document.querySelector('.cz.lop') || (phone && back.matches(TYPING))) return;
+        const back = opener.current, now = document.activeElement;
+        // Trả con trỏ về nút vừa bấm. Không trả về ô chữ trên điện thoại (bàn phím bật lại), không giành của hộp khác, cũng
+        // không giành của ô vừa được trỏ vào, ví dụ bấm Trả lời thì con trỏ đã nằm sẵn trong ô soạn.
+        if (!back?.isConnected || document.querySelector('.cz.lop') || (phone && back.matches(TYPING)) || (now && now !== document.body)) return;
         back.focus({ preventScroll: true });
       }}
       onEscapeKeyDown={event => { if (locked) event.preventDefault(); }}

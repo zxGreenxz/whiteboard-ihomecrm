@@ -1,51 +1,52 @@
-import { ArrowLeft, Search, Phone, PanelRightOpen, History } from 'lucide-react';
-import { tagStyle } from './zaloTheme';
-import ZaloAvatar from './ZaloAvatar';
+import { ChevronLeft, Ellipsis, History, Phone, Search, UserRound } from 'lucide-react';
+import { usePhoneViewport } from '@/hooks/use-mobile';
 import type { ZaloConversation } from './types';
+import Ic from './ui/Ic';
+import { menuUnder, type MenuAt } from './ui/menuAt';
+import { PersonName } from './ui/bits';
+import { useChatPlates } from './ui/plates';
+import ZaloAvatar from './ZaloAvatar';
 
 interface Props {
   conv: ZaloConversation;
-  /** Mobile: quay lại danh sách */
-  onBack?: () => void;
-  /** Mobile: mở panel thông tin */
-  onOpenInfo?: () => void;
-  /** Bật/tắt thanh tìm trong hội thoại */
-  onSearch?: () => void;
+  /** Số gọi được: số trên Zalo, không có thì số trong hồ sơ khách. */
+  phoneNumber?: string | null;
+  onBack: () => void;
+  onProfile: () => void;
+  /** Máy tính khung hẹp: cột hồ sơ đang mở đè lên cuộc chat. */
+  profileOpen?: boolean;
+  onSearch: () => void;
   onHistory?: () => void;
+  onMenu: (at: MenuAt) => void;
 }
 
-const actBtn = {
-  width: 38, height: 38, borderRadius: 8, border: '1px solid hsl(210 20% 90%)', background: '#fff',
-  color: 'hsl(160 20% 30%)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
-} as const;
-
-/** Đầu khung chat: avatar + tên + tag + nút thao tác. */
-export default function ThreadHeader({ conv, onBack, onOpenInfo, onSearch, onHistory }: Props) {
+/** Đầu khung chat: đang nhắn với ai, gọi, tìm, và các việc với cuộc chat này. */
+export default function ThreadHeader({ conv, phoneNumber, onBack, onProfile, profileOpen, onSearch, onHistory, onMenu }: Props) {
+  const phone = usePhoneViewport();
+  const { plate, describe } = useChatPlates();
+  const { name, tag } = plate(conv);
+  const call = phoneNumber && `tel:${phoneNumber.replace(/[^\d+]/g, '')}`;
+  const avatar = <ZaloAvatar url={conv.avatarUrl} initials={conv.initials} tone={conv.tone} size={40} fontSize={14} />;
+  const more = <button type="button" className="nb" aria-label="Việc với cuộc chat này" onClick={event => onMenu(menuUnder(event.currentTarget))}><Ic icon={Ellipsis} /></button>;
+  if (phone) {
+    return (
+      <div className="tieude dau-nay">
+        <button type="button" className="nb" aria-label="Về danh sách" onClick={onBack}><Ic icon={ChevronLeft} /></button>
+        <button type="button" className="ai" onClick={onProfile}>{avatar}<span className="gi"><PersonName name={name} tag={tag} /><span className="phu cat">{describe(conv)}</span></span></button>
+        {call && <a className="nb xanh" href={call} aria-label="Gọi điện"><Ic icon={Phone} /></a>}
+        {more}
+      </div>
+    );
+  }
   return (
-    <div style={{ height: 64, flex: 'none', padding: '0 18px', background: '#fff', borderBottom: '1px solid hsl(210 20% 90%)', display: 'flex', alignItems: 'center', gap: 12 }}>
-      {onBack && (
-        <button onClick={onBack} className="flex lg:hidden" style={{ ...actBtn, display: undefined, width: 34, height: 34 }} title="Quay lại">
-          <ArrowLeft size={18} />
-        </button>
-      )}
-      <ZaloAvatar url={conv.avatarUrl} initials={conv.initials} tone={conv.tone} size={42} fontSize={15} />
-      <div style={{ minWidth: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span className="truncate" style={{ fontSize: 15.5, fontWeight: 700 }}>{conv.name}</span>
-          <span className="hidden md:block" style={tagStyle(conv.headerTag.t, { fontSize: '10.5px', padding: '2px 8px', borderRadius: '7px' })}>{conv.headerTag.l}</span>
-        </div>
-        <div style={{ fontSize: 12, color: 'hsl(210 10% 45%)', marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{conv.headerSub}</div>
-      </div>
-      <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}>
-        <button onClick={onSearch} style={actBtn} title="Tìm trong hội thoại"><Search size={17} /></button>
-        {onHistory && <button type="button" onClick={onHistory} style={actBtn} title="Lịch sử đã lưu" aria-label="Lịch sử đã lưu"><History size={17} /></button>}
-        {conv.phone && (
-          <a href={`tel:${conv.phone}`} style={{ ...actBtn, textDecoration: 'none' }} title={`Gọi ${conv.phone}`}><Phone size={17} /></a>
-        )}
-        {onOpenInfo && (
-          <button onClick={onOpenInfo} className="flex lg:hidden" style={{ ...actBtn, display: undefined }} title="Thông tin"><PanelRightOpen size={17} /></button>
-        )}
-      </div>
+    <div className="dau-chat">
+      <button type="button" className="nb nut-lui" aria-label="Về danh sách" onClick={onBack}><Ic icon={ChevronLeft} /></button>
+      <div className="ai">{avatar}<span className="gi"><PersonName name={name} tag={tag} /><span className="phu cat">{describe(conv)}</span></span></div>
+      {call && <a className="nv" href={call} title={`Gọi ${phoneNumber}`}><Ic icon={Phone} size="sm" />Gọi</a>}
+      <button type="button" className="nv" title="Tìm trong cuộc chat" onClick={onSearch}><Ic icon={Search} size="sm" />Tìm tin</button>
+      {onHistory && <button type="button" className="nv" title="Lịch sử đã lưu" onClick={onHistory}><Ic icon={History} size="sm" />Lịch sử</button>}
+      <button type="button" className="nv nut-tt" title="Hồ sơ" aria-pressed={!!profileOpen} onClick={onProfile}><Ic icon={UserRound} size="sm" />Hồ sơ</button>
+      {more}
     </div>
   );
 }

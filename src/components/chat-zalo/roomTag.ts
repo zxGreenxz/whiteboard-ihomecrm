@@ -46,3 +46,6 @@ export function describeConversation(conversation: ZaloConversation, accountName
   if (!accountName) return who;
   return who ? `${who}, qua ${accountName}` : `Qua ${accountName}`;
 }
+
+/** Tên đứng giữa câu: «Chị Hoa» thành «chị Hoa». */
+export const inSentence = (name: string): string => name.replace(/^(Chị|Anh|Em|Cô|Chú|Bạn|Bác) /u, call => call.toLowerCase());
