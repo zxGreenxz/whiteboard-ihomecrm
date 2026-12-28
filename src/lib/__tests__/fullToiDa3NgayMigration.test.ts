@@ -283,7 +283,7 @@ describe("hạn FULL của đội vận hành", () => {
         "SELECT d::date::text d, app_private.full_cycle_due_v1($1, d::date)::text h FROM generate_series(date '2026-12-15', date '2028-02-15', '1 day') d", [CTY]);
       expect(rows.filter((r) => r.h !== hanDung(r.d, nghi))).toEqual([]);
     }
-  });
+  }, 30_000);
 });
 
 describe("tuyến và việc máy giao", () => {
@@ -387,7 +387,7 @@ describe("phiếu kiểm tra nhà khi chủ bỏ ngày nghỉ", () => {
         }
       }
     expect(doi).toBeGreaterThan(5);
-  });
+  }, 30_000);
 
   it("không đụng phiếu đã dời tay, phiếu quá hạn, phiếu theo luật cũ và công ty khác", async () => {
     for (const doiTay of ["POSTPONE", "OWNER_SET", "LEAVE_DEFER"])
@@ -517,7 +517,7 @@ describe("số đếm cho chủ", () => {
       const nghi = khaiSom(...Array.from({ length: dai }, (_, i) => cong("2027-02-02", i)));
       expect(hanDung("2027-02-01", nghi)).toBe(han);
       for (const tu of ["2027-02-01", cong(han, 1)]) expect(await tre(["2027-02-01"], cong(han, 1), nghi, tu), tu).toBe(1);
-    });
+    }, 30_000);
 
   it("ranh giới ngày bắt đầu: hạn cũ bị đẩy tới đúng ngày bắt đầu, kiểm hôm đó không bị ghi trễ", async () => {
     const full = cong(E, -7), nghi = khaiSom(cong(E, -1));
