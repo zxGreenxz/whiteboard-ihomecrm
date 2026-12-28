@@ -164,7 +164,7 @@ export default function ForwardMediaDialog({
         <Preview messages={shownMessages} text={body} from={from} />
         {callsAll && <p className="phu" style={{ margin: '0 0 12px', fontSize: 13.5 }}>{CALLS_ALL}</p>}
         {issue && <p id="forward-media-unavailable" role="alert" className="gui-loi" style={{ margin: '0 0 12px' }}>{issue}</p>}
-        <StaleNote count={stale.length} onDrop={() => setPicked(dropPlaces(chosen, stale, placeOf))} />
+        <StaleNote rows={stale} onDrop={() => setPicked(dropPlaces(chosen, stale, placeOf))} />
         {!submission && <SearchBox value={search} onChange={value => { setSearch(value); setPage(0); }} label="Tìm nơi nhận" placeholder="Tên, số phòng, toà" />}
       </>}
       footer={phase === 'confirmed' ? (

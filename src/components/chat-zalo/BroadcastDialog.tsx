@@ -243,7 +243,7 @@ function Composer({ conversations, accounts, labels: allLabels, templates, notic
 
   const compose = (
     <>
-      <StaleNote count={stale.length} onDrop={() => drop(stale)} />
+      <StaleNote rows={stale} onDrop={() => drop(stale)} />
       <div className="khoi" style={{ padding: '14px 16px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <b style={{ flex: 1, fontSize: 16 }} aria-live="polite">{total ? `Gửi tới ${total} nơi` : 'Chưa chọn ai'}</b>

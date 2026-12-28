@@ -16,29 +16,34 @@ export function pageOf<T>(rows: T[], page: number) {
 /** Mã của một nơi nhận. Hai cuộc chat cùng mã là cùng một người hay một nhóm, chỉ khác nick của công ty. */
 export type PlaceOf = (row: ZaloConversation) => string;
 
+const phoneOf = ({ phone }: ZaloConversation) => phone;
+/** Ảnh đại diện tự đặt: Zalo đặt tên tệp bằng 32 ký tự, mỗi người một tên. Ảnh có sẵn của Zalo thì ai cũng như nhau nên không tính. */
+const ownPhoto = ({ avatarUrl }: ZaloConversation) => /\/([\da-f]{32})\.\w+/.exec(avatarUrl ?? '')?.[1];
+
 /**
  * Nhiều nick cùng nhắn với một người hay một nhóm thì mỗi nick có một cuộc chat riêng, nhưng vẫn chỉ là một nơi nhận. Nhóm thì nick
- * nào cũng thấy cùng một mã Zalo. Người thì mỗi nick thấy một mã khác, nên phải nhận ra bằng số điện thoại hoặc hồ sơ khách đã
- * gắn. Trùng tên, trùng ảnh thì chưa chắc là một người nên không tính.
+ * nào cũng thấy cùng một mã Zalo. Người thì mỗi nick thấy một mã khác, nên phải nhận ra bằng số điện thoại, chưa có số thì bằng
+ * tệp ảnh đại diện. Trùng tên hay chung một hồ sơ khách thì chưa chắc là một người: vợ chồng ở chung phòng cũng vậy.
  */
 export function placeFinder(conversations: readonly ZaloConversation[]): PlaceOf {
-  const marks = new Map<string, ZaloConversation[]>();
-  for (const row of conversations) {
-    if (row.isGroup) continue;
-    for (const mark of [row.phone && `số:${row.phone}`, row.customerId && `hồ sơ:${row.customerId}`]) {
-      if (mark) marks.set(mark, [...(marks.get(mark) ?? []), row]);
+  const code = ({ id, isGroup, threadId }: ZaloConversation) => `${isGroup ? 'nhóm' : 'người'}:${threadId || id}`;
+  const same = new Map<string, ZaloConversation[]>();
+  for (const markOf of [phoneOf, ownPhoto]) {
+    const marked = new Map<string, ZaloConversation[]>();
+    for (const row of conversations) {
+      const mark = row.isGroup ? '' : markOf(row);
+      if (mark) marked.set(mark, [...(marked.get(mark) ?? []), row]);
+    }
+    for (const rows of marked.values()) {
+      if (rows.length < 2) continue;
+      const all = [...new Set(rows.flatMap(row => same.get(code(row)) ?? row))];
+      // Gộp lại mà một nick có tới hai cuộc chat, hay ra hai số điện thoại, thì là hai người thật.
+      const nicks = new Set(all.map(row => row.accountId)), phones = new Set(all.flatMap(row => row.phone || []));
+      if (nicks.size < all.length || phones.size > 1) continue;
+      for (const row of all) same.set(code(row), all);
     }
   }
-  const joined = new Map<string, string>();
-  const final = (code: string): string => { const next = joined.get(code); return next === undefined ? code : final(next); };
-  const placeOf: PlaceOf = ({ id, isGroup, threadId }) => final(`${isGroup ? 'nhóm' : 'người'}:${threadId || id}`);
-  for (const [mark, rows] of marks) {
-    // Cùng một nick mà có hai người mang chung hồ sơ, hay hồ sơ gắn cho hai số khác nhau, là hai người thật (vợ chồng ở chung phòng).
-    const nicks = new Set(rows.map(row => row.accountId)), phones = new Set(rows.flatMap(row => row.phone || []));
-    if (nicks.size < rows.length || phones.size > 1) continue;
-    for (const row of rows) if (placeOf(row) !== final(mark)) joined.set(placeOf(row), final(mark));
-  }
-  return placeOf;
+  return row => code(same.get(code(row))?.[0] ?? row);
 }
 
 export const countPlaces = (rows: readonly ZaloConversation[], placeOf: PlaceOf) => new Set(rows.map(placeOf)).size;
@@ -91,7 +96,7 @@ export function reachable(conversations: ZaloConversation[], accounts: readonly 
 export function useRecipients(conversations: ZaloConversation[], accounts: readonly ZaloAccount[] | undefined, labels: ZaloLabel[]) {
   const [picked, setPicked] = useState(NO_PLACES);
   const { rows, lost, placeOf } = useMemo(() => reachable(conversations, accounts), [conversations, accounts]);
-  // Vừa gắn hồ sơ khách là hai dòng có thể hoá ra cùng một người, nên các nơi đang chọn luôn xếp lại theo danh bạ mới nhất.
+  // Vừa biết thêm số hay ảnh là hai dòng có thể hoá ra cùng một người, nên các nơi đang chọn luôn xếp lại theo danh bạ mới nhất.
   const { chosen, stale } = useMemo(() => {
     const now = new Map(rows.map(row => [row.id, row])), kept = [...picked.values()];
     const live = kept.flatMap(row => now.get(row.id) ?? []), gone = kept.filter(row => !now.has(row.id));

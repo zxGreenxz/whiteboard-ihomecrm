@@ -64,7 +64,7 @@ export default function TemplateBuilder({ value, onChange }: Props) {
           })}
         </div>
         {!blocks.length && <Warning style={{ marginTop: 10 }}>Chưa chọn phần nào nên lượt gửi không có gì để gửi.</Warning>}
-        <p className="phu" style={{ marginTop: 8 }}>Riêng nhóm chỉ nhận phòng của một toà luôn nhận từng phòng kèm ảnh, rồi tới câu liên hệ có @all, dù ở đây chọn gì.</p>
+        <p className="phu" style={{ marginTop: 8 }}>Riêng nhóm chỉ nhận phòng của một toà luôn nhận từng phòng kèm ảnh, gửi đủ rồi mới gửi câu liên hệ có @all, dù ở đây chọn gì.</p>
         <label className="nhom-ten" htmlFor={linkId} style={{ display: 'block', marginTop: 22 }}>Link trang phòng trống<small>Để trống thì chỗ Link trong tin cũng trống.</small></label>
         <input
           id={linkId} className="truong" type="text" inputMode="url" autoCapitalize="none" autoComplete="off" spellCheck={false} placeholder="https://" style={{ marginTop: 8 }}

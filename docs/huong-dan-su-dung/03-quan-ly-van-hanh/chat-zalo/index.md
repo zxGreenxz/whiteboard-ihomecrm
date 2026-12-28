@@ -110,7 +110,7 @@ Ba công tắc ở **Tự điều chỉnh**:
 - **Phòng vừa trống thì gửi thêm**: gom các phòng vừa trống trong ít phút vào một tin.
 
 ::: warning Ai nhận tin: phải tự chọn, máy không đoán
-Mục **Người nhận** chỉ hiện **nhóm Zalo** và người đã bật **Sale, môi giới** trong hồ sơ. **Mỗi nick chọn riêng**: công ty có nhiều nick thì chọn nick ở đầu mục, số cạnh tên nick là số nơi nick đó đang gửi. Nơi nào nick khác đang gửi rồi thì ghi «Đã chọn qua nick …» và không chọn thêm được, để nhóm khỏi nhận hai lần; muốn đổi thì bỏ chọn ở nick kia, lưu, rồi chọn ở nick này. Nhóm có thể giới hạn chỉ nhận phòng của một toà; nhóm đó luôn nhận từng phòng kèm ảnh, rồi tới câu liên hệ có `@all`.
+Mục **Người nhận** chỉ hiện **nhóm Zalo** và người đã bật **Sale, môi giới** trong hồ sơ. **Mỗi nick chọn riêng**: công ty có nhiều nick thì chọn nick ở đầu mục, số cạnh tên nick là số nơi nick đó đang gửi. Nơi nào nick khác đang gửi rồi thì ghi «Đã chọn qua nick …» và không chọn thêm được, để nhóm khỏi nhận hai lần; muốn đổi thì bỏ chọn ở nick kia, lưu, rồi chọn ở nick này. Nhóm có thể giới hạn chỉ nhận phòng của một toà; nhóm đó luôn nhận từng phòng kèm ảnh, gửi đủ rồi mới gửi câu liên hệ có `@all`; lượt nào còn sót phòng hay ảnh thì không có `@all`.
 :::
 
 Mục **Nội dung tin** cho xem trước đúng tin sale sẽ thấy, với một phòng ví dụ.

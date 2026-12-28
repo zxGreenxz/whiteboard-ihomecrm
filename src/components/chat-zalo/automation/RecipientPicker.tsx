@@ -156,7 +156,7 @@ function BuildingScope({ name, buildings, value, disabled, onChange }: ScopeProp
           {buildings.map(({ id, code, name: title, address }) => <option key={id} value={id}>{[code, title || address].filter(Boolean).join(' · ')}</option>)}
         </select>
       </label>
-      {value && <small>Luôn gửi từng phòng kèm ảnh, rồi tới câu liên hệ có @all.</small>}
+      {value && <small>Luôn gửi từng phòng kèm ảnh, gửi đủ rồi mới gửi câu liên hệ có @all.</small>}
     </>
   );
 }

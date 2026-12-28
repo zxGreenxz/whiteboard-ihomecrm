@@ -206,7 +206,7 @@ it('chọn toà cho nhóm đang nhận tin; toà đã xoá vẫn hiện là đan
     />
   );
   const { rerender } = render(view({}));
-  const note = () => screen.queryByText('Luôn gửi từng phòng kèm ảnh, rồi tới câu liên hệ có @all.');
+  const note = () => screen.queryByText('Luôn gửi từng phòng kèm ảnh, gửi đủ rồi mới gửi câu liên hệ có @all.');
   expect(screen.getByText('Gửi phòng của mọi toà')).toBeTruthy();
   expect(note()).toBeNull();
   fireEvent.change(screen.getByLabelText('Phạm vi phòng của Hội thoại nhom-toa'), { target: { value: 'toa-1' } });

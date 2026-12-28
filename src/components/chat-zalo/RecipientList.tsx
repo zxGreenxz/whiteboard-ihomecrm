@@ -50,13 +50,17 @@ const RecipientList = memo(function RecipientList({ rows, chosen, placeOf, label
 });
 export default RecipientList;
 
-/** Có nơi đã chọn mà không còn nhắn được thì chặn gửi cho tới khi người dùng tự bỏ, để không ai bị bớt mà không hay. */
-export function StaleNote({ count, onDrop }: { count: number; onDrop: () => void }) {
-  if (!count) return null;
+/** Có nơi đã chọn mà không còn nhắn được thì nói rõ là ai và chặn gửi cho tới khi người dùng tự bỏ, để không ai bị bớt mà không hay. */
+export function StaleNote({ rows, onDrop }: { rows: ZaloConversation[]; onDrop: () => void }) {
+  const { plate } = useChatPlates();
+  if (!rows.length) return null;
+  const names = rows.slice(0, 3).map(row => { const { name, tag } = plate(row); return tag ? `${name} (${tag.text})` : name; });
+  const more = rows.length - names.length;
   return (
     <div role="alert" className="canh vang" style={{ marginBottom: 14 }}>
-      <Ic icon={TriangleAlert} size="sm" /><span className="gi">{count} nơi đã chọn không còn nhắn được nữa.</span>
-      <button type="button" className="link" onClick={onDrop}>Bỏ {count} nơi này</button>
+      <Ic icon={TriangleAlert} size="sm" />
+      <span className="gi">{rows.length} nơi đã chọn không còn nhắn được nữa: {names.join(', ')}{more > 0 && ` và ${more} nơi khác`}.</span>
+      <button type="button" className="link" onClick={onDrop}>Bỏ {rows.length} nơi này</button>
     </div>
   );
 }

@@ -74,15 +74,16 @@ it('chọn toàn bộ, đổi lọc, xem trang sau và bỏ từng người trư
 });
 
 it('cuộc chat không còn nhắn được chặn gửi, đổi nick bỏ toàn bộ lựa chọn cũ', () => {
-  const props = propsFor(2);
+  const props = propsFor(6);
   const ui = render(<BroadcastDialog {...props} />);
-  click('Chọn cả 2');
+  click('Chọn cả 6');
   write();
   confirm();
-  expect(sendButton(2)).toHaveProperty('disabled', false);
+  expect(sendButton(6)).toHaveProperty('disabled', false);
   ui.rerender(<BroadcastDialog {...props} conversations={props.conversations.slice(0, 1)} />);
-  expect(sendButton(2)).toHaveProperty('disabled', true);
-  click('Bỏ 1 nơi này');
+  expect(sendButton(6)).toHaveProperty('disabled', true);
+  expect(screen.getByRole('alert').textContent).toContain('5 nơi đã chọn không còn nhắn được nữa: Nhóm 2, Nhóm 3, Nhóm 4 và 2 nơi khác.');
+  click('Bỏ 5 nơi này');
   expect(sendButton(1)).toHaveProperty('disabled', true);
   confirm();
   expect(sendButton(1)).toHaveProperty('disabled', false);
@@ -387,14 +388,14 @@ it('điện thoại: hai màn nối nhau, lùi về bước 1 vẫn giữ ngư�
   await waitFor(() => expect(props.onSend).toHaveBeenCalledExactlyOnceWith(['1', '3'], 'Chào cả nhà'));
 });
 
-it('đang chọn dở mà vừa gắn hồ sơ khách, hai dòng hoá ra cùng một người thì chỉ còn một tin', async () => {
+it('đang chọn dở mà vừa biết số, hai dòng hoá ra cùng một người thì chỉ còn một tin', async () => {
   const props = {
     ...propsFor(0), onSend: vi.fn().mockResolvedValue(2), accounts: [nick('account-a', 'Nick A'), nick('account-b', 'Nick B')],
     conversations: [conv('Hoa qua A', 'Hoa', { threadId: 'p1' }), conv('Hoa qua B', 'Hoa', { threadId: 'p2', accountId: 'account-b' }), conv('Tú qua A', 'Tú', { threadId: 'p3' })],
   };
   const ui = render(<BroadcastDialog {...props} />);
   click('Chọn cả 3');
-  ui.rerender(<BroadcastDialog {...props} conversations={props.conversations.map(c => (c.name === 'Hoa' ? { ...c, customerId: 'kh-hoa' } : c))} />);
+  ui.rerender(<BroadcastDialog {...props} conversations={props.conversations.map(c => (c.name === 'Hoa' ? { ...c, phone: '0900000105' } : c))} />);
   expect(screen.getByText('Đã chọn qua nick khác')).toBeTruthy();
   write();
   confirm();
@@ -444,7 +445,7 @@ it('nick mất kết nối: không liệt kê nơi của nick đó và nói còn
   confirm();
   expect(sendButton(2)).toHaveProperty('disabled', false);
   ui.rerender(<BroadcastDialog {...props} accounts={[nick('account-a', 'Nick A', 'error'), nick('account-b', 'Joey', 'disconnected')]} />);
-  expect(screen.getByRole('alert').textContent).toContain('2 nơi đã chọn không còn nhắn được nữa.');
+  expect(screen.getByRole('alert').textContent).toContain('2 nơi đã chọn không còn nhắn được nữa: Nhóm 1, Nhóm 2.');
   expect(sendButton(2)).toHaveProperty('disabled', true);
 
   // Chưa có danh sách nick thì chưa biết nick nào mất, cứ hiện đủ.

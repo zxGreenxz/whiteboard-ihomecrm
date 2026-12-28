@@ -305,7 +305,7 @@ it.each(['ảnh', 'chữ'])('%s: đang chọn mà nick mất kết nối thì n�
   view.rerender(<ForwardMediaDialog {...base} accounts={lostB} />);
   expect(screen.getByText('Nick Zalo B đang mất kết nối nên 1 nơi của nick này chưa gửi được.')).toBeTruthy();
   expect(screen.queryByRole('checkbox', { name: /Người nhận B/ })).toBeNull();
-  expect(screen.getByRole('alert').textContent).toContain('1 nơi đã chọn không còn nhắn được nữa.');
+  expect(screen.getByRole('alert').textContent).toContain('1 nơi đã chọn không còn nhắn được nữa: Người nhận B.');
   const both = () => screen.getByRole('button', { name: 'Gửi tới 2 nơi' });
   expect(both()).toHaveProperty('disabled', true);
   fireEvent.click(both());
@@ -316,7 +316,7 @@ it.each(['ảnh', 'chữ'])('%s: đang chọn mà nick mất kết nối thì n�
   expect(both()).toHaveProperty('disabled', false);
 
   view.rerender(<ForwardMediaDialog {...base} accounts={lostB} conversations={[]} />);
-  expect(screen.getByRole('alert').textContent).toContain('2 nơi đã chọn không còn nhắn được nữa.');
+  expect(screen.getByRole('alert').textContent).toContain('2 nơi đã chọn không còn nhắn được nữa: Người nhận A, Người nhận B.');
   view.rerender(<ForwardMediaDialog {...base} accounts={lostB} />);
   press('Bỏ 1 nơi này');
   expect(send).not.toHaveBeenCalled();

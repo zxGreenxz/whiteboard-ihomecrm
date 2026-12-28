@@ -20,22 +20,30 @@ const chat = (id: string, accountId: string, threadId: string, isGroup = true, m
 const nick = (id: string, name: string, status: ZaloAccount['status'] = 'connected'): ZaloAccount => ({ id, name, kind: 'personal', status });
 
 // Zalo cho mỗi nick thấy cùng một người dưới một mã khác nhau, nên các mã ở đây cố ý khác nhau.
-const PHONE = { phone: '0900000201' }, FILE = { customerId: 'kh-hoa' };
+const PHONE = { phone: '0900000201' }, FILE = { name: 'Hoa', customerId: 'kh-hoa' };
+const photo = (file: string, host = 's1') => ({ avatarUrl: `https://${host}.example.test/120/${file}.jpg` });
+const OWN = photo('0123456789abcdef'.repeat(2));
 it.each<[string, boolean, Partial<ZaloConversation>[]]>([
   ['cùng số điện thoại', true, [PHONE, PHONE]],
-  ['cùng hồ sơ khách, chưa nick nào thấy số', true, [FILE, FILE]],
-  ['cùng hồ sơ khách, một nick thấy số', true, [{ ...PHONE, ...FILE }, FILE]],
-  ['nối qua nick thứ ba biết cả số lẫn hồ sơ', true, [PHONE, FILE, { ...PHONE, ...FILE }]],
-  ['chỉ trùng tên và ảnh', false, [{ name: 'Hoa', avatarUrl: 'https://example.test/hoa.jpg' }, { name: 'Hoa', avatarUrl: 'https://example.test/hoa.jpg' }]],
-  ['hai người chung một hồ sơ, mỗi người một số', false, [{ ...FILE, phone: '0900000201' }, { ...FILE, phone: '0900000202' }]],
+  ['cùng ảnh tự đặt, chưa nick nào thấy số', true, [OWN, photo('0123456789abcdef'.repeat(2), 's2')]],
+  ['cùng ảnh tự đặt, một nick thấy số', true, [{ ...PHONE, ...OWN }, OWN]],
+  ['nối qua nick thứ ba biết cả số lẫn ảnh', true, [PHONE, OWN, { ...PHONE, ...OWN }]],
+  ['cùng ảnh tự đặt nhưng mỗi người một số', false, [{ ...OWN, ...PHONE }, { ...OWN, phone: '0900000202' }]],
+  ['cùng tên và ảnh có sẵn của Zalo', false, [{ name: 'Hoa', ...photo('default') }, { name: 'Hoa', ...photo('default') }]],
+  ['cùng tên và hồ sơ khách, như vợ chồng ở chung phòng', false, [FILE, FILE]],
 ])('hai nick nhắn với một người, %s: coi là một nơi = %s', (_, same, rows) => {
   const chats = rows.map((more, n) => chat(`chat-${n}`, `nick-${n}`, `ma-${n}`, false, more));
   expect(countPlaces(chats, placeFinder(chats))).toBe(same ? 1 : rows.length);
 });
 
-it('vợ chồng chung một hồ sơ khách mà cùng nhắn với một nick là hai người, không ai bị bớt', () => {
-  const couple = [chat('chồng', 'a', 'ma-1', false, { ...PHONE, ...FILE }), chat('vợ', 'a', 'ma-2', false, FILE)];
+it('gộp lại mà một nick có hai cuộc chat thì là hai người, không ai bị bớt', () => {
+  const couple = [chat('chồng', 'a', 'ma-1', false, OWN), chat('vợ', 'a', 'ma-2', false, OWN)];
   expect(countPlaces(couple, placeFinder(couple))).toBe(2);
+  // Hoa ở hai nick, nhận ra nhờ số. Tú dùng chung ảnh với Hoa nhưng cùng nhắn với nick a nên vẫn là người khác.
+  const rows = [chat('Hoa qua a', 'a', 'ma-3', false, PHONE), chat('Hoa qua b', 'b', 'ma-4', false, { ...PHONE, ...OWN }), chat('Tú qua a', 'a', 'ma-5', false, OWN)];
+  const [hoa, hoaAgain, tu] = rows.map(placeFinder(rows));
+  expect(hoaAgain).toBe(hoa);
+  expect(tu).not.toBe(hoa);
 });
 
 it('mỗi nơi chỉ giữ một cuộc chat: chọn, đổi nick, chọn thêm cả danh sách, bỏ', () => {
