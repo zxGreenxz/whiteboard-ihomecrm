@@ -18,6 +18,21 @@ vi.setConfig({ testTimeout: 120_000 });
 const FILE = 'supabase/migrations/20261125165113_coc_thu_chi_chan_0d_va_khoi_da_coc_tren_dot_giu_cho.sql';
 const DOT2 = 'supabase/migrations/20261125034429_sale_phong_theo_cong_ty.sql';
 const PR499 = 'supabase/migrations/20261125133852_unified_deposit_voucher_workflow.sql';
+// Link công khai đo trên định nghĩa SỐNG: «Phòng trống» đợt 3 (phòng đã thuê rút gọn, không cụm quản lý), chạy cả file
+// (tiền kiểm nhận thân đang chạy, hậu kiểm hình payload) sau file đợt 3 Sale. Thân đang chạy của link công khai là thân đợt 2
+// cộng hai phép thay của ảnh phòng trống (20261221022531): chạy đúng khối đó nhưng CHỈ cho hàm này (hai reader nội bộ ở đây
+// giữ thân của file đợt 3 Sale để các ca md5 của file này đo đúng), kèm các cột mà phép thay đọc.
+const PHONG_TRONG = 'supabase/migrations/20261227032038_phong_trong_cong_khai_rut_gon.sql';
+const ANH_PHONG_TRONG = 'supabase/migrations/20261221022531_anh_phong_trong_phi_hoa_hong.sql';
+const anhPhongTrongCongKhaiSql = (() => {
+  const text = readFileSync(ANH_PHONG_TRONG, 'utf8').replace(/\r\n/g, '\n');
+  const ba = /'public\.get_public_available_rooms\(text\)'::regprocedure,\s*'public\.get_my_available_rooms\(uuid\)'::regprocedure, inventory\]/;
+  if (!ba.test(text)) throw new Error(`${ANH_PHONG_TRONG}: không thấy danh sách ba hàm được vá`);
+  return `ALTER TABLE public.buildings ADD COLUMN has_elevator boolean, ADD COLUMN commission_tiers jsonb;
+    ALTER TABLE public.services ADD COLUMN organization_id uuid, ADD COLUMN fee_type text;
+    ALTER TABLE public.building_services ADD COLUMN organization_id uuid;
+    ${text.replace(ba, "'public.get_public_available_rooms(text)'::regprocedure]")}`;
+})();
 const sql = readFileSync(FILE, 'utf8').replace(/\r\n/g, '\n');
 // Ca hành vi chạy file KHÔNG có hậu kiểm md5 (đột biến thân hàm phải làm đỏ ca hành vi, không chỉ ca md5); hậu kiểm chạy
 // riêng ở ca «chạy lại CẢ FILE».
@@ -355,6 +370,8 @@ let db: PGlite;
 beforeAll(async () => {
   db = await productionLikeDb();
   await db.exec(behaviourSql);
+  await db.exec(anhPhongTrongCongKhaiSql);
+  await db.exec(readFileSync(PHONG_TRONG, 'utf8').replace(/\r\n/g, '\n'));
 }, 120_000);
 afterAll(async () => { await db?.close(); });
 beforeEach(async () => { await db.exec('RESET ROLE'); });

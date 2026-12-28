@@ -123,7 +123,8 @@ ALTER TABLE public.rooms ADD COLUMN code text,ADD COLUMN floor integer,ADD COLUM
   ADD COLUMN images jsonb DEFAULT '[]',ADD COLUMN amenities jsonb DEFAULT '[]',ADD COLUMN sale_note text,ADD COLUMN room_type text,ADD COLUMN sale_bonus_note text;
 ALTER TABLE public.buildings ADD COLUMN IF NOT EXISTS code text,ADD COLUMN is_virtual boolean NOT NULL DEFAULT false,ADD COLUMN province text,ADD COLUMN district text,
   ADD COLUMN ward text,ADD COLUMN street_address text,ADD COLUMN total_floors integer,ADD COLUMN floor_layouts jsonb,ADD COLUMN images jsonb DEFAULT '[]',
-  ADD COLUMN public_contact_name text,ADD COLUMN public_contact_phone text,ADD COLUMN public_map_url text,ADD COLUMN public_lift_type text;
+  ADD COLUMN public_contact_name text,ADD COLUMN public_contact_phone text,ADD COLUMN public_map_url text,ADD COLUMN public_lift_type text,
+  ADD COLUMN has_elevator boolean,ADD COLUMN commission_tiers jsonb;
 ALTER TABLE public.areas ADD COLUMN user_id uuid,ADD COLUMN name text;
 CREATE TABLE public.public_room_share_tokens(token text PRIMARY KEY,owner_id uuid NOT NULL,label text,revoked boolean NOT NULL DEFAULT false,created_at timestamptz NOT NULL DEFAULT now(),organization_id uuid);
 CREATE TABLE public.public_room_settings(owner_id uuid PRIMARY KEY,soon_days integer NOT NULL DEFAULT 30,show_rented boolean NOT NULL DEFAULT true,hotline_id uuid,updated_at timestamptz NOT NULL DEFAULT now(),organization_id uuid,sale_policy text);
@@ -133,7 +134,7 @@ CREATE TABLE public.room_turnovers(id uuid PRIMARY KEY DEFAULT gen_random_uuid()
 CREATE TABLE public.room_next_claims(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid NOT NULL,room_id uuid NOT NULL,reservation_id uuid,status text NOT NULL DEFAULT 'LIVE');
 CREATE TABLE public.room_sale_locks(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid NOT NULL,building_id uuid,room_id uuid NOT NULL,released_at timestamptz,expires_at timestamptz NOT NULL);
 CREATE TABLE public.building_services(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),building_id uuid NOT NULL,service_id uuid NOT NULL,is_active boolean NOT NULL DEFAULT true,unit_price_override numeric(15,2),organization_id uuid);
-CREATE TABLE public.services(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid,name text,type text,unit_price numeric(15,2) DEFAULT 0,unit text,deleted_at timestamptz,organization_id uuid);
+CREATE TABLE public.services(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid,name text,type text,unit_price numeric(15,2) DEFAULT 0,unit text,deleted_at timestamptz,organization_id uuid,fee_type text);
 CREATE TABLE public.deposits(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),room_id uuid,contract_id uuid,status text NOT NULL DEFAULT 'PENDING',deleted_at timestamptz,organization_id uuid);
 CREATE TABLE public.income_expenses(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),room_id uuid,contract_id uuid,type text,approval_status text,deleted_at timestamptz,organization_id uuid);
 CREATE FUNCTION public.ie_has_deposit_item(p_id uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;

@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { latestMigrationFunction } from '@/test/latestMigrationFunction';
+// Ca «Phòng trống» đợt 3 đưa payload SQL thật qua đúng bộ đọc của trang công khai (zod + lớp chính sách theo giờ).
+vi.mock('@/integrations/supabase/client', () => ({ supabase: { storage: { from: () => ({ getPublicUrl: (path: string) => ({ data: { publicUrl: path } }) }) } } }));
+import { parseTimedRoomSaleRead, projectTimedRoomSaleRead } from '../publicSalePolicyExpiry';
 
 // Mỗi ca dựng CSDL PGlite riêng mất 10–20 giây trên máy chậm.
 vi.setConfig({ testTimeout: 120_000 });
@@ -665,33 +668,43 @@ describe('định nghĩa sống của hai reader (Sale đợt 3, 20261125165113)
   });
 });
 
+// Ảnh phòng trống (20261221022531) vá ba hàm đọc bằng pg_get_functiondef + replace trên thân đang chạy. Nền nó cần: hai reader
+// sống của Sale đợt 3 (kèm vá get_my_available_rooms của 20261126030341), cột thang máy / bậc hoa hồng của toà, dịch vụ theo
+// công ty; dữ liệu dịch vụ của toà A1 có cả dòng tắt và dòng công ty khác để thấy bộ lọc. Dùng chung cho ca ảnh phòng trống
+// và ca «Phòng trống» đợt 3 (áp SAU 20261221022531).
+const ANH_PHONG_TRONG_FILE = 'supabase/migrations/20261221022531_anh_phong_trong_phi_hoa_hong.sql';
+const anhPhongTrongSql = readFileSync(ANH_PHONG_TRONG_FILE, 'utf8').replace(/\r\n/g, '\n');
+
+async function prepareAnhPhongTrong(target: PGlite) {
+  // Sau đợt 3, bản đối chiếu phiếu cọc còn thay một điều kiện của get_my_available_rooms.
+  const reconcile = readFileSync('supabase/migrations/20261126030341_coc_doi_chieu_theo_dot.sql', 'utf8').replace(/\r\n/g, '\n');
+  const patch = /'public\.get_my_available_rooms\(uuid\)'::regprocedure,\s*\$a\$([\s\S]*?)\$a\$,\s*\$b\$([\s\S]*?)\$b\$/.exec(reconcile)!;
+  await prepareLiveReaders(target, liveReaders.replace(patch[1], patch[2]));
+  await target.exec(`
+    ALTER TABLE public.buildings ADD COLUMN has_elevator boolean DEFAULT true,
+      ADD COLUMN commission_tiers jsonb DEFAULT '[{"min_months":6,"max_months":9,"rate_percent":47,"private":"ẩn"}]';
+    ALTER TABLE public.services ADD COLUMN organization_id uuid, ADD COLUMN fee_type text;
+    ALTER TABLE public.building_services ADD COLUMN organization_id uuid;
+    INSERT INTO public.services(id,organization_id,unit,unit_price,fee_type) VALUES
+      ('${id(991)}','${ORG}','Người',101,'TIEN_NUOC'), ('${id(992)}','${ORG}','Phòng',202,'TIEN_PHI_DICH_VU'),
+      ('${id(993)}','${ORG_B}','Người',303,'TIEN_NUOC'), ('${id(994)}','${ORG}','Người',404,'TIEN_NUOC'),
+      ('${id(995)}','${ORG_B}','kWh',1,'TIEN_DIEN'), ('${id(996)}','${ORG}','kWh',2,'TIEN_DIEN'),
+      ('${id(997)}','${ORG}','kWh',505,'TIEN_DIEN');
+    INSERT INTO public.building_services(building_id,service_id,organization_id,is_active,unit_price_override) VALUES
+      ('${TOA_A1}','${id(991)}','${ORG}',true,111), ('${TOA_A1}','${id(992)}','${ORG}',true,null),
+      ('${TOA_A1}','${id(993)}','${ORG}',true,null), ('${TOA_A1}','${id(994)}','${ORG}',false,null),
+      ('${TOA_A1}','${id(995)}','${ORG}',true,null), ('${TOA_A1}','${id(996)}','${ORG_B}',true,null),
+      ('${TOA_A1}','${id(997)}','${ORG}',true,555);
+  `);
+}
+
 describe('Thông tin in ảnh phòng trống theo đúng phạm vi trang Sale', () => {
   it('đọc cùng dữ liệu qua link, CRM và Zalo, chỉ lấy dịch vụ đang bật và các trường đã duyệt', async () => {
     const local = await freshDb();
     try {
-      // Sau đợt 3, bản đối chiếu phiếu cọc còn thay một điều kiện của get_my_available_rooms.
-      const reconcile = readFileSync('supabase/migrations/20261126030341_coc_doi_chieu_theo_dot.sql', 'utf8').replace(/\r\n/g, '\n');
-      const patch = /'public\.get_my_available_rooms\(uuid\)'::regprocedure,\s*\$a\$([\s\S]*?)\$a\$,\s*\$b\$([\s\S]*?)\$b\$/.exec(reconcile)!;
-      await prepareLiveReaders(local, liveReaders.replace(patch[1], patch[2]));
-      await local.exec(`
-        ALTER TABLE public.buildings ADD COLUMN has_elevator boolean DEFAULT true,
-          ADD COLUMN commission_tiers jsonb DEFAULT '[{"min_months":6,"max_months":9,"rate_percent":47,"private":"ẩn"}]';
-        ALTER TABLE public.services ADD COLUMN organization_id uuid, ADD COLUMN fee_type text;
-        ALTER TABLE public.building_services ADD COLUMN organization_id uuid;
-        INSERT INTO public.services(id,organization_id,unit,unit_price,fee_type) VALUES
-          ('${id(991)}','${ORG}','Người',101,'TIEN_NUOC'), ('${id(992)}','${ORG}','Phòng',202,'TIEN_PHI_DICH_VU'),
-          ('${id(993)}','${ORG_B}','Người',303,'TIEN_NUOC'), ('${id(994)}','${ORG}','Người',404,'TIEN_NUOC'),
-          ('${id(995)}','${ORG_B}','kWh',1,'TIEN_DIEN'), ('${id(996)}','${ORG}','kWh',2,'TIEN_DIEN'),
-          ('${id(997)}','${ORG}','kWh',505,'TIEN_DIEN');
-        INSERT INTO public.building_services(building_id,service_id,organization_id,is_active,unit_price_override) VALUES
-          ('${TOA_A1}','${id(991)}','${ORG}',true,111), ('${TOA_A1}','${id(992)}','${ORG}',true,null),
-          ('${TOA_A1}','${id(993)}','${ORG}',true,null), ('${TOA_A1}','${id(994)}','${ORG}',false,null),
-          ('${TOA_A1}','${id(995)}','${ORG}',true,null), ('${TOA_A1}','${id(996)}','${ORG_B}',true,null),
-          ('${TOA_A1}','${id(997)}','${ORG}',true,555);
-      `);
-      const migration=readFileSync('supabase/migrations/20261221022531_anh_phong_trong_phi_hoa_hong.sql','utf8').replace(/\r\n/g,'\n');
-      await local.exec(migration);
-      await local.exec(migration);
+      await prepareAnhPhongTrong(local);
+      await local.exec(anhPhongTrongSql);
+      await local.exec(anhPhongTrongSql);
       // Đối chiếu cả ba thân đã triển khai, kể cả hai hàm nằm sau chốt đầu tiên khi chạy lại file cũ.
       const hashes = await local.query<{ name: string; digest: string }>(`
         SELECT proname AS name, md5(replace(prosrc, chr(13), '')) AS digest FROM pg_catalog.pg_proc
@@ -735,4 +748,172 @@ describe('Thông tin in ảnh phòng trống theo đúng phạm vi trang Sale', 
       expect(await page(local,'demo')).toBeNull();
     } finally {await local.close();}
   },60000);
+});
+
+// Định nghĩa SỐNG của get_public_available_rooms nay ở «Phòng trống» đợt 3 (20261227032038): phòng đã thuê chỉ còn khoá sơ
+// đồ tầng cần, không cụm quản lý (areas / area_ids), lớp chính sách chỉ cho phòng còn chào; giữ nguyên văn hai phép thay của
+// ảnh phòng trống 20261221022531 (image_terms, lọc dịch vụ điện theo công ty). Đo trên CÙNG dữ liệu: trang của thân đang chạy
+// (đợt 2 + 20261221022531, md5 82cc6bfe… như production 27/12/2026) chụp TRƯỚC, rồi chạy CẢ file đợt 3 hai lượt (tiền kiểm nhận
+// thân đang chạy rồi thân của chính nó, hậu kiểm đọc hình payload trên link 'demo'). Lớp chính sách là thân thật của
+// 20261021063721 (ghim ngày hết hạn giả).
+describe('định nghĩa sống của link công khai («Phòng trống» đợt 3, 20261227032038): rút gọn phòng đã thuê, bỏ cụm quản lý', () => {
+  const RUT_GON_FILE = 'supabase/migrations/20261227032038_phong_trong_cong_khai_rut_gon.sql';
+  const rutGonSql = readFileSync(RUT_GON_FILE, 'utf8').replace(/\r\n/g, '\n');
+  // Thân production đo 27/12/2026 = thân 20261125034429 + hai phép thay của 20261221022531 (ca ảnh phòng trống ở trên đo lại).
+  const DANG_CHAY_MD5 = '82cc6bfe7e952c6b1fb53f362e466179';
+  const bodyMd5 = (text: string) => createHash('md5').update(
+    /CREATE OR REPLACE FUNCTION public\.get_public_available_rooms\([\s\S]*?AS \$fn\$([\s\S]*?)\$fn\$/.exec(text)![1]).digest('hex');
+  const liveMd5 = async (target: PGlite) => (await target.query<{ m: string }>(
+    "SELECT md5(replace(prosrc, chr(13), '')) m FROM pg_proc WHERE oid = 'public.get_public_available_rooms(text)'::regprocedure")).rows[0].m;
+  const A1_TERMS = { elevator: true, water: 111, service: 202, tiers: [{ min_months: 6, max_months: 9, rate_percent: 47 }] };
+  const OVERLAY_FILE = 'supabase/migrations/20261021063721_sale_room_timed_policy_v1.sql';
+  const overlaySql = /CREATE OR REPLACE FUNCTION app_private\.room_sale_policy_overlay_v1\([\s\S]*?\$fn\$;/
+    .exec(readFileSync(OVERLAY_FILE, 'utf8').replace(/\r\n/g, '\n'))![0];
+  const HET_HAN = '2099-01-01T00:00:00+00:00';
+  const LISTED = ['free', 'soon', 'pass'];
+  let live: PGlite;
+  let before: Page & Record<string, unknown>;
+  let after: Page & Record<string, unknown>;
+  let botBefore: Page;
+  let md5Before: string;
+  const withoutNow = ({ server_now: _now, ...rest }: Record<string, unknown>) => rest;
+  beforeAll(async () => {
+    live = await freshDb();
+    await prepareAnhPhongTrong(live);
+    await live.exec(anhPhongTrongSql);
+    await live.exec(`
+      ${overlaySql}
+      CREATE OR REPLACE FUNCTION app_private.room_sale_policy_active_text_v1(p_org uuid, p_room uuid, p_at timestamptz) RETURNS text
+        LANGUAGE sql STABLE AS $$ SELECT CASE WHEN p_room IN ('${P_TRONG}','${P_THUE}') THEN 'KM thử' END $$;
+      CREATE OR REPLACE FUNCTION app_private.room_sale_policy_current_v1(p_org uuid, p_room uuid, p_at timestamptz) RETURNS jsonb
+        LANGUAGE sql STABLE AS $$ SELECT CASE WHEN p_room IN ('${P_TRONG}','${P_THUE}') THEN jsonb_build_object('ends_at', '${HET_HAN}') END $$;
+      -- Mốc chính sách gần nhất thuộc phòng ĐÃ THUÊ (+1 ngày); phòng còn chào có mốc +2 ngày.
+      INSERT INTO app_private.room_sale_policies_v1 VALUES
+        ('${id(951)}','${ORG}','${P_THUE}',NULL,now() + interval '1 day',now() + interval '3 days'),
+        ('${id(952)}','${ORG}','${P_TRONG}',NULL,now() - interval '1 day',now() + interval '2 days');
+      UPDATE public.rooms SET sale_bonus_note = 'Thưởng sale bí mật 500k';
+      -- Toà thiếu quận nằm trong cụm quản lý «Tân Bình»: trang cũ lấy tên cụm làm quận.
+      UPDATE public.buildings SET district = NULL, ward = 'Phường 1', floor_layouts = NULL WHERE id = '${TOA_A1}';
+      UPDATE public.buildings SET district = 'Quận 1', floor_layouts = NULL WHERE id = '${TOA_45}';
+      INSERT INTO public.area_buildings VALUES ('${TOA_A1}','${id(601)}','${ORG}');`);
+    md5Before = await liveMd5(live);
+    before = (await page(live, 'demo')) as Page & Record<string, unknown>;
+    botBefore = await bot(live);
+    await live.exec(rutGonSql);
+    await live.exec(rutGonSql);
+    after = (await page(live, 'demo')) as Page & Record<string, unknown>;
+  }, 120_000);
+  afterAll(async () => { await live?.close(); });
+
+  it('đo đúng thân: trước là thân đang chạy (đợt 2 + ảnh phòng trống, có cụm quản lý), sau là thân của file đợt 3', async () => {
+    expect(md5Before).toBe(DANG_CHAY_MD5);
+    expect(before.areas).toEqual([{ id: id(601), name: 'Tân Bình' }]);
+    expect(before.buildings.find(b => b.id === TOA_A1)?.area_ids).toEqual([id(601)]);
+    expect(await liveMd5(live)).toBe(bodyMd5(rutGonSql));
+  });
+
+  it('giữ nguyên phần của 20261221022531: toà A1 vẫn có image_terms và đơn giá điện lọc theo công ty, trên link và bot Zalo', async () => {
+    for (const p of [before, after]) expect(p.buildings.find(b => b.id === TOA_A1)).toMatchObject({ elec_rate: 555, image_terms: A1_TERMS });
+    expect(after.buildings.length).toBeGreaterThan(0);
+    expect(after.buildings.every(b => 'image_terms' in b && 'elec_rate' in b)).toBe(true);
+    expect((await bot(live)).buildings.find(b => b.id === TOA_A1)).toMatchObject({ elec_rate: 555, image_terms: A1_TERMS });
+    // Thân trong file chứa nguyên văn hai đoạn thay của 20261221022531 (mỗi đoạn đúng một lần), không còn điều kiện điện cũ.
+    const constant = (name: string) => new RegExp(`(?<![a-z_])${name} constant text := \\$(old|new)\\$([\\s\\S]*?)\\$\\1\\$;`).exec(anhPhongTrongSql)![2];
+    const body = /CREATE OR REPLACE FUNCTION public\.get_public_available_rooms\([\s\S]*?AS \$fn\$([\s\S]*?)\$fn\$/.exec(rutGonSql)![1];
+    for (const name of ['replacement', 'electric_scoped']) expect(body.split(constant(name)).length, name).toBe(2);
+    expect(body.split(constant('electric_anchor')).length).toBe(1);
+  });
+
+  it('phòng đã thuê chỉ còn id/toà/tầng/tên/mã/diện tích/loại + trạng thái; bốn khoá client bắt buộc để null', () => {
+    expect(after.rooms.find(r => r.id === P_THUE)).toStrictEqual({ id: P_THUE, building_id: TOA_A1, floor: 1, name: '102', code: 'A1-102',
+      area: 25, room_type: '1PN', status_public: 'rented', sale_state: 'RENTED', rent_price: null, max_occupants: null, description: null,
+      avail_date: null });
+  });
+
+  it('phòng còn chào, thứ tự phòng, toà (trừ area_ids), liên hệ, chính sách giữ nguyên so với thân đang chạy; không còn areas', () => {
+    expect(after).not.toHaveProperty('areas');
+    expect(after.rooms.map(r => r.id)).toEqual(before.rooms.map(r => r.id));
+    expect(after.rooms.filter(r => LISTED.includes(r.status_public))).toEqual(before.rooms.filter(r => LISTED.includes(r.status_public)));
+    expect(after.rooms.find(r => r.id === P_TRONG)).toMatchObject({ rent_price: 4000000, images: ['a.jpg'], sale_note: 'Giảm 200k\nKM thử',
+      sale_note_base: 'Giảm 200k', active_policy_text: 'KM thử', active_policy_ends_at: HET_HAN });
+    expect(after.buildings).toEqual(before.buildings.map(({ area_ids: _areaIds, ...b }) => b));
+    expect(after.buildings.some(b => 'area_ids' in b)).toBe(false);
+    const { areas: _areas, next_policy_boundary_at: boundaryBefore, rooms: _r1, buildings: _b1, ...restBefore } = withoutNow(before);
+    const { next_policy_boundary_at: boundaryAfter, rooms: _r2, buildings: _b2, ...restAfter } = withoutNow(after);
+    expect(restAfter).toEqual(restBefore);
+    expect(restAfter).toMatchObject({ contact: { name: 'Hotline chung', phone: '0911111111' }, sale_policy: 'Điện 3.500/kWh' });
+    // Mốc đọc lại theo chính sách chỉ còn tính phòng còn chào: mốc của phòng đã thuê (+1 ngày) không còn đánh thức trang.
+    expect(Date.parse(String(boundaryAfter)) - Date.parse(String(boundaryBefore))).toBeGreaterThan(20 * 3_600_000);
+  });
+
+  it('thưởng sale và cụm quản lý không ra link công khai, bot Zalo; bot vẫn đủ phòng chào, areas = [] giữ khoá', async () => {
+    const text = JSON.stringify(after);
+    for (const secret of ['sale_bonus_note', 'Thưởng sale bí mật', 'area_ids', 'Tân Bình']) expect(text).not.toContain(secret);
+    expect(JSON.stringify(before)).not.toContain('Thưởng sale bí mật');
+    const z = await bot(live);
+    expect(z).toMatchObject({ pages: 1, areas: [] });
+    expect(z.rooms).toEqual(botBefore.rooms);
+    expect(z.buildings).toEqual(botBefore.buildings.map(({ area_ids: _areaIds, ...b }) => b));
+    expect(JSON.stringify(z)).not.toContain('Thưởng sale bí mật');
+  });
+
+  it('bộ đọc hiện tại của trang công khai (zod + lớp chính sách theo giờ) nhận payload mới; toà thiếu quận hiện «Khác», không lấy tên cụm hay phường', () => {
+    const map = (value: unknown) => projectTimedRoomSaleRead(parseTimedRoomSaleRead(value, false, 0, 0), 0);
+    const cu = map(before), moi = map(after);
+    // Từ #805 web chỉ lấy quận (`district`), trống là «Khác»: payload cũ còn cụm «Tân Bình» cũng không hiện ra nữa.
+    expect(cu.find(b => b.id === TOA_A1)?.district).toBe('Khác');
+    const a1 = moi.find(b => b.id === TOA_A1)!;
+    expect(a1.district).toBe('Khác');
+    expect(moi.find(b => b.id === TOA_45)?.district).toBe('Quận 1');
+    // Sơ đồ tầng vẫn vẽ phòng đã thuê; số phòng / số phòng trống như cũ; giá, khuyến mãi của phòng còn chào như cũ.
+    expect(a1.rooms.find(r => r.id === P_THUE)).toMatchObject({ status: 'rented', area: 25, type: '1PN', price: 0, images: [], amenities: [] });
+    expect(a1.floors.flatMap(f => f.rooms.map(r => r.id)).sort()).toEqual(cu.find(b => b.id === TOA_A1)!.floors.flatMap(f => f.rooms.map(r => r.id)).sort());
+    expect(moi.map(b => [b.id, b.total, b.freeCount])).toEqual(cu.map(b => [b.id, b.total, b.freeCount]));
+    const listed = (bs: typeof cu) => bs.flatMap(b => b.rooms).filter(r => r.status !== 'rented')
+      .map(({ buildingArea: _area, ...r }) => r);
+    expect(listed(moi)).toEqual(listed(cu));
+  });
+
+  it('tiền kiểm dừng khi thân đang chạy khác thân đã rà (kể cả thân đợt 2 trần, chưa có ảnh phòng trống) hoặc có hàm khác gọi trang công khai; không ghi gì', async () => {
+    const other = await freshDb();
+    try {
+      await prepareAnhPhongTrong(other);
+      await other.exec(anhPhongTrongSql);
+      await other.exec(`CREATE FUNCTION public.doc_trang_moi(p text) RETURNS jsonb LANGUAGE sql AS $$ SELECT public.get_public_available_rooms(p) $$`);
+      await expect(other.exec(rutGonSql)).rejects.toThrow(/chưa rà: doc_trang_moi\(text\)/);
+      expect(await liveMd5(other)).toBe(DANG_CHAY_MD5);
+      await other.exec('DROP FUNCTION public.doc_trang_moi(text)');
+      // Thân đợt 2 trần (20261125034429, chưa vá image_terms / lọc điện): áp file này lên đó sẽ làm mất phần ảnh phòng trống.
+      await other.exec(/CREATE OR REPLACE FUNCTION public\.get_public_available_rooms\([\s\S]*?\$fn\$[\s\S]*?\$fn\$;/.exec(sql)![0]);
+      await expect(other.exec(rutGonSql)).rejects.toThrow(`KHÁC thân đã rà (md5 ${bodyMd5(sql)})`);
+      expect(await liveMd5(other)).toBe(bodyMd5(sql));
+      await other.exec("CREATE OR REPLACE FUNCTION public.get_public_available_rooms(p_token text) RETURNS jsonb LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$");
+      await expect(other.exec(rutGonSql)).rejects.toThrow(/KHÁC thân đã rà/);
+    } finally { await other.close(); }
+  });
+
+  it('md5 ghim trong file: tiền kiểm nhận thân đang chạy (đợt 2 + 20261221022531) và thân của file, không nhận thân đợt 2 trần; hậu kiểm ghim thân của file', () => {
+    const pre = /DO \$truoc\$[\s\S]*?\$truoc\$;/.exec(rutGonSql)![0], post = /DO \$sau\$[\s\S]*?\$sau\$;/.exec(rutGonSql)![0];
+    expect(pre).toContain(`'${DANG_CHAY_MD5}'`);
+    expect(pre).toContain(`'${bodyMd5(rutGonSql)}'`);
+    expect(pre).not.toContain(`'${bodyMd5(sql)}'`);
+    expect(post).toContain(`'${bodyMd5(rutGonSql)}'`);
+    expect(rutGonSql).toMatch(/REVOKE ALL ON FUNCTION public\.get_public_available_rooms\(text\) FROM PUBLIC;\nGRANT EXECUTE ON FUNCTION public\.get_public_available_rooms\(text\) TO anon, authenticated, service_role;/);
+  });
+
+  // Áp file này lên production làm câu dừng khi chạy lại 20261125034429 đổi md5 (82cc6bfe… ⇒ thân của file này). Mục miễn trừ
+  // trong migration-policy.json phải ghim đúng câu mới và trỏ sang file này; đổi thân lần sau thì ca này đỏ trước khi main đỏ.
+  it('chạy lại 20261125034429 trên thân đợt 3 dừng ở tiền kiểm đúng câu ghim trong migration-policy.json', async () => {
+    const policy = JSON.parse(readFileSync('supabase/migration-policy.json', 'utf8')) as {
+      idempotencyExceptions: { file: string; sha256: string; expectedSqlState: string; expectedMessage: string;
+        supersededBy?: { file: string; sha256: string } }[];
+    };
+    const entry = policy.idempotencyExceptions.find(e => e.file === '20261125034429_sale_phong_theo_cong_ty.sql')!;
+    expect(entry.supersededBy).toEqual(expect.objectContaining({ file: '20261227032038_phong_trong_cong_khai_rut_gon.sql',
+      sha256: createHash('sha256').update(readFileSync(RUT_GON_FILE, 'utf8'), 'utf8').digest('hex') }));
+    expect(entry.expectedMessage).toContain(`(md5 ${bodyMd5(rutGonSql)})`);
+    const preflight = /DO \$truoc\$[\s\S]*?\$truoc\$;/.exec(sql)![0];
+    await expect(live.exec(preflight)).rejects.toMatchObject({ code: entry.expectedSqlState, message: entry.expectedMessage });
+    expect(await liveMd5(live)).toBe(bodyMd5(rutGonSql));
+  });
 });
