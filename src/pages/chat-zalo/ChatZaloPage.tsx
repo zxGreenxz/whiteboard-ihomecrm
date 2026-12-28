@@ -203,11 +203,11 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
     onTogglePin: conv => setFlags({ conversationId: conv.id, pinned: !conv.pinned }),
     onToggleMute: conv => setFlags({ conversationId: conv.id, muted: !conv.muted }),
     onToggleUnread: conv => isUnread(conv) ? markRead(conv.id) : setFlags({ conversationId: conv.id, markedUnread: true }),
-    onLinkCrm: setLinkConv,
+    onLinkCrm: canSend ? setLinkConv : undefined,
     saleAction: canManageAutomation ? {
       toggle: conv => markSale({ conversationId: conv.id, isSale: !conv.isSalePartner }), pending: markingSale,
     } : undefined,
-  }), [setFlags, markRead, canManageAutomation, markSale, markingSale]);
+  }), [setFlags, markRead, canSend, canManageAutomation, markSale, markingSale]);
 
   const sender = useChatSender(canSend);
   const share = useStableCallback((picked: ZaloMessage[]) => {
@@ -314,7 +314,7 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
               automation={<AutomationPanel {...automationProps} templateCount={templates?.length} onManageTemplates={manageTemplates} />}
               onSearch={() => { setSearching(true); leaveProfile(); }} onHistory={active?.accountId ? () => setArchiveId(threadId) : undefined}
               onTogglePin={active && (() => actions.onTogglePin?.(active))} onToggleMute={active && (() => actions.onToggleMute?.(active))}
-              saleAction={actions.saleAction} onLinkCrm={setLinkConv} onSendVacantRooms={canSend && active?.accountId && vacantLink ? writeVacantRooms : undefined}
+              saleAction={actions.saleAction} onLinkCrm={actions.onLinkCrm} onSendVacantRooms={canSend && active?.accountId && vacantLink ? writeVacantRooms : undefined}
             />
           )}
         </div>

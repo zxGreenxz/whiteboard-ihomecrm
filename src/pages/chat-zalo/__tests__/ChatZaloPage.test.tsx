@@ -159,10 +159,12 @@ describe('soạn và gửi', () => {
     expect(box().value).toBe('Dạ để em xem');
   });
 
-  it('chỉ được xem thì không có ô soạn, không có nút gửi hàng loạt hay soạn tin mới', async () => {
-    db.may = {};
+  it('chỉ được xem thì không có ô soạn, không có nút gửi hàng loạt, soạn tin mới hay đổi hồ sơ', async () => {
     open();
+    expect(await screen.findByText('Đổi hoặc tháo hồ sơ')).toBeTruthy();
+    cleanup(); db.may = {}; open();
     expect(await screen.findByText(/Bạn chỉ được xem cuộc chat này/)).toBeTruthy();
+    expect(screen.queryByText('Đổi hoặc tháo hồ sơ')).toBeNull();
     expect(screen.queryByLabelText('Nội dung tin nhắn')).toBeNull();
     expect(screen.queryByText('Gửi hàng loạt')).toBeNull(); expect(screen.queryByLabelText('Soạn tin mới')).toBeNull();
   });
