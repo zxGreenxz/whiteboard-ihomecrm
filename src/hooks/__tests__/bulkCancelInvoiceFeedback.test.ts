@@ -21,6 +21,17 @@ beforeEach(() => {
   h.rows = [{ id: 'i1', organization_id: 'org1', status: 'DRAFT', paid_amount: 0, deleted_at: null }, { id: 'i2', organization_id: 'org1', status: 'DRAFT', paid_amount: 0, deleted_at: null }];
   h.read.mockResolvedValue({ data: null, error: { code: '42501' } });
 });
+it('huỷ tờ gánh trước tờ nguồn theo tháng, kể cả qua năm và khi kết quả truy vấn xáo trộn', async () => {
+  h.rows = ['2026-11', '2027-01', '2026-12'].map(billing_month => ({
+    id: billing_month, billing_month, organization_id: 'org1', status: 'APPROVED', paid_amount: 0, deleted_at: null,
+  }));
+  h.rpc.mockImplementation(async (_name: string, args: {p_invoice_id: string}) => ({
+    data: { invoice: { id: args.p_invoice_id, status: 'CANCELLED' } }, error: null,
+  }));
+  const expected = ['2027-01', '2026-12', '2026-11'];
+  expect(await run(['2026-12', '2026-11', '2027-01'])).toMatchObject({done:3,failed:0,completedIds:expected});
+  expect(h.rpc.mock.calls.map(([,args]) => args.p_invoice_id)).toEqual(expected);
+});
 it('bulk hủy chỉ xác nhận ID có receipt đã hủy, giữ unknown và không gửi lại invoice chưa đối chiếu', async () => {
   h.rpc.mockImplementation((_name: string, args: { p_invoice_id: string }) => Promise.resolve({ data: args.p_invoice_id === 'i1' ? { invoice: { id: 'i1', status: 'CANCELLED' } } : {}, error: null }));
   const result = await run(['i1', 'i2']);
@@ -28,6 +39,14 @@ it('bulk hủy chỉ xác nhận ID có receipt đã hủy, giữ unknown và kh
   h.rows=(h.rows as {id:string}[]).filter(row=>row.id==='i2');
   const before = h.rpc.mock.calls.length; await run(['i2']);
   expect(h.rpc).toHaveBeenCalledTimes(before);
+});
+it('giữ lý do và mã tờ đang gánh nợ khi máy chủ chặn lúc chốt giao dịch', async () => {
+  const message = 'Nợ của hoá đơn này đã chuyển sang hoá đơn INV-MAU tháng 2027-01. Huỷ hoá đơn đó trước.';
+  h.rows = [{ id: 'i1', organization_id: 'org1', billing_month: '2026-12', status: 'APPROVED', paid_amount: 0, deleted_at: null }];
+  h.rpc.mockResolvedValue({ data: null, error: { code: 'PT409', hint: 'job_rule:invoice_debt_carried', message } });
+  expect(await run(['i1'])).toMatchObject({
+    done: 0, failed: 1, completedIds: [], failures: [{ id: 'i1', message, outcomeUnknown: false }],
+  });
 });
 it('huỷ hàng loạt cũng giữ mã phiếu trả tiền dư', async () => {
   const message = 'Tiền dư đã trả lại khách bằng phiếu PC-MAU. Huỷ phiếu đó trước.';

@@ -193,6 +193,16 @@ describe('decomposeInvoice', () => {
     ],
   } as unknown as InvoiceWithRelations;
 
+  it('giữ mã điện phòng cũ khi mở điều chỉnh và tách khỏi điện phòng mới', () => {
+    const charge = '00000000-0000-4000-8000-000000000012';
+    const electric = invoice.invoice_items?.find(it => it.id === 'e');
+    if (!electric) throw new Error('Thiếu dòng điện');
+    const old = { ...electric, id: 'old', sort_order: -1, description: 'Điện phòng cũ', room_transfer_electric_charge_id: charge };
+    const { values, sources } = decomposeInvoice({ ...invoice, invoice_items: [old, electric] });
+    expect(sources.electric?.id).toBe('e');
+    expect(values.custom_items).toMatchObject([{ id: 'old', room_transfer_electric_charge_id: charge }]);
+  });
+
   it('recovers full monthly prices, the actual period and the saved amounts', () => {
     const { values: v, baseline, rentDescription, sources } = decomposeInvoice(invoice);
     expect(v).toMatchObject({

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { supabase } from '@/integrations/supabase/client';
+import { jobRuleReason } from '@/lib/friendlyError';
 import type { InvoiceAdjustment } from '@/types/invoice';
 import type { AdjustmentRequest } from './invoiceAdjustmentEditor';
 
@@ -13,18 +14,20 @@ const adjustmentResult = z.object({
   adjusted_by: z.string().guid(), adjusted_at: z.string().datetime({ offset: true }),
   review_status: z.enum(['PENDING', 'CHECKED']), checked_by: z.string().nullable(), checked_at: z.string().nullable(),
 });
+interface AdjustmentErrorDetail { code?: string; message?: string; hint?: string | null }
 export class InvoiceAdjustmentError extends Error {
   readonly kind: 'conflict' | 'permission' | 'validation' | 'constraint' | 'internal';
   readonly showPaymentHistory: boolean;
-  constructor(error: { code?: string; message?: string }) {
+  constructor(error: AdjustmentErrorDetail) {
     const kind = error.code === 'PT409' || error.code === '40001' || error.code === '23505' ? 'conflict' : error.code === '42501' ? 'permission' : error.code === '22023' ? 'validation' : error.code === '55000' ? 'constraint' : 'internal';
-    super(kind === 'internal' ? 'Chưa xác nhận được kết quả lưu. Giữ nguyên nội dung và thử lại; nếu vẫn lỗi, hãy tải lại hóa đơn.' : kind === 'conflict' ? 'Hóa đơn vừa thay đổi hoặc vừa thu tiền. Tải lại hóa đơn trước khi tiếp tục.' : kind === 'permission' ? 'Bạn không có quyền điều chỉnh hoặc kiểm tra hóa đơn trong tổ chức/tòa này.' : error.message ?? 'Không thể thực hiện điều chỉnh.');
+    const rule = jobRuleReason(error);
+    super(rule ? error.message : kind === 'internal' ? 'Chưa xác nhận được kết quả lưu. Giữ nguyên nội dung và thử lại; nếu vẫn lỗi, hãy tải lại hóa đơn.' : kind === 'conflict' ? 'Hóa đơn vừa thay đổi hoặc vừa thu tiền. Tải lại hóa đơn trước khi tiếp tục.' : kind === 'permission' ? 'Bạn không có quyền điều chỉnh hoặc kiểm tra hóa đơn trong tổ chức/tòa này.' : error.message ?? 'Không thể thực hiện điều chỉnh.');
     this.name = 'InvoiceAdjustmentError';
     this.kind = kind;
     this.showPaymentHistory = kind === 'constraint' && /phân bổ|credit|làm tròn|chuyển sang|thanh toán|đảo giao dịch/i.test(error.message ?? '');
   }
 }
-function parseResult(data: unknown, error: { code?: string; message?: string } | null): InvoiceAdjustment {
+function parseResult(data: unknown, error: AdjustmentErrorDetail | null): InvoiceAdjustment {
   if (error) throw new InvoiceAdjustmentError(error);
   const parsed = adjustmentResult.safeParse(data);
   if (!parsed.success) throw new InvoiceAdjustmentError({});

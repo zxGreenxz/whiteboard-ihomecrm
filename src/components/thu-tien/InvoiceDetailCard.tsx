@@ -17,6 +17,8 @@ interface Props {
 export function InvoiceDetailCard({ invoice, collectors = [], items: itemsProp }: Props) {
   const items = itemsProp ?? invoice.invoice_items ?? [];
   const remaining = remainingOf(invoice);
+  const previousDebt = invoice.previous_debt ?? 0;
+  const discount = invoice.discount_amount ?? 0;
 
   return (
     <>
@@ -62,7 +64,7 @@ export function InvoiceDetailCard({ invoice, collectors = [], items: itemsProp }
         </div>
       )}
 
-      {items.length > 0 && (
+      {(items.length > 0 || previousDebt > 0 || discount > 0) && (
         <div className="is-break">
           <div className="ib-lbl">Chi tiết hóa đơn</div>
           <div className="ib-list">
@@ -72,6 +74,18 @@ export function InvoiceDetailCard({ invoice, collectors = [], items: itemsProp }
                 <span className="ib-val">{fmtFull(it.amount)}</span>
               </div>
             ))}
+            {previousDebt > 0 && (
+              <div className="ib-item">
+                <span className="ib-name">Nợ cũ kỳ trước</span>
+                <span className="ib-val">{fmtFull(previousDebt)}</span>
+              </div>
+            )}
+            {discount > 0 && (
+              <div className="ib-item">
+                <span className="ib-name">Giảm trừ</span>
+                <span className="ib-val">{fmtFull(-discount)}</span>
+              </div>
+            )}
             <div className="ib-item total">
               <span className="ib-name">Tổng cộng</span>
               <span className="ib-val">{fmtFull(invoice.total_amount)}</span>

@@ -1,10 +1,10 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2399,
-  "soFileDocBangFs": 611,
-  "tongLoiGoi": 1606,
-  "khongPhanLoaiDuoc": 723,
+  "tongSoFileTest": 2404,
+  "soFileDocBangFs": 609,
+  "tongLoiGoi": 1602,
+  "khongPhanLoaiDuoc": 724,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 62,
@@ -19,7 +19,7 @@
       "moTa": "Đọc tài liệu/asset."
     },
     "sql": {
-      "soFile": 268,
+      "soFile": 265,
       "moTa": "Đọc migration/SQL. Thường hợp lệ: SQL không import được, và nội dung CHÍNH LÀ hợp đồng."
     },
     "powershell": {
@@ -1790,14 +1790,6 @@
       "khongPhanLoaiDuoc": 0
     },
     {
-      "file": "scripts/__tests__/bank-reconcile-incoming-notice.test.mjs",
-      "soGoi": 2,
-      "loai": {
-        "sql": 2
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
       "file": "scripts/__tests__/bank-reconcile-page.test.mjs",
       "soGoi": 2,
       "loai": {
@@ -1970,14 +1962,6 @@
       "soGoi": 2,
       "loai": {},
       "khongPhanLoaiDuoc": 2
-    },
-    {
-      "file": "scripts/__tests__/network-center-link-bell.test.mjs",
-      "soGoi": 2,
-      "loai": {
-        "sql": 2
-      },
-      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "scripts/__tests__/network-center-operational-safety.test.mjs",
@@ -2981,6 +2965,12 @@
       "khongPhanLoaiDuoc": 1
     },
     {
+      "file": "scripts/__tests__/chan-nguon-no-da-huy-sql.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "scripts/__tests__/check-copilot-page-contracts.test.mjs",
       "soGoi": 1,
       "loai": {},
@@ -3021,6 +3011,12 @@
         "manifest": 1
       },
       "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "scripts/__tests__/ci-live-browser-schema.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "scripts/__tests__/ci-meter-worker.test.mjs",
@@ -3191,6 +3187,12 @@
       "khongPhanLoaiDuoc": 1
     },
     {
+      "file": "scripts/__tests__/hoan-sau-tang-sql.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "scripts/__tests__/huy-hop-dong-khoa-phong-sql.test.mjs",
       "soGoi": 1,
       "loai": {},
@@ -3349,12 +3351,6 @@
       "khongPhanLoaiDuoc": 0
     },
     {
-      "file": "scripts/__tests__/sale-deposit-bell.test.mjs",
-      "soGoi": 1,
-      "loai": {},
-      "khongPhanLoaiDuoc": 1
-    },
-    {
       "file": "scripts/__tests__/shareholder-advance-maker.test.mjs",
       "soGoi": 1,
       "loai": {},
@@ -3399,12 +3395,6 @@
         "manifest": 1
       },
       "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "scripts/__tests__/work-ai-photo-realtime.test.mjs",
-      "soGoi": 1,
-      "loai": {},
-      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "scripts/__tests__/work-ai-photo-schedule.test.mjs",
@@ -4394,14 +4384,6 @@
     },
     {
       "file": "src/lib/__tests__/rpcCasTra409Migration.test.ts",
-      "soGoi": 1,
-      "loai": {
-        "sql": 1
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "src/lib/__tests__/rtNotificationPreferences.test.ts",
       "soGoi": 1,
       "loai": {
         "sql": 1
