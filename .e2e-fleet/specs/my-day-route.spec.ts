@@ -324,9 +324,11 @@ test('Chủ mở thẳng việc của từng quản lý, qua Hành trình và tr
   await expect(cards.nth(1)).toBeVisible();
   await expect(cards.first().getByText('Được giao',{exact:true})).toBeVisible();
   await expect(cards.nth(1).getByText('Giao ngoài',{exact:true})).toBeVisible();
+  await expect(page.getByText(/ghép FULL|Nên ghé hôm nay|Sắp đến nhịp/)).toHaveCount(0);
   for (const width of [320,390,1280]) {
     await page.setViewportSize({width,height:844});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await test.info().attach('Cả đội có quản lý '+width,{body:await page.screenshot({fullPage:true,animations:'disabled'}),contentType:'image/png'});
   }
   const card = cards.nth(1);
   const quick = card.getByRole('button', {name:'Giao việc', exact:true});
