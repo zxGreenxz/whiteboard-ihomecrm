@@ -10,6 +10,7 @@ import { useRoomsWithActiveContracts } from "@/hooks/useRoomsWithContracts";
 import { getRoomDisplayStatus } from "@/lib/roomStatus";
 import { usePersistedState } from "@/hooks/usePersistedState";
 import BuildingFormDialog from "@/components/buildings/BuildingFormDialog";
+import { BuildingsMissingDistrictNotice } from "@/components/buildings/BuildingDistrictField";
 import { QueryRegion } from "@/components/errors/QueryRegion";
 import { InlineSkeleton, SkeletonBar } from "@/components/loading/LoadingState";
 import type { BuildingWithRelations } from "@/types/building";
@@ -156,6 +157,8 @@ export default function BuildingsMobilePage() {
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
+
+            <BuildingsMissingDistrictNotice buildings={buildings} onEdit={(building) => setEditBuilding(building)} className="mb-3" />
 
             <div className="msub">
               <span className="msub-t">Danh sách toà</span>
