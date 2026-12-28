@@ -1,0 +1,3 @@
+name: ihome-owner-reminders
+description: Khởi động bộ giao nhắc việc của chủ tài khoản.
+events: ["gateway:startup"]
