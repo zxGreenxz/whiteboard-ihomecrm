@@ -11,6 +11,7 @@ import BuildingListFilters from '@/components/buildings/BuildingListFilters';
 import BuildingListTable from '@/components/buildings/BuildingListTable';
 import { DeleteBuildingDialog } from '@/components/buildings/DeleteBuildingDialog';
 import BuildingFormDialog from '@/components/buildings/BuildingFormDialog';
+import { BuildingsMissingDistrictNotice } from '@/components/buildings/BuildingDistrictField';
 import ManageAreasDialog from '@/components/areas/ManageAreasDialog';
 import { useBuildings, useUpdateBuildingStatus } from '@/hooks/useBuildings';
 import { useAreas } from '@/hooks/useAreas';
@@ -143,6 +144,9 @@ function BuildingsDesktop() {
           buildingsLoading={buildingsData === undefined && !buildingsQuery.isError}
         />
         <QueryRegion label="danh sách khu vực" queries={[areasQuery]} skeleton="none"><></></QueryRegion>
+
+        {/* Toà thiếu «Khu vực (quận cũ)» (tạo ngoài form, nhập ban đầu): báo lại để chọn, không âm thầm rơi khỏi link phòng trống. */}
+        <BuildingsMissingDistrictNotice buildings={buildings} onEdit={handleEdit} />
 
         {/* Toolbar */}
         <div className="flex items-center justify-between">
