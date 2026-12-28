@@ -35,6 +35,8 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/public-sim" CODE_SIGNING_ALLOWED=NO build
           plist="$RUNNER_TEMP/public-sim/Build/Products/Release-iphonesimulator/iHomeCRM.app/Info.plist"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = com.ihomecrm.mobile
+          # «Lưu hình ảnh» trên bảng chia sẻ (tải ảnh phòng) làm app văng nếu thiếu khoá này.
+          /usr/libexec/PlistBuddy -c 'Print :NSPhotoLibraryAddUsageDescription' "$plist"
 
   release-request:
     if: >-

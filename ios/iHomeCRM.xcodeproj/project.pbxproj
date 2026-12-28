@@ -406,6 +406,8 @@
 				<string>Chụp giấy tờ và đính kèm hình ảnh vào hồ sơ trên iHomeCRM.</string>
 				<key>INFOPLIST_KEY_NSPhotoLibraryUsageDescription</key>
 				<string>Chọn ảnh để đính kèm vào hồ sơ trên iHomeCRM.</string>
+				<key>INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription</key>
+				<string>Lưu ảnh bạn tải về từ iHomeCRM vào thư viện Ảnh.</string>
 				<key>INFOPLIST_KEY_NSMicrophoneUsageDescription</key>
 				<string>Dùng micrô khi bạn chọn ghi âm hoặc quay video để đính kèm.</string>
 				<key>ASSETCATALOG_COMPILER_APPICON_NAME</key>
@@ -458,6 +460,8 @@
 				<string>Chụp giấy tờ và đính kèm hình ảnh vào hồ sơ trên iHomeCRM.</string>
 				<key>INFOPLIST_KEY_NSPhotoLibraryUsageDescription</key>
 				<string>Chọn ảnh để đính kèm vào hồ sơ trên iHomeCRM.</string>
+				<key>INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription</key>
+				<string>Lưu ảnh bạn tải về từ iHomeCRM vào thư viện Ảnh.</string>
 				<key>INFOPLIST_KEY_NSMicrophoneUsageDescription</key>
 				<string>Dùng micrô khi bạn chọn ghi âm hoặc quay video để đính kèm.</string>
 				<key>ASSETCATALOG_COMPILER_APPICON_NAME</key>

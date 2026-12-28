@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { mapPayloadToBuildings, parseRoomSalePayload, type RpcPayload } from '../supabaseData';
 import { buildShareText, promoNotice } from '../shareText';
+import { fmtPrice, priceTr } from '../sampleData';
 import { autoStatusLines, statusLines } from '../roomListTable';
 
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { storage: { from: () => ({ getPublicUrl: (path: string) => ({ data: { publicUrl: path } }) }) } } }));
@@ -130,6 +131,50 @@ describe('tin «Chia sẻ» không mang phần của sale', () => {
     const room = roomWith({ sale_note: '  \n ' });
     expect(buildShareText(room)).not.toContain('Khuyến mãi');
     expect(promoNotice(room)).toBe('');
+  });
+});
+
+// Giá báo khách phải đúng tới số lẻ như trang link (`priceText`); «Chính sách sale» của phòng khách pass là phần của sale
+// (chủ chốt 06/12/2026: thưởng sale chỉ sale thấy; trang link xếp vào «Khách đang ở chia», tin chép không có).
+describe('tin «Chia sẻ»: giá đăng và phòng khách pass', () => {
+  const one = (extra: Partial<RpcPayload['rooms'][number]>) => mapPayloadToBuildings(parseRoomSalePayload({
+    buildings: payload.buildings,
+    rooms: [{ ...base, id: 'x', floor: 1, name: '102', status_public: 'free', sale_state: 'READY', ...extra }],
+  }), { includeInternal: true })[0].rooms[0];
+
+  it('giá in đủ số lẻ: 3,75 triệu không thành «3,8», 3,65 không thành «3,6»', () => {
+    expect([4, 4.2, 3.65, 3.75, 3.725].map(fmtPrice)).toEqual(['4', '4,2', '3,65', '3,75', '3,725']);
+    expect([4, 4.2, 3.75, 3.95, 4.99, 12.5].map(priceTr)).toEqual(['4tr', '4tr2', '3tr75', '3tr95', '4tr99', '12tr5']);
+    expect(buildShareText(one({ rent_price: 3_750_000 }))).toContain('• Giá: 3,75 triệu/tháng');
+  });
+
+  it('phòng chưa có giá: tin không in «Giá: 0 triệu/tháng», như trang link', () => {
+    expect(buildShareText(one({ rent_price: null }))).not.toContain('Giá');
+  });
+
+  it('phòng khách pass: «Chính sách sale» không vào tin, dữ liệu phòng vẫn giữ cho màn của sale', () => {
+    const room = one({ status_public: 'pass', sale_state: 'PASS', pass_price: 3_650_000, pass_contact_manager: true,
+      pass_sale_policy: 'Khách tặng sale 500K', pass_avail_date: '2027-01-01' });
+    expect(room.passSalePolicy).toBe('Khách tặng sale 500K');
+    const text = buildShareText(room);
+    expect(text).toContain('• Giá: 3,65 triệu/tháng');
+    expect(text).toContain('• Tình trạng: Khách pass phòng — Liên hệ quản lý');
+    expect(text).toContain('• Dự kiến trống từ:');
+    expect(text).not.toMatch(/chính sách|tặng sale|500k/i);
+  });
+
+  it('phòng khách pass có «Chính sách sale»: nhắc người gửi; ô có ưu đãi của khách thì nhắc tự ghi thêm', () => {
+    const pass = (policy: string | null) => one({ status_public: 'pass', sale_state: 'PASS', pass_sale_policy: policy });
+    expect(promoNotice(pass('Thưởng sale 500k'))).toBe('Tin gửi khách đã bỏ thưởng sale');
+    expect(promoNotice(pass('Giảm khách 500k tháng đầu hoặc thưởng sale 500k')))
+      .toBe('Tin gửi khách đã bỏ thưởng sale, ưu đãi còn thiếu bạn tự ghi thêm');
+    expect(buildShareText(pass('Giảm khách 500k tháng đầu hoặc thưởng sale 500k'))).not.toMatch(/giảm khách|500k/i);
+    // Gõ kiểu dấu tách (NFD, ví dụ Unikey «Unicode tổ hợp») vẫn nhận ra ưu đãi của khách.
+    expect(promoNotice(pass('Giảm khách 500k tháng đầu'.normalize('NFD'))))
+      .toBe('Tin gửi khách đã bỏ thưởng sale, ưu đãi còn thiếu bạn tự ghi thêm');
+    expect(promoNotice(pass(null))).toBe('');
+    // Phòng không phải pass thì ô này không tính (RPC chỉ trả cho phòng pass, đây là chặn thêm).
+    expect(promoNotice(one({ pass_sale_policy: 'Thưởng sale 500k' }))).toBe('');
   });
 });
 

@@ -3,7 +3,10 @@
 // người cọc, mã phiếu), exitHold hay ghi chú nội bộ. Tách khỏi PhongTrongSheet.tsx (Sale đợt 3, 26/11/2026) để test được.
 // Thưởng, hoa hồng gõ lẫn trong ô «Khuyến mãi» không vào tin (chủ chốt 06/12/2026: thưởng sale chỉ sale thấy). Ô được tách
 // bằng `sale-link/saleNote.ts`, bộ tách tin chép của trang link đang dùng; khác trang link ở chỗ ô không có phần của sale
-// thì giữ nguyên chữ đã gõ như trước.
+// thì giữ nguyên chữ đã gõ như trước. «Chính sách sale» của phòng khách pass (khách đang ở chia cho sale) cũng là phần của
+// sale: chỉ hiện cho sale trên màn (danh sách, ngăn chi tiết), không vào tin, như `salePay` của trang link («Khách đang ở chia»).
+// Ô đó (form ghi «Chính sách sale (của khách)», gợi ý «Giảm khách 500k tháng đầu hoặc thưởng sale 500k») có thể có ưu đãi
+// của khách, nên có chữ của khách thì nhắc người gửi tự ghi thêm; không tách câu gửi đi vì ô vốn là phần của sale.
 import { STATUS_META, fmtPrice, genInfoLines, type Building, type Room } from './sampleData';
 import { readSaleNote } from './sale-link/saleNote';
 
@@ -17,9 +20,6 @@ function shortAddr(addr: string): string {
   while (parts.length && isCity(parts[parts.length - 1] ?? "")) parts.pop();
   return parts.join(", ");
 }
-
-/** Giá ưu đãi giữ đủ số lẻ («3tr65» → «3,65») như `priceText` của trang link; `fmtPrice` chỉ giữ một số lẻ. */
-const exactPrice = (price: number): string => String(Math.round(price * 1000) / 1000).replace(".", ",");
 
 /** Chữ dành cho khách: `FOR_CUSTOMER` của `sale-link/saleNote.ts` (trừ «hỗ trợ xăng», «hỗ trợ sale» là của sale), cộng
  *  dấu hiệu của giá («giá», «còn 3…», «3tr5»). Câu bị xếp vào phần của sale mà có chữ này («Giảm 200k suốt HĐ thưởng
@@ -36,7 +36,7 @@ function customerPromo(r: Room): { text: string; droppedBonus: boolean; leftOut:
   const note = r.saleNote?.trim() ?? "";
   const { deal, promo, bonus, toCustomer } = readSaleNote(note, r.price);
   if (!bonus) return { text: note, droppedBonus: false, leftOut: false };
-  const dealLine = toCustomer.deal ? `Hợp đồng tới ${toCustomer.deal.until} còn ${exactPrice(toCustomer.deal.price)} triệu/tháng` : "";
+  const dealLine = toCustomer.deal ? `Hợp đồng tới ${toCustomer.deal.until} còn ${fmtPrice(toCustomer.deal.price)} triệu/tháng` : "";
   return {
     text: [dealLine, toCustomer.promo].filter(Boolean).join(", "),
     droppedBonus: true,
@@ -44,11 +44,15 @@ function customerPromo(r: Room): { text: string; droppedBonus: boolean; leftOut:
   };
 }
 
-/** Lời nhắc cho người gửi khi tin đã bỏ phần của sale trong ô Khuyến mãi; rỗng khi tin giữ nguyên ô. */
+/** Lời nhắc cho người gửi khi tin đã bỏ phần của sale (trong ô Khuyến mãi, hay «Chính sách sale» của phòng khách pass);
+ *  rỗng khi tin không bỏ gì. */
 export function promoNotice(r: Room): string {
   const { droppedBonus, leftOut } = customerPromo(r);
-  if (!droppedBonus) return "";
-  return leftOut ? "Tin gửi khách đã bỏ thưởng sale, ưu đãi còn thiếu bạn tự ghi thêm" : "Tin gửi khách đã bỏ thưởng sale";
+  const passPolicy = r.status === "pass" ? r.passSalePolicy?.normalize("NFC").trim() ?? "" : ""; // NFC như readSaleNote
+  if (!droppedBonus && !passPolicy) return "";
+  return leftOut || CUSTOMER_WORDS.test(passPolicy)
+    ? "Tin gửi khách đã bỏ thưởng sale, ưu đãi còn thiếu bạn tự ghi thêm"
+    : "Tin gửi khách đã bỏ thưởng sale";
 }
 
 export function buildShareText(r: Room, building?: Building): string {
@@ -56,7 +60,7 @@ export function buildShareText(r: Room, building?: Building): string {
   const promo = customerPromo(r).text;
   return [
     `🏠 ${r.buildingName} — Phòng ${r.code}${r.type ? ` · ${r.type}` : ""}`,
-    `• Giá: ${fmtPrice(r.price)} triệu/tháng`,
+    ...(r.price > 0 ? [`• Giá: ${fmtPrice(r.price)} triệu/tháng`] : []),
     isPass
       ? (r.passContactManager
           ? `• Tình trạng: Khách pass phòng — Liên hệ quản lý`
@@ -64,7 +68,6 @@ export function buildShareText(r: Room, building?: Building): string {
       : `• Tình trạng: ${r.saleFact?.label || STATUS_META[r.status].label}`,
     `• Nội thất: ${r.amenities.join(", ")}`,
     ...(isPass && r.passAvailDate ? [`• Dự kiến trống từ: ${r.passAvailDate}`] : []),
-    ...(isPass && r.passSalePolicy ? [`• Chính sách sale: ${r.passSalePolicy}`] : []),
     ...(promo ? [`• Khuyến mãi: ${promo}`] : []),
     `• Địa chỉ: ${shortAddr(r.buildingAddr)}`,
     ...(genInfoLines(building).length ? ['', '📋 Thông tin chung:'] : []),
