@@ -1,8 +1,9 @@
 import { ZaloActionUnknownError, zaloActionErrorMessage } from '@/lib/zaloActionFeedback';
 import { notifyActionError } from '@/lib/actionFeedback';
 import { z as schema } from 'zod';
+import { localPhone } from '@/lib/vnPhone';
 import { chuHienThi, docThe, linkMediaAnToan } from '@/lib/zaloContent';
-import { chuCuocGoi } from '../../worker/lib/call-summary.js';
+import { chuCuocGoi, DA_BAT_MAY } from '../../worker/lib/call-summary.js';
 import messageNotices from '../../worker/lib/message-notices.json';
 // Hooks dữ liệu cho trang Chat Zalo (Supabase + Realtime).
 // Map row DB → shape ZaloConversation/ZaloMessage mà các component dùng.
@@ -27,7 +28,7 @@ import { createBurstScheduler } from '@/lib/realtime/burstScheduler';
 import { subscribeResilient } from '@/lib/realtime/subscribeResilient';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import type {
-  ZaloConversation, ZaloMessage, ZaloAutomations, ZaloAccount, ZaloLabel, ToneKey, TagKey, ZaloProfile, ZaloGroupMembers,
+  ZaloConversation, ZaloMessage, ZaloAutomations, ZaloAccount, ZaloLabel, ToneKey, TagKey, ZaloProfile, ZaloGroupMembers, ZaloReply,
 } from '@/components/chat-zalo/types';
 
 // Cast một chỗ cho các bảng zalo_* (types sinh tự động có đủ nhưng shape query
@@ -37,7 +38,7 @@ const db = supabase as any;
 // Tìm phòng, thẻ liên hệ/nhóm và môi giới. Thông tin khách thuê, hợp đồng
 // và công nợ dùng CrmInfoCard theo FK, không dùng bản sao cũ trong profile.
 const PROFILE_FIELDS = ['kind', 'room', 'company', 'phone', 'rooms', 'stats', 'isGroup', 'members', 'desc', 'tags'] as const satisfies readonly (keyof ZaloProfile)[];
-export const CONV_COLS = 'id, account_id, peer_zalo_uid, thread_id, label_ids, peer_name, work_alias, work_building, initials, peer_avatar_url, tone, last_message_at, sub_label, sub_tone, last_message_text, unread_count, list_tag, is_online, header_tag, header_sub, peer_phone, is_pinned, is_muted, marked_unread, thread_type, customer_id, lead_id, contract_id, room_id, is_sale_partner,' + PROFILE_FIELDS.map(key => `profile_${key}:profile->${key}`).join(',');
+export const CONV_COLS = 'id, account_id, peer_zalo_uid, thread_id, label_ids, peer_name, work_alias, work_building, initials, peer_avatar_url, tone, last_message_at, sub_label, sub_tone, last_message_text, last_message_dir, unread_count, list_tag, is_online, header_tag, header_sub, peer_phone, is_pinned, is_muted, marked_unread, thread_type, customer_id, lead_id, contract_id, room_id, is_sale_partner,' + PROFILE_FIELDS.map(key => `profile_${key}:profile->${key}`).join(',');
 const MSG_COLS = 'id, sender_uid:zalo_raw->>uidFrom, sender_name:zalo_raw->>senderName, provider_type:zalo_raw->>msgType, msg_type, body, direction, media_label, media_url, media_tone, media_meta, created_at, status, reaction_emoji, reply_to, cli_msg_id';
 const LEGACY_ATTACHMENT_LABEL = '[Hình ảnh / Tệp]';
 const noticeLabels = new Map(Object.entries(messageNotices));
@@ -56,7 +57,9 @@ function fmtListTime(ts?: string | null): string {
   const diff = dayDiff(ts);
   if (diff <= 0) return fmtClock(ts);
   if (diff === 1) return 'Hôm qua';
-  const d = new Date(ts); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+  const d = new Date(ts);
+  if (diff < 7) return d.getDay() ? `T${d.getDay() + 1}` : 'CN';
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
 }
 function fmtDay(ts?: string | null): string {
   if (!ts) return 'Hôm nay';
@@ -93,12 +96,13 @@ export function mapConv(r: any): ZaloConversation {
     sub: r.sub_label || '',
     subTone: (r.sub_tone as ToneKey) || null,
     preview: r.last_message_text === LEGACY_ATTACHMENT_LABEL ? '[Tin nhắn]' : chuHienThi(r.last_message_text || ''),
+    lastFromMe: r.last_message_dir === 'out',
     unread: r.unread_count || 0,
     listTag: r.list_tag || null,
     online: !!r.is_online,
     headerTag: r.header_tag || { l: '', t: 'neutral' as TagKey },
     headerSub: r.header_sub || '',
-    phone: r.peer_phone || '',
+    phone: localPhone(r.peer_phone),
     day: fmtDay(r.last_message_at),
     profile,
     messages: [],
@@ -127,7 +131,8 @@ export function mapMsg(r: any): ZaloMessage {
     : undefined;
   const isMedia = !!type && type !== 'sys';
   const call = t === 'text' ? chuCuocGoi(r.media_meta?.card) : null;
-  const body = t === 'sys' && r.direction === 'out' && r.body === '(Tin đã được thu hồi)'
+  const recalled = t === 'sys' && r.body === '(Tin đã được thu hồi)';
+  const body = recalled && r.direction === 'out'
     ? 'Đã yêu cầu thu hồi tin nhắn. Chưa xác nhận kết quả thu hồi trên Zalo.'
     : (r.body && String(r.body).trim()) ? r.body : (isMedia ? undefined : '[Tin nhắn]');
   return {
@@ -139,6 +144,8 @@ export function mapMsg(r: any): ZaloMessage {
     // Tin chữ: chuỗi máy kiểu "sendBubbleMessage" (tin thẻ ghi trước 10/2026) thành câu đọc được.
     text: legacyNotice ?? call ?? (body !== undefined && !isMedia ? chuHienThi(String(body)) : body),
     card: t === 'text' && !call ? docThe(r.media_meta) : null,
+    call: !call ? undefined : r.media_meta.card.action === DA_BAT_MAY ? 'answered' : 'missed',
+    recalled: recalled || undefined,
     label: r.media_label || undefined,
     mediaUrl: r.media_url || undefined,
     videoThumb: r.media_meta?.thumb || undefined,
@@ -431,15 +438,33 @@ export function useZaloGroupMembers(conversation?: ZaloConversation) {
   });
 }
 
+const SEND_TEXT = ['zalo', 'send-text'] as const;
+/** Tin trước bị treo thì tin sau chỉ chờ tới đây rồi đi, để một lượt mạng hỏng không giữ cả cuộc chat. */
+const MAX_WAIT_FOR_TURN = 8_000;
+/** Lượt gửi gần nhất của mỗi cuộc chat. Hỏng hay xong đều tính là hết lượt; lỗi thì chính lượt đó tự báo. */
+const lastSend = new Map<string, Promise<void>>();
+/** Tin của cùng một cuộc chat đi lần lượt: gõ nhanh hai tin thì khách vẫn nhận đúng thứ tự. */
+function inTurn<T>(conversationId: string, send: () => Promise<T>): Promise<T> {
+  const before = lastSend.get(conversationId);
+  const turn = before
+    ? Promise.race([before, new Promise(resolve => setTimeout(resolve, MAX_WAIT_FOR_TURN))]).then(send)
+    : send();
+  const leave = () => { if (lastSend.get(conversationId) === over) lastSend.delete(conversationId); };
+  const over: Promise<void> = turn.then(leave, leave);
+  lastSend.set(conversationId, over);
+  return turn;
+}
+
 // ── Gửi tin text (optimistic → thay bằng dòng thật khi RPC trả về) ──
 export function useSendZaloMessage() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (v: {
+    mutationKey: SEND_TEXT,
+    mutationFn: (v: {
       conversationId: string; body: string;
-      replyToMessageId?: string; replyPreview?: { name: string; text: string } | null;
+      replyToMessageId?: string; replyPreview?: ZaloReply | null;
       mentions?: { uid: string; pos: number; len: number }[];
-    }) => {
+    }) => inTurn(v.conversationId, async () => {
       // §13.15 — cli id phải TOÀN CỤC duy nhất; bộ đếm per-view trùng trong
       // cửa sổ dedup làm tin thứ 2 bị nuốt.
       const cliId = crypto.randomUUID();
@@ -452,20 +477,19 @@ export function useSendZaloMessage() {
       if (error) throw error;
       if (!data || typeof data !== 'object' || typeof data.id !== 'string') throw new Error('Unconfirmed Zalo text queue response');
       return { row: data, cliId };
-    },
+    }),
     onMutate: async (v) => {
       const key = QK.messages(v.conversationId);
       await qc.cancelQueries({ queryKey: key });
-      const prev = qc.getQueryData<ZaloMessage[]>(key);
-      const cliId = `optimistic_${Date.now()}`;
+      const cliId = `optimistic_${crypto.randomUUID()}`;
       const optimistic: ZaloMessage = {
         dir: 'out', text: v.body, cliId,
         reply: v.replyPreview || undefined,
         time: `${pad(new Date().getHours())}:${pad(new Date().getMinutes())}`, tick: 'pending',
         createdAt: new Date().toISOString(),
       };
-      qc.setQueryData<ZaloMessage[]>(key, [...(prev || []), optimistic]);
-      return { prev, key, optimisticCliId: cliId };
+      qc.setQueryData<ZaloMessage[]>(key, (cur) => [...(cur || []), optimistic]);
+      return { key, optimisticCliId: cliId };
     },
     onSuccess: (res, v, ctx) => {
       // Thay bubble lạc quan bằng dòng thật NGAY (có id → thao tác được liền),
@@ -477,12 +501,15 @@ export function useSendZaloMessage() {
       }
     },
     onError: (err, _v, ctx) => {
-      if (ctx?.key) qc.setQueryData(ctx.key, ctx.prev);
+      // Chỉ bỏ đúng bong bóng của lượt này: tin khác tới hoặc gửi trong lúc chờ phải còn nguyên.
+      if (ctx?.key) qc.setQueryData<ZaloMessage[]>(ctx.key, (cur) => cur?.filter((m) => m.cliId !== ctx.optimisticCliId));
       notifyActionError(err, 'Chưa xác nhận được kết quả gửi tin nhắn Zalo');
       console.error('zalo_send_message', err);
     },
     onSettled: (_d, _e, v) => {
-      qc.invalidateQueries({ queryKey: QK.messages(v.conversationId) });
+      // Còn tin đang gửi mà đọc lại ngay thì bong bóng của tin đó biến mất rồi hiện lại: để lượt cuối cùng đọc.
+      const waiting = qc.isMutating({ mutationKey: SEND_TEXT, predicate: one => (one.state.variables as typeof v | undefined)?.conversationId === v.conversationId });
+      if (waiting <= 1) qc.invalidateQueries({ queryKey: QK.messages(v.conversationId) });
       qc.invalidateQueries({ queryKey: QK.conversations });
     },
   });
@@ -508,20 +535,23 @@ export function useReactMessage() {
   });
 }
 
-// ── Thu hồi tin của mình ──
+// ── Thu hồi tin của mình (một chùm ảnh là nhiều tin) ──
 export function useRecallMessage() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (v: { messageId: string; conversationId: string }) => {
-      const { error } = await db.rpc('zalo_recall_message', { p_message_id: v.messageId });
-      if (error) throw error;
+    mutationFn: async (v: { messageIds: string[]; conversationId: string }) => {
+      for (const id of v.messageIds) {
+        const { error } = await db.rpc('zalo_recall_message', { p_message_id: id });
+        if (error) throw error;
+      }
     },
-    onSuccess: (_d, v) => {
-      toast.info('Đã tiếp nhận yêu cầu thu hồi tin nhắn. Chưa xác nhận kết quả thu hồi trên Zalo.');
+    onSuccess: () => { toast.info('Đã gửi yêu cầu thu hồi tới Zalo.'); },
+    onError: (e: any) => { notifyActionError(e, 'Không thu hồi được'); console.error('zalo_recall', e); },
+    // Hỏng giữa chừng thì những tin đã xong vẫn phải hiện là đã thu hồi.
+    onSettled: (_d, _e, v) => {
       qc.invalidateQueries({ queryKey: QK.messages(v.conversationId) });
       qc.invalidateQueries({ queryKey: QK.conversations });
     },
-    onError: (e: any) => { notifyActionError(e, 'Không thu hồi được'); console.error('zalo_recall', e); },
   });
 }
 
@@ -631,6 +661,7 @@ export function useZaloBroadcastBuildings(open: boolean) {
   const orgId = useZaloOrgId();
   return useQuery({
     queryKey: ['zalo-broadcast-buildings', orgId], enabled: !!orgId && open,
+    meta: { label: 'danh sách toà', errorDisplay: 'inline' },
     queryFn: async () => {
       const { data, error } = await supabase.from('buildings').select('id,code,name,address:street_address')
         .eq('organization_id', orgId!).eq('is_virtual', false).is('deleted_at', null).order('name');
@@ -640,13 +671,13 @@ export function useZaloBroadcastBuildings(open: boolean) {
   });
 }
 
-/** Lưu cả trạng thái bật/tắt lẫn cấu hình. Bỏ trống `config` = chỉ bật/tắt. */
+/** Lưu phần cài đặt. Bật hay tắt thì để nguyên như máy chủ đang giữ. */
 export function useSaveAutomation() {
   const qc = useQueryClient();
   const orgId = useZaloOrgId();
   return useMutation({
     mutationFn: async (v:
-      | { kind: 'auto_reply'; enabled: boolean; config: unknown }
+      | { kind: 'auto_reply'; config: unknown }
       | { kind: 'broadcast_vacant'; accountId: string; add: string[]; remove: string[];
           expected: Record<string, unknown>; changes: Record<string, unknown> }
     ): Promise<{ enabled: boolean; config: Record<string, unknown> } | null> => {
@@ -663,8 +694,12 @@ export function useSaveAutomation() {
         }
         return { enabled: data.enabled, config: data.config };
       }
+      // Máy chủ ghi đè cả bật tắt mỗi lần lưu nên đọc lại công tắc ngay trước khi lưu: người khác có thể vừa tắt ở phần tổng.
+      const { data: row, error: unread } = await supabase.from('zalo_automations').select('enabled')
+        .eq('organization_id', orgId).eq('kind', v.kind).maybeSingle();
+      if (unread) throw unread;
       const { error } = await db.rpc('zalo_luu_tu_dong_hoa', {
-        p_kind: v.kind, p_enabled: v.enabled, p_config: v.config, p_organization_id: orgId,
+        p_kind: v.kind, p_enabled: row?.enabled ?? false, p_config: v.config, p_organization_id: orgId,
       });
       if (error) throw error;
       return null;
@@ -681,7 +716,7 @@ export function useSaveAutomation() {
 export interface ZaloAutomationRun {
   id: string;
   kind: 'broadcast_vacant' | 'auto_reply';
-  mode: 'full' | 'compact' | 'event' | 'reply' | 'skipped' | 'off' | 'failed';
+  mode: 'full' | 'compact' | 'event' | 'reply' | 'skipped' | 'off' | 'failed' | 'stopped';
   reason: string | null;
   recipientsCount: number;
   messagesCount: number;
@@ -870,9 +905,9 @@ export function useBroadcast() {
     },
     onSuccess: (n, v) => {
       const total = v.conversationIds.length;
-      const message = `Đã xếp ${n}/${total} hội thoại vào hàng đợi gửi`;
+      const message = `Đã xếp ${n}/${total} nơi vào hàng chờ gửi`;
       if (n < total) {
-        toast.warning(message, { description: `${total - n} hội thoại chưa được xếp hàng. Kiểm tra quyền và trạng thái hội thoại; không gửi lại toàn bộ danh sách.` });
+        toast.warning(message, { description: `Còn ${total - n} nơi chưa vào hàng chờ. Mở từng cuộc chat để xem, đừng gửi lại cả danh sách.` });
       } else {
         toast.info(message);
       }

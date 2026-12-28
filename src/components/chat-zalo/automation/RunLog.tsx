@@ -1,114 +1,74 @@
-// =============================================================================
-// RunLog.tsx — nhật ký các lượt tự động hoá đã chạy (CHỈ ĐỌC).
-//
-// Worker là bên ghi bảng `zalo_automation_runs`; web chỉ đọc. Cột quan trọng
-// nhất ở đây là `reason` và nó được hiện NGUYÊN VĂN, không dịch, không rút gọn:
-// khi một sáng nào đó sale hỏi "sao hôm nay không thấy tin", câu trả lời nằm
-// đúng trong chuỗi worker đã ghi (`danh sách không đổi`, `ngoài khung giờ`,
-// `chạm trần ngày`, một mã lỗi Zalo…). Diễn giải lại chuỗi đó ở tầng UI chỉ tạo
-// thêm một chỗ để nói sai.
-// =============================================================================
-
-import { History } from 'lucide-react';
-import { LoadingState } from '@/components/loading/LoadingState';
-import { tagStyle } from '../zaloTheme';
-import { mono } from '../infoCards';
-import { nhanCuaLuot } from './nhanCheDo';
+import { useMemo } from 'react';
+import clsx from 'clsx';
 import type { ZaloAutomationRun } from '@/hooks/useZaloChat';
-import { CHU_MO, VIEN, VIEN_NHAT, NEN_MO } from './uiChung';
+import { usePhoneViewport } from '@/hooks/use-mobile';
+import { vnTodayISO } from '@/lib/vnDate';
+import { describeRun, RUNS_LOADED, type RunView } from './nhanCheDo';
+import { dayLabel } from './schedule';
 
-interface Props {
-  runs: ZaloAutomationRun[];
-  loading?: boolean;
-}
-
-// Bảng nhãn ở `nhanCheDo.ts` — dùng chung với dòng "lần chạy cuối" của
-// AutomationPanel, để hai chỗ không trôi khỏi nhau khi worker thêm `mode` mới.
-
-/** Loại lượt chạy. `event` là bản tin bổ sung giữa ngày, khác lượt định kỳ —
- *  phân biệt được hai thứ này là điều kiện để đọc hiểu cột "số tin". */
-function tenLoai(r: ZaloAutomationRun): string {
-  if (r.kind === 'auto_reply') return 'Trả lời';
-  return r.mode === 'event' ? 'Bổ sung' : 'Định kỳ';
-}
-
-function gioPhut(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString('vi-VN', {
-    day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
-  });
-}
-
-const O_TIEU_DE = {
-  textAlign: 'left' as const,
-  padding: '7px 10px',
-  fontSize: 10.5,
-  fontWeight: 700,
-  letterSpacing: '.04em',
-  textTransform: 'uppercase' as const,
-  color: CHU_MO,
-  whiteSpace: 'nowrap' as const,
-};
-
-const O = { padding: '8px 10px', fontSize: 12, verticalAlign: 'top' as const };
-
-export default function RunLog({ runs, loading }: Props) {
-  // Chờ dữ liệu: dòng bảng xám, không chữ "Đang tải" — chủ chốt 02/10/2026.
-  if (loading) return <LoadingState label="nhật ký" variant="table" rows={4} />;
-
-  const ds = Array.isArray(runs) ? runs : [];
-
-  if (ds.length === 0) {
-    return (
-      <div style={{ border: `1px dashed ${VIEN}`, borderRadius: 10, padding: '20px 16px', textAlign: 'center' }}>
-        <History size={22} style={{ color: 'hsl(210 10% 70%)' }} />
-        <div style={{ fontSize: 13, fontWeight: 600, marginTop: 7 }}>Chưa có lần chạy nào</div>
-        <p style={{ fontSize: 11.5, color: CHU_MO, margin: '5px auto 0', lineHeight: 1.55, maxWidth: 420 }}>
-          Nhật ký ghi lại mọi lượt tự động: gửi thật, bỏ lượt vì danh sách không đổi, hay dừng vì chạm trần ngày.
-          Bật tự động hoá và chọn người nhận, dòng đầu tiên sẽ xuất hiện sau lượt gửi kế tiếp.
-        </p>
-      </div>
-    );
-  }
-
+/** Mục «Nhật ký»: bảng trên máy tính, nhóm theo ngày trên điện thoại. Chỉ đọc, chương trình gửi là bên ghi. */
+export default function RunLog({ runs }: { runs: readonly ZaloAutomationRun[] }) {
+  const phone = usePhoneViewport();
+  const rows = useMemo(() => runs.map(describeRun), [runs]);
+  const today = vnTodayISO();
   return (
-    // Bảng 6 cột không vừa cột phải của trang chat — cho cuộn ngang trong khung
-    // riêng thay vì để cả trang trôi ngang.
-    <div style={{ border: `1px solid ${VIEN}`, borderRadius: 10, overflowX: 'auto' }}>
-      <table style={{ width: '100%', minWidth: 620, borderCollapse: 'collapse' }}>
-        <thead>
-          <tr style={{ background: NEN_MO }}>
-            <th style={O_TIEU_DE}>Thời gian</th>
-            <th style={O_TIEU_DE}>Loại</th>
-            <th style={O_TIEU_DE}>Chế độ</th>
-            <th style={{ ...O_TIEU_DE, textAlign: 'right' }}>Người nhận</th>
-            <th style={{ ...O_TIEU_DE, textAlign: 'right' }}>Số tin</th>
-            <th style={{ ...O_TIEU_DE, width: '45%' }}>Lý do</th>
+    <>
+      <p className="phu" style={{ margin: phone ? '0 0 14px' : '0 0 12px' }}>
+        Mỗi lượt gửi, bỏ lượt hay lỗi đều ghi ở đây. Đang bật mà mấy ngày liền không có dòng nào thì xem lại kết nối của nick Zalo.
+      </p>
+      {!rows.length ? (
+        <div className="khoi trong-ds"><b>Chưa có lượt nào</b><p>Bật tự động hoá và chọn người nhận, lượt gửi đầu tiên sẽ hiện ở đây.</p></div>
+      ) : phone ? <Days rows={rows} today={today} /> : <Table rows={rows} today={today} />}
+      {rows.length >= RUNS_LOADED && <p className="phu" style={{ marginTop: 12, textAlign: 'center' }}>Đang hiện {rows.length} lượt gần nhất.</p>}
+    </>
+  );
+}
+
+interface RowsProps { rows: readonly RunView[]; today: string }
+
+function Table({ rows, today }: RowsProps) {
+  return (
+    <table className="bang-nk">
+      <thead>
+        <tr>
+          <th scope="col" style={{ width: '20%' }}>Lúc</th><th scope="col" style={{ width: '13%' }}>Kiểu</th><th scope="col" style={{ width: '16%' }}>Nơi nhận</th>
+          <th scope="col" style={{ width: '10%' }}>Số tin</th><th scope="col" style={{ width: '41%' }}>Vì sao</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(row => (
+          <tr key={row.id}>
+            <td><b>{dayLabel(row.day, today, true)}, {row.clock}</b></td>
+            <td><span className={clsx('kieu', row.tone)}>{row.label}</span></td>
+            <td>{row.places}</td><td>{row.messages}</td><td className="ly-do">{row.reason}</td>
           </tr>
-        </thead>
-        <tbody>
-          {ds.map((r) => {
-            const c = nhanCuaLuot(r.mode);
-            return (
-              <tr key={r.id} style={{ borderTop: `1px solid ${VIEN_NHAT}` }}>
-                <td style={{ ...O, whiteSpace: 'nowrap', ...mono({ fontSize: 11.5, color: CHU_MO }) }}>
-                  {gioPhut(r.createdAt)}
-                </td>
-                <td style={{ ...O, whiteSpace: 'nowrap', fontWeight: 600 }}>{tenLoai(r)}</td>
-                <td style={O}>
-                  <span style={tagStyle(c.tone, { fontSize: 10, opacity: c.mo ? 0.65 : 1 })}>{c.ten}</span>
-                </td>
-                <td style={{ ...O, textAlign: 'right', ...mono({ fontSize: 12 }) }}>{r.recipientsCount ?? 0}</td>
-                <td style={{ ...O, textAlign: 'right', ...mono({ fontSize: 12 }) }}>{r.messagesCount ?? 0}</td>
-                <td style={{ ...O, color: r.mode === 'failed' ? 'hsl(0 70% 42%)' : CHU_MO, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-                  {r.mode === 'failed' ? 'Lượt tự động này chưa hoàn tất. Kiểm tra kết nối tài khoản hoặc liên hệ quản trị viên.' : r.reason || '—'}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function Days({ rows, today }: RowsProps) {
+  const days = [...new Set(rows.map(row => row.day))];
+  return (
+    <>
+      {days.map(day => (
+        <section key={day} aria-label={dayLabel(day, today)}>
+          <div className="nhom-ten" style={{ marginTop: 18 }}>{dayLabel(day, today)}</div>
+          <div className="khoi" style={{ marginTop: 8 }}>{rows.filter(row => row.day === day).map(row => <RunRow key={row.id} run={row} />)}</div>
+        </section>
+      ))}
+    </>
+  );
+}
+
+/** Một lượt đã chạy, dùng ở nhật ký điện thoại. */
+function RunRow({ run }: { run: RunView }) {
+  return (
+    <div className={clsx('nk', run.tone)}>
+      <span className="so">{run.clock}</span>
+      <span className="gi"><b>{run.title}</b><small className="ly-do">{run.messages > 0 && `${run.messages} tin. `}{run.reason}</small></span>
+      <span className="kieu">{run.label}</span>
     </div>
   );
 }

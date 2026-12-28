@@ -1,134 +1,151 @@
-import { User, Settings, BadgeCheck } from 'lucide-react';
-import { cn } from '@/lib/utils';
-import { Switch } from '@/components/ui/switch';
-import { tagStyle, EMERALD } from './zaloTheme';
-import ZaloAvatar from './ZaloAvatar';
-import { mono } from './infoCards';
+import type { ReactNode } from 'react';
+import { Building2, ChevronLeft, Copy, History, Phone, Search } from 'lucide-react';
+import clsx from 'clsx';
+import { useZaloCrmSummary } from '@/hooks/chat-zalo/useZaloCrmProfile';
+import { usePhoneViewport } from '@/hooks/use-mobile';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { copyTextWithFeedback } from '@/lib/clipboardFeedback';
+import { canUse } from '@/lib/permissionCheck';
+import { localPhone, spacedPhone } from '@/lib/vnPhone';
 import BrokerInfo from './BrokerInfo';
-import ZaloContactInfo from './ZaloContactInfo';
+import { conversationHasLabel, hasCustomerFile, zaloLabelKey } from './conversationState';
 import CrmInfoCard from './CrmInfoCard';
-import AutomationPanel from './AutomationPanel';
-import { useMarkSalePartner } from '@/hooks/useZaloChat';
-import type { ZaloConversation, ZaloAutomations, RightTab } from './types';
-import { hasCrmLink } from './conversationState';
+import { InfoLine } from './infoCards';
+import { describeConversation } from './roomTag';
+import type { GroupSaleAction, RightTab, ZaloConversation, ZaloLabel } from './types';
+import { Knob, RoomTag } from './ui/bits';
+import Ic from './ui/Ic';
+import { useChatPlates } from './ui/plates';
+import ZaloAvatar from './ZaloAvatar';
+import ZaloContactInfo from './ZaloContactInfo';
+import './hoSo.css';
 
 interface Props {
-  conv: ZaloConversation;
+  /** Máy tính chưa mở cuộc chat nào thì bỏ trống, cột chỉ còn mục «Tự động hoá». */
+  conv?: ZaloConversation;
+  /** Nick đang nhắn với người này. */
+  accountName?: string;
+  labels: ZaloLabel[];
   tab: RightTab;
-  onTab: (t: RightTab) => void;
-  automations: ZaloAutomations;
-  onToggle: (key: 'broadcastOn' | 'autoReplyOn') => void;
-  templates: { title: string; color: string }[];
-  /** Toàn bộ hội thoại — tab Tự động hoá cần để đối chiếu người nhận đã lưu. */
-  conversations: ZaloConversation[];
-  /** Mở màn cài đặt tự động hoá đầy đủ (dialog nằm ở trang, không nằm ở cột này). */
-  onOpenSettings: () => void;
-  className?: string;
-  /** mở dialog gắn/tháo hồ sơ CRM */
-  onLinkCrm?: (c: ZaloConversation) => void;
-  onManageTemplates?: () => void;
-  canManageAutomation?: boolean;
+  onTab: (tab: RightTab) => void;
+  /** Nội dung mục «Tự động hoá», chỉ có trên máy tính. */
+  automation?: ReactNode;
+  /** Máy tính khung hẹp: cột đang mở đè lên cuộc chat. */
+  open?: boolean;
+  /** Điện thoại: về cuộc chat. */
+  onBack: () => void;
+  onSearch: () => void;
+  onHistory?: () => void;
+  onTogglePin?: () => void;
+  onToggleMute?: () => void;
+  /** Không có quyền thì bỏ trống, công tắc sale chỉ còn hiện trạng thái. */
+  saleAction?: GroupSaleAction;
+  onLinkCrm?: (conv: ZaloConversation) => void;
+  onSendVacantRooms?: () => void;
 }
 
-/** Công tắc "hội thoại này là sale/môi giới".
- *
- *  VÌ SAO NẰM Ở ĐÂY chứ không ở màn cài đặt tự động hoá: cờ này là thuộc tính
- *  của MỘT hội thoại, và người ta chỉ biết ai là môi giới khi đang đọc đúng
- *  cuộc trò chuyện đó. Nó cũng là điều kiện cổng của cả hai tính năng tự động —
- *  RecipientPicker chỉ liệt kê nhóm và hội thoại đã bật cờ này, còn auto-reply
- *  chỉ trả lời những hội thoại đã bật. Khách đang thuê phòng không bao giờ nhận
- *  bản tin rao phòng, và đó là do cái công tắc này. */
-function HangSale({ conv, canManage }: { conv: ZaloConversation; canManage: boolean }) {
-  const danhDau = useMarkSalePartner();
-  const bat = conv.isSalePartner;
+const isSale = (conv: ZaloConversation) => conv.isSalePartner || conv.profile.kind === 'broker';
+const titleOf = (conv: ZaloConversation) => conv.isGroup ? 'Thông tin nhóm' : isSale(conv) ? 'Hồ sơ môi giới' : 'Hồ sơ khách';
+
+function roleOf(conv: ZaloConversation): string {
+  if (!conv.isGroup) return describeConversation(conv);
+  const { members } = conv.profile;
+  return `${conv.isSalePartner ? 'Nhóm sale' : 'Nhóm'}${members ? `, ${members} người` : ''}`;
+}
+
+/** Hồ sơ của cuộc chat đang mở: màn trọn trên điện thoại, cột phải hai mục trên máy tính. */
+export default function InfoPanel({ conv, tab, onTab, automation, open, onBack, ...rest }: Props) {
+  const phone = usePhoneViewport();
+  if (phone) {
+    return conv ? (
+      <section className="man" aria-label="Hồ sơ">
+        <div className="tieude"><button type="button" className="nb" aria-label="Về cuộc chat" onClick={onBack}><Ic icon={ChevronLeft} /></button><h1>{titleOf(conv)}</h1></div>
+        <div key={conv.id} className="than cuon"><Profile conv={conv} phone {...rest} /></div>
+      </section>
+    ) : null;
+  }
+  const showAutomation = !!automation && (!conv || tab === 'auto');
   return (
-    <div style={{ padding: '12px 16px', borderBottom: '1px solid hsl(210 20% 93%)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          <span style={{ width: 26, height: 26, borderRadius: 8, flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', background: bat ? 'hsl(152 40% 92%)' : 'hsl(210 20% 95%)', color: bat ? EMERALD : 'hsl(210 10% 50%)' }}>
-            <BadgeCheck size={15} />
-          </span>
-          <span style={{ fontSize: 13, fontWeight: 600 }}>Sale / Môi giới</span>
-        </div>
-        <Switch
-          checked={bat}
-          disabled={!canManage || danhDau.isPending}
-          onCheckedChange={(v) => danhDau.mutate({ conversationId: conv.id, isSale: v })}
-          aria-label="Đánh dấu hội thoại là sale/môi giới"
-        />
+    <aside className={clsx('cot-tt', open && 'mo')} aria-label={conv ? titleOf(conv) : 'Tự động hoá'}>
+      <div className="the-tt" role="tablist" aria-label="Hồ sơ và tự động hoá">
+        {conv && <button type="button" role="tab" aria-selected={!showAutomation} className={showAutomation ? undefined : 'chon'} onClick={() => onTab('info')}>{titleOf(conv)}</button>}
+        {automation && <button type="button" role="tab" aria-selected={showAutomation} className={showAutomation ? 'chon' : undefined} onClick={() => onTab('auto')}>Tự động hoá</button>}
       </div>
-      <p style={{ fontSize: 11.5, color: 'hsl(210 10% 50%)', margin: '6px 0 0', lineHeight: 1.5 }}>
-        Đánh dấu sale để dùng tự động trả lời hoặc yêu cầu Hermes gửi phòng trống một lần vào nhóm. Người nhận định kỳ được chọn trong cài đặt.
-      </p>
-    </div>
+      {/* Đổi mục hay đổi cuộc chat thì xem lại từ đầu, không giữ chỗ cuộn của nội dung trước. */}
+      <div key={showAutomation ? 'auto' : conv?.id} className="nd-tt cuon" role="tabpanel" aria-label={showAutomation || !conv ? 'Tự động hoá' : titleOf(conv)}>
+        {showAutomation ? automation : conv ? <Profile conv={conv} phone={false} {...rest} /> : <p className="phu">Mở một cuộc chat để xem hồ sơ.</p>}
+      </div>
+    </aside>
   );
 }
 
-function tabBtn(on: boolean, hasText: boolean): React.CSSProperties {
-  return {
-    display: 'flex', alignItems: 'center', gap: 6, height: 30, padding: hasText ? '0 11px' : '0 9px',
-    border: 'none', borderRadius: 7, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 600,
-    background: on ? '#fff' : 'transparent', color: on ? 'hsl(152 69% 30%)' : 'hsl(210 10% 45%)',
-    boxShadow: on ? '0 1px 3px rgba(16,24,40,.14)' : 'none',
-  };
+interface ProfileProps extends Omit<Props, 'conv' | 'tab' | 'onTab' | 'automation' | 'open' | 'onBack'> {
+  conv: ZaloConversation;
+  phone: boolean;
 }
 
-/** Cột 3: tabs Thông tin / Tự động hoá. */
-export default function InfoPanel({ conv, tab, onTab, automations, onToggle, templates, conversations, onOpenSettings, className, onLinkCrm, onManageTemplates, canManageAutomation = false }: Props) {
-  const p = conv.profile;
-  // Rẽ nhánh theo FK LIVE (customer_id/lead_id do matcher/gắn tay set) — snapshot
-  // profile.kind chỉ còn cho 'broker' (legacy) và nhóm/danh bạ chưa gắn.
-  const linkedCrm = hasCrmLink(conv);
+function Profile({
+  conv, phone, accountName, labels, onSearch, onHistory, onTogglePin, onToggleMute, saleAction, onLinkCrm, onSendVacantRooms,
+}: ProfileProps) {
+  const { name, tag } = useChatPlates().plate(conv);
+  const linked = hasCustomerFile(conv);
+  const { data: crm } = useZaloCrmSummary(conv);
+  const { data: permissions } = useMyPermissions();
+  const number = conv.phone || crm?.customer?.phone;
+  const role = roleOf(conv);
+  const sale = isSale(conv);
+  const labelNames = labels.filter(label => conversationHasLabel(conv, zaloLabelKey(label))).map(label => label.name).join(', ');
+  const small = phone ? 'md' : 'sm';
   return (
-    <section className={cn('flex-col flex-none bg-white border-l overflow-hidden', className)}>
-      {/* Tabs header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '13px 16px', borderBottom: '1px solid hsl(210 20% 93%)', flex: 'none' }}>
-        <span style={{ fontSize: 14.5, fontWeight: 700 }}>{tab === 'auto' ? 'Tự động hoá' : 'Thông tin khách'}</span>
-        <div style={{ display: 'flex', gap: 3, background: 'hsl(210 20% 95%)', padding: 3, borderRadius: 9 }}>
-          <button onClick={() => onTab('info')} style={tabBtn(tab === 'info', true)}><User size={14} />Thông tin</button>
-          <button onClick={() => onTab('auto')} title="Tự động hoá" style={tabBtn(tab === 'auto', false)}><Settings size={15} /></button>
+    <>
+      <div className="ho-so">
+        <ZaloAvatar url={conv.avatarUrl} initials={conv.initials} tone={conv.tone} size={phone ? 84 : 60} fontSize={phone ? 29 : 21} />
+        <div style={{ minWidth: 0 }}>
+          <h1 style={{ overflowWrap: 'anywhere' }}>{name}</h1>
+          {tag && <div style={{ marginTop: phone ? 6 : 5 }}><RoomTag tag={tag} large={phone} /></div>}
+          {number && <span className="so sdt" style={phone ? undefined : { fontSize: 14 }}>{spacedPhone(number)}</span>}
+          {role && (phone || conv.isGroup) && <div className="phu" style={{ marginTop: phone ? 3 : 4, fontSize: 14 }}>{role}</div>}
         </div>
       </div>
+      <div className="nhanh" style={{ marginBottom: 14 }}>
+        {number && <a href={`tel:${localPhone(number)}`}><Ic icon={Phone} size={small} />Gọi</a>}
+        {number && <button type="button" onClick={() => void copyTextWithFeedback(localPhone(number), 'số điện thoại')}><Ic icon={Copy} size={small} />Chép số</button>}
+        <button type="button" onClick={onSearch}><Ic icon={Search} size={small} />Tìm tin</button>
+        {onHistory && <button type="button" onClick={onHistory}><Ic icon={History} size={small} />Lịch sử</button>}
+      </div>
 
-      {tab === 'info' ? (
-        <div className="wz-scroll" style={{ flex: 1, overflowY: 'auto' }}>
-          {/* Customer header */}
-          <div style={{ padding: '20px 18px 14px', textAlign: 'center', borderBottom: '1px solid hsl(210 20% 93%)' }}>
-            <div style={{ margin: '0 auto', width: 'fit-content' }}><ZaloAvatar url={conv.avatarUrl} initials={conv.initials} tone={conv.tone} size={72} fontSize={24} /></div>
-            <div style={{ fontSize: 16.5, fontWeight: 700, marginTop: 10 }}>{conv.name}</div>
-            <div style={{ fontSize: 12.5, color: 'hsl(210 10% 45%)', marginTop: 2, ...mono() }}>{conv.phone}</div>
-            <div style={{ display: 'flex', justifyContent: 'center', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
-              {(p.tags || []).map((t) => (
-                <span key={t.l} style={tagStyle(t.t, { fontWeight: 600 })}>{t.l}</span>
-              ))}
-            </div>
-          </div>
-          {/* Đặt ngay dưới đầu trang, TRƯỚC mọi nhánh hồ sơ: cờ sale áp dụng cho
-              mọi loại hội thoại (nhóm, danh bạ, khách đã gắn CRM), nên nó không
-              được nằm trong một nhánh mà nhánh khác lại không có. */}
-          <HangSale conv={conv} canManage={canManageAutomation} />
-          {linkedCrm ? (
-            <CrmInfoCard conv={conv} onLinkCrm={onLinkCrm} />
-          ) : p.kind === 'broker' ? (
-            <BrokerInfo p={p} />
-          ) : (
-            <>
-              <ZaloContactInfo conv={conv} />
-              {!conv.isGroup && <CrmInfoCard conv={conv} onLinkCrm={onLinkCrm} />}
-            </>
-          )}
+      {(linked || (!conv.isGroup && !sale)) && (
+        <div style={{ marginBottom: 14 }}>
+          <CrmInfoCard conv={conv} onLinkCrm={onLinkCrm} canOpenContract={!permissions || canUse(permissions, 'contracts', 'view')} />
         </div>
-      ) : (
-        <AutomationPanel
-          automations={automations}
-          onToggle={onToggle}
-          templates={templates}
-          conversations={conversations}
-          onOpenSettings={onOpenSettings}
-          canManage={canManageAutomation}
-          onManageTemplates={onManageTemplates}
-        />
       )}
-    </section>
+      {sale && onSendVacantRooms && (
+        <button type="button" className="nut day" style={{ marginBottom: 14 }} onClick={onSendVacantRooms}><Ic icon={Building2} size="sm" />Gửi phòng trống</button>
+      )}
+      <div className="khoi" style={{ overflow: 'hidden' }}>
+        {onTogglePin && <Toggle on={conv.pinned} label="Ghim lên đầu" onToggle={onTogglePin} />}
+        {onToggleMute && <Toggle on={conv.muted} label="Tắt thông báo" onToggle={onToggleMute} />}
+        <Toggle
+          on={conv.isSalePartner} label={conv.isGroup ? 'Nhóm sale' : 'Sale, môi giới'}
+          sub={conv.isGroup ? 'Bật để gửi phòng trống vào nhóm này' : 'Bật để tự trả lời và gửi phòng trống'}
+          disabled={!saleAction || saleAction.pending} onToggle={() => saleAction?.toggle(conv)}
+        />
+        {accountName && <InfoLine label="Nick đang nhắn">{accountName}</InfoLine>}
+        {labelNames && <InfoLine label="Phân loại">{labelNames}</InfoLine>}
+        <ZaloContactInfo conv={conv} shownName={name} />
+        {conv.profile.kind === 'broker' && <BrokerInfo p={conv.profile} />}
+      </div>
+      {onLinkCrm && (linked || (!conv.isGroup && sale)) && (
+        <button type="button" className="nut chu day" style={{ marginTop: 6 }} onClick={() => onLinkCrm(conv)}>{linked ? 'Đổi hoặc tháo hồ sơ' : 'Gắn hồ sơ khách'}</button>
+      )}
+    </>
+  );
+}
+
+function Toggle({ on, label, sub, disabled, onToggle }: { on: boolean; label: string; sub?: string; disabled?: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" className="dong" role="switch" aria-checked={on} disabled={disabled} onClick={onToggle}>
+      <span className="gi">{label}{sub && <small>{sub}</small>}</span><Knob on={on} />
+    </button>
   );
 }

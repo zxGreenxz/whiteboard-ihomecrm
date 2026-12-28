@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "failed",
+  "commit": "6fa15fc24801752fb0bb808b15ca61bba1a56605",
+  "fleetTree": "410cba960b5b15cabbc9dcb91df97973dcae65c3",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "6fa15fc24801752fb0bb808b15ca61bba1a56605",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "claude"
+  },
+  "reportSha256": "c98a07b3a36b5787bef47aa81bd6e8c97f8e3fa469e1ca90f889b28f4d064642",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "e9440625-5aa4-453e-9860-2939fa60a8d3",
+  "startedAt": "2026-12-28T16:33:34.428Z",
+  "completedAt": "2026-12-28T16:36:01.900Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/capability-route-smoke.spec.ts",
+      "tests": 24,
+      "passed": 24,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/my-day-zalo-directory.spec.ts",
+      "tests": 2,
+      "passed": 0,
+      "failed": 2,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

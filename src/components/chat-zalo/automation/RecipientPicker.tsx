@@ -1,272 +1,162 @@
-// =============================================================================
-// RecipientPicker.tsx — chọn hội thoại nhận tin phòng trống định kỳ.
-//
-// LUẬT AN TOÀN nằm ngay ở bộ lọc: chỉ NHÓM (`isGroup`) hoặc hội thoại đã được
-// người thật đánh dấu sale (`isSalePartner`) mới xuất hiện ở đây. Khách thuê
-// đang ở trong phòng không có lý do gì nhận bản tin rao phòng mỗi sáng; gửi
-// nhầm một lần là mất uy tín với người trả tiền thuê, và với Zalo thì đó đúng
-// là dấu hiệu spam. Bộ lọc này là hàng rào, không phải tiện ích sắp xếp.
-//
-// LỌC THEO PHÂN LOẠI (nhãn Zalo) chỉ THU HẸP thêm trong đám ứng viên trên —
-// không bao giờ đưa một khách thuê có nhãn vào danh sách. Khoá nhãn là
-// `accountId:labelId` vì label_id chỉ duy nhất trong một nick: hai nick cùng có
-// nhãn số 1 tên "Công việc" là hai phân loại khác nhau. "Chọn cả phân loại" chỉ
-// CỘNG các hội thoại đang hiện vào lựa chọn — cấu hình vẫn lưu danh sách id cố
-// định lúc chọn, gắn nhãn mới sau này không tự thêm người nhận.
-// =============================================================================
-
 import { useMemo, useState } from 'react';
-import { Search, Users, BadgeCheck, Info } from 'lucide-react';
-import { Input } from '@/components/ui/input';
-import { Checkbox } from '@/components/ui/checkbox';
-import { tagStyle, avatarStyle } from '../zaloTheme';
-import GroupSaleButton, { type GroupSaleAction } from '../GroupSaleButton';
+import { Building2, ChevronDown, Tag } from 'lucide-react';
+import { typedPhone } from '@/lib/vnPhone';
 import LabelFilter from '../LabelFilter';
-import { conversationHasLabel, zaloLabelKey } from '../conversationState';
-import type { ZaloConversation, ZaloLabel } from '@/components/chat-zalo/types';
-import { CHU_MO, VIEN, VIEN_NHAT, NEN_MO, BangCanhBao } from './uiChung';
+import ZaloAvatar from '../ZaloAvatar';
+import { contactMatches, conversationHasLabel, zaloLabelKey } from '../conversationState';
+import { describeConversation } from '../roomTag';
+import type { GroupSaleAction, ZaloConversation, ZaloLabel } from '../types';
+import Ic from '../ui/Ic';
+import { PickRow, SearchBox } from '../ui/bits';
+import { useChatPlates } from '../ui/plates';
+import { Warning } from './uiChung';
+
+interface Building { id: string; name: string; code: string | null; address: string | null }
 
 interface Props {
   conversations: ZaloConversation[];
-  /** Nhãn "Phân loại" của tổ chức, đã gắn `accountName` (tên nick). */
+  /** Nhãn «Phân loại» đặt trong Zalo, kèm tên nick để hai nhãn trùng tên không bị lẫn. */
   labels?: ZaloLabel[];
   saleAction?: GroupSaleAction;
-  buildings?: { id: string; name: string; code: string | null; address: string | null }[];
+  buildings?: Building[];
+  /** Nhóm nào chỉ nhận phòng của một toà: mã nhóm Zalo → mã toà. */
   groupBuildings?: Record<string, string>;
   onBuildingChange?: (thread: string, building: string) => void;
-  buildingError?: boolean;
+  /** Chưa có danh sách toà thì chưa cho đổi. */
   buildingDisabled?: boolean;
+  /** Tên nick khác đang gửi tới đúng nơi này. Có rồi thì không chọn thêm ở đây, kẻo một nơi nhận hai lần. */
+  takenBy?: (conversation: ZaloConversation) => string | undefined;
   value: string[];
   onChange: (ids: string[]) => void;
 }
 
-// Hằng ở cấp module: mặc định `[]` ngay trong tham số sẽ là mảng mới mỗi lần
-// render và làm useMemo phía dưới tính lại vô ích.
-const KHONG_NHAN: ZaloLabel[] = [];
+// Mảng rỗng cố định: tạo mới ở mỗi lần vẽ thì các useMemo bên dưới tính lại vô ích.
+const NO_LABELS: ZaloLabel[] = [];
+const NO_BUILDINGS: Building[] = [];
 
-/** "Công việc · Ihome" — tên nhãn luôn đi kèm tên nick để hai nhãn trùng tên
- *  ở hai nick không bị lẫn (cùng cách hiển thị với LabelFilter). */
-const tenNhanKemNick = (l: ZaloLabel) =>
-  `${l.emoji ? `${l.emoji} ` : ''}${l.name} · ${l.accountName || l.accountId.slice(0, 8)}`;
+/** Mục «Người nhận»: chọn nhóm và môi giới nhận tin phòng trống, mỗi nhóm có thể chỉ nhận phòng của một toà. */
+export default function RecipientPicker({
+  conversations, labels = NO_LABELS, saleAction, buildings = NO_BUILDINGS, groupBuildings = {}, onBuildingChange, buildingDisabled, takenBy, value, onChange,
+}: Props) {
+  const { plate } = useChatPlates();
+  const [search, setSearch] = useState('');
+  const [label, setLabel] = useState<string | null>(null);
 
-// Dải dấu tổ hợp Unicode (U+0300..U+036F) — thứ mà `normalize('NFD')` tách ra.
-// Lọc bằng SỐ HEX chứ không dán ký tự thật vào một regex `[x-y]`: dấu tổ hợp
-// không hiển thị được trong editor nên cặp ngoặc trông như rỗng, và nó rất dễ
-// bị nuốt khi file đi qua một công cụ chuẩn hoá — lúc đó tìm kiếm hỏng lặng lẽ.
-const DAU_TU = 0x0300;
-const DAU_DEN = 0x036f;
+  // Hàng rào an toàn chứ không phải cách xếp danh sách: khách trọ không bao giờ nhận tin rao phòng, kể cả khi có nhãn.
+  const candidates = useMemo(() => conversations.filter(conv => conv.isGroup || conv.isSalePartner), [conversations]);
+  // Nhãn đang lọc mà mất sau khi đồng bộ thì coi như không lọc, đừng để danh sách trống không rõ vì sao.
+  const activeLabel = labels.find(item => zaloLabelKey(item) === label);
+  const labelKey = activeLabel ? zaloLabelKey(activeLabel) : null;
+  const shown = useMemo(() => {
+    const matches = contactMatches(typedPhone(search));
+    return candidates.filter(conv => conversationHasLabel(conv, labelKey) && matches(conv, plate(conv).tag?.text));
+  }, [candidates, labelKey, plate, search]);
 
-/** Bỏ dấu để gõ "hoang" vẫn ra "Hoàng". `đ` không phải chữ có dấu tổ hợp nên
- *  phải thay riêng, và phải thay TRƯỚC khi tách NFD. */
-const boDau = (s: string) =>
-  Array.from(String(s ?? '').toLowerCase().replace(/đ/g, 'd').normalize('NFD'))
-    .filter((ch) => {
-      // `codePointAt` khai kiểu `number | undefined` (chuỗi rỗng). Array.from
-      // không sinh phần tử rỗng nên nhánh đó không xảy ra, nhưng giữ mặc định 0
-      // thay vì ép kiểu — 0 nằm ngoài dải dấu nên ký tự vẫn được giữ.
-      const c = ch.codePointAt(0) ?? 0;
-      return c < DAU_TU || c > DAU_DEN;
-    })
-    .join('');
+  const chosen = useMemo(() => new Set(value), [value]);
+  // Nơi đã chọn nhưng không còn đủ điều kiện: chương trình gửi bỏ qua trong im lặng nên phải nói ra, không tự gỡ thay người dùng.
+  const lost = useMemo(() => {
+    const known = new Set(candidates.map(conv => conv.id));
+    return value.filter(id => !known.has(id));
+  }, [candidates, value]);
 
-export default function RecipientPicker({ conversations, labels = KHONG_NHAN, saleAction, value, onChange,
-  buildings = [], groupBuildings = {}, onBuildingChange, buildingError, buildingDisabled }: Props) {
-  const [tim, setTim] = useState('');
-  const [nhan, setNhan] = useState<string | null>(null);
-
-  const chon = Array.isArray(value) ? value : [];
-  const daChon = useMemo(() => new Set(Array.isArray(value) ? value : []), [value]);
-
-  // Chỉ nhóm hoặc sale. Xem đầu file: đây là hàng rào, đừng nới.
-  const ungVien = useMemo(
-    () => (Array.isArray(conversations) ? conversations : []).filter((c) => c && (c.isGroup || c.isSalePartner)),
-    [conversations],
-  );
-
-  const dsNhan = Array.isArray(labels) ? labels : KHONG_NHAN;
-  // Nhãn đang chọn mà biến khỏi danh sách (đồng bộ lại, nick bị gỡ) thì coi như
-  // không lọc — để nguyên khoá cũ sẽ ra danh sách rỗng mà nút vẫn ghi "Phân loại".
-  const nhanDangLoc = useMemo(
-    () => (nhan === null ? null : dsNhan.find((l) => zaloLabelKey(l) === nhan) ?? null),
-    [dsNhan, nhan],
-  );
-  const khoaNhan = nhanDangLoc ? zaloLabelKey(nhanDangLoc) : null;
-
-  const loc = useMemo(() => {
-    const k = boDau(tim).trim();
-    return ungVien.filter((c) => conversationHasLabel(c, khoaNhan) && (!k || boDau(c.name).includes(k)));
-  }, [ungVien, tim, khoaNhan]);
-
-  // Id đã chọn nhưng KHÔNG còn trong danh sách ứng viên: hội thoại bị gỡ đánh
-  // dấu sale, rời nhóm, hoặc thuộc tài khoản Zalo khác. Worker sẽ bỏ qua chúng
-  // trong im lặng — nên phải nói ra ở đây, chứ không tự xoá hộ người dùng.
-  const laLac = useMemo(() => {
-    const co = new Set(ungVien.map((c) => c.id));
-    return [...daChon].filter((id) => !co.has(id));
-  }, [ungVien, daChon]);
-
-  const bat = (id: string, on: boolean) => {
-    if (on) onChange([...new Set([...chon, id])]);
-    else onChange(chon.filter((x) => x !== id));
-  };
-
-  const chonHetDangLoc = () => onChange([...new Set([...chon, ...loc.map((c) => c.id)])]);
+  const free = shown.filter(conv => chosen.has(conv.id) || !takenBy?.(conv));
+  const query = search.trim();
+  const filtering = !!query || !!activeLabel;
 
   return (
     <div>
-      {/* Thanh lọc phân loại + tìm + số đã chọn */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 9 }}>
-        {dsNhan.length > 0 && (
-          <div style={{ flex: '0 1 auto', minWidth: 0, maxWidth: '100%' }}>
-            <LabelFilter labels={dsNhan} selectedLabel={khoaNhan} onSelect={setNhan} modal />
-          </div>
-        )}
-        <div style={{ position: 'relative', flex: '1 1 160px', minWidth: 0 }}>
-          <Search size={14} style={{ position: 'absolute', left: 9, top: 9, color: CHU_MO }} />
-          <Input
-            value={tim}
-            onChange={(e) => setTim(e.target.value)}
-            placeholder="Tìm theo tên hội thoại…"
-            style={{ height: 32, paddingLeft: 29 }}
-          />
-        </div>
-        <span
-          style={{
-            fontSize: 11.5, fontWeight: 700, whiteSpace: 'nowrap',
-            color: daChon.size ? 'hsl(152 69% 28%)' : CHU_MO,
-          }}
-        >
-          Đã chọn {daChon.size}
-        </span>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+        <SearchBox value={search} onChange={setSearch} label="Tìm nhóm hoặc môi giới" placeholder="Tìm nhóm hoặc môi giới" style={{ flex: '1 1 200px', minWidth: 0 }} />
+        {labels.length > 0 && <LabelFilter labels={labels} selectedLabel={labelKey} onSelect={setLabel} />}
       </div>
 
-      {ungVien.length > 0 && (
-        <div style={{ display: 'flex', gap: 12, marginBottom: 8, fontSize: 11.5 }}>
-          {/* Đang lọc phân loại thì nút này thành "Chọn cả phân loại": cùng hành
-              vi (cộng dồn các hội thoại đang hiện), nhưng số trong ngoặc phải là
-              số đang hiện chứ không phải tổng ứng viên — hai nút song song làm
-              cùng một việc chỉ khiến người dùng phân vân. */}
-          <button
-            type="button"
-            onClick={chonHetDangLoc}
-            style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'hsl(224 76% 46%)', fontWeight: 600 }}
-          >
-            {khoaNhan
-              ? `Chọn cả phân loại (${loc.length})`
-              : `Chọn tất cả ${tim.trim() ? `(${loc.length} kết quả)` : `(${ungVien.length})`}`}
+      {lost.length > 0 && (
+        <Warning
+          style={{ marginTop: 12 }}
+          action={<button type="button" className="link" onClick={() => onChange(value.filter(id => !lost.includes(id)))}>{lost.length > 1 ? 'Bỏ các nơi đó' : 'Bỏ nơi đó'}</button>}
+        >
+          {lost.length} nơi đã chọn không còn là nhóm hay môi giới nên không nhận được tin.
+        </Warning>
+      )}
+
+      {candidates.length > 0 && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginTop: 8 }}>
+          <b style={{ flex: 1 }} aria-live="polite">Đã chọn {chosen.size}</b>
+          {/* Chọn hết là cộng thêm những dòng đang hiện, không đụng tới nơi đã chọn mà bộ lọc đang ẩn. */}
+          <button type="button" className="link" disabled={!free.length} onClick={() => onChange([...new Set([...value, ...free.map(conv => conv.id)])])}>
+            {filtering ? `Chọn cả ${free.length}` : 'Chọn hết'}
           </button>
-          <button
-            type="button"
-            onClick={() => onChange([])}
-            disabled={daChon.size === 0}
-            style={{
-              background: 'none', border: 'none', padding: 0, fontWeight: 600,
-              cursor: daChon.size ? 'pointer' : 'default',
-              color: daChon.size ? CHU_MO : 'hsl(210 10% 72%)',
-            }}
-          >
-            Bỏ chọn hết
-          </button>
+          <button type="button" className="link" disabled={!chosen.size} onClick={() => onChange([])}>Bỏ hết</button>
         </div>
       )}
 
-      {/* Danh sách */}
-      <div style={{ border: `1px solid ${VIEN}`, borderRadius: 10, maxHeight: 260, overflowY: 'auto', background: '#fff' }}>
-        {ungVien.length === 0 && (
-          <div style={{ padding: '16px 14px', fontSize: 12, lineHeight: 1.6, color: CHU_MO, display: 'flex', gap: 8 }}>
-            <Info size={15} style={{ flex: 'none', marginTop: 1 }} />
-            <div>
-              <div style={{ fontWeight: 600, color: 'hsl(215 25% 30%)' }}>Chưa có hội thoại nào đủ điều kiện nhận.</div>
-              Bản tin định kỳ chỉ gửi vào <b>nhóm</b> hoặc hội thoại đã được đánh dấu là sale/môi giới.
-              Mở một hội thoại → cột phải → tab <b>Thông tin</b> → bật <b>“Là sale/môi giới”</b>, rồi quay lại đây.
-            </div>
+      <div className="khoi" style={{ marginTop: 6, padding: '0 14px' }}>
+        {!candidates.length && (
+          <div className="trong-ds">
+            <b>Chưa có nơi nào nhận được tin</b>
+            <p>Chỉ nhóm Zalo và môi giới mới nhận tin phòng trống. Mở cuộc trò chuyện của môi giới, vào phần hồ sơ rồi bật «Sale, môi giới».</p>
           </div>
         )}
-
-        {ungVien.length > 0 && loc.length === 0 && (
-          <div style={{ padding: 14, fontSize: 12, color: CHU_MO }}>
-            {nhanDangLoc
-              ? <>Không có nhóm hay hội thoại sale nào{tim.trim() ? <> khớp “{tim}”</> : null} thuộc phân loại “{tenNhanKemNick(nhanDangLoc)}”.</>
-              : <>Không có hội thoại nào khớp “{tim}”.</>}
+        {candidates.length > 0 && !shown.length && (
+          <div className="trong-ds">
+            Không có nhóm hay môi giới nào{query && ` khớp «${query}»`}{activeLabel && ` trong phân loại «${[activeLabel.name, activeLabel.accountName].filter(Boolean).join(' · ')}»`}.
           </div>
         )}
-
-        {loc.map((c, i) => {
-          const on = daChon.has(c.id);
+        {shown.map(conv => {
+          const { id, threadId, isGroup, isSalePartner } = conv, on = chosen.has(id), sender = takenBy?.(conv), { name, tag } = plate(conv);
+          const markSale = isSalePartner ? 'Bỏ khỏi nhóm sale' : 'Đánh dấu là nhóm sale';
           return (
-            <div
-              key={c.id}
-              style={{
-                display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: '8px 11px', cursor: 'pointer',
-                borderTop: i === 0 ? 'none' : `1px solid ${VIEN_NHAT}`,
-                background: on ? 'hsl(152 40% 97%)' : 'transparent',
-              }}
-            >
-              <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
-                <Checkbox aria-label={`Chọn ${c.name} nhận tin định kỳ`} checked={on} onCheckedChange={(v) => bat(c.id, v === true)} />
-                <span style={avatarStyle(c.tone, 30, 11)}>{c.initials}</span>
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ display: 'block', fontSize: 12.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {c.name}
-                  </span>
-                  <span style={{ display: 'block', fontSize: 10.5, color: CHU_MO, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {c.headerSub || c.sub || c.phone || ''}
-                  </span>
-                </span>
-                <span style={{ display: 'flex', gap: 4, flex: 'none' }}>
-                  {c.isGroup && (
-                    <span style={tagStyle('info', { display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10 })}>
-                      <Users size={10} />NHÓM
-                    </span>
-                  )}
-                  {c.isSalePartner && !c.isGroup && (
-                    <span style={tagStyle('success', { display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10 })}>
-                      <BadgeCheck size={10} />SALE
-                    </span>
-                  )}
-                </span>
-              </label>
-              <GroupSaleButton conv={c} action={saleAction} />
-              {on && c.isGroup && c.threadId && onBuildingChange && (
-                <label className="flex w-full items-center gap-2 pl-7 text-xs">
-                  Phòng gửi vào nhóm
-                  <select aria-label={`Phạm vi phòng của ${c.name}`} disabled={buildingDisabled}
-                    className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2"
-                    value={groupBuildings[c.threadId] ?? ''}
-                    onChange={e => onBuildingChange(c.threadId!, e.target.value)}>
-                    <option value="">Tất cả các tòa</option>
-                    {groupBuildings[c.threadId] && !buildings.some(b => b.id === groupBuildings[c.threadId!]) &&
-                      <option value={groupBuildings[c.threadId]}>Tòa đã lưu</option>}
-                    {buildings.map(b => <option key={b.id} value={b.id}>{[b.code, b.name || b.address].filter(Boolean).join(' · ')}</option>)}
-                  </select>
-                </label>
-              )}
+            <div key={id} className="ng-dong">
+              <PickRow
+                on={on} name={name} tag={tag} disabled={!on && !!sender}
+                sub={!sender ? describeConversation(conv) : on ? `Nick ${sender} cũng đang gửi nơi này` : `Đã chọn qua nick ${sender}`}
+                title={on || !sender ? undefined : 'Mỗi nơi chỉ nhận qua một nick. Muốn đổi thì bỏ chọn ở nick kia và lưu trước.'}
+                onToggle={() => onChange(on ? value.filter(other => other !== id) : [...value, id])}
+                avatar={<ZaloAvatar url={conv.avatarUrl} initials={conv.initials} tone={conv.tone} size={40} fontSize={14} />}
+              />
+              <div className="ng-viec">
+                {on && isGroup && threadId && onBuildingChange && (
+                  <BuildingScope
+                    name={name} buildings={buildings} disabled={buildingDisabled} value={groupBuildings[threadId] ?? ''}
+                    onChange={building => onBuildingChange(threadId, building)}
+                  />
+                )}
+                {/* Nhóm đang nhận tin thì chưa cần bỏ dấu sale; bỏ chọn trước rồi nút này mới hiện, cho dòng khỏi dài. */}
+                {isGroup && saleAction && !(isSalePartner && on) && (
+                  <button
+                    type="button" className="link" style={{ color: isSalePartner ? 'var(--vua)' : 'var(--cam)' }} disabled={saleAction.pending}
+                    aria-label={`${markSale}: ${name}`} onClick={() => saleAction.toggle(conv)}
+                  >
+                    <Ic icon={Tag} size="sm" />{markSale}
+                  </button>
+                )}
+              </div>
             </div>
           );
         })}
       </div>
-
-      {buildingError && <p role="alert" className="mt-2 text-xs">Chưa tải được danh sách tòa.</p>}
-      {laLac.length > 0 && (
-        <div style={{ marginTop: 9 }}>
-          <BangCanhBao>
-            Có <b>{laLac.length}</b> người nhận đã lưu nhưng không còn trong danh sách trên (bị gỡ đánh dấu sale,
-            rời nhóm, hoặc thuộc tài khoản Zalo khác). Worker sẽ bỏ qua họ.{' '}
-            <button
-              type="button"
-              onClick={() => onChange(chon.filter((id) => !laLac.includes(id)))}
-              style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontWeight: 700, textDecoration: 'underline', color: 'inherit' }}
-            >
-              Gỡ khỏi danh sách
-            </button>
-          </BangCanhBao>
-        </div>
-      )}
-
-      <p style={{ fontSize: 11, color: CHU_MO, margin: '9px 0 0', lineHeight: 1.5, background: NEN_MO, padding: '7px 9px', borderRadius: 8 }}>
-        Mỗi người nhận là một lượt gửi riêng, cách nhau đúng bằng “giãn nhịp giữa người nhận” ở khối Chống spam.
-        Chọn càng nhiều thì một lượt broadcast càng kéo dài.
-      </p>
     </div>
+  );
+}
+
+interface ScopeProps { name: string; buildings: Building[]; value: string; disabled?: boolean; onChange: (building: string) => void }
+
+/** Nhóm này nhận phòng của toà nào. Ô chọn thật nằm trong suốt trên dòng chữ, để điện thoại mở bảng chọn của máy. */
+function BuildingScope({ name, buildings, value, disabled, onChange }: ScopeProps) {
+  const chosen = buildings.find(building => building.id === value);
+  return (
+    <>
+      <label className="link chon-toa">
+        <Ic icon={Building2} size="sm" />
+        <span className="cat">{!value ? 'Gửi phòng của mọi toà' : chosen ? `Chỉ gửi phòng toà ${chosen.code || chosen.name || chosen.address}` : 'Chỉ gửi phòng của một toà'}</span>
+        <Ic icon={ChevronDown} size="xs" />
+        <select aria-label={`Phạm vi phòng của ${name}`} value={value} disabled={disabled} onChange={event => onChange(event.target.value)}>
+          <option value="">Mọi toà</option>
+          {value && !chosen && <option value={value}>Toà đã chọn trước đó</option>}
+          {buildings.map(({ id, code, name: title, address }) => <option key={id} value={id}>{[code, title || address].filter(Boolean).join(' · ')}</option>)}
+        </select>
+      </label>
+      {value && <small>Luôn gửi từng phòng kèm ảnh, gửi đủ rồi mới gửi câu liên hệ có @all.</small>}
+    </>
   );
 }

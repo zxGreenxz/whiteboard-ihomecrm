@@ -1,98 +1,85 @@
-import { useEffect, useCallback } from 'react';
-import { createPortal } from 'react-dom';
-import { X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { useRef } from 'react';
+import { ChevronLeft, ChevronRight, Download, Forward, Reply, X } from 'lucide-react';
+import { linkMediaAnToan } from '@/lib/zaloContent';
 import { useSignedMediaUrl } from '@/hooks/chat-zalo/useSignedMediaUrl';
+import { useMediaThuLai } from '@/hooks/chat-zalo/useMediaThuLai';
+import { messageJobs, type MessageHandlers } from './messageJobs';
+import { saveMessages } from './saveMedia';
+import type { ZaloMessage } from './types';
+import Ic from './ui/Ic';
+import { Layer, LayerTitle } from './ui/Layer';
 
-export interface LightboxImage { id: string; url: string; label?: string }
+/** Vuốt ngang quá ngần này mới tính là đổi ảnh. */
+const SWIPE_PX = 50;
 
 interface Props {
-  images: LightboxImage[];
-  /** index đang mở; null = đóng */
-  index: number | null;
-  onIndexChange: (i: number | null) => void;
+  /** Mọi ảnh trong cuộc chat, xếp theo thời gian. */
+  photos: ZaloMessage[];
+  index: number;
+  /** Tên cuộc chat. */
+  name: string;
+  handlers: MessageHandlers;
+  onIndex: (index: number) => void;
+  onClose: () => void;
 }
 
-/**
- * Lightbox xem ảnh full-screen cho thread Zalo — gom MỌI ảnh trong thread,
- * điều hướng ←/→, Esc đóng. Không tái dùng attachment-lightbox (nó ép signed
- * URL qua StorageImage — ảnh Zalo là CDN ngoài cần no-referrer).
- */
-export default function ZaloLightbox({ images, index, onIndexChange }: Props) {
-  const open = index !== null && index >= 0 && index < images.length;
-
-  const step = useCallback((d: number) => {
-    if (index === null) return;
-    const n = index + d;
-    if (n >= 0 && n < images.length) onIndexChange(n);
-  }, [index, images.length, onIndexChange]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onIndexChange(null);
-      else if (e.key === 'ArrowLeft') step(-1);
-      else if (e.key === 'ArrowRight') step(1);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, step, onIndexChange]);
-
-  if (!open) return null;
-  const img = index !== null ? images[index] : undefined;
-  if (!img) return null;
-  // Không gọi hook ở đây được (sau early return) — phần ký nằm ở NoiDungAnh
-  // bên dưới, render như một component con để hook luôn chạy đúng thứ tự.
-
-  const navBtn: React.CSSProperties = {
-    position: 'fixed', top: '50%', transform: 'translateY(-50%)', width: 44, height: 44,
-    borderRadius: '50%', border: 'none', background: 'rgba(255,255,255,.14)', color: '#fff',
-    display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', zIndex: 2100,
-  };
-
-  return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
-      onClick={() => onIndexChange(null)}
-      style={{ position: 'fixed', inset: 0, zIndex: 2000, background: 'rgba(10,14,12,.92)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-    >
-      <button onClick={(e) => { e.stopPropagation(); onIndexChange(null); }} title="Đóng (Esc)" style={{ ...navBtn, top: 18, right: 18, transform: 'none' }}>
-        <X size={20} />
-      </button>
-      {index! > 0 && (
-        <button onClick={(e) => { e.stopPropagation(); step(-1); }} title="Ảnh trước (←)" style={{ ...navBtn, left: 16 }}>
-          <ChevronLeft size={24} />
-        </button>
-      )}
-      {index! < images.length - 1 && (
-        <button onClick={(e) => { e.stopPropagation(); step(1); }} title="Ảnh sau (→)" style={{ ...navBtn, right: 16 }}>
-          <ChevronRight size={24} />
-        </button>
-      )}
-      <figure onClick={(e) => e.stopPropagation()} style={{ margin: 0, maxWidth: '92vw', maxHeight: '90vh', textAlign: 'center' }}>
-        <AnhDaKy url={img.url} nhan={img.label} />
-        <figcaption style={{ color: 'rgba(255,255,255,.75)', fontSize: 12.5, marginTop: 10 }}>
-          {img.label ? `${img.label} · ` : ''}{index! + 1}/{images.length}
-        </figcaption>
-      </figure>
-    </div>,
-    document.body,
-  );
-}
-
-/**
- * Tách riêng để gọi được `useSignedMediaUrl` — component cha có early return nên
- * không đặt hook trong đó được. Ảnh SHOP gửi nằm ở bucket private `zalo-media`;
- * ảnh khách gửi là CDN Zalo (hook tự nhận ra và trả nguyên URL).
- */
-function AnhDaKy({ url, nhan }: { url: string; nhan?: string }) {
-  const src = useSignedMediaUrl(url);
+/** Xem ảnh trọn màn: lướt qua mọi ảnh trong cuộc chat, hết ảnh cuối thì quay lại ảnh đầu. */
+export default function ZaloLightbox({ photos, index, name, handlers, onIndex, onClose }: Props) {
+  const touch = useRef<{ x: number; y: number }>();
+  const photo = photos[index];
+  if (!photo) return null;
+  const jobs = messageJobs([photo], handlers);
+  const step = (by: number) => { if (photos.length > 1) onIndex((index + by + photos.length) % photos.length); };
   return (
-    <img
-      src={src}
-      alt={nhan || 'Ảnh'}
-      referrerPolicy="no-referrer"
-      style={{ maxWidth: '92vw', maxHeight: '84vh', objectFit: 'contain', borderRadius: 8 }}
-    />
+    <Layer
+      open onClose={onClose} className="xem-anh" backdrop="none"
+      onKeyDown={event => {
+        if (event.key === 'ArrowLeft') step(-1);
+        else if (event.key === 'ArrowRight') step(1);
+      }}
+    >
+      <div className="dau-anh">
+        <button type="button" className="nb" aria-label="Đóng ảnh" onClick={onClose}><Ic icon={X} /></button>
+        <LayerTitle asChild><span className="gi"><span className="cat">{name}</span></span></LayerTitle>
+        <span className="so dem-anh" role="status">{index + 1}/{photos.length}</span>
+      </div>
+      <div
+        className="giua"
+        onTouchStart={event => { const finger = event.touches.length === 1 ? event.touches[0] : undefined; touch.current = finger && { x: finger.clientX, y: finger.clientY }; }}
+        onTouchEnd={event => {
+          const start = touch.current, end = event.changedTouches[0];
+          touch.current = undefined;
+          if (!start || !end) return;
+          const dx = end.clientX - start.x;
+          if (Math.abs(dx) > SWIPE_PX && Math.abs(dx) > Math.abs(end.clientY - start.y) * 1.5) step(dx < 0 ? 1 : -1);
+        }}
+      >
+        <Picture key={photo.id ?? photo.cliId} raw={photo.localUrl || photo.mediaUrl} />
+        {photos.length > 1 && <>
+          <button type="button" className="nb" style={{ left: 10 }} aria-label="Ảnh trước" onClick={() => step(-1)}><Ic icon={ChevronLeft} /></button>
+          <button type="button" className="nb" style={{ right: 10 }} aria-label="Ảnh sau" onClick={() => step(1)}><Ic icon={ChevronRight} /></button>
+        </>}
+      </div>
+      <div className="cuoi">
+        {jobs?.onReply && <button type="button" onClick={() => { onClose(); jobs.onReply?.([photo]); }}><Ic icon={Reply} size="sm" />Trả lời</button>}
+        <button type="button" onClick={() => { void saveMessages([photo]); }}><Ic icon={Download} size="sm" />Lưu ảnh</button>
+        {jobs?.onShare && <button type="button" onClick={() => { onClose(); jobs.onShare?.([photo]); }}><Ic icon={Forward} size="sm" />Gửi tiếp</button>}
+      </div>
+    </Layer>
   );
+}
+
+function Picture({ raw }: { raw?: string | null }) {
+  const url = useSignedMediaUrl(raw);
+  const { src, loi: broken, onError } = useMediaThuLai(url);
+  const link = linkMediaAnToan(url);
+  if (broken) {
+    return (
+      <div className="anh-mat">
+        <b>Ảnh không mở được</b>
+        {link && <a className="nut v2" href={link} target="_blank" rel="noopener noreferrer">Mở thử ở trang riêng</a>}
+      </div>
+    );
+  }
+  return src ? <img referrerPolicy="no-referrer" src={src} alt="Ảnh trong cuộc chat" onError={onError} /> : null;
 }
