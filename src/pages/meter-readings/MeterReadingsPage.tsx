@@ -31,20 +31,13 @@ import {
   type MeterReadingDetailed,
 } from "@/hooks/useMeterReadings";
 import { usePagination } from "@/hooks/usePagination";
-import { usePersistedState } from "@/hooks/usePersistedState";
+import { useMeterReadingFilters } from "@/components/meter-readings/useMeterReadingFilters";
 
-const currentMonth = new Date().toISOString().slice(0, 7);
 const MeterCaptureDialog = lazy(() => import('@/components/meter-readings/capture/MeterCaptureDialog'));
 
 const MeterReadingsDesktop = () => {
   // --- Filters ---
-  const [filters, setFilters] = usePersistedState<MeterReadingFilters>("flt:meter-readings:filters", {
-    building_id: null,
-    room_id: null,
-    meter_type: null,
-    month: currentMonth,
-    status: null,
-  });
+  const [filters, setFilters] = useMeterReadingFilters();
 
   // --- Selection ---
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -62,16 +55,7 @@ const MeterReadingsDesktop = () => {
   const pagination = usePagination(20);
 
   // --- Data hooks ---
-  const readingsQuery = useMeterReadingsList(
-    {
-      building_id: filters.building_id ?? undefined,
-      room_id: filters.room_id ?? undefined,
-      meter_type: filters.meter_type ?? undefined,
-      month: filters.month || undefined,
-      status: filters.status ?? undefined,
-    },
-    { page: pagination.page, pageSize: pagination.pageSize }
-  );
+  const readingsQuery = useMeterReadingsList(filters, pagination);
   const { data: listResult, isLoading } = readingsQuery;
 
   const readings = listResult?.data ?? [];
@@ -87,7 +71,7 @@ const MeterReadingsDesktop = () => {
       setSelectedIds([]);
       pagination.setPage(1);
     },
-    [pagination]
+    [pagination, setFilters]
   );
 
   const handleEdit = useCallback((reading: MeterReadingDetailed) => {
@@ -140,10 +124,7 @@ const MeterReadingsDesktop = () => {
         </div>
 
         {/* Stats */}
-        <MeterReadingStats
-          buildingId={filters.building_id ?? undefined}
-          month={filters.month}
-        />
+        <MeterReadingStats filters={filters} />
 
         {/* Filters */}
         <MeterReadingFiltersBar filters={filters} onChange={handleFiltersChange} />

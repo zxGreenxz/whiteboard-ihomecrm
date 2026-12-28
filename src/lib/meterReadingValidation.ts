@@ -20,7 +20,8 @@ export type MeterFormValues = z.infer<typeof meterFormSchema>;
 /** Schema cho form Ghi chỉ số */
 export const meterReadingFormSchema = z.object({
   building_id: z.string().min(1, 'Vui lòng chọn tòa nhà'),
-  room_id: z.string().min(1, 'Vui lòng chọn phòng'),
+  // Phòng chỉ thu hẹp danh sách công tơ. Chuỗi rỗng là lựa chọn "Tất cả phòng".
+  room_id: z.string(),
   meter_type: z.enum(['ELECTRICITY', 'WATER', 'GAS']).nullable(),
   settlement_month: z.string().regex(/^\d{4}-\d{2}$/, 'Định dạng: YYYY-MM'),
   reading_date: z.string().min(1, 'Vui lòng chọn ngày chốt'),
@@ -86,7 +87,7 @@ export const generateReadingCode = (
   yearMonth: string,
   sequence: number,
 ): string => {
-  const [year, month] = yearMonth.split('-');
+  const [year = '', month] = yearMonth.split('-');
   const yy = year.slice(-2);
   const mm = month;
   const seq = String(sequence).padStart(5, '0');

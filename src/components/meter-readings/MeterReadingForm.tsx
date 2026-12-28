@@ -55,6 +55,7 @@ import {
   type MeterReadingFormValues,
 } from '@/lib/meterReadingValidation';
 import {
+  useMeterReadingStats,
   useBulkCreateMeterReadings,
   useUpdateMeterReading,
   MeterReadingBatchPartialError,
@@ -104,6 +105,34 @@ const STORAGE_BUCKET = 'meter-images';
 // Component
 // ============================================================================
 
+/** Chỉ để đối chiếu. Công tơ đã chốt không nằm trong các dòng có thể nhập và gửi đi. */
+function ClosedMeters({ buildingId, roomId, meterType, month }: {
+  buildingId: string;
+  roomId: string;
+  meterType: MeterReadingFormValues['meter_type'];
+  month: string;
+}) {
+  const query = useMeterReadingStats({
+    building_id: buildingId, room_id: roomId || null, meter_type: meterType, month,
+  });
+  if (query.isError) return (
+    <div role="alert" className="text-sm text-destructive">
+      Không tải được công tơ đã chốt. <Button type="button" variant="link" onClick={() => void query.refetch()}>Tải lại công tơ đã chốt</Button>
+    </div>
+  );
+  if (!query.data) return <LoadingState label="công tơ đã chốt" variant="lines" rows={2} />;
+  const { closedMeters } = query.data;
+  if (!closedMeters.length) return <p className="text-sm text-muted-foreground text-center">Không có công tơ đã chốt cho bộ lọc đã chọn.</p>;
+  return (
+    <section aria-label="Công tơ đã chốt" className="space-y-2 rounded-lg border bg-muted/30 p-3">
+      <p className="text-sm font-medium">Đã chốt trong tháng ({closedMeters.length}) · Chỉ xem</p>
+      <ul className="grid grid-cols-2 gap-2 text-sm text-muted-foreground sm:grid-cols-4">
+        {closedMeters.map(meter => <li key={meter.id}>{formatSimpleMeterName(meter.code)}</li>)}
+      </ul>
+    </section>
+  );
+}
+
 const MeterReadingForm = ({ open, onOpenChange, reading, start }: MeterReadingFormProps) => {
   const formRef = useRef<HTMLFormElement>(null);
   const busy=useRef(false);
@@ -133,7 +162,7 @@ const MeterReadingForm = ({ open, onOpenChange, reading, start }: MeterReadingFo
   const [validationErrors, setValidationErrors] = useState<Record<number, string>>({});
   const [imageErrors, setImageErrors] = useState<Record<number, string>>({});
 
-  const currentMonth = new Date().toISOString().slice(0, 7);
+  const currentMonth = vnTodayISO().slice(0, 7);
 
   // Form setup with Zod validation
   const form = useForm<MeterReadingFormValues>({
@@ -157,13 +186,15 @@ const MeterReadingForm = ({ open, onOpenChange, reading, start }: MeterReadingFo
   const watchRoomId = form.watch('room_id');
   const watchMeterType = form.watch('meter_type');
   const watchMonth = form.watch('settlement_month');
+  const filterKey = [watchBuildingId, watchRoomId, watchMeterType, watchMonth].join(':');
 
   // Query unrecorded meters based on filter selections
   const unrecordedQuery = useUnrecordedMeters({
     buildingId: watchBuildingId || undefined,
     roomId: watchRoomId || undefined,
     meterType: watchMeterType || undefined,
-    month: watchMonth || currentMonth,
+    month: watchMonth,
+    enabled: open && !isEditing && !!watchBuildingId,
   });
   const { data: unrecordedMeters, isLoading: isLoadingMeters } = unrecordedQuery;
 
@@ -210,10 +241,7 @@ const MeterReadingForm = ({ open, onOpenChange, reading, start }: MeterReadingFo
     }
   }, [reading, open, form, currentMonth, start]);
 
-  // Cast unrecorded meters to typed array
-  const metersList: UnrecordedMeter[] = Array.isArray(unrecordedMeters)
-    ? (unrecordedMeters as unknown as UnrecordedMeter[])
-    : [];
+  const metersList: UnrecordedMeter[] = unrecordedMeters ?? [];
 
   // --------------------------------------------------------------------------
   // Load meters into form readings array
@@ -240,12 +268,21 @@ const MeterReadingForm = ({ open, onOpenChange, reading, start }: MeterReadingFo
 
   // Auto-load meters when filters change (add mode only)
   useEffect(() => {
-    if (isEditing || !open || submitFailure) return;
-    const key=[watchBuildingId,watchRoomId,watchMeterType,watchMonth].join(':');
-    if(loadedFilter.current===key && form.formState.dirtyFields.readings)return;
+    if (isEditing || !open) return;
+    // Giữ bản nháp khi tải lại cùng bộ lọc. Đổi phòng/kỳ phải nạp đúng lô mới, kể cả sau lỗi lưu.
+    if (loadedFilter.current === filterKey && (submitFailure || form.formState.dirtyFields.readings)) {
+      setShowMetersTable(true);
+      return;
+    }
     if (isLoadingMeters || unrecordedQuery.isError || !unrecordedQuery.data) return;
     if (isLoadEnabled({ buildingId: watchBuildingId, month: watchMonth || '' })) {
-      loadedFilter.current=key;loadMetersIntoForm();
+      if (loadedFilter.current !== filterKey) {
+        setSubmitFailure('');
+        setImageErrors({});
+        setUploadStatus('');
+      }
+      loadedFilter.current = filterKey;
+      loadMetersIntoForm();
     } else {
       if (showMetersTable) {
         replace([]);
@@ -253,7 +290,7 @@ const MeterReadingForm = ({ open, onOpenChange, reading, start }: MeterReadingFo
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [watchBuildingId, watchRoomId, watchMeterType, watchMonth, metersList, isLoadingMeters]);
+  }, [open, isEditing, filterKey, metersList, isLoadingMeters, unrecordedQuery.isError]);
 
   // --------------------------------------------------------------------------
   // Image upload
@@ -323,6 +360,8 @@ const MeterReadingForm = ({ open, onOpenChange, reading, start }: MeterReadingFo
     let valid = true;
 
     readings.forEach((r, index) => {
+      // Dòng để trống (giá trị mặc định 0) không nằm trong lô ghi mới.
+      if (!isEditing && r.current_reading === 0) return;
       const previousReading = getPreviousReading(r.meter_id);
       const error = validateReadingValue(r.current_reading, previousReading);
       if (error) {
@@ -341,6 +380,7 @@ const MeterReadingForm = ({ open, onOpenChange, reading, start }: MeterReadingFo
   // --------------------------------------------------------------------------
   const onSubmit = async (data: MeterReadingFormValues) => {
     if (busy.current || uploadingIndex !== null || bulkCreate.isPending || updateReading.isPending || sourceBlocked || (!isEditing && (unrecordedQuery.isLoading || unrecordedQuery.isError || !unrecordedQuery.data)) || !validateInputDrafts(formRef.current)) return;
+    if (!isEditing && (!showMetersTable || loadedFilter.current !== filterKey)) return;
     if (!validateReadings()) return;
 
     busy.current=true;setSubmitFailure('');
@@ -737,6 +777,9 @@ const MeterReadingForm = ({ open, onOpenChange, reading, start }: MeterReadingFo
                 </p>
               )}
 
+              {!isEditing && !showUnrecordedOnly && watchBuildingId && watchMonth && (
+                <ClosedMeters buildingId={watchBuildingId} roomId={watchRoomId} meterType={watchMeterType} month={watchMonth} />
+              )}
               </fieldset>
               {/* Actions */}
               {uploadStatus && <p role="status" className="text-sm text-muted-foreground">{uploadStatus}</p>}
@@ -750,7 +793,7 @@ const MeterReadingForm = ({ open, onOpenChange, reading, start }: MeterReadingFo
                 </Button>
                 <Button
                   type="submit"
-                  disabled={isPending || sourceBlocked || uploadingIndex!==null || fields.length === 0 || (!isEditing && (unrecordedQuery.isError || !unrecordedQuery.data))}
+                  disabled={isPending || sourceBlocked || uploadingIndex!==null || fields.length === 0 || (!isEditing && (!showMetersTable || unrecordedQuery.isError || !unrecordedQuery.data))}
                 >
                   {isPending ? (
                     <>
