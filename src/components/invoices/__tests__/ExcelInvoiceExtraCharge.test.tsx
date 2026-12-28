@@ -123,6 +123,16 @@ it.each([0, 200_000])('vượt trần tiền dư chưa ghi điện, sửa số r
   });
 });
 
+// Codex soát lượt 3 (29/12/2026): sổ chỉ số chỉ giữ hai số lẻ. Gửi ba số lẻ thì sổ và hoá đơn lệch nhau, lần lập lại lại tưởng là số khác.
+it('nhập chỉ số ba số lẻ: sổ chỉ số và hoá đơn cùng một số hai số lẻ', async () => {
+  const { submit, input } = await openWithCredit(0);
+  fireEvent.change(input('Chỉ số cuối'), { target: { value: '1100,126' } });
+  fireEvent.click(submit);
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
+  expect(api.meter).toHaveBeenCalledWith('meter_readings', expect.objectContaining({ previous_reading: 1000, current_reading: 1100.13 }));
+  expect(api.create.mock.calls[0][1].p_items).toContainEqual(expect.objectContaining({ service_id: 'elec', previous_reading: 1000, current_reading: 1100.13 }));
+});
+
 it('đặt cột Thu thêm sau Phí Dịch Vụ, trước Giảm trừ', async () => {
   api.load.mockResolvedValue(source('P101', 'c1'));
   open(); await load('Toà A', 'P101');

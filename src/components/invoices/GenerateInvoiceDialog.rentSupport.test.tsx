@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { notifyCreditRefund } from '@/lib/customerCreditRefund';
+import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CONTRACT_SYNC_ENTRIES } from '@/hooks/realtime/contracts';
@@ -21,6 +22,9 @@ const reissue = vi.hoisted(() => ({
   noDiscount: { applicable: false, amountPerMonth: 0, label: '' },
   periodReading: null as number | null,
   periodQuery: vi.fn(),
+  /** Công tơ điện của phòng; hoá đơn đã có của kỳ đang chọn. */
+  meters: [{ id: 'm1' }],
+  existing: null as { id: string; invoice_number: string } | null,
 }));
 vi.mock('@/hooks/useInvoices', () => ({ useCreateInvoice: () => ({ mutate: api.create, mutateAsync: api.create, isPending: false }), useExcessAmount: (id: string) => ({ data: id === 'c2' ? reissue.secondCredit : credit.amount }) }));
 vi.mock('@/lib/invoiceRentSupport', async original => ({ ...await original<typeof import('@/lib/invoiceRentSupport')>(), readInvoiceRentSupportPlan: api.plan, quoteInvoiceRentSupport: api.quote, readSavedInvoiceSupportRequest: api.read }));
@@ -56,10 +60,10 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {
         const rows = reissue.periodReading == null ? [] : [{ id: 'period', current_reading: reissue.periodReading, previous_reading: 790 }];
         return { data: api.readFilter.mock.lastCall?.[0]?.includes('CPH') ? rows : [{ id:'CPH-latest' }], error: null };
       },
-      maybeSingle: async () => ({ data: null }),
+      maybeSingle: async () => ({ data: reissue.existing }),
       then: (resolve: (response: { data: unknown[] }) => void) => resolve({
         data: table === 'meters'
-          ? [{ id: 'm1' }]
+          ? reissue.meters
           : reissue.periodReading != null
           ? [{ id: 'period', reading_date: '2026-11-30', created_at: '2026-11-30T02:00:00Z', current_reading: reissue.periodReading }]
           : [
@@ -71,7 +75,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {
     return query;
   },
 } }));
-vi.mock('./invoice-entry/InvoiceEntryShell', () => ({ InvoiceEntryShell: ({ ctl, onSubmit, submit, validationError, selectors, notice }: React.ComponentProps<typeof import('./invoice-entry/InvoiceEntryShell').InvoiceEntryShell>) => <form onSubmit={onSubmit}>{selectors('desktop').contract}<input aria-label="Tháng" value={ctl.v.billing_month} onChange={e => ctl.set.billingMonth(e.target.value)} />
+vi.mock('./invoice-entry/InvoiceEntryShell', () => ({ InvoiceEntryShell: ({ ctl, onSubmit, onCancel, submit, validationError, selectors, notice }: React.ComponentProps<typeof import('./invoice-entry/InvoiceEntryShell').InvoiceEntryShell>) => <form onSubmit={onSubmit}><button type="button" onClick={onCancel}>Đóng hộp</button>{selectors('desktop').contract}<input aria-label="Tháng" value={ctl.v.billing_month} onChange={e => ctl.set.billingMonth(e.target.value)} />
   <input aria-label="Số người" value={ctl.v.occupants} onChange={e => ctl.set.occupants(Number(e.target.value))} />
   <input aria-label="Số cuối" value={ctl.v.current_reading ?? ''} onChange={e => ctl.set.curr(Number(e.target.value))} />
   <input aria-label="Tiền điện" value={ctl.v.electric_amount} onChange={e => ctl.set.electric(Number(e.target.value))} />
@@ -84,6 +88,8 @@ afterEach(cleanup);
 beforeEach(() => {
   reissue.secondCredit = undefined;
   reissue.periodReading = null;
+  reissue.meters = [{ id: 'm1' }];
+  reissue.existing = null;
   reissue.periodQuery.mockClear();
   api.toast.mockClear();
   prior.mockReturnValue({data:[]});
@@ -100,11 +106,20 @@ beforeEach(() => {
   api.plan.mockResolvedValue({ revision: 2, schedule: { version: 2, start_billing_month: '2026-09', segments: [{ month_count: 3, monthly_amount: '300000' }, { month_count: 9, monthly_amount: '100000' }] } });
   api.quote.mockImplementation(async (_org, _contract, month) => ({ state: 'READY', plan_revision: 2, billing_month: month, invoice_support: month === '2026-12' ? '100000' : '300000', quote_hash: 'quote' }));
 });
-function open(query = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
-  render(<QueryClientProvider client={query}><GenerateInvoiceDialog open onOpenChange={() => {}} /></QueryClientProvider>);
-  fireEvent.change(screen.getByLabelText('Tháng'), { target: { value: '2026-11' } });
+const pick = (contract: string) => {
   fireEvent.keyDown(screen.getByRole('combobox'), { key: 'ArrowDown' });
-  fireEvent.keyDown(screen.getByRole('option', { name: 'c1 - Room' }), { key: 'Enter' });
+  fireEvent.keyDown(screen.getByRole('option', { name: `${contract} - Room` }), { key: 'Enter' });
+};
+const setMonth = (value: string) => fireEvent.change(screen.getByLabelText('Tháng'), { target: { value } });
+/** Trang Hoá đơn giữ hộp này suốt phiên: đóng rồi mở lại vẫn là một hộp, không dựng mới. */
+function Host() {
+  const [shown, setShown] = useState(true);
+  return <><button type="button" onClick={() => setShown(true)}>Mở lại hộp</button><GenerateInvoiceDialog open={shown} onOpenChange={setShown} /></>;
+}
+function open(query = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+  render(<QueryClientProvider client={query}><Host /></QueryClientProvider>);
+  setMonth('2026-11');
+  pick('c1');
   return query;
 }
 it('chọn số đầu theo ngày ghi thực tế khi dòng kỳ cuối tháng được ghi từ tháng trước', async () => {
@@ -261,6 +276,7 @@ it('reports a saved old request after the form changes instead of writing a seco
   api.read.mockResolvedValue({ id: 'saved1', invoice_number: 'INV-SAVED', billing_month: '2026-09' });
   fireEvent.change(screen.getByLabelText('Tháng'), { target: { value: '2026-12' } });
   await waitFor(() => expect((screen.getByLabelText('Giảm trừ') as HTMLInputElement).value).toBe('150000'));
+  await waitFor(() => expect((screen.getByRole('button', { name: 'Tạo' }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole('button', { name: 'Tạo' }));
   await waitFor(() => expect(api.read).toHaveBeenCalledWith('org1', 'c1', request, undefined));
   expect(api.create).toHaveBeenCalledTimes(1);
@@ -274,6 +290,7 @@ it('does not replace the pending request when its exact readback fails', async (
   api.read.mockRejectedValue(new Error('cannot verify'));
   fireEvent.change(screen.getByLabelText('Tháng'), { target: { value: '2026-12' } });
   await waitFor(() => expect((screen.getByLabelText('Giảm trừ') as HTMLInputElement).value).toBe('150000'));
+  await waitFor(() => expect((screen.getByRole('button', { name: 'Tạo' }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole('button', { name: 'Tạo' }));
   await waitFor(() => expect(api.read).toHaveBeenCalled());
   expect(api.create).toHaveBeenCalledTimes(1);
@@ -286,8 +303,9 @@ it.each(['reconcile', 'source'])('keeps only the old readback when %s blocks a c
   await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
   const request = api.create.mock.calls[0][0].rent_support_context.request_id;
   api.sourceBlocked = block === 'source';
-  fireEvent.change(screen.getByLabelText('Tháng'), { target: { value: '2026-12' } });
-  await waitFor(() => expect((screen.getByLabelText('Giảm trừ') as HTMLInputElement).value).toBe('150000'));
+  api.quote.mockClear();
+  fireEvent.change(screen.getByLabelText('Giá thuê'), { target: { value: '900000' } });
+  await waitFor(() => expect(api.quote).toHaveBeenCalled());
   fireEvent.click(screen.getByRole('button', { name: 'Tạo' }));
   await waitFor(() => expect(api.read).toHaveBeenCalledTimes(1));
   expect(api.create).toHaveBeenCalledTimes(1);
@@ -299,6 +317,48 @@ it.each(['reconcile', 'source'])('keeps only the old readback when %s blocks a c
   await waitFor(() => expect(api.read).toHaveBeenCalledTimes(3));
   expect(api.read).toHaveBeenLastCalledWith('org1', 'c1', request, undefined);
   expect(api.create).toHaveBeenCalledTimes(1);
+});
+// Codex soát lượt 3 (29/12/2026): hợp đồng hoặc kỳ khác phải lập được độc lập. Mỗi kỳ giữ mã yêu cầu riêng nên lập kỳ khác không làm mất
+// mã để đối chiếu kỳ còn chưa rõ.
+it('kỳ 11 chưa rõ kết quả: lập kỳ 12 được bằng mã khác, quay lại kỳ 11 vẫn đối chiếu bằng đúng mã cũ', async () => {
+  api.create.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  open();
+  const submit = () => screen.getByRole('button', { name: 'Tạo' }) as HTMLButtonElement;
+  await waitFor(() => expect(submit().disabled).toBe(false));
+  fireEvent.click(submit());
+  await screen.findByText(/^Chưa xác nhận được kết quả tạo hoá đơn/);
+  setMonth('2026-12');
+  await waitFor(() => expect((screen.getByLabelText('Giảm trừ') as HTMLInputElement).value).toBe('150000'));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByText('Còn lần lưu cần đối chiếu: phòng Room, kỳ 11/2026. Chọn đúng hợp đồng và kỳ đó để xem.')).toBeTruthy();
+  await waitFor(() => expect(submit().disabled).toBe(false));
+  // Mã của kỳ 11 không mở nút của kỳ 12 khi dữ liệu nguồn đang hỏng.
+  const redraw = (day: string) => fireEvent.change(screen.getByLabelText('Ngày thuê từ'), { target: { value: day } });
+  api.sourceBlocked = true; redraw('2026-12-02');
+  expect(submit().disabled).toBe(true);
+  api.sourceBlocked = false; redraw('2026-12-01');
+  await waitFor(() => expect(submit().disabled).toBe(false));
+  fireEvent.click(submit());
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(2));
+  const [november, december] = api.create.mock.calls.map(([sent]) => sent);
+  expect(december.billing_month).toBe('2026-12');
+  expect(december.rent_support_context.request_id).not.toBe(november.rent_support_context.request_id);
+  // Đổi tháng có thể là sửa cho đúng chứ không phải lập thêm: vẫn hỏi máy chủ lần kỳ 11 trước, chưa có mới tạo kỳ 12.
+  expect(api.read).toHaveBeenCalledTimes(1);
+  await act(async () => {});
+  fireEvent.click(screen.getByRole('button', { name: 'Mở lại hộp' }));
+  setMonth('2026-11');
+  pick('c1');
+  await screen.findByText(/^Chưa xác nhận được kết quả tạo hoá đơn/);
+  api.read.mockResolvedValue({ id: 'old11', invoice_number: 'INV-NOVEMBER', billing_month: '2026-11' });
+  await waitFor(() => expect(submit().disabled).toBe(false));
+  fireEvent.click(submit());
+  await waitFor(() => expect(api.toast).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Đã tìm thấy hóa đơn đã lưu', description: 'Hóa đơn INV-NOVEMBER — kỳ 2026-11.' })));
+  const readNovember = ['org1', 'c1', november.rent_support_context.request_id, undefined];
+  expect(api.read.mock.calls).toEqual([readNovember, readNovember]);
+  expect(api.create).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', { name: 'Mở lại hộp' }));
+  expect(screen.queryByText(/cần đối chiếu/)).toBeNull();
 });
 it('phí gửi xe đổi mà số xe giữ nguyên thì hoá đơn mang phí mới', async () => {
   api.vehicles = [{ license_plate: '59A1-123.45', vehicle_type: 'MOTORBIKE', parking_fee: 100000 }]; // bản máy còn giữ
@@ -489,47 +549,230 @@ it('mốc chuyển phòng và thanh lý không thay chỉ số điện cuối th
   }));
 });
 
-// 28/12/2026: chỉ số điện đã gửi rồi mới mất mạng ở lần tính hỗ trợ, ngay trước lệnh tạo. Từ lúc đó mà cho sửa hay xoá số cuối rồi bấm lại
-// thì sổ chỉ số và hoá đơn lệch nhau, hoặc chỉ số được ghi hai lần (máy chủ chỉ giữ hai số lẻ). Form khoá để đối chiếu.
+// 29/12/2026 (Codex soát lượt 3): chỉ số điện ghi xong rồi mới mất mạng ngay trước lệnh tạo. Hai kết quả tách nhau: chỉ số thì nói rõ đã ghi
+// số nào, hoá đơn chưa gửi thì bấm lại được và chỉ số không ghi lần hai. Chỉ khi chưa rõ hoá đơn đã tạo chưa mới khoá, và chỉ khoá đúng
+// hợp đồng với tháng đó. Bản trước khoá cả hộp: đóng mở lại, hợp đồng khác và tháng khác đều không lập được.
 const lost = { message: 'TypeError: Load failed', details: '', hint: '', code: '' };
 const enterReading = async (value: string) => {
   fireEvent.change(screen.getByLabelText('Số cuối'), { target: { value } });
   await waitFor(() => expect(screen.getByRole('button', { name: 'Tạo' })).toHaveProperty('disabled', false));
 };
-it.each([
-  ['chỉ số đã ghi', { error: null }, /^Đã ghi chỉ số điện\. Chưa xác nhận được kết quả tạo hoá đơn/],
-  ['chưa rõ chỉ số đã ghi hay chưa', { error: lost }, /^Chưa xác nhận được kết quả tạo hoá đơn/],
-])('%s rồi mất mạng trước lệnh tạo: bấm lại chỉ đối chiếu, không ghi chỉ số lần hai và không tạo với số đã sửa', async (_name, reply, message) => {
-  vi.spyOn(console, 'error').mockImplementation(() => {});
-  api.withMeter = true;
-  api.saveReading.mockImplementation(async (row: { current_reading: number }) => { reissue.periodReading = Math.round(row.current_reading * 100) / 100; return reply; });
-  api.create.mockRejectedValueOnce(new NotSentError('tạo hoá đơn', lost));
-  open();
-  await waitFor(() => expect(screen.getByLabelText('Chỉ số đầu')).toHaveProperty('value', '1200'));
-  await enterReading('1251.123');
-  const submit = screen.getByRole('button', { name: 'Tạo' });
-  fireEvent.click(submit);
-  await screen.findByText(message);
-  for (const [index, value] of ['1251.123', '1200'].entries()) {
-    await enterReading(value);
-    fireEvent.click(submit);
-    await waitFor(() => expect(api.read).toHaveBeenCalledTimes(index + 1));
-    await screen.findByText(/^Chưa xác minh được lần lưu trước/);
-  }
-  expect(api.create).toHaveBeenCalledTimes(1);
-  expect(api.saveReading).toHaveBeenCalledTimes(1);
+/** Máy chủ ghi chỉ số vào sổ (cột chỉ giữ hai số lẻ) rồi trả lời `reply`. */
+const saveReadingThen = (reply: unknown) => api.saveReading.mockImplementation(async (row: { current_reading: number }) => {
+  reissue.periodReading = Math.round(row.current_reading * 100) / 100;
+  return reply;
 });
-it('hợp đồng không có lịch hỗ trợ: chỉ số đã ghi rồi mất mạng trước lệnh tạo thì nút Tạo khoá', async () => {
+const startNumber = (value: string) => waitFor(() => expect(screen.getByLabelText('Chỉ số đầu')).toHaveProperty('value', value));
+const alertText = async () => (await screen.findByRole('alert')).textContent;
+const pressCreate = () => fireEvent.click(screen.getByRole('button', { name: 'Tạo' }));
+const canCreate = (value: boolean) => waitFor(() => expect(screen.getByRole('button', { name: 'Tạo' })).toHaveProperty('disabled', !value));
+const reopen = () => { fireEvent.click(screen.getByRole('button', { name: 'Đóng hộp' })); fireEvent.click(screen.getByRole('button', { name: 'Mở lại hộp' })); };
+const SAVED = 'Đã ghi chỉ số điện 1.200 → 1.251,12. ';
+const UNSURE = 'Chưa rõ chỉ số điện đã lưu chưa; máy kiểm lại trước khi ghi lần sau. ';
+it.each([
+  ['chỉ số đã ghi', { error: null }, undefined, new NotSentError('tạo hoá đơn', lost), `${SAVED}Chưa gửi lệnh tạo hoá đơn: mất kết nối`],
+  ['chỉ số đã ghi, hợp đồng không có lịch hỗ trợ', { error: null }, 0, new NotSentError('tạo hoá đơn', lost), `${SAVED}Chưa gửi lệnh tạo hoá đơn: mất kết nối`],
+  ['chưa rõ chỉ số', { error: lost }, undefined, new NotSentError('tạo hoá đơn', lost), `${UNSURE}Chưa gửi lệnh tạo hoá đơn: mất kết nối`],
+  ['chưa rõ chỉ số, hoá đơn bị từ chối rõ', { error: lost }, 0, { code: '42501', message: 'permission denied' }, UNSURE],
+])('%s mà hoá đơn chưa tạo: nói riêng từng việc, bấm lại là tạo được và chỉ số chỉ ghi một lần', async (_name, reply, secondCredit, failure, message) => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  reissue.secondCredit = secondCredit;
+  api.withMeter = true;
+  saveReadingThen(reply);
+  api.create.mockRejectedValueOnce(failure);
+  open();
+  await startNumber('1200');
+  await enterReading('1251.123');
+  pressCreate();
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
+  expect(await alertText()).toContain(message);
+  await canCreate(true);
+  await startNumber('1200');
+  pressCreate();
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(2));
+  expect(api.saveReading).toHaveBeenCalledTimes(1);
+  for (const [sent] of api.create.mock.calls) {
+    expect(sent.items).toContainEqual(expect.objectContaining({ previous_reading: 1200, current_reading: 1251.12 }));
+  }
+  // Hợp đồng có lịch hỗ trợ: vẫn một mã yêu cầu, máy chủ nhận ra nếu lần trước tới trễ.
+  const [first, second] = api.create.mock.calls.map(([sent]) => sent.rent_support_context?.request_id);
+  expect(second).toBe(first);
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+});
+it('chỉ số đã ghi mà chưa tạo được hoá đơn, đóng hộp mở lại: tháng khác lập bình thường, đúng kỳ cũ thì nhắc số đã ghi và lấy lại số đầu', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   reissue.secondCredit = 0;
   api.withMeter = true;
+  saveReadingThen({ error: null });
   api.create.mockRejectedValueOnce(new NotSentError('tạo hoá đơn', lost));
   open();
-  await waitFor(() => expect(screen.getByLabelText('Chỉ số đầu')).toHaveProperty('value', '1200'));
+  await startNumber('1200');
   await enterReading('1251');
-  fireEvent.click(screen.getByRole('button', { name: 'Tạo' }));
-  await screen.findByText(/^Đã ghi chỉ số điện\. Chưa xác nhận được kết quả tạo hoá đơn/);
-  expect(screen.getByRole('button', { name: 'Tạo' })).toHaveProperty('disabled', true);
+  pressCreate();
+  expect(await alertText()).toContain('Đã ghi chỉ số điện 1.200 → 1.251. ');
+  // Chưa đóng hộp: tháng sau bắt đầu từ số vừa ghi, quay về kỳ cũ thì về số đầu cũ.
+  setMonth('2026-12');
+  await startNumber('1251');
+  expect(screen.queryByRole('alert')).toBeNull();
+  setMonth('2026-11');
+  await startNumber('1200');
+  reopen();
+  setMonth('2026-12');
+  pick('c1');
+  await startNumber('1251');
+  expect(screen.queryByRole('alert')).toBeNull();
+  await enterReading('1300');
+  setMonth('2026-11');
+  await startNumber('1200');
+  expect(await alertText()).toContain('Đã ghi chỉ số điện 1.200 → 1.251. ');
+  await enterReading('1251');
+  pressCreate();
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(2));
+  expect(api.create.mock.calls[1][0]).toMatchObject({ contract_id: 'c1', billing_month: '2026-11' });
+  expect(api.create.mock.calls[1][0].items).toContainEqual(expect.objectContaining({ previous_reading: 1200, current_reading: 1251 }));
+  expect(api.saveReading).toHaveBeenCalledTimes(1);
+  // Hoá đơn tạo xong thì hết nhắc.
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+});
+it('số đầu người dùng tự sửa đi theo đúng kỳ đó: kỳ khác lấy số vừa ghi, quay lại vẫn là số tự sửa', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  reissue.secondCredit = 0;
+  api.withMeter = true;
+  saveReadingThen({ error: null });
+  api.create.mockRejectedValueOnce(new NotSentError('tạo hoá đơn', lost));
+  open();
+  await startNumber('1200');
+  fireEvent.change(screen.getByLabelText('Chỉ số đầu'), { target: { value: '1190' } });
+  await enterReading('1251');
+  pressCreate();
+  expect(await alertText()).toContain('Đã ghi chỉ số điện 1.190 → 1.251. ');
+  await startNumber('1190');
+  // Mang 1190 sang tháng 12 là tính 1190 → 1251 hai lần.
+  setMonth('2026-12');
+  await startNumber('1251');
+  await enterReading('1300');
+  setMonth('2026-11');
+  await startNumber('1190');
+  await enterReading('1251');
+  pressCreate();
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(2));
+  expect(api.create.mock.calls[1][0]).toMatchObject({ billing_month: '2026-11', electricity_prev_overridden: true });
+  expect(api.create.mock.calls[1][0].items).toContainEqual(expect.objectContaining({ previous_reading: 1190, current_reading: 1251 }));
+});
+it('ghi chỉ số hai kỳ liền mà chưa tạo được hoá đơn nào: mỗi kỳ giữ số đầu của nó, số đầu tự sửa không lan sang', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  reissue.secondCredit = 0;
+  api.withMeter = true;
+  saveReadingThen({ error: null });
+  api.create.mockRejectedValue(new NotSentError('tạo hoá đơn', lost));
+  open();
+  await startNumber('1200');
+  fireEvent.change(screen.getByLabelText('Chỉ số đầu'), { target: { value: '1190' } });
+  await enterReading('1251');
+  pressCreate();
+  expect(await alertText()).toContain('Đã ghi chỉ số điện 1.190 → 1.251. ');
+  setMonth('2026-12');
+  await startNumber('1251');
+  await enterReading('1300');
+  pressCreate();
+  expect(await alertText()).toContain('Đã ghi chỉ số điện 1.251 → 1.300. ');
+  expect(api.create.mock.calls[1][0]).toMatchObject({ billing_month: '2026-12', electricity_prev_overridden: false });
+  // Nút bật lại nghĩa là đã đọc xong công tơ (số mới nhất nay là 1300), không phải còn số cũ trên màn.
+  setMonth('2026-11');
+  await canCreate(true);
+  await startNumber('1190');
+  expect(await alertText()).toContain('Đã ghi chỉ số điện 1.190 → 1.251. ');
+  setMonth('2026-12');
+  await canCreate(true);
+  await startNumber('1251');
+  expect(await alertText()).toContain('Đã ghi chỉ số điện 1.251 → 1.300. ');
+});
+it('chưa rõ chỉ số đã lưu chưa mà đổi sang tháng khác: đọc lại công tơ, không dùng số đầu cũ', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  reissue.secondCredit = 0;
+  api.withMeter = true;
+  saveReadingThen({ error: lost });
+  api.create.mockRejectedValueOnce(new NotSentError('tạo hoá đơn', lost));
+  open();
+  await startNumber('1200');
+  await enterReading('1251');
+  pressCreate();
+  expect(await alertText()).toContain(UNSURE);
+  setMonth('2026-12');
+  await startNumber('1251');
+  // Quay lại: sổ chỉ số đã có đúng số đó nên nói hẳn là đã ghi.
+  setMonth('2026-11');
+  await startNumber('1200');
+  await waitFor(async () => expect(await alertText()).toContain('Đã ghi chỉ số điện 1.200 → 1.251. '));
+});
+it('chỉ số đã ghi, sửa số cuối nhỏ hơn rồi tạo được hoá đơn: vẫn nói số đã ghi, số đầu trên màn không nhảy', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  reissue.secondCredit = 0;
+  api.withMeter = true;
+  saveReadingThen({ error: null });
+  api.create.mockRejectedValueOnce(new NotSentError('tạo hoá đơn', lost));
+  open();
+  await startNumber('1200');
+  fireEvent.change(screen.getByLabelText('Chỉ số đầu'), { target: { value: '1190' } });
+  await enterReading('1251');
+  pressCreate();
+  expect(await alertText()).toContain('Đã ghi chỉ số điện 1.190 → 1.251. ');
+  api.saveReading.mockResolvedValueOnce({ error: { code: '23514', message: 'violates check constraint "meter_readings_current_gte_previous"' } });
+  await enterReading('1240');
+  pressCreate();
+  await screen.findByText(/^Đã ghi chỉ số điện 1\.190 → 1\.251\. Đã tạo .* nhưng chưa ghi xong chỉ số điện\. Số cuối 1240 nhỏ hơn chỉ số 1251 đã ghi trong kỳ\./);
+  await canCreate(false);
+  expect(screen.getByLabelText('Chỉ số đầu')).toHaveProperty('value', '1190');
+});
+it('chưa rõ hoá đơn đã tạo chưa: chỉ khoá đúng hợp đồng và tháng đó, đóng hộp mở lại vẫn vậy', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  reissue.secondCredit = 0;
+  api.withMeter = true;
+  saveReadingThen({ error: null });
+  api.create.mockRejectedValueOnce(lost);
+  open();
+  await startNumber('1200');
+  await enterReading('1251');
+  pressCreate();
+  expect(await alertText()).toMatch(/^Đã ghi chỉ số điện 1\.200 → 1\.251\. Chưa xác nhận được kết quả tạo hoá đơn/);
+  await canCreate(false);
+  reopen();
+  setMonth('2026-11');
+  pick('c2');
+  await canCreate(true);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByText(/^Còn lần lưu cần đối chiếu: phòng Room, kỳ 11\/2026\./)).toBeTruthy();
+  setMonth('2026-12');
+  pick('c1');
+  await canCreate(true);
+  expect(screen.queryByRole('alert')).toBeNull();
+  // Chọn lại đúng kỳ đó, máy chủ đã có hoá đơn của kỳ: vẫn khoá, nhưng thôi nhắc ở kỳ khác.
+  reissue.existing = { id: 'hd-11', invoice_number: 'HD-11' };
+  setMonth('2026-11');
+  await canCreate(false);
+  expect(await alertText()).toContain('Chưa xác nhận được kết quả tạo hoá đơn');
+  reissue.existing = null;
+  setMonth('2027-01');
+  await canCreate(true);
+  expect(screen.queryByText(/cần đối chiếu/)).toBeNull();
+  expect(api.create).toHaveBeenCalledTimes(1);
+});
+it('có chỉ số vừa ghi ở hợp đồng này, đổi sang phòng chưa có công tơ: không mang số của phòng trước sang', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  reissue.secondCredit = 0;
+  api.withMeter = true;
+  saveReadingThen({ error: null });
+  api.create.mockRejectedValueOnce(new NotSentError('tạo hoá đơn', lost));
+  open();
+  await startNumber('1200');
+  fireEvent.change(screen.getByLabelText('Chỉ số đầu'), { target: { value: '1190' } });
+  await enterReading('1251');
+  pressCreate();
+  expect(await alertText()).toContain('Đã ghi chỉ số điện 1.190 → 1.251. ');
+  reissue.meters = [];
+  pick('c2');
+  await act(async () => {});
+  expect(screen.getByLabelText('Chỉ số đầu')).toHaveProperty('value', '0');
 });
 it('mất mạng trước khi ghi chỉ số (chưa gửi gì): bấm lại được, số cuối đã sửa thành 0đ tiền điện thì vẫn hỏi', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});

@@ -296,6 +296,65 @@ describe('tạo phiếu nhập (material-purchase, khoá create)', () => {
     expect(stock('m-1')).toBe(14);
   });
 
+  // Codex soát lượt 3 (29/12/2026): bản nháp thứ hai từng thử đúng nội dung của phiếu đã ghi, nên cả hai mã cùng khớp. Bản trước lấy mã mới
+  // nhất và ghi thêm một phiếu: tồn 18 thay vì 14.
+  it('phiếu đã ghi mà mất phản hồi; nháp thứ hai thử 5, 4, 5 lúc mất mạng; nháp thứ ba nhập lại 4: vẫn một phiếu, tồn cộng một lần', async () => {
+    lostResponse('material_purchase_items');
+    expectRetryable(await createPurchase()(purchase).catch(failure => failure));
+    for (const draft of [edited, purchase, edited]) {
+      io.server.failNext('material_purchases', 'insert', 'drop-before');
+      for (let index = 0; index < 3; index += 1) io.server.failNext('material_purchases', 'read', 'drop-before');
+      expectRetryable(await createPurchase()({ ...draft, draft: 'nhap-2' }).catch(failure => failure));
+    }
+    io.server = Object.assign(fakeRecordServer(), { rows: io.server.rows, inserts: io.server.inserts });
+    await createPurchase()({ ...purchase, draft: 'nhap-3' });
+    expect(headers()).toHaveLength(1);
+    expect(stock('m-1')).toBe(14);
+  });
+
+  it('phiếu trước mới có đầu, chưa có dòng; nháp khác nhập đúng nội dung đó: ghi dòng vào đúng phiếu ấy, không để lại phiếu rỗng', async () => {
+    io.server.failNext('material_purchase_items', 'insert', 'drop-before');
+    io.server.failNext('material_purchase_items', 'read', 'drop-before');
+    expectRetryable(await createPurchase()(purchase).catch(failure => failure));
+    io.server.failNext('material_purchases', 'insert', 'drop-before');
+    io.server.failNext('material_purchases', 'read', 'drop-before');
+    expectRetryable(await createPurchase()({ ...edited, draft: 'nhap-2' }).catch(failure => failure));
+    await createPurchase()({ ...purchase, draft: 'nhap-2' });
+    expect(headers()).toHaveLength(1);
+    expect(linesOf(headers()[0].id)).toHaveLength(2);
+    expect(stock('m-1')).toBe(14);
+  });
+
+  it('nháp khác để lại phiếu rỗng rồi nhập đúng nội dung phiếu đã ghi đủ: nhận phiếu đã ghi, không ghi dòng vào phiếu rỗng', async () => {
+    lostResponse('material_purchase_items');
+    expectRetryable(await createPurchase()(purchase).catch(failure => failure));
+    io.server.failNext('material_purchase_items', 'insert', 'drop-before');
+    io.server.failNext('material_purchase_items', 'read', 'drop-before');
+    expectRetryable(await createPurchase()({ ...edited, draft: 'nhap-2' }).catch(failure => failure));
+    expect(headers()).toHaveLength(2);
+    await createPurchase()({ ...purchase, draft: 'nhap-2' });
+    expect(linesOf(headers()[1].id)).toHaveLength(0);
+    expect(stock('m-1')).toBe(14);
+  });
+
+  it('phiếu trước đã ghi đủ dòng khác nội dung đang nhập: báo phiếu đó trước, bấm lại mới tạo phiếu mới', async () => {
+    lostResponse('material_purchase_items');
+    expectRetryable(await createPurchase()(purchase).catch(failure => failure));
+    // Cùng bản nháp sửa 4 thành 5 rồi mất mạng: phiếu đã ghi 4 nay mang cả chữ ký của 5.
+    io.server.failNext('material_purchase_items', 'read', 'drop-before');
+    expectRetryable(await createPurchase()(edited).catch(failure => failure));
+    const other = { ...purchase, items: [{ material_id: 'm-1', quantity: 6, unit_price: 120 }] };
+    io.server.failNext('material_purchases', 'insert', 'drop-before');
+    io.server.failNext('material_purchases', 'read', 'drop-before');
+    expectRetryable(await createPurchase()({ ...other, draft: 'nhap-2' }).catch(failure => failure));
+    const id = String(headers()[0].id);
+    await expect(createPurchase()({ ...edited, draft: 'nhap-2' })).rejects.toMatchObject({ message: expect.stringContaining(id) });
+    expect(stock('m-1')).toBe(14);
+    await createPurchase()({ ...edited, draft: 'nhap-2' });
+    expect(headers()).toHaveLength(2);
+    expect(stock('m-1')).toBe(19);
+  });
+
   it('dòng bị máy chủ từ chối rõ: gỡ phiếu tạm, báo từ chối (không khoá, không lộ lỗi gốc); bấm lại là lượt mới', async () => {
     rejectNextInsert('material_purchase_items', { code: '23514', message: 'unit_price check raw SQL' });
     const error = await createPurchase()(purchase).catch(failure => failure);
@@ -429,6 +488,16 @@ describe('đặt tồn theo kiểm kê (material-adjustment, khoá create): phé
   it('tồn đã khớp: không ghi gì', async () => {
     await expect(setStock()(target(10))).resolves.toBeNull();
     expect(io.server.inserts).toEqual([]);
+  });
+
+  // Kiểm kê nhiều vật tư chạy từng dòng một. Nạp mã giữa hai dòng mà rớt mạng thì trang tự tải lại, mất các dòng chưa ghi.
+  it('máy không còn dấu bản cũ: không nạp mã nào giữa hai dòng kiểm kê', async () => {
+    const load = vi.fn(() => { throw new TypeError('Importing a module script failed.'); });
+    vi.doMock('@/lib/legacyPendingExit', load);
+    try { await setStock()(target(10)); await setStock()(target(7)); await createAdjustment()(adjustment); }
+    finally { vi.doUnmock('@/lib/legacyPendingExit'); }
+    expect(load).not.toHaveBeenCalled();
+    expect(stock('m-1')).toBe(10);
   });
 
   it('đọc tồn hỏng: chưa ghi gì, báo rõ, không khoá; bấm lại đặt đúng', async () => {

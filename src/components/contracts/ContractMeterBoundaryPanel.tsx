@@ -23,8 +23,18 @@ function currentReadings(value: ContractMeterBoundarySet): EnteredReadings | nul
   return readings.length && readings.length === value.readings.length ? { state: 'VERIFIED', readings } : null;
 }
 
-/** Dấu của một bộ số, không kể thứ tự dòng: biết mốc có bị sửa trong lúc đang đối soát không. */
-const markOf = (value: EnteredReadings | null) => value && JSON.stringify(value.readings.map(row => [row.meterId, row.reading, row.measuredAt, row.evidence ?? null]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
+/** Dấu của mọi số người dùng đang xem, kể cả số chốt trên hoá đơn, không kể thứ tự dòng: biết mốc có đổi trong lúc đang đối soát không. */
+const markOf = (value: ContractMeterBoundarySet) => JSON.stringify(value.readings
+  .map(row => [row.meter_id, row.reading, row.measured_at, row.evidence ?? null, row.settlement_reading ?? null]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
+
+/** Cùng số, nhưng giờ đo vừa gõ khác giờ đang ghi thì theo giờ vừa gõ; bằng chứng cũ đi với giờ cũ nên bỏ. */
+function withTypedTime(current: EnteredReadings, typed: MeterBoundaryInput | null): EnteredReadings {
+  if (typed?.state !== 'VERIFIED') return current;
+  return { ...current, readings: current.readings.map(row => {
+    const next = typed.readings.find(item => item.meterId === row.meterId);
+    return next && next.measuredAt !== row.measuredAt ? { ...row, measuredAt: next.measuredAt, evidence: null } : row;
+  }) };
+}
 
 /**
  * Cùng luật với máy chủ (`revise_contract_meter_boundary_set_v1`): mốc «Cần đối soát» nhận lại đúng các số nó đang ghi thì thành «Đã
@@ -47,10 +57,10 @@ export function ContractMeterBoundaryPanel({ contractId, roomId, canEdit, exit }
   const [mode, setMode] = useState<'idle' | 'edit' | 'reconcile'>('idle');
   const [boundary, setBoundary] = useState<MeterBoundaryInput | null>(null);
   const [reason, setReason] = useState('');
-  // Bộ số người dùng thấy lúc bấm «Đã đối soát»: chỉ gửi đúng bộ đó, không gửi số người khác vừa sửa.
-  const [confirming, setConfirming] = useState<EnteredReadings | null>(null);
-  // Vì sao lần bấm vừa rồi chưa gửi gì; chỉ hiện khi nội dung còn nguyên như lúc bấm.
-  const [notice, setNotice] = useState<{ content: string; kind: 'same-numbers' | 'settled' } | null>(null);
+  // Bộ số người dùng thấy lúc bấm «Đã đối soát» (`seen`) và bộ sẽ gửi: mốc đổi sau lúc đó thì không gửi.
+  const [confirming, setConfirming] = useState<{ seen: string; readings: EnteredReadings } | null>(null);
+  // Vì sao lần bấm vừa rồi chưa gửi gì; chỉ hiện khi nội dung còn nguyên như lúc bấm, và chỉ đúng với bản của máy chủ lúc đó.
+  const [notice, setNotice] = useState<{ content: string; version: string; kind: 'same-numbers' | 'settled' } | null>(null);
   // Yêu cầu chưa có trả lời. Bấm lại với đúng nội dung đó thì gửi y nguyên, kể cả phiên bản LÚC GỬI: mạng trở lại là trang đọc
   // phiên bản mới, và gửi cùng số theo phiên bản mới thì máy chủ hiểu là «đã đối soát» rồi gỡ cảnh báo.
   const request = useRef<{ content: string; key: string; expectedRevision: number; uncertain: boolean } | null>(null);
@@ -64,18 +74,23 @@ export function ContractMeterBoundaryPanel({ contractId, roomId, canEdit, exit }
     row.settlement_reading != null && row.settlement_reading === row.reading);
   const differs = value.readings.some(row => row.settlement_reading != null && row.settlement_reading !== row.reading);
   const current = currentReadings(value);
-  const changedMeanwhile = mode === 'reconcile' && markOf(current) !== markOf(confirming);
-  const payload = mode !== 'reconcile' ? boundary : changedMeanwhile ? null : confirming;
+  const seen = markOf(value);
+  const version = `${value.revision}|${seen}`;
+  const changedMeanwhile = mode === 'reconcile' && confirming?.seen !== seen;
+  const payload = mode !== 'reconcile' ? boundary : changedMeanwhile ? null : confirming?.readings ?? null;
   const content = JSON.stringify({ setId: value.id, reason: reason.trim(), boundary: payload });
   const open = (next: 'edit' | 'reconcile') => {
-    setBoundary(null); setReason(''); setNotice(null); setConfirming(next === 'reconcile' ? current : null); request.current = null; setMode(next);
+    setConfirming(next === 'reconcile' && current ? { seen, readings: withTypedTime(current, mode === 'edit' ? boundary : null) } : null);
+    setBoundary(null); setReason(''); setNotice(null); request.current = null; setMode(next);
   };
+  const newTime = mode === 'reconcile' && !changedMeanwhile
+    && payload?.state === 'VERIFIED' && payload.readings.find(row => current?.readings.some(old => old.meterId === row.meterId && old.measuredAt !== row.measuredAt))?.measuredAt;
   const save = async () => {
     if (!payload || !reason.trim()) return;
     if (request.current?.content !== content) {
       // Yêu cầu MỚI. Lần bấm trước có thể đã lưu mà mất phản hồi, nên không gửi thứ làm mốc tự đổi trạng thái đối soát.
       const stop = mode === 'edit' ? (repeatsCurrentNumbers(value, payload) ? 'same-numbers' : null) : (value.state === 'REVIEW' ? null : 'settled');
-      if (stop) { setNotice({ content, kind: stop }); return; }
+      if (stop) { setNotice({ content, version, kind: stop }); return; }
       request.current = { content, key: crypto.randomUUID(), expectedRevision: value.revision, uncertain: false };
     }
     const sent = request.current;
@@ -115,16 +130,18 @@ export function ContractMeterBoundaryPanel({ contractId, roomId, canEdit, exit }
     {mode === 'reconcile' && differs && <p role="alert" className="text-amber-700">
       Bạn đang giữ số đã nhập khác số chốt. Thao tác này không sửa hoá đơn.
     </p>}
+    {newTime && <p className="text-muted-foreground">Giờ đo sẽ đổi theo lần nhập vừa rồi: {new Date(newTime).toLocaleString('vi-VN')}.</p>}
     {mode !== 'idle' && <div className="space-y-3">
       {mode === 'edit' && <ContractMeterBoundaryFields roomId={roomId} disabled={revise.isPending} onChange={setBoundary} />}
       <div className="space-y-1"><Label htmlFor={`meter-reason-${contractId}`}>{mode === 'reconcile' ? 'Đã đối soát thế nào' : 'Lý do bổ sung / sửa'}</Label>
         <Input id={`meter-reason-${contractId}`} value={reason} disabled={revise.isPending} onChange={event => setReason(event.target.value)} /></div>
       {changedMeanwhile && <div role="alert" className="space-y-2 text-amber-700">
         <p>Chỉ số vừa được sửa trong lúc bạn đang đối soát. Xem lại số ở trên và hoá đơn trước khi xác nhận.</p>
-        {value.state === 'REVIEW' && current && <Button type="button" size="sm" variant="outline" onClick={() => setConfirming(current)}>Đối soát theo số mới</Button>}
+        {value.state === 'REVIEW' && current && <Button type="button" size="sm" variant="outline" onClick={() => setConfirming({ seen, readings: current })}>Đối soát theo số mới</Button>}
       </div>}
       {notice?.content === content && <div role="alert" className="space-y-2 text-amber-700">
-        {notice.kind === 'settled' ? <p>Chỉ số này không còn chờ đối soát, có thể do lần bấm trước đã lưu. Máy chưa gửi gì thêm. Bấm Hủy để xem trạng thái hiện tại.</p> : <>
+        {notice.kind === 'settled' ? <p>Chỉ số này không còn chờ đối soát, có thể do lần bấm trước đã lưu. Máy chưa gửi gì thêm. Bấm Hủy để xem trạng thái hiện tại.</p>
+          : notice.version !== version ? <p>Mốc này vừa thay đổi, có thể do người khác sửa. Xem lại số ở trên và hoá đơn. Bấm Lưu nếu vẫn muốn ghi số đang nhập.</p> : <>
           <p>Máy chủ đã có đúng các số này và đang chờ đối soát, có thể do lần bấm trước đã lưu. Máy chưa gửi gì thêm, vì lưu lại cùng số nghĩa là đã đối soát xong. Kiểm tra hoá đơn rồi thì bấm nút dưới; chưa kiểm tra thì bấm Hủy.</p>
           <Button type="button" size="sm" variant="outline" onClick={() => open('reconcile')}>Đã đối soát, giữ số này</Button></>}
       </div>}

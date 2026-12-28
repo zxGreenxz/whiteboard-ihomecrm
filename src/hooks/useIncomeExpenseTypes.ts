@@ -295,8 +295,10 @@ export const useCreateIncomeExpenseType = () => {
         },selectedOrganizationId);
       // Đợt 4: không còn khoá chung. Dấu khoá chung của bản trước chỉ được gỡ: tên loại là duy nhất trong công ty
       // nên mọi lần tạo sau đều tự đối chiếu được theo tên, không cần tra gì thêm cho dấu cũ.
-      const exit = await loadLegacyPendingExit();
-      if (exit) { const { settleLegacyPending } = exit; await settleLegacyPending({ namespace: 'income-expense-type-create', businessKey: 'create' }, async () => true); }
+      try {
+        const exit = await loadLegacyPendingExit('income-expense-type-create', 'create');
+        if (exit) { const { settleLegacyPending } = exit; await settleLegacyPending({ namespace: 'income-expense-type-create', businessKey: 'create' }, async () => true); }
+      } catch { /* Chưa nạp được phần gỡ: dấu này không cần đối chiếu gì, lần tạo sau gỡ. */ }
       let response: { data: unknown; error: unknown };
       try {
         response = await supabase.from("income_expense_types" as any).insert(withOrg(payload, selectedOrganizationId)).select().single();

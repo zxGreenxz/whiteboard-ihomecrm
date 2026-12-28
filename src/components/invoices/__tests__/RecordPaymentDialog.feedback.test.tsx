@@ -110,6 +110,23 @@ it('đã chọn «Vẫn thu tiếp» mà mất mạng trước khi gửi: bấm 
  expect(await screen.findByRole('button',{name:'Vẫn thu tiếp'})).toBeTruthy();
  expect(h.record).toHaveBeenCalledOnce();expect(h.recent).toHaveBeenCalledTimes(2);
 });
+// Codex soát lượt 3 (29/12/2026): lời đồng ý chỉ cho đúng lượt gửi đó, mọi kiểu chưa gửi được đều phải dò lại.
+it('đã chọn «Vẫn thu tiếp» mà tải ảnh hỏng: lần sau dò lại và hỏi lại; ảnh tải xong rồi thì không tải lần nữa',async()=>{
+ URL.createObjectURL=vi.fn(()=>'blob:receipt');
+ const saved='https://storage.test/receipt.webp';
+ receiptUpload.mockRejectedValueOnce(new Error('Upload failed')).mockResolvedValueOnce(saved);
+ h.recent.mockResolvedValue([{id:'c1',invoice_id:'invoice',status:'ACTIVE',actor_id:'x',gross_amount:100000,created_at:new Date(Date.now()-60_000).toISOString(),collector_name:'Hiển'}]);
+ h.record.mockRejectedValueOnce(new NotSentError('thu tiền',{message:'TypeError: Load failed',code:''}));show();
+ fireEvent.change(document.querySelector<HTMLInputElement>('input[type=file]')!,{target:{files:[new File(['image'],'bien-lai.jpg',{type:'image/jpeg'})]}});
+ const submit=screen.getByRole('button',{name:'Ghi nhận thanh toán'});
+ const agree=async()=>{fireEvent.click(submit);fireEvent.click(await screen.findByRole('button',{name:'Vẫn thu tiếp'}));};
+ await agree();expect(await screen.findByText(/^Chưa gửi lệnh thu tiền\. Kiểm tra kết nối/)).toBeTruthy();
+ expect(h.record).not.toHaveBeenCalled();
+ await agree();expect(await screen.findByText(/^Chưa gửi lệnh thu tiền: mất kết nối/)).toBeTruthy();
+ await agree();await waitFor(()=>expect(h.record).toHaveBeenCalledTimes(2));
+ expect(h.recent).toHaveBeenCalledTimes(3);expect(receiptUpload).toHaveBeenCalledTimes(2);
+ expect(h.record.mock.calls.map(([request])=>request.receipt_image_url)).toEqual([saved,saved]);
+});
 // Đợt 2 (24/11/2026): đối chiếu kết luận lần thu trước đã ghi thì hộp khoá như khi chưa rõ kết quả; đã bị hoàn tác
 // thì không khoá để người dùng thu lại.
 it('lần thu trước còn hiệu lực: báo đã ghi kèm mã và khoá gửi tiếp',async()=>{

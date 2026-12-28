@@ -230,7 +230,7 @@ export type CreateCustomerInput = CustomerFormData & { clientId?: string; entryK
  * giấy tờ; không có SĐT thì cùng tên) thì báo «có thể đã tạo» kèm mã và không tạo; lần bấm sau là lượt mới.
  */
 async function checkLegacyCustomerPending(matchKeys: readonly string[]): Promise<void> {
-  const exit=await loadLegacyPendingExit();if(!exit)return;
+  const exit=await loadLegacyPendingExit('customer-create','create');if(!exit)return;
   const {settleLegacyPending}=exit;
   const settled = await settleLegacyPending({namespace:'customer-create',businessKey:'create'}, (pending, context) => legacyCustomerCandidates(pending, context));
   const match = settled?.verdict.find(candidate => personMatchKeys({name:candidate.full_name,phone:candidate.phone,idNumber:candidate.id_number}).some(key => matchKeys.includes(key)));

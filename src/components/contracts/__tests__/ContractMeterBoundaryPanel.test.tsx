@@ -155,6 +155,12 @@ describe('bấm lại sau khi mất phản hồi', () => {
     await vi.waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(2));
     expect(state.mutateAsync.mock.calls[1][0]).toMatchObject({ expectedRevision: 4, boundary: { readings: [{ reading: 1900 }] } });
   });
+  // Codex soát lượt 3 (29/12/2026): số chốt trên hoá đơn cũng là số người dùng đang so.
+  it('trong lúc đó số chốt khi quyết toán đổi: không gửi, phải xem lại', async () => {
+    await firstPress({ message: 'TypeError: Load failed', details: '', hint: '', code: '' }, { state: 'REVIEW', readings: [{ ...reading, settlement_reading: 1950 }] });
+    expect(screen.getByRole('button', { name: 'Xác nhận đã đối soát' })).toHaveProperty('disabled', true);
+    expect(screen.getByText(/Chỉ số vừa được sửa trong lúc bạn đang đối soát/)).toBeTruthy();
+  });
   it('mốc đã sang «Đã kiểm tra»: sửa lý do rồi bấm nữa thì không gửi thêm yêu cầu mới', async () => {
     await firstPress({ message: 'TypeError: Load failed', details: '', hint: '', code: '' }, { state: 'VERIFIED', readings: [reading] });
     fireEvent.change(screen.getByLabelText('Đã đối soát thế nào'), { target: { value: 'Đã thu thêm 8 kWh' } });
@@ -190,6 +196,7 @@ describe('nhập số mới mà mất phản hồi', () => {
     await vi.waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(1));
     state.set = set({ state: 'REVIEW', revision: 4, readings: [row(1890)] });
     view.rerender(panel());
+    return view;
   };
   it.each([
     ['lý do', () => explain('Đọc lại đồng hồ lúc 10 giờ')],
@@ -204,6 +211,35 @@ describe('nhập số mới mà mất phản hồi', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đã đối soát' }));
     await vi.waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(2));
     expect(state.mutateAsync.mock.calls[1][0]).toMatchObject({ expectedRevision: 4, reason: 'Đã thu thêm 90 kWh' });
+  });
+  // Codex soát lượt 3 (29/12/2026).
+  it('đang thấy nút «Đã đối soát, giữ số này» mà người khác sửa số: nút cũ biến mất, không xác nhận nhầm số của họ', async () => {
+    const view = await loseReply();
+    explain('Đọc lại đồng hồ lúc 10 giờ'); press();
+    await screen.findByRole('button', { name: 'Đã đối soát, giữ số này' });
+    state.set = set({ state: 'REVIEW', revision: 5, readings: [row(1700)] });
+    view.rerender(panel());
+    expect(screen.queryByRole('button', { name: 'Đã đối soát, giữ số này' })).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('Mốc này vừa thay đổi, có thể do người khác sửa');
+    expect(state.mutateAsync).toHaveBeenCalledTimes(1);
+    press();
+    await vi.waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(2));
+    expect(state.mutateAsync.mock.calls[1][0]).toMatchObject({ expectedRevision: 5, boundary: { readings: [{ reading: 1890 }] } });
+  });
+  it.each([
+    ['khác giờ đang ghi: ghi giờ vừa nhập, bỏ bằng chứng của giờ cũ', '2026-09-28T04:00:00.000Z', null],
+    ['trùng giờ đang ghi: giữ nguyên bằng chứng', '2026-09-28T03:00:00.000Z', 'Ảnh đồng hồ'],
+  ])('đối soát sau khi nhập lại cùng số, giờ đo %s', async (_name, measuredAt, evidence) => {
+    const view = await loseReply();
+    state.set = set({ state: 'REVIEW', revision: 4, readings: [{ ...row(1890), evidence: 'Ảnh đồng hồ' }] });
+    view.rerender(panel());
+    explain('Đọc lại đồng hồ lúc 10 giờ'); enter(typed(1890, measuredAt)); press();
+    fireEvent.click(await screen.findByRole('button', { name: 'Đã đối soát, giữ số này' }));
+    expect(!!screen.queryByText(/^Giờ đo sẽ đổi theo lần nhập vừa rồi/)).toBe(evidence === null);
+    fireEvent.change(screen.getByLabelText('Đã đối soát thế nào'), { target: { value: 'Đã thu thêm 90 kWh' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đã đối soát' }));
+    await vi.waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(2));
+    expect(state.mutateAsync.mock.calls[1][0].boundary.readings).toEqual([{ meterId: meter, reading: 1890, measuredAt, evidence }]);
   });
   it('sửa sang số khác thì là yêu cầu mới, gửi bình thường', async () => {
     await loseReply();

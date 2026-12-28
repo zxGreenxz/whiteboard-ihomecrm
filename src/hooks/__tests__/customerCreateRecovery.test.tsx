@@ -211,6 +211,91 @@ describe('tạo khách: sửa cả tên lẫn SĐT giữa hai lần bấm trên 
 });
 
 // Cũng do Codex nêu: đổi loại khách hay thêm ảnh giấy tờ rồi bấm lại, trước đây xe được gắn vào hồ sơ CŨ và app báo đã lưu.
+// Codex soát lượt 3 (29/12/2026): mã nào cũng giữ khoá của mọi lần sửa, nên hai mã chưa rõ có thể cùng khớp một khách. Bản trước lấy mã
+// mới nhất, tức mã chưa tới máy chủ, và tạo khách An thứ hai.
+describe('tạo khách: hai lần gửi còn chưa rõ có thông tin trùng nhau', () => {
+  /** Mất mạng ở lệnh chèn kế tiếp và ở lần đọc lại ngay sau đó; các lần đọc TRƯỚC lệnh chèn vẫn tốt. */
+  const dropAtInsert = (failure: 'drop-before' | 'drop-after') => {
+    const from = io.server.from;
+    io.server.from = table => {
+      const query = from(table) as Record<string, unknown> & { insert: (value: unknown) => unknown };
+      if (table !== 'customers') return query;
+      return { ...query, insert: (value: unknown) => {
+        io.server.from = from;
+        io.server.failNext('customers', 'insert', failure);
+        io.server.failNext('customers', 'read', 'drop-before');
+        return query.insert(value);
+      } };
+    };
+  };
+  const lose = async (mutate: CreateFn, input: Record<string, unknown>, failure: 'drop-before' | 'drop-after') => {
+    dropAtInsert(failure);
+    await expect(mutate(input)).rejects.toMatchObject({ outcome: 'unknown' });
+  };
+  const form1 = { ...an, entryKey: 'form-1' };
+  const form2 = (full_name: string) => ({ full_name, phone: '0900000002', entryKey: 'form-2' });
+  const names = () => io.server.rows.customers.map(row => row.full_name);
+
+  it('An đã ghi mà mất phản hồi; form khác thử Bình, An, Bình lúc mất hẳn mạng; nhập lại An: vẫn một khách An', async () => {
+    const mutate = create();
+    await lose(mutate, form1, 'drop-after');
+    const [first] = customerInserts();
+    await lose(mutate, form2('Khách Bình'), 'drop-before');
+    // Mất hẳn mạng: mọi lần đọc và ghi đều hỏng, ở bản nào cũng vậy.
+    for (const name of ['Khách An', 'Khách Bình']) {
+      for (let index = 0; index < 3; index += 1) io.server.failNext('customers', 'read', 'drop-before');
+      io.server.failNext('customers', 'insert', 'drop-before');
+      await expect(mutate(form2(name))).rejects.toMatchObject({ outcome: 'unknown' });
+    }
+    io.server = Object.assign(fakeRecordServer(), { rows: io.server.rows, inserts: io.server.inserts });
+    await expect(mutate({ ...an, entryKey: 'form-3' })).resolves.toMatchObject({ replayed: true, customer: { id: first.id } });
+    expect(names()).toEqual(['Khách An']);
+  });
+
+  it('khách không có SĐT: lần trước đã ghi thì nhận lại đúng khách đó dù có mã chờ khác mới hơn', async () => {
+    const mutate = create();
+    await lose(mutate, { full_name: 'Khách Bình', entryKey: 'form-2' }, 'drop-before');
+    await lose(mutate, { full_name: 'Khách An', entryKey: 'form-1' }, 'drop-before');
+    // Form 1 sửa thành Bình: mã của form 1 được ghi, mất phản hồi. Từ đây hai mã cùng mang tên Bình.
+    await lose(mutate, { full_name: 'Khách Bình', entryKey: 'form-1' }, 'drop-after');
+    await expect(mutate({ full_name: 'Khách Bình', entryKey: 'form-3' })).resolves.toMatchObject({ replayed: true });
+    expect(names()).toEqual(['Khách Bình']);
+  });
+
+  it('chưa hỏi được máy chủ mã nào đã ghi: không gửi lệnh tạo, không khoá form; có mạng bấm lại là nhận đúng khách', async () => {
+    const mutate = create();
+    await lose(mutate, { full_name: 'Khách Bình', entryKey: 'form-2' }, 'drop-before');
+    await lose(mutate, { full_name: 'Khách An', entryKey: 'form-1' }, 'drop-before');
+    await lose(mutate, { full_name: 'Khách Bình', entryKey: 'form-1' }, 'drop-after');
+    const sent = customerInserts().length;
+    io.server.failNext('customers', 'read', 'drop-before');
+    io.server.failNext('customers', 'read', 'drop-before');
+    const error = await mutate({ full_name: 'Khách Bình', entryKey: 'form-3' }).catch((reason: unknown) => reason);
+    expect(error).toMatchObject({ outcome: 'unknown' });
+    expect(recordWriteBlocked(error)).toBe(false);
+    expect(customerInserts()).toHaveLength(sent);
+    await expect(mutate({ full_name: 'Khách Bình', entryKey: 'form-3' })).resolves.toMatchObject({ replayed: true });
+    expect(names()).toEqual(['Khách Bình']);
+  });
+
+  it('khách mới trùng tên một lần gửi, trùng SĐT một lần gửi khác, cả hai đã ghi: mỗi lần báo một khách đã có rồi tạo được', async () => {
+    const mutate = create();
+    await lose(mutate, form1, 'drop-after');
+    await lose(mutate, form2('Khách Bình'), 'drop-after');
+    const ids = customerInserts().map(row => String(row.id));
+    const other = { full_name: 'Khách An', phone: '0900000002', entryKey: 'form-3' };
+    const told: string[] = [];
+    for (let index = 0; index < 2; index += 1) {
+      const error = await mutate(other).catch((reason: unknown) => reason) as { outcome: string; recordIds: string[] };
+      expect(error.outcome).toBe('failure');
+      told.push(...error.recordIds);
+    }
+    expect([...told].sort()).toEqual([...ids].sort());
+    await mutate(other);
+    expect(names()).toEqual(['Khách An', 'Khách Bình', 'Khách An']);
+  });
+});
+
 describe('tạo khách: đổi loại khách hoặc thêm ảnh giữa hai lần bấm, có kèm xe', () => {
   const first = { ...an, customer_type: 'INDIVIDUAL', id_images: null };
   it.each([
@@ -310,12 +395,23 @@ describe('tạo khách: dấu khoá chung của bản trước còn trong trình
     expect(localStorage.getItem(key)).not.toBeNull();
   });
 
-  it('mất mạng lúc nạp phần đối chiếu dấu cũ: vẫn tạo được khách, dấu để nguyên cho lần sau', async () => {
+  // Codex soát lượt 3: bỏ qua dấu cũ khi không nạp được phần đối chiếu là tạo trùng đúng khách của lần kẹt.
+  it('còn dấu cũ mà không nạp được phần đối chiếu: nói rõ, chưa gửi gì, dấu để nguyên', async () => {
     const key = seedLegacyPending(legacyScope, new Date(Date.now() - 10 * 60_000));
     vi.doMock('@/lib/legacyPendingExit', () => { throw new TypeError('Importing a module script failed.'); });
+    try { await expect(create()(binh)).rejects.toMatchObject({ outcome: 'failure', message: expect.stringMatching(/Chưa gửi gì\. .*tải lại trang/) }); }
+    finally { vi.doUnmock('@/lib/legacyPendingExit'); }
+    expect(customerInserts()).toEqual([]);
+    expect(localStorage.getItem(key)).not.toBeNull();
+  });
+
+  it.each([['không có dấu', false], ['dấu chưa đủ 2 phút', true]])('%s: không nạp phần đối chiếu, nên rớt mạng lúc bấm Lưu không dính tới nó', async (_name, young) => {
+    if (young) seedLegacyPending(legacyScope, new Date(Date.now() - 30_000));
+    const load = vi.fn(() => { throw new TypeError('Importing a module script failed.'); });
+    vi.doMock('@/lib/legacyPendingExit', load);
     try { await expect(create()(binh)).resolves.toMatchObject({ customer: { full_name: 'Khách Bình' } }); }
     finally { vi.doUnmock('@/lib/legacyPendingExit'); }
-    expect(localStorage.getItem(key)).not.toBeNull();
+    expect(load).not.toHaveBeenCalled();
   });
 
   it('dấu cũ mang sẵn mã khách (lưu xe hỏng ở bản trước) cũng chỉ báo khi đúng khách đó', async () => {

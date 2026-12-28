@@ -45,7 +45,7 @@ vi.mock('@/integrations/supabase/client', () => ({
   },
 }));
 
-import { createRecordOnce, forgetUnconfirmedCreates, otherUniqueConstraint } from '../clientRecordCreate';
+import { createRecordOnce, forgetUnconfirmedCreates, otherUniqueConstraint, pickClientId, rememberUnconfirmed } from '../clientRecordCreate';
 import { FinancialAlreadyRecordedError, FinancialWorkflowError } from '../financialWorkflowError';
 
 const asset = (name: string, note = '') => ({
@@ -143,6 +143,69 @@ describe('createRecordOnce', () => {
     await expect(createRecordOnce({ ...asset('X'), matchKeys: [] })).rejects.toMatchObject({ outcome: 'unknown' });
     await createRecordOnce({ ...asset('X'), matchKeys: [] });
     expect(io.ids[1]).not.toBe(io.ids[0]);
+  });
+});
+
+// Codex soát lượt 3 (29/12/2026): mã giữ khoá của mọi lần sửa nên nhiều mã chưa rõ có thể cùng khớp. Chọn mã mới nhất là gửi mã chưa tới
+// máy chủ trong khi mã cũ đã ghi, ra bản ghi thứ hai.
+describe('nhiều lần gửi chưa rõ cùng khớp', () => {
+  const pending = (id: string, ...matchKeys: string[]) => rememberUnconfirmed('assets', 'u1', 'o1', { id, matchKeys });
+  const saved = (id: string, name: string, notes = '') => { io.rows.push({ id, name, notes, organization_id: 'o1' }); };
+  beforeEach(() => { pending('cu', 'n:máy giặt'); pending('moi', 'n:quạt', 'n:máy giặt'); });
+
+  it('mã cũ đã ghi đúng thứ này: nhận lại mã cũ dù mã khác mới hơn, không ra bản thứ hai', async () => {
+    saved('cu', 'Máy giặt');
+    await expect(createRecordOnce(asset('Máy giặt'))).resolves.toMatchObject({ clientId: 'cu', replayed: true, prior: true });
+    expect(io.rows).toHaveLength(1);
+    expect(io.ids).toEqual(['cu']);
+  });
+
+  it('chưa đọc được một mã: chưa gửi gì, báo chưa rõ và bấm lại được', async () => {
+    saved('cu', 'Máy giặt');
+    io.readFails = 2;
+    const error = await createRecordOnce(asset('Máy giặt')).catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(FinancialWorkflowError);
+    expect(error).toMatchObject({ outcome: 'unknown' });
+    expect(io.ids).toEqual([]);
+    await expect(createRecordOnce(asset('Máy giặt'))).resolves.toMatchObject({ clientId: 'cu', replayed: true });
+    expect(io.rows).toHaveLength(1);
+  });
+
+  it('một mã đọc hỏng nhưng mã kia đã ghi đúng thứ này: dùng luôn mã đó', async () => {
+    saved('moi', 'Máy giặt');
+    io.readFails = 1;
+    pending('cu', 'n:máy giặt');
+    await expect(createRecordOnce(asset('Máy giặt'))).resolves.toMatchObject({ clientId: 'moi', replayed: true });
+    expect(io.rows).toHaveLength(1);
+  });
+
+  it('mã đã ghi thứ KHÁC được báo trước, lần bấm sau mới tạo', async () => {
+    saved('cu', 'Máy giặt', 'cửa trên');
+    await expect(createRecordOnce(asset('Máy giặt', 'cửa trước'))).rejects.toMatchObject({ outcome: 'failure', recordIds: ['cu'] });
+    expect(io.rows).toHaveLength(1);
+    await expect(createRecordOnce(asset('Máy giặt', 'cửa trước'))).resolves.toMatchObject({ clientId: 'moi', replayed: false });
+    expect(io.rows).toHaveLength(2);
+  });
+
+  it('chưa mã nào tới máy chủ: gửi đúng một mã trong số đó, không sinh mã mới', async () => {
+    await expect(createRecordOnce(asset('Máy giặt'))).resolves.toMatchObject({ clientId: 'moi', replayed: false });
+    expect(io.ids).toEqual(['moi']);
+  });
+
+  it('thứ tự mã: của chính form này, rồi trùng nhiều khoá hơn, rồi mới hơn', () => {
+    forgetUnconfirmedCreates();
+    pending('form', 'e:1', 'n:a'); pending('hai-khoa', 'n:a', 'p:1'); pending('sau-cung', 'n:a');
+    const pick = (...matchKeys: string[]) => pickClientId('assets', 'u1', 'o1', matchKeys);
+    expect(pick('e:1', 'n:a', 'p:1').id).toBe('form');
+    expect(pick('n:a', 'p:1').id).toBe('hai-khoa');
+    expect(pick('n:a').id).toBe('sau-cung');
+    expect(pick('n:b').reused).toBe(false);
+  });
+
+  it('mã mới có phần đầu trên máy chủ thì ghi tiếp vào đó, không mở bản ghi khác', async () => {
+    saved('cu', 'Máy giặt');
+    await expect(createRecordOnce({ ...asset('Máy giặt'), isSaved: async () => 'part' })).resolves.toMatchObject({ clientId: 'cu', prior: true });
+    expect(io.rows).toHaveLength(1);
   });
 });
 

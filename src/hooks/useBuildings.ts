@@ -1,4 +1,4 @@
-import { createRecordOnce, normalizeVietnameseName } from '@/lib/clientRecordCreate';
+import { createRecordOnce, loadLegacyPendingExit, normalizeVietnameseName } from '@/lib/clientRecordCreate';
 import { FinancialWorkflowError } from '@/lib/financialWorkflow';
 import { confirmedRecordId, recordWriteNotice, repeatableWrite } from '@/lib/recordWriteOutcome';
 import { useOrganization } from '@/contexts/OrganizationContext';
@@ -128,8 +128,11 @@ export const useCreateBuilding = (options:{silentSuccess?:boolean}={}) => {
         });
         return row;
       });
-      try { const { forgetLegacyPending } = await import('@/lib/legacyPendingExit'); await forgetLegacyPending({ namespace: 'building-create', businessKey: 'create' }); }
-      catch { /* Dấu bản trước không còn chặn gì; gỡ hỏng thì lần tạo sau gỡ lại. */ }
+      // Màn tạo toà còn lưu chủ sở hữu và dịch vụ sau bước này: không để một lượt nạp mã hỏng làm trang tải lại giữa chừng.
+      try {
+        const exit = await loadLegacyPendingExit('building-create', 'create');
+        if (exit) { const { forgetLegacyPending } = exit; await forgetLegacyPending({ namespace: 'building-create', businessKey: 'create' }); }
+      } catch { /* Dấu bản trước không còn chặn gì; gỡ hỏng thì lần tạo sau gỡ lại. */ }
       return created;
     },
     onSuccess:data=>{refresh();if(!options.silentSuccess)toast.success(`Đã tạo tòa nhà ${data.name || data.id}`);},

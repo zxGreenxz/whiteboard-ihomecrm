@@ -139,6 +139,8 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice, debts, debtIssue, re
     request: RecordPaymentRPCData | null;
     // started = đã gọi RPC ghi tiền ít nhất 1 lần cho attempt này.
     started: boolean;
+    // Ảnh chứng từ đã tải lên cho attempt này: dựng lại yêu cầu thì dùng lại, không tải lần hai.
+    receiptImageUrl?: string | null;
   } | null>(null);
   // Thu trùng (đợt 1 sửa phiếu): hoá đơn vừa có khoản thu cùng tổng tiền trong 30
   // phút ⇒ hỏi lại. `duplicateAckRef` = nội dung người dùng đã bấm "Vẫn thu tiếp".
@@ -603,7 +605,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice, debts, debtIssue, re
       }
       const attempt = collectionAttemptRef.current!;
       if (!attempt.request) {
-        const receiptImageUrl = receiptImage ? await uploadReceiptToStorage(receiptImage, invoice.id) : null;
+        const receiptImageUrl = attempt.receiptImageUrl ??= receiptImage ? await uploadReceiptToStorage(receiptImage, invoice.id) : null;
         if (receiptImage) timing.receiptReady();
         const lastLineIndex = data.payment_lines.length - 1;
         attempt.request = {
@@ -655,13 +657,14 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice, debts, debtIssue, re
         request.tenders.some(t => t.payment_method === 'TK' || t.payment_method === 'TT'))));
     } catch (error) {
       console.error('Payment error:', error);
-      const started=!!collectionAttemptRef.current?.started;
+      const attempt = collectionAttemptRef.current;
+      const started = !!attempt?.started;
+      const notSent = error instanceof NotSentError;
       // Mất mạng trước khi gửi: lượt này chưa thu gì nên sửa số tiền rồi bấm lại được, không phải tải lại hoá đơn.
-      // Lời đồng ý «vẫn thu» cũng hết hiệu lực: trong lúc mất mạng, người khác có thể vừa thu hoá đơn này.
-      if (error instanceof NotSentError && collectionAttemptRef.current) {
-        collectionAttemptRef.current.started = false;
-        duplicateAckRef.current = null;
-      }
+      if (attempt && notSent) { attempt.started = false; attempt.request = null; }
+      // Lời đồng ý «vẫn thu» chỉ cho đúng lượt gửi đó. Chưa gửi được (kể cả tải ảnh hỏng) thì lần sau dò lại: trong lúc đó người khác
+      // có thể vừa thu hoá đơn này. Yêu cầu dựng lại ở trên cũng để không mang theo lời đồng ý cũ.
+      if (!started || notSent) duplicateAckRef.current = null;
       setSubmitError(started ? collectionFailureMessage(error) : 'Chưa gửi lệnh thu tiền. Kiểm tra kết nối và chứng từ đã chọn; dữ liệu đã nhập vẫn được giữ.');
       // Lần thu trước còn hiệu lực (đối chiếu kết luận đã ghi): khoá hộp như khi chưa rõ kết quả để không thu thêm.
       if (started && (voucherOutcomeUnknown(error) || (error instanceof PriorCollectionSettledError && !error.reversed))) setReconcileRequired(true);

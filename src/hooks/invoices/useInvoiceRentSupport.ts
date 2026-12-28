@@ -22,11 +22,13 @@ interface Options {
   initialCredit?: number;
   invoiceId?: string;
   kind?: 'MONTHLY' | 'SETTLEMENT';
+  /** Lần lưu này là của việc nào (lập hoá đơn: hợp đồng và tháng). Mỗi việc giữ mã yêu cầu riêng; không truyền thì cả form là một việc. */
+  target?: string;
 }
 
 /** Keep the saved/previous automatic parts out of the user's manual discount. */
 export function useInvoiceRentSupport<T extends InvoiceEntryValues>(form: UseFormReturn<T>, options: Options) {
-  const { organizationId, contractId, enabled, items, credit, invoiceId, kind = 'MONTHLY' } = options;
+  const { organizationId, contractId, enabled, items, credit, invoiceId, kind = 'MONTHLY', target } = options;
   const values = form.watch();
   const subject = `${organizationId}|${contractId}|${invoiceId ?? ''}`;
   const parts = useRef({ subject, support: options.initialSupport ?? 0, credit: options.initialCredit ?? 0 });
@@ -71,14 +73,16 @@ export function useInvoiceRentSupport<T extends InvoiceEntryValues>(form: UseFor
    *  Không còn lượt đọc nào chạy mà vẫn chưa sẵn sàng (vd. số máy chủ lệch số trên màn) thì
    *  KHÔNG phải đang chờ: `error` là SUPPORT_UNCONFIRMED và hiện thành câu chữ (review PR #116). */
   const checking = error === SUPPORT_CHECKING;
-  const intent = useRef<{ fingerprint: string; requestId: string; organizationId: string; contractId: string; invoiceId?: string } | null>(null);
-  const [hasPending, setHasPending] = useState(false);
+  // Các lần lưu chưa kết luận, theo việc; lần gửi gần nhất nằm cuối. Lưu việc khác không làm mất mã để đối chiếu việc này.
+  const intents = useRef(new Map<string | undefined, { fingerprint: string; requestId: string; organizationId: string; contractId: string; invoiceId?: string }>());
+  const [pending, setPending] = useState<(string | undefined)[]>([]);
   const prepare = async (payload: InvoiceFormData, { readbackOnly = false }: { readbackOnly?: boolean } = {}) => {
     // Resolve the previous attempt even when the user has changed month/form/org.
-    if (intent.current) {
-      const old = intent.current;
+    const earlier = intents.current.has(target) ? target : [...intents.current.keys()].pop();
+    const old = intents.current.get(earlier);
+    if (old) {
       const saved = await readSavedInvoiceSupportRequest(old.organizationId, old.contractId, old.requestId, old.invoiceId);
-      if (saved) return { context: undefined, saved };
+      if (saved) return { context: undefined, saved, target: earlier };
     }
     // A blocked form may verify the durable attempt, never replace its identity
     // or prepare a new write just because the edited payload quotes as READY.
@@ -86,11 +90,14 @@ export function useInvoiceRentSupport<T extends InvoiceEntryValues>(form: UseFor
     if (!enabled) return { context: undefined, saved: null };
     if (!ready || !context || !organizationId) throw new Error(error ?? 'Chưa kiểm tra được hỗ trợ.');
     const nextFingerprint = JSON.stringify([organizationId, invoiceId, payload, context.expected_plan_revision, context.manual_discount_amount]);
-    if (!intent.current || intent.current.fingerprint !== nextFingerprint) intent.current = { fingerprint: nextFingerprint, requestId: globalThis.crypto.randomUUID(), organizationId, contractId, invoiceId };
-    setHasPending(true);
-    return { context: { ...context, request_id: intent.current.requestId }, saved: null };
+    const own = intents.current.get(target);
+    const intent = own?.fingerprint === nextFingerprint ? own : { fingerprint: nextFingerprint, requestId: globalThis.crypto.randomUUID(), organizationId, contractId, invoiceId };
+    intents.current.delete(target);
+    intents.current.set(target, intent);
+    setPending([...intents.current.keys()]);
+    return { context: { ...context, request_id: intent.requestId }, saved: null };
   };
-  return { ready, error, checking, manual, support: preview?.amount ?? parts.current.support, credit, prepare, hasPending,
+  return { ready, error, checking, manual, support: preview?.amount ?? parts.current.support, credit, prepare, hasPending: pending.includes(target),
     resetParts: () => { parts.current = { subject, support: options.initialSupport ?? 0, credit: options.initialCredit ?? 0 }; },
-    clear: () => { intent.current = null; setHasPending(false); }, refetch: async () => { await plan.refetch(); await quote.refetch(); } };
+    clear: (done = target) => { intents.current.delete(done); setPending([...intents.current.keys()]); }, refetch: async () => { await plan.refetch(); await quote.refetch(); } };
 }

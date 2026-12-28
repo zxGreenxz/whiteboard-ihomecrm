@@ -23,7 +23,7 @@ type LegacyCandidate={id:string;full_name:string|null;phone:string|null;id_numbe
  * bỏ qua kèm mã, không tự tạo lần nữa.
  */
 async function legacyImportCandidates():Promise<LegacyCandidate[]>{
- const exit=await loadLegacyPendingExit();if(!exit)return [];
+ const exit=await loadLegacyPendingExit('customer-import','batch');if(!exit)return [];
  const {legacyWindow,settleLegacyPending}=exit;
  const settled=await settleLegacyPending({namespace:'customer-import',businessKey:'batch'},async(pending,context)=>{
   const {from,to}=legacyWindow(pending);

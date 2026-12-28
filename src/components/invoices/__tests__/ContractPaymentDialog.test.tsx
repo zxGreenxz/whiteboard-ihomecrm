@@ -8,7 +8,7 @@ import ContractPaymentDialog from '../ContractPaymentDialog';
 import { useContractDebts } from '@/hooks/useContractDebts';
 
 const h = vi.hoisted(() => ({
-  rpc: vi.fn(), close: vi.fn(),
+  rpc: vi.fn(), close: vi.fn(), single: vi.fn(),
   accounts: [{ id: 'book', name: 'Sổ thu', is_virtual: false, organization_id: 'org' }],
   books: { collectorUserId: 'u1', personalCashBook: { id: 'book', name: 'Sổ thu' }, TK: [], TT: [] },
 }));
@@ -16,7 +16,7 @@ vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     rpc: h.rpc,
     from: () => {
-      const query = { select: () => query, eq: () => query, single: async () => ({ data: { organization_id: 'org' } }) };
+      const query = { select: () => query, eq: () => query, single: h.single };
       return query;
     },
   },
@@ -73,6 +73,7 @@ beforeEach(() => {
   });
   HTMLElement.prototype.scrollIntoView = vi.fn();
   h.rpc.mockReset();
+  h.single.mockReset().mockResolvedValue({ data: { organization_id: 'org' } });
   h.close.mockClear();
   localStorage.clear();
 });
@@ -157,6 +158,32 @@ it.each([false, true])('công tắc %s, đóng rồi mở lại vẫn chặn thu
   expect(submit().disabled).toBe(true);
   fireEvent.click(submit());
   expect(h.rpc.mock.calls.filter(([name]) => name === collect)).toHaveLength(1);
+});
+
+// Codex soát lượt 3 (29/12/2026): yêu cầu dựng sẵn còn mang lời đồng ý cũ, trong khi máy chủ dùng nó để bỏ qua phép dò trùng.
+it('BẬT, đã chọn «Vẫn thu tiếp» mà mất mạng trước khi gửi: lần sau hỏi lại máy chủ, không gửi kèm lời đồng ý cũ', async () => {
+  let duplicate = true;
+  h.rpc.mockImplementation(async (name: string) => {
+    if (name === flags) return activeFlag;
+    if (name === debts) return activeDebts;
+    if (name === 'contract_receipt_status_v1') return { data: { duplicate } };
+    if (name === collect) return offline();
+    throw new Error(name);
+  });
+  h.single.mockImplementationOnce(async () => offline());
+  open();
+  await screen.findByLabelText('Tiền khách đưa *');
+  fireEvent.click(submit());
+  fireEvent.click(await screen.findByRole('button', { name: 'Vẫn thu tiếp' }));
+  expect(await screen.findByText(/^Chưa gửi lệnh thu tiền: mất kết nối/)).toBeTruthy();
+  const sent = () => h.rpc.mock.calls.filter(([name]) => name === collect);
+  expect(sent()).toHaveLength(0);
+  duplicate = false;
+  await waitFor(() => expect(submit().disabled).toBe(false));
+  fireEvent.click(submit());
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  expect(JSON.stringify(sent()[0][1])).toContain('contract_plan');
+  expect(JSON.stringify(sent()[0][1])).not.toContain('duplicate_confirmed');
 });
 
 it('BẬT, đọc lại nợ lỗi giữ số đã gõ và khoá ghi tới khi thử lại thành công', async () => {

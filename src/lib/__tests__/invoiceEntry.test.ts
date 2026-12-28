@@ -7,6 +7,7 @@ import {
   findDepositIndex,
   isDepositItem,
   makeEntryValues,
+  roundReading,
   type InvoiceEntryValues,
 } from '@/lib/invoiceEntry';
 import type { InvoiceWithRelations } from '@/types/invoice';
@@ -28,6 +29,11 @@ function values(overrides: Partial<InvoiceEntryValues> = {}): InvoiceEntryValues
     ...overrides,
   });
 }
+
+it('chỉ số điện tròn hai số lẻ như máy chủ; ô đang gõ sai vẫn là «không phải số»', () => {
+  expect([1251.123, 1251.125, 1251.12, 1251, 0].map(roundReading)).toEqual([1251.12, 1251.13, 1251.12, 1251, 0]);
+  expect(roundReading(Number.NaN)).toBeNaN();
+});
 
 describe('deposit detection', () => {
   it('treats only OTHER + DEPOSIT as the canonical deposit line', () => {

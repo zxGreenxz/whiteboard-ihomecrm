@@ -11,17 +11,20 @@
 // CÁCH DÙNG
 //   Mỗi lần tạo chọn mã qua `pickClientId`: lần gửi trước của cùng người (trùng SĐT, số giấy tờ hoặc tên chuẩn hoá,
 //   để sửa SĐT hay sửa tên giữa hai lần vẫn nhận ra; sửa cả hai thì nhận ra nhờ dấu của form, `entryKey`) trong cùng
-//   người dùng và công ty mà chưa biết chắc kết quả, kể cả lần còn đang gửi, thì dùng lại mã đó. Chọn nhầm người khác trùng tên chỉ dẫn tới MỘT lần báo «đã có» (dòng đọc
-//   lại khác người đang tạo, xem `samePerson`), không bao giờ ghi đè hay trùng. Bộ nhớ này sống theo tab, không ghi vào trình duyệt, không chặn gì: tải lại trang là quên.
+//   người dùng và công ty mà chưa biết chắc kết quả, kể cả lần còn đang gửi, thì dùng lại mã đó. Nhiều lần gửi trước cùng khớp thì hỏi
+//   máy chủ mã nào đã ghi rồi mới chọn (`settleClientId`). Chọn nhầm người khác trùng tên chỉ dẫn tới một lần báo «đã có» cho mỗi lần
+//   gửi trước (dòng đọc lại khác người đang tạo, xem `samePerson`), không bao giờ ghi đè hay trùng. Bộ nhớ này sống theo tab, không ghi
+//   vào trình duyệt, không chặn gì: tải lại trang là quên.
 //
 // NẠP TĨNH, cùng màn hình (28/12/2026)
 //   Trước đây phần này nạp lúc bấm Lưu. Mất mạng đúng lúc đó thì trang tự tải lại (`vite:preloadError`) và chữ đang gõ mất; chặn
 //   việc tải lại cũng không cứu được, vì trình duyệt không bao giờ nạp lại một tệp đã hỏng trong cùng trang (đo trên WebKit và
 //   Chromium). Nơi tạo bản ghi nhập thẳng từ đây, không `import()`.
 import { supabase } from '@/integrations/supabase/client';
+import { getSessionUser } from './authSession';
 import { importInBackground } from './chunkReload';
 import { FinancialAlreadyRecordedError, FinancialWorkflowError } from './financialWorkflowError';
-import { payloadFingerprint } from './financialPending';
+import { financialPending, payloadFingerprint, pendingHasSettled } from './financialPending';
 import { hasUnconfirmedResponse } from './operationOutcome';
 import { savedBeforeEdit } from './sentFields';
 
@@ -104,11 +107,44 @@ export interface ClientIdChoice {
   matchKeys?: readonly string[];
 }
 
-/** Chọn mã cho lần tạo này: dùng lại mã của lần gửi chưa biết chắc kết quả gần nhất của cùng người, không có thì mã mới. */
+/** Khoá của đúng một lần nhập: dấu của form (`e:`) hay mã bản nháp (`d:`). Trùng khoá này thì chắc chắn là bản ghi đang nhập ở đó. */
+const isEntryKey = (key: string) => key.startsWith('e:') || key.startsWith('d:');
+
+/** Các lần gửi chưa rõ có khoá trùng với lần tạo này: của chính form này trước, rồi trùng nhiều khoá hơn, rồi mới hơn. */
+function pendingMatches(table: ClientCreateTable, userId: string, organizationId: string, matchKeys: readonly string[]): UnconfirmedCreate[] {
+  const score = (entry: UnconfirmedCreate) => entry.matchKeys.reduce((sum, key) => sum + (!matchKeys.includes(key) ? 0 : isEntryKey(key) ? 100 : 1), 0);
+  return [...liveEntries(memoryKey(table, userId, organizationId), Date.now())].reverse().filter(entry => score(entry) > 0).sort((a, b) => score(b) - score(a));
+}
+
+const asChoice = (entry?: UnconfirmedCreate): ClientIdChoice =>
+  entry ? { id: entry.id, reused: true, prints: entry.prints, matchKeys: entry.matchKeys } : { id: crypto.randomUUID(), reused: false };
+
+/** Chọn mã cho lần tạo này theo bộ nhớ: dùng lại mã của lần gửi chưa rõ khớp nhất, không có thì mã mới. */
 export function pickClientId(table: ClientCreateTable, userId: string, organizationId: string, matchKeys: readonly string[]): ClientIdChoice {
-  const entries = liveEntries(memoryKey(table, userId, organizationId), Date.now());
-  const same = [...entries].reverse().find(entry => entry.matchKeys.some(key => matchKeys.includes(key)));
-  return same ? { id: same.id, reused: true, prints: same.prints, matchKeys: same.matchKeys } : { id: crypto.randomUUID(), reused: false };
+  return asChoice(pendingMatches(table, userId, organizationId, matchKeys)[0]);
+}
+
+/** Dòng trên máy chủ so với thứ đang tạo: đúng hẳn, mới có phần đầu (các dòng con chưa ghi), hay là thứ khác. */
+type SavedMatch = boolean | 'part';
+
+/**
+ * Chọn mã khi NHIỀU lần gửi chưa rõ cùng khớp (khoá được gộp qua các lần sửa nên có thể giao nhau). Mã gửi sau có thể chưa tới máy chủ
+ * trong khi mã gửi trước đã ghi đúng thứ này; gửi bằng mã sau là ra bản ghi thứ hai. Vì vậy hỏi máy chủ hết các mã đó rồi mới chọn, theo
+ * thứ tự: mã đã ghi đúng thứ đang tạo; còn mã chưa đọc được thì dừng, chưa gửi gì; mã đã ghi thứ KHÁC (gửi bằng mã đó thì máy chủ chặn
+ * và người dùng được báo bản ghi ấy trước khi có bản ghi mới); mã mới có phần đầu; mã chưa có trên máy chủ.
+ */
+async function settleClientId<T extends Row>(table: ClientCreateTable, entries: readonly UnconfirmedCreate[], operation: string, isSaved: (row: T) => SavedMatch | Promise<SavedMatch>): Promise<ClientIdChoice> {
+  const states = await Promise.all(entries.map(async entry => {
+    const read = await readRecordById<T>(table, entry.id);
+    return read.state !== 'found' ? read.state : isDeleted(read.row) ? 'deleted' : isSaved(read.row);
+  }));
+  for (const wanted of [true, 'unreadable', false, 'part', 'missing'] as const) {
+    const at = states.indexOf(wanted);
+    if (at < 0) continue;
+    if (wanted === 'unreadable') throw unknownOutcome(operation, entries[at].id, undefined);
+    return asChoice(entries[at]);
+  }
+  return asChoice(entries[0]);
 }
 
 /**
@@ -132,13 +168,23 @@ export function forgetUnconfirmed(table: ClientCreateTable, userId: string, orga
 }
 
 /**
- * Phần đối chiếu dấu «chờ đối chiếu» của bản trước đợt 4: hiếm khi có dấu nên vẫn nạp lúc tạo. Không nạp được thì trả `null` và nơi
- * gọi làm tiếp như không có dấu.
+ * Phần đối chiếu dấu «chờ đối chiếu» của bản trước đợt 4, hoặc `null` khi máy này không còn dấu nào ở khoá đó. Gần như không máy nào
+ * còn dấu, nên xem trong máy trước rồi mới nạp mã: mất mạng lúc bấm Lưu không dính tới phần này. Còn dấu mà không nạp được thì dừng,
+ * vì bỏ qua dấu là có thể tạo trùng đúng bản ghi của lần trước.
  */
-export async function loadLegacyPendingExit() {
+export async function loadLegacyPendingExit(namespace: string, businessKey: string) {
+  let marked = false;
+  try {
+    const user = await getSessionUser();
+    const organizationId = globalThis.localStorage.getItem('ihomecrm.selectedOrganizationId');
+    const pending = user && organizationId ? financialPending.read({ namespace, businessKey, userId: user.id, organizationId }) : null;
+    marked = !!pending && pendingHasSettled(pending, new Date());
+  } catch { /* Không đọc được phiên hay dấu: như không có dấu, cùng cách `settleLegacyPending` xử lý. */ }
+  if (!marked) return null;
   try { return await importInBackground(() => import('./legacyPendingExit')); }
-  catch { /* Mất mạng đúng lúc nạp. Dấu cũ không chặn gì, còn nguyên trong máy; lần tạo sau đối chiếu lại. */ }
-  return null;
+  catch (error) {
+    throw new FinancialWorkflowError('Máy này còn giữ một lần tạo chưa rõ kết quả từ bản cũ mà chưa tải được phần đối chiếu. Chưa gửi gì. Kiểm tra mạng, tải lại trang rồi tạo lại.', 'failure', [], error);
+  }
 }
 
 /** Xoá cả bộ nhớ (test, đổi tài khoản). */
@@ -254,7 +300,11 @@ export type CreateWithMemoryOutcome<T> = { row: T; replayed: boolean; clientId: 
 export async function createWithClientMemory<T extends Row>(input: CreateWithMemoryInput): Promise<CreateWithMemoryOutcome<T>> {
   const matchKeys = [...memoryMatchKeys(input.person), ...(input.entryKey ? [`e:${input.entryKey}`] : [])];
   const { table, userId, organizationId } = input;
-  const choice: ClientIdChoice = input.clientId ? { id: input.clientId, reused: false } : pickClientId(table, userId, organizationId, matchKeys);
+  const earlier = input.clientId ? [] : pendingMatches(table, userId, organizationId, matchKeys);
+  // Chỉ chờ khi phải hỏi máy chủ: không khớp hoặc khớp một lần thì chọn và nhớ mã ngay, để hai lần bấm liền nhau dùng chung một mã.
+  const choice: ClientIdChoice = input.clientId ? { id: input.clientId, reused: false }
+    : earlier.length < 2 ? asChoice(earlier[0])
+      : await settleClientId<T>(table, earlier, input.operation, row => samePerson(input.personOf(row as unknown as Record<string, unknown>), input.person));
   const print = payloadFingerprint(input.payload);
   let prints = [...(choice.prints ?? []), print];
   rememberUnconfirmed(table, userId, organizationId, { id: choice.id, matchKeys: joinMatchKeys(choice, matchKeys), prints });
@@ -302,8 +352,20 @@ export interface CreateRecordOnceInput {
   operation: string;
   /** Dòng đọc lại của lần gửi trước có đúng là thứ đang tạo không (so các trường người dùng nhập). */
   sameAs: (row: Record<string, unknown>) => boolean;
+  /**
+   * Khi nhiều lần gửi chưa rõ cùng khớp: dòng này có đúng là bản ghi đang tạo, KỂ CẢ phần con của nó, không. Không khai thì dùng
+   * `sameAs`. Không đọc được phần con thì ném lỗi chưa rõ: lần bấm đó chưa gửi gì.
+   */
+  isSaved?: (row: Record<string, unknown>) => Promise<SavedMatch>;
   /** Tên hiển thị trong câu báo khi lần trước đã ghi với thông tin khác. */
   describe: (row: Record<string, unknown>) => string;
+}
+
+export interface CreateRecordOnceOutcome<T> extends CreateWithMemoryOutcome<T> {
+  /** Lần tạo này dùng lại mã của một lần gửi trước còn chưa rõ. */
+  prior: boolean;
+  /** Mọi khoá của mã này, kể cả của các lần gửi trước. */
+  matchKeys: string[];
 }
 
 /**
@@ -318,10 +380,14 @@ export interface CreateRecordOnceInput {
  * - ném `FinancialWorkflowError('unknown')`: chưa rõ và chưa đọc được; mã được nhớ để lần bấm sau gửi lại đúng mã.
  * - ném lỗi gốc: máy chủ từ chối rõ (kể cả trùng tên / mã với một bản ghi KHÁC).
  */
-export async function createRecordOnce<T extends Row>(input: CreateRecordOnceInput): Promise<CreateWithMemoryOutcome<T>> {
-  const { table, userId, organizationId, matchKeys } = input;
-  const choice = pickClientId(table, userId, organizationId, matchKeys);
-  if (matchKeys.length) rememberUnconfirmed(table, userId, organizationId, { id: choice.id, matchKeys: joinMatchKeys(choice, matchKeys) });
+export async function createRecordOnce<T extends Row>(input: CreateRecordOnceInput): Promise<CreateRecordOnceOutcome<T>> {
+  const { table, userId, organizationId } = input;
+  const earlier = pendingMatches(table, userId, organizationId, input.matchKeys);
+  const choice = earlier.length < 2 ? asChoice(earlier[0])
+    : await settleClientId<T>(table, earlier, input.operation, row => (input.isSaved ?? input.sameAs)(row as unknown as Record<string, unknown>));
+  let matchKeys = joinMatchKeys(choice, input.matchKeys);
+  let prior = choice.reused;
+  if (matchKeys.length) rememberUnconfirmed(table, userId, organizationId, { id: choice.id, matchKeys });
   let id = choice.id;
   let outcome: ClientCreateOutcome<T>;
   try {
@@ -330,7 +396,9 @@ export async function createRecordOnce<T extends Row>(input: CreateRecordOnceInp
       // Lần trước đã tạo rồi bị xoá: lần bấm này là một lần tạo mới, mã mới.
       forgetUnconfirmed(table, userId, organizationId, id);
       id = crypto.randomUUID();
-      if (matchKeys.length) rememberUnconfirmed(table, userId, organizationId, { id, matchKeys: [...matchKeys] });
+      matchKeys = [...input.matchKeys];
+      prior = false;
+      if (matchKeys.length) rememberUnconfirmed(table, userId, organizationId, { id, matchKeys });
       outcome = await insertWithClientId<T>(table, id, input.payload, input.operation);
     }
   } catch (error) {
@@ -348,5 +416,5 @@ export async function createRecordOnce<T extends Row>(input: CreateRecordOnceInp
       [outcome.row.id],
     );
   }
-  return { row: outcome.row, replayed: outcome.replayed, clientId: id };
+  return { row: outcome.row, replayed: outcome.replayed, clientId: id, prior, matchKeys };
 }

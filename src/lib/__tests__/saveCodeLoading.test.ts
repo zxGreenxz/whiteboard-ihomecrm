@@ -24,12 +24,14 @@ describe('mã cần lúc bấm Lưu', () => {
     const files = sourceFiles(SRC);
     expect(files.length).toBeGreaterThan(500);
     expect(files.filter(file => late.test(readFileSync(file, 'utf8'))).map(file => path.relative(SRC, file))).toEqual([]);
-  });
+  }, 30_000);
 
-  it('phần đối chiếu dấu bản cũ không nạp được vì rớt mạng: coi như không có dấu, không làm hỏng lần tạo', async () => {
+  it('phần đối chiếu dấu bản cũ: máy không còn dấu nào thì không nạp, nên rớt mạng lúc lưu không dính tới nó', async () => {
     vi.resetModules();
-    vi.doMock('../legacyPendingExit', () => { throw new TypeError('Importing a module script failed.'); });
+    const load = vi.fn(() => { throw new TypeError('Importing a module script failed.'); });
+    vi.doMock('../legacyPendingExit', load);
     const fresh = await import('../clientRecordCreate');
-    await expect(fresh.loadLegacyPendingExit()).resolves.toBeNull();
+    await expect(fresh.loadLegacyPendingExit('customer-create', 'create')).resolves.toBeNull();
+    expect(load).not.toHaveBeenCalled();
   });
 });

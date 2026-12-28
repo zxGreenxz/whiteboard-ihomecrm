@@ -49,7 +49,20 @@ describe('nhập khách Excel', () => {
     expect(pendingKeys()).toEqual([]);
   });
 
-  it('mất mạng lúc nạp phần đối chiếu dấu cũ: vẫn nhập đủ các dòng', async () => {
+  // Codex soát lượt 3 (29/12/2026): bỏ qua dấu cũ là nhập trùng đúng các khách của lượt kẹt.
+  it('còn dấu cũ mà không nạp được phần đối chiếu: nói rõ, chưa nhập dòng nào, dấu để nguyên', async () => {
+    const key = seedLegacyPending({ namespace: 'customer-import', userId: 'actor', organizationId: 'org-a', businessKey: 'batch' }, new Date(Date.now() - 30 * 60_000), ['c-old']);
+    const create = vi.fn(async (row: Row) => ({ id: row.client_id }));
+    vi.doMock('../legacyPendingExit', () => { throw new TypeError('Importing a module script failed.'); });
+    try {
+      const { thrown } = await runImport(rowsAB(), create);
+      expect(thrown).toMatchObject({ outcome: 'failure', message: expect.stringMatching(/Chưa gửi gì\. .*tải lại trang/) });
+    } finally { vi.doUnmock('../legacyPendingExit'); }
+    expect(create).not.toHaveBeenCalled();
+    expect(localStorage.getItem(key)).not.toBeNull();
+  });
+
+  it('không có dấu cũ, mất mạng lúc nạp phần đối chiếu: vẫn nhập đủ các dòng', async () => {
     vi.doMock('../legacyPendingExit', () => { throw new TypeError('Importing a module script failed.'); });
     try {
       const { report, thrown } = await runImport(rowsAB(), async row => ({ id: row.client_id }));
