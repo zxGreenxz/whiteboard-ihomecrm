@@ -7,6 +7,12 @@
 .cz .tdh .congtac:has(+ .dong) { padding-bottom: 14px; }
 /* Cột phải hẹp: giá trị dài thì tự xuống dòng, đừng ép tên mục như «Nhật ký» gãy đôi. */
 .cz.mt .tdh .dong > .phu { max-width: 130px; }
+/* Laptop còn mở menu trái thì cột này chỉ còn 300 px: bớt khe để tên mục và giá trị vẫn gọn trên một hàng. */
+.cz .nd-tt .tdh { container: tdh / inline-size; }
+@container tdh (max-width: 285px) {
+  .cz .tdh .dong { gap: 8px; }
+  .cz .tdh .dong > .i:last-child { margin: 0 -6px; }
+}
 
 /* Câu báo lỗi ngay dưới ô vừa bấm, hoặc trên nút lưu của điện thoại. */
 .cz .loi-o { margin-top: 8px; font-size: 13.5px; font-weight: 600; color: var(--do); }
