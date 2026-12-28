@@ -468,6 +468,9 @@ describe("phiếu kiểm tra nhà khi chủ bỏ ngày nghỉ", () => {
     const { rows: [ham] } = await db.query<{ than: string; dat: string[] }>(
       "SELECT prosrc than, proconfig dat FROM pg_proc WHERE oid='app_private.salary_holiday_removed_v1()'::regprocedure");
     expect(ham.dat).toContain("lock_timeout=5s");
+    // Chỉ dòng của iHome: công ty khác xoá ngày nghỉ không phải đợi khoá phiếu.
+    const { rows: [trg] } = await db.query<{ d: string }>("SELECT pg_get_triggerdef(oid) d FROM pg_trigger WHERE tgname='z30_salary_holiday_removed'");
+    expect(trg.d).toContain(`WHEN ((old.organization_id = '${CTY}'::uuid))`);
     // Đợi khoá (không SKIP LOCKED) rồi mới dời: PGlite chỉ có một kết nối nên phần đợi thật thử trên TEST.
     expect(ham.than.replace(/\s+/g, " ")).toMatch(/ORDER BY j\.id FOR UPDATE OF j; PERFORM app_private\.full_ticket_follow_due_v1/);
     for (const ma of ["55P03", "40P01"]) {
