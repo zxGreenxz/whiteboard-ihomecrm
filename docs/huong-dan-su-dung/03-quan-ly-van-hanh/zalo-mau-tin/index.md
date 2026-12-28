@@ -88,7 +88,7 @@ Mọi tin đang đi qua **nick Zalo cá nhân** đã nối. Tin ZNS và Zalo OA 
 | Không thấy nút **Gửi hàng loạt** | Tài khoản thiếu quyền **Gửi / soạn tin nhắn**. Nhờ quản trị cấp quyền. |
 | Người cần gửi **không có trong danh sách** | Người đó thuộc nick đang mất kết nối hoặc đang bỏ chọn ở bảng **Nick Zalo**, hoặc cuộc chat không còn nick nào để nhắn. |
 | **Theo toà** thiếu người | Người đó chưa gắn hồ sơ và không có nhãn toà trong Zalo. Gắn hồ sơ rồi chọn lại, hoặc tìm theo tên và chọn thêm. |
-| Báo «nơi đã chọn không còn nhắn được nữa» | Nick của nơi đó vừa bị gỡ hoặc bạn vừa đổi nick đang xem. Bấm **Bỏ N nơi này** để gửi phần còn lại. |
+| Báo «nơi đã chọn không còn nhắn được nữa» | Nick của nơi đó vừa mất kết nối, vừa bị gỡ, hoặc bạn vừa đổi nick đang xem. Bấm **Bỏ N nơi này** để gửi phần còn lại. |
 | Tin **tới chậm**, rải trong vài phút | Đúng cách làm: gửi lần lượt để Zalo không khoá nick. |
 | **Phân loại** không có nhãn nào | Nhãn đặt trong app Zalo. Tạo và gắn nhãn ở đó rồi đồng bộ lại. |
 | Không thấy **Thêm, sửa mẫu** | Tài khoản thiếu quyền **Quản lý mẫu tin / ZNS**. Bạn vẫn dùng được các mẫu có sẵn. |

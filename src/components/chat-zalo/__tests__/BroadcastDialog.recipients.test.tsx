@@ -214,15 +214,18 @@ it('lọc theo toà, khách trọ, nhóm sale rồi chọn cả phần đang l�
     ...propsFor(0),
     onSend: vi.fn().mockResolvedValue(2),
     conversations: [
-      conv('1', 'Đông - 103 - 32PVC', { roomId: 'room-1' }), conv('2', 'Hà - 201 - 32PVC'), conv('3', 'Lan - 5 - 405PVB'),
-      conv('4', 'Khách tới sau', { workBuilding: 'Toà Mẫu' }), conv('5', 'Nhóm chia phòng', { isGroup: true, isSalePartner: true }),
-      conv('6', 'Môi giới lẻ', { isSalePartner: true }),
+      conv('1', 'Đông - 103 - 32PVC', { workBuilding: '32PVC' }),
+      conv('2', 'Hà', { phone: '0900000201', contractId: 'hd-2', stay: { contractId: 'hd-2', roomId: 'p-201', room: '201', building: '32PVC' } }),
+      conv('3', 'Lan - 5 - 405PVB', { workBuilding: '405PVB' }), conv('4', 'Khách tới sau', { workBuilding: 'Toà Mẫu' }),
+      conv('5', 'Nhóm chia phòng', { isGroup: true, isSalePartner: true }), conv('6', 'Môi giới lẻ', { isSalePartner: true }),
+      // Tên tự đặt trên Zalo, chưa gắn hồ sơ và không có nhãn toà: không tính là người của toà nào.
+      conv('7', 'Tú - 9 - 32PVC'),
     ],
   };
   render(<BroadcastDialog {...props} />);
   const names = () => within(screen.getByRole('group', { name: 'Nơi nhận' })).queryAllByRole('checkbox').map(row => row.textContent);
   click('Khách trọ', 'span.vien');
-  expect(names()).toEqual([expect.stringContaining('Đông'), expect.stringContaining('Khách tới sau')]);
+  expect(names()).toEqual(['Đông', 'Hà', 'Lan', 'Khách tới sau'].map(name => expect.stringContaining(name)));
   click('Nhóm sale', 'span.vien');
   expect(names()).toEqual([expect.stringContaining('Nhóm chia phòng')]);
 
@@ -235,11 +238,18 @@ it('lọc theo toà, khách trọ, nhóm sale rồi chọn cả phần đang l�
   click('Chọn cả 2');
   expect(screen.getByText('Bỏ chọn cả 2')).toBeTruthy();
   click('Tất cả');
-  expect(names()).toHaveLength(6);
+  expect(names()).toHaveLength(7);
   write();
   confirm();
   fireEvent.click(sendButton(2));
   await waitFor(() => expect(props.onSend).toHaveBeenCalledWith(['1', '2'], 'Nội dung mẫu'));
+});
+
+it.each(['+84 900 000 201', '84900000201', '0900 000 201'])('tìm được nơi nhận khi gõ số «%s»', typed => {
+  render(<BroadcastDialog {...propsFor(0)} conversations={[conv('1', 'Đông', { phone: '0900000103' }), conv('2', 'Hà', { phone: '0900000201' })]} />);
+  fireEvent.change(screen.getByPlaceholderText('Tên, số phòng, toà'), { target: { value: typed } });
+  expect(screen.queryByText('Đông')).toBeNull();
+  expect(screen.getByText('Hà')).toBeTruthy();
 });
 
 it('xem lại nơi đã chọn, bỏ bớt một nơi hoặc đổi chữ thì phải xác nhận lại', () => {
@@ -346,7 +356,7 @@ it('một nhóm hay một người mà hai nick cùng thấy thì chỉ nhận m
     accounts: [nick('account-a', 'Nick A'), nick('account-b', 'Nick B')],
     conversations: [
       conv('nhóm qua A', 'Hội sale', { isGroup: true, threadId: 'g1' }), conv('nhóm qua B', 'Hội sale', { isGroup: true, threadId: 'g1', accountId: 'account-b' }),
-      conv('Lan qua A', 'Lan - 5 - 405PVB', { threadId: 'p1' }), conv('Lan qua B', 'Lan - 5 - 405PVB', { threadId: 'p1', accountId: 'account-b' }),
+      conv('Lan qua A', 'Lan - 5 - 405PVB', { threadId: 'p1', workBuilding: '405PVB' }), conv('Lan qua B', 'Lan - 5 - 405PVB', { threadId: 'p1', workBuilding: '405PVB', accountId: 'account-b' }),
     ],
   };
   render(<BroadcastDialog {...props} />);

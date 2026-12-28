@@ -4,11 +4,12 @@ import { Building2, Check, ChevronRight, Loader2, TriangleAlert, X } from 'lucid
 import clsx from 'clsx';
 import { usePhoneViewport } from '@/hooks/use-mobile';
 import { focusFirstError } from '@/lib/formErrors';
+import { typedPhone } from '@/lib/vnPhone';
 import { contactMatches, conversationHasLabel, isTenantConversation } from './conversationState';
 import LabelFilter from './LabelFilter';
 import RecipientList, { Pager } from './RecipientList';
 import {
-  addPlaces, buildingName, buildingOf, countPlaces, dropPlaces, nickNames, pageOf, placeOf, reachable, sentTo, togglePlace, type Places, type SentBatch,
+  addPlaces, buildingName, countPlaces, dropPlaces, nickNames, pageOf, placeOf, reachable, sentTo, togglePlace, type Places, type SentBatch,
 } from './recipients';
 import SendResult from './SendResult';
 import type { ZaloAccount, ZaloConversation, ZaloLabel } from './types';
@@ -116,13 +117,14 @@ function Composer({ conversations, accounts, labels, templates, onOpenChange, su
 
   const { rows, lost } = useMemo(() => reachable(conversations, accounts), [conversations, accounts]);
   const byId = useMemo(() => new Map(rows.map(c => [c.id, c])), [rows]);
-  const buildings = useMemo(() => new Map(rows.map(c => [c.id, buildingOf(c, plate(c).tag)])), [rows, plate]);
+  // Toà ghi trên thẻ, để người dùng thấy ai mang chữ «32PVC» thì đúng người đó nằm trong toà 32PVC.
+  const buildings = useMemo(() => new Map(rows.map(c => [c.id, plate(c).tag?.building])), [rows, plate]);
   const nicks = useMemo(() => nickNames(labels, accounts), [accounts, labels]);
   const chosen = useMemo(() => [...selected.values()].map(c => byId.get(c.id) ?? c), [selected, byId]);
   const stale = [...selected.values()].filter(c => !byId.has(c.id) || c.accountId !== byId.get(c.id)?.accountId);
   const source = filter.by === 'chosen' ? chosen : rows;
   const filtered = useMemo(() => {
-    const matches = contactMatches(search);
+    const matches = contactMatches(typedPhone(search));
     return source.filter(c => {
       if (filter.by === 'tenant' && !isTenantConversation(c)) return false;
       if (filter.by === 'sale' && !(c.isGroup && c.isSalePartner)) return false;

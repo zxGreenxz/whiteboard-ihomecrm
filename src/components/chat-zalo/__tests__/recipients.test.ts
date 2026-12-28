@@ -1,23 +1,6 @@
 import { expect, it } from 'vitest';
-import { addPlaces, buildingName, buildingOf, callsEveryone, countPlaces, dropPlaces, pageOf, reachable, togglePlace, type Places } from '../recipients';
+import { addPlaces, buildingName, callsEveryone, countPlaces, dropPlaces, pageOf, reachable, togglePlace, type Places } from '../recipients';
 import type { ZaloAccount, ZaloConversation } from '../types';
-
-const conversation = (workBuilding?: string) => ({ id: 'c1', workBuilding } as ZaloConversation);
-
-it.each([
-  ['302 - 32PVC', undefined, '32PVC'],
-  ['32PVC', '32PVC', '32PVC'],
-  // Gắn hồ sơ rồi mà phòng không có toà: thẻ chỉ ghi số phòng thì lấy toà đọc từ nhãn Zalo.
-  ['302', '32PVC', '32PVC'],
-  [null, 'Toà Mẫu', 'Toà Mẫu'],
-  [null, undefined, ''],
-])('toà của cuộc chat mang thẻ «%s», nhãn Zalo «%s»', (text, workBuilding, expected) => {
-  expect(buildingOf(conversation(workBuilding), text ? { text, sale: false } : null)).toBe(expected);
-});
-
-it('thẻ «Sale» không phải tên toà', () => {
-  expect(buildingOf(conversation(), { text: 'Sale', sale: true })).toBe('');
-});
 
 it('không lặp chữ «Toà» khi tên toà đã có sẵn', () => {
   expect(['32PVC', 'Toà Mẫu', 'Tòa Mẫu', 'Toàn Thắng'].map(buildingName)).toEqual(['Toà 32PVC', 'Toà Mẫu', 'Tòa Mẫu', 'Toà Toàn Thắng']);

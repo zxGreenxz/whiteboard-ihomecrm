@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Building2, ChevronDown, Tag } from 'lucide-react';
+import { typedPhone } from '@/lib/vnPhone';
 import LabelFilter from '../LabelFilter';
 import ZaloAvatar from '../ZaloAvatar';
 import { contactMatches, conversationHasLabel, zaloLabelKey } from '../conversationState';
@@ -45,7 +46,7 @@ export default function RecipientPicker({
   const activeLabel = labels.find(item => zaloLabelKey(item) === label);
   const labelKey = activeLabel ? zaloLabelKey(activeLabel) : null;
   const shown = useMemo(() => {
-    const matches = contactMatches(search);
+    const matches = contactMatches(typedPhone(search));
     return candidates.filter(conv => conversationHasLabel(conv, labelKey) && matches(conv, plate(conv).tag?.text));
   }, [candidates, labelKey, plate, search]);
 

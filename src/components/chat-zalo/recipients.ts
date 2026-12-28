@@ -66,13 +66,6 @@ export const nickNames = (labels: readonly ZaloLabel[], accounts: readonly ZaloA
 /** Có chữ «@all» đứng riêng thì nhóm nào nhận tin cũng nhắc hết mọi người. Cùng luật với zalo_broadcast ở máy chủ. */
 export const callsEveryone = (body: string) => /(^|\s)@all(?=$|\s|[.,!?:;](\s|$))/.test(body);
 
-/** Toà của một cuộc chat: phần sau số phòng trên thẻ. Thẻ không ghi toà thì lấy toà đọc từ nhãn Zalo. */
-export function buildingOf(conversation: ZaloConversation, tag: ChatTag | null): string {
-  const text = tag && !tag.sale ? tag.text : '';
-  const cut = text.indexOf(' - ');
-  return cut < 0 ? conversation.workBuilding || text : text.slice(cut + 3);
-}
-
 /** «Toà 32PVC». Tên toà đã có sẵn chữ «Toà» thì để nguyên. */
 export const buildingName = (building: string) => (/^t(oà|òa)\s/iu.test(building.normalize('NFC')) ? building : `Toà ${building}`);
 

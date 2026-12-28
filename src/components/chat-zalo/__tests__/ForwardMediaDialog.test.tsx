@@ -56,6 +56,13 @@ it('previews every album item, including images beyond the visible four, and fil
   expect(screen.queryByText(/Đã gửi/)).toBeNull();
 });
 
+it('tìm được nơi nhận khi dán số điện thoại có +84', () => {
+  show(<ForwardMediaDialog {...props} conversations={[conv('A'), { ...conv('C'), phone: '0900000201' }]} onSend={vi.fn()} />);
+  fireEvent.change(screen.getByPlaceholderText('Tên, số phòng, toà'), { target: { value: '+84 900 000 201' } });
+  expect(screen.queryByRole('checkbox', { name: /Người nhận A/ })).toBeNull();
+  expect(row('C')).toBeTruthy();
+});
+
 it('previews distinct album captions in source order and shows repeated captions only once', () => {
   const captions = ['  Góc cửa sổ  ', '[Hình ảnh]', 'Hướng ban công', 'Góc cửa sổ'];
   const messages = captions.map((text, index) => ({ ...media(`caption-${index}`), text }));

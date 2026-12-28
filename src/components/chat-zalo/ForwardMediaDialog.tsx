@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Check, FileText, Image as ImageIcon, Loader2, Mic, Play, Reply, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useMediaThuLai } from '@/hooks/chat-zalo/useMediaThuLai';
 import { useSignedMediaUrl } from '@/hooks/chat-zalo/useSignedMediaUrl';
+import { typedPhone } from '@/lib/vnPhone';
 import type { ForwardMediaResult } from '@/lib/zaloForwardMedia';
 import { contactMatches, conversationHasLabel } from './conversationState';
 import { forwardMediaCaption, forwardMediaIssue, forwardMediaName, forwardMediaTitle, forwardSource } from './forwardMediaState';
@@ -82,7 +83,7 @@ export default function ForwardMediaDialog({
   const openChat = onOpenChat && ((id: string) => { close(); onOpenChat(id); });
   const nicks = useMemo(() => nickNames(labels, accounts), [labels, accounts]);
   const filtered = useMemo(() => {
-    const matches = contactMatches(search);
+    const matches = contactMatches(typedPhone(search));
     return rows.filter(conversation => {
       if (!conversationHasLabel(conversation, labelFilter)) return false;
       if (!search.trim()) return true;
