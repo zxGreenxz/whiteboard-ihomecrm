@@ -159,21 +159,21 @@ async function settleClientId<T extends Row>({ table, userId, organizationId, op
   // Xét lại theo bộ nhớ lúc này: lần lưu khác chạy chồng lên có thể vừa chọn một mã. Từ đây tới lúc nhớ mã được chọn không có bước chờ nào.
   const latest = (entry: UnconfirmedCreate) => unconfirmed.get(memoryKey(table, userId, organizationId))?.find(item => item.id === entry.id);
   const late = checked.filter(item => (item.state === 'missing' || item.state === 'part') && (lateAtStart.includes(item.entry) || mayStillLand(latest(item.entry))));
-  const use = (picked: UnconfirmedCreate) => {
+  const choose = (picked: UnconfirmedCreate) => {
     const { id, matchKeys: keys, prints } = latest(picked) ?? picked;
     const entry = { id, matchKeys: keys, prints };
     rememberUnconfirmed(table, userId, organizationId, entry);
     return asChoice(entry);
   };
   // Nhận bản ghi của lần khác trong khi lệnh của CHÍNH lần nhập này còn trên đường thì bản ghi của nó tới sau mà không ai được báo.
-  if (known && !(known.state === true && late.some(item => item.own))) return use(known.entry);
+  if (known && !(known.state === true && late.some(item => item.own))) return choose(known.entry);
   const open = pick('part') ? 'part' : 'missing';
   const racing = late.filter(item => item.state === open);
   if (known || racing.length > 1) {
     throw new FinancialWorkflowError(`Chưa ${operation}: lần lưu trước vừa mất kết nối và có thể còn đang tới máy chủ. Chưa gửi thêm gì để khỏi tạo trùng. Đợi khoảng 2 phút rồi bấm lưu lại.`, 'failure', []);
   }
   const chosen = racing[0] ?? pick(open);
-  return chosen ? use(chosen.entry) : asChoice();
+  return chosen ? choose(chosen.entry) : asChoice();
 }
 
 /**
