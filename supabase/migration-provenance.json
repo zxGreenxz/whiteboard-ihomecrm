@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-28T04:57:41.404Z",
+  "generatedAt": "2026-12-28T10:41:28.820Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1184,
-    "unknown": 91,
+    "unknown": 92,
     "catalog-proven": 210,
     "superseded": 15
   },
@@ -17087,6 +17087,21 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-28T04:57:18.006Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261228051919_full_toi_da_3_ngay.sql",
+      "version": "20261228051919",
+      "name": "full_toi_da_3_ngay",
+      "scheme": "timestamp14",
+      "sha256": "357a343ecafeb212f7e1e013f8735125aa8879ff27d7b4a274ef76f1b6524659",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.full_cycle_due_v1",
+        "function:app_private.full_ticket_follow_due_v1",
+        "function:app_private.salary_holiday_removed_v1",
+        "trigger:public.salary_holidays.z30_salary_holiday_removed"
       ]
     },
     {

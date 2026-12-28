@@ -51,7 +51,7 @@ export const METRICS: readonly MetricDef[] = [
     score: (m) => m.metrics.full_passed,
   },
   {
-    key: "fullLate", label: "Chu kỳ FULL quá hạn", sub: "Lần sang ngày 7 từ 18/12/2026 · theo tòa đang phụ trách",
+    key: "fullLate", label: "Chu kỳ FULL quá hạn", sub: "Lần để quá hạn từ 18/12/2026 · theo tòa đang phụ trách",
     value: (m) => m.metrics.full_late_cycles == null ? "—" : String(m.metrics.full_late_cycles),
     score: (m) => m.metrics.full_late_cycles ?? null, lowerIsBetter: true,
   },

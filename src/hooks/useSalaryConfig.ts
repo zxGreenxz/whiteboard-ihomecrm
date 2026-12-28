@@ -1,4 +1,4 @@
-import { salarySettingsErrorMessage } from "@/lib/salarySettingsFeedback";
+import { holidayDeleteErrorMessage, salarySettingsErrorMessage } from "@/lib/salarySettingsFeedback";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { getSessionUser } from "@/lib/authSession";
@@ -235,7 +235,7 @@ export const useDeleteHoliday = () => {
       if (error) throw error;
       return Array.isArray(data) && data.length > 0;
     },
-    onError: (error) => toast.error(salarySettingsErrorMessage(error,"xóa ngày lễ")),
+    onError: (error) => toast.error(holidayDeleteErrorMessage(error)),
     onSuccess: (changed) => {
       qc.invalidateQueries({ queryKey: ["salary-holidays"] });
       qc.invalidateQueries({ queryKey: ["manager-salary"] });

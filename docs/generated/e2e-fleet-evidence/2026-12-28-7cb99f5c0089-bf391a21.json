@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "7cb99f5c0089b5121fa427a16de52be59d88bd4b",
+  "fleetTree": "8317b361ae4482d3b3f3cb768aba987819b26ca8",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "7cb99f5c0089b5121fa427a16de52be59d88bd4b",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "claude"
+  },
+  "reportSha256": "64dfc34ac76037f376901649aedf4644a0661863876cc54f8cb1903aed0a4bd3",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "bf391a21-3a8b-4162-a3c3-82edad6aea13",
+  "startedAt": "2026-12-28T09:11:58.172Z",
+  "completedAt": "2026-12-28T09:14:31.221Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/inspection-gps-evidence.spec.ts",
+      "tests": 10,
+      "passed": 10,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/my-day-route.spec.ts",
+      "tests": 9,
+      "passed": 9,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

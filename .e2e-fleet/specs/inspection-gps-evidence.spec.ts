@@ -365,19 +365,27 @@ async function expectCameraContent(preview: Locator, file: CameraFile) {
   expect(same, 'Tệp gửi đi phải chứa đúng ảnh camera đang xem, bao gồm dấu giờ và vị trí').toBe(true);
 }
 
+/** Một việc sửa chữa tại toà. Cùng một dòng trả lời cho danh sách việc và lần đọc lại lúc hoàn thành. */
+const repairJob = () => ({
+  id: '20000000-0000-4000-8000-000000000002', code: 'JOB-TEST-0001', title: 'Sửa phòng thử',
+  source_kind: 'OWNER', priority: 'NORMAL', status: 'IN_PROGRESS', created_at: new Date().toISOString(),
+  description: null, building_id: BUILDING_ID, room_id: null, job_type_id: null, assignee_id: null,
+  assignee_name: null, completion_description: null, deadline: null, completion_time: null,
+  attachments: [], rooms: null, job_types: null, profiles: null,
+  buildings: { id: BUILDING_ID, name: BUILDING.name, latitude: BUILDING.lat, longitude: BUILDING.lng },
+  updated_at: new Date().toISOString(), postpone_count: 0, pending: [],
+  job_type: { system_key: 'sua_chua', steps: null, photo_required: null, on_site: true },
+});
+
 for (const width of [390, 1280]) {
   test(`hoàn thành phiếu ở ${width}px: còn ảnh sau lỗi, gửi lại đúng ảnh, chỉ ghi một lần`, async ({ page, context }) => {
     await page.setViewportSize({ width, height: 844 });
     const errors = trackConsoleErrors(page);
-    const job = {
-      id: '20000000-0000-4000-8000-000000000002', code: 'JOB-TEST-0001', title: 'Sửa phòng thử',
-      source_kind: 'OWNER', priority: 'NORMAL', status: 'IN_PROGRESS', created_at: new Date().toISOString(),
-      description: null, building_id: BUILDING_ID, room_id: null, job_type_id: null, assignee_id: null,
-      assignee_name: null, completion_description: null, deadline: null, completion_time: null,
-      attachments: [], rooms: null, job_types: null, profiles: null,
-      buildings: { id: BUILDING_ID, name: BUILDING.name, latitude: BUILDING.lat, longitude: BUILDING.lng },
-    };
+    const job = repairJob();
     await loginAt(page);
+    // Toà vừa FULL hôm nay: không hỏi kiểm tra FULL.
+    await page.route(RPC('v5_route_candidates_self'), r =>
+      fulfillJson(r, [{ ...missions[0], priority_bucket: 4, priority_label: 'checked_today', days_since_full: 0, checked_today: true }]));
     await context.grantPermissions(['geolocation'], { origin: new URL(APP_URL).origin });
     await context.setGeolocation({ latitude: BUILDING.lat, longitude: BUILDING.lng });
     const sent: string[] = [];
@@ -470,6 +478,69 @@ for (const width of [390, 1280]) {
     });
     expect(writes[0]).not.toHaveProperty('completion_time');
     await expect.poll(() => [awards, ticks]).toEqual([1, 1]);
+    expect(appErrors(errors)).toEqual([]);
+  });
+}
+
+// Đổi giữa bề rộng điện thoại và máy tính thì trang dựng lại, hộp đang mở đóng theo: mỗi ca giữ một kiểu màn.
+for (const [now, widths] of [[true, [320, 390]], [false, [1280]]] as const) {
+  test(`hoàn thành việc tại toà quá hạn FULL ở ${widths.at(-1)}px: phải chọn mới xong được, chọn ${now ? 'luôn thì mở phiên FULL' : 'để sau thì xong như thường'}`, async ({ page, context }) => {
+    await page.setViewportSize({ width: widths[0], height: 844 });
+    const errors = trackConsoleErrors(page);
+    const job = repairJob();
+    const writes: Record<string, unknown>[] = [];
+    await loginAt(page);
+    await mockInspection(page, 'ok');
+    await context.grantPermissions(['geolocation'], { origin: new URL(APP_URL).origin });
+    await context.setGeolocation({ latitude: BUILDING.lat, longitude: BUILDING.lng });
+    await page.route('**/rest/v1/inspection_sessions?*', r => fulfillJson(r, []));
+    await page.route(RPC('get_org_work_settings_v1'), r => fulfillJson(r, {}));
+    await page.route(RPC('award_job_bonus'), r => fulfillJson(r, []));
+    await page.route(RPC('v5_tick_from_job'), r => fulfillJson(r, { ticked: false }));
+    await page.route('**/rest/v1/jobs?*', r => {
+      if (r.request().method() === 'GET') {
+        const offset = Number(new URL(r.request().url()).searchParams.get('offset'));
+        return fulfillJson(r, offset === 0 ? [job] : []);
+      }
+      if (r.request().method() !== 'PATCH') return r.abort();
+      const body = r.request().postDataJSON();
+      writes.push(body);
+      return fulfillJson(r, { ...job, ...body });
+    });
+    await page.goto(APP_URL + '/tasks?job=' + job.id);
+    const detail = page.getByRole('dialog').filter({ hasText: job.title });
+    await expect(detail).toBeVisible({ timeout: 30_000 });
+    await detail.getByRole('button', { name: 'Hoàn thành', exact: true }).click();
+
+    const ask = page.getByRole('region', { name: 'Kiểm tra FULL' });
+    await expect(ask).toContainText(`${BUILDING.name} đã quá hạn kiểm tra FULL 2 ngày.`);
+    const capture = page.getByRole('button', { name: 'Chụp ảnh & hoàn thành' });
+    await expect(capture).toBeDisabled();
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await ask.evaluate(el => el.scrollWidth - el.clientWidth), `tràn ngang ở ${width}px`).toBeLessThanOrEqual(0);
+      await test.info().attach('Hỏi FULL ' + width, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+    }
+    await ask.getByRole('button', { name: now ? 'Kiểm tra FULL luôn' : 'Để sau' }).click();
+    await expect(ask).toContainText(now ? 'Hoàn thành việc này xong sẽ có nút bắt đầu kiểm tra FULL.' : 'Hạn FULL của toà vẫn giữ nguyên.');
+    await expect(capture).toBeEnabled();
+    await test.info().attach('Đã chọn', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+
+    await capture.click();
+    await expect(page.getByText(/Trong phạm vi/)).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Chụp ảnh', exact: true }).click();
+    await page.getByRole('button', { name: 'Dùng ảnh này' }).click();
+    await expect(page.getByRole('heading', { name: 'Đã hoàn thành công việc' })).toBeVisible();
+    expect(writes).toEqual([expect.objectContaining({ status: 'COMPLETED' })]);
+    const start = page.getByRole('button', { name: 'Bắt đầu kiểm tra FULL ' + BUILDING.name });
+    await expect(start).toHaveCount(now ? 1 : 0);
+    await test.info().attach('Xong việc', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+    if (now) {
+      await start.click();
+      await expect(page.getByRole('heading', { name: new RegExp(`Kiểm tra nhà · ${BUILDING.name}`) })).toBeVisible();
+      await expect(page.getByRole('button', { name: /Tủ điện tổng/ })).toBeVisible();
+      await test.info().attach('Vào phiên FULL', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+    }
     expect(appErrors(errors)).toEqual([]);
   });
 }

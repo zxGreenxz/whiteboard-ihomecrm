@@ -56,30 +56,12 @@ type InspectionStop = {
   full_interval_days: number;
 };
 
-/** Server selects the building and the clock. A visit, payment or QUICK never clears a required FULL. */
+/** Toà bắt buộc FULL hôm nay. Máy chủ chọn toà và hạn; ghé toà, thu tiền hay QUICK không xoá được FULL bắt buộc. */
 export function fullAction(stop: InspectionStop) {
   const age = stop.days_since_full;
-  if (age === undefined || stop.priority_label === "checked_today") return;
-  if (stop.priority_label === "mandatory_full") {
-    const late = age != null && age > stop.full_interval_days;
-    return {
-      label: late ? "FULL quá hạn " + (age - stop.full_interval_days) + " ngày" : "FULL bắt buộc",
-      required: true, late, report: "Báo vướng", tomorrow: false,
-    };
-  }
-  if (age == null || age < 4 || age >= stop.full_interval_days) return;
-  const labels: Record<string, string> = {
-    full_bundle: "Ghép FULL · còn " + (stop.full_interval_days - age) + " ngày",
-    full_return: "FULL đã hẹn hôm nay",
-    full_tomorrow: "Đã hẹn FULL ngày mai",
-  };
-  const label = labels[stop.priority_label];
-  if (!label) return;
-  return {
-    label, required: false, late: false,
-    report: stop.priority_label === "full_bundle" ? "Hẹn ngày mai" : "",
-    tomorrow: stop.priority_label === "full_tomorrow",
-  };
+  if (age === undefined || stop.priority_label !== "mandatory_full") return;
+  const late = age != null && age > stop.full_interval_days;
+  return { label: late ? "FULL quá hạn " + (age - stop.full_interval_days) + " ngày" : "FULL bắt buộc", late };
 }
 
 /**

@@ -35,6 +35,7 @@ import {
   fullAction,
   normalizePriorityBucket,
 } from "@/lib/v5Routing";
+import { confirmLeaveFull, fullDueOnRestDay, fullDueText, isVisitSuggestion } from "@/lib/fullInspection";
 import {
   useSetUiPreference,
   useUiPrefBool,
@@ -142,7 +143,7 @@ function ManagerDay({ archive }: { archive: boolean }) {
   } | null>(null);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [routePlannerOpen, setRoutePlannerOpen] = useState(false);
-  // Chủ nhật: mở lại tuyến gợi ý nếu muốn làm tự nguyện
+  // Ngày nghỉ: tự mở tuyến nếu muốn làm thêm.
   const [showRouteOnRest, setShowRouteOnRest] = useState(false);
 
   const s = summaryQ.data;
@@ -211,19 +212,15 @@ function ManagerDay({ archive }: { archive: boolean }) {
     m: { building_id: string; building_name: string | null },
     type: "FULL" | "QUICK",
   ) => {
-    const active = openSessions.find((item) =>
-      item.type === "FULL" && !item.paused && item.building_id !== m.building_id);
-    if (type === "FULL" && active && !window.confirm(
-      "Chuyển tòa sẽ tạm dừng FULL tại " + (active.building_name ?? "tòa trước") +
-      ". Ảnh đã nộp được giữ. Khi quay lại cần kiểm tra đủ 10 phút. Tiếp tục?"
-    )) return;
+    if (type === "FULL" && !confirmLeaveFull(openSessions, m.building_id)) return;
     setRunner({
       buildingId: m.building_id,
       buildingName: m.building_name ?? "toà",
       type,
     });
   };
-  // Mỗi tòa một dòng. Phiên dở và kiểm tra sau thu được ưu tiên hơn gợi ý tuyến.
+  // Mỗi tòa một dòng: FULL đến hạn, phiên đang dở, kiểm nhanh sau thu. Toà chưa đến hạn không nằm ở đây; quản lý được hỏi
+  // khi hoàn thành một việc tại chính toà đó, hoặc tự mở trong «Xếp tuyến».
   const visits: Visit[] = [];
   const seen = new Set<string>();
   const sessions = new Set<string>();
@@ -298,10 +295,7 @@ function ManagerDay({ archive }: { archive: boolean }) {
         <>
           <p className="pt-2">{m.reason}</p>
           <MissionVisitHistory mission={m} />
-          <p>
-            Nhịp ghé {m.touch_sla_days} ngày · FULL mỗi {m.full_interval_days}{" "}
-            ngày
-          </p>
+          <p>{fullDueText(m)}</p>
         </>
       ),
     });
@@ -321,9 +315,7 @@ function ManagerDay({ archive }: { archive: boolean }) {
         start: () => openRunner(o, o.type),
       });
   for (const p of s?.pending_checks ?? [])
-    if (
-      !visits.some((v) => v.id === p.building_id && v.full && !v.full.tomorrow)
-    )
+    if (!visits.some((v) => v.id === p.building_id && v.full))
       pushVisit({
         id: p.building_id,
         kind: "QUICK",
@@ -341,13 +333,11 @@ function ManagerDay({ archive }: { archive: boolean }) {
       title: "Kiểm tra " + m.building_name,
       detail: done
         ? "Đã ghé hôm nay"
-        : bucket === 0
-          ? "Đến nhịp FULL"
+        : bucket === 0 || fullDueOnRestDay(m)
+          ? "Đến hạn FULL"
           : bucket === 1
             ? "Nên ghé hôm nay"
-            : m.priority_label === "full_upcoming"
-              ? "Ưu tiên FULL · hạn ngày mai"
-              : "Sắp đến nhịp",
+            : "Sắp đến nhịp",
       action: done ? "Đã ghé" : "Bắt đầu",
       start: done ? undefined : () => openRunner(m, "FULL"),
       history: (
@@ -355,8 +345,8 @@ function ManagerDay({ archive }: { archive: boolean }) {
           <p className="pt-2">{m.reason}</p>
           <MissionVisitHistory mission={m} />
           <p>
-            Nhịp ghé {m.touch_sla_days} ngày · FULL mỗi {m.full_interval_days}{" "}
-            ngày
+            {isVisitSuggestion(m) && "Nhịp ghé " + m.touch_sla_days + " ngày · "}
+            {fullDueText(m)}
           </p>
         </>
       ),
@@ -450,11 +440,6 @@ function ManagerDay({ archive }: { archive: boolean }) {
               }
               notice={
                 <>
-                  {missions.some(m => m.priority_label === "full_tomorrow") && (
-                    <p className="my-2 rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-800">
-                      FULL đã hẹn ngày mai · {missions.filter(m => m.priority_label === "full_tomorrow").map(m => m.building_name).join(", ")}
-                    </p>
-                  )}
                   <QueryRegion
                     label="Ngày công, công việc và phiên kiểm tra"
                     skeleton="list"
@@ -599,8 +584,8 @@ function ManagerDay({ archive }: { archive: boolean }) {
                     <div className="flex items-center gap-3">
                       <Sun className="h-9 w-9 text-amber-500" />
                       <div className="font-semibold">
-                        Hôm nay chưa có ngày công. Hãy hoàn thành việc hoặc kiểm
-                        tra tòa trong danh sách.
+                        Hôm nay chưa có ngày công. Hãy hoàn thành việc
+                        {missions.length > 0 && " hoặc chọn một tòa trong Xếp tuyến để kiểm tra"}.
                       </div>
                     </div>
                   </div>

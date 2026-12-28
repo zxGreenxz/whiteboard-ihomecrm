@@ -37,7 +37,7 @@ export async function captureGpsAndRecord(voucherIds: string[]): Promise<void> {
         if ((action === "pending_check" || action === "piggyback_prompt") && !pendingNotified) {
           pendingNotified = true; // 1 toà = 1 nhắc (server đã dedup thông báo treo)
           toast.info(action === "pending_check" ? v5Copy.pendingCheckNotify("") : "Đã thu tại tòa · Xem lịch kiểm tra", {
-            description: "Mở Hôm nay trước khi rời tòa. Nếu đã ghép FULL, làm FULL một lần cho cả lượt thu.",
+            description: "Mở Hôm nay trước khi rời tòa. Nếu tòa đến hạn FULL, làm FULL một lần cho cả lượt thu.",
             action: { label: "Hôm nay", onClick: () => window.location.assign("/my-day") },
             duration: 6000,
           });

@@ -183,6 +183,10 @@ const routeItemSchema = z.object({
   touch_sla_days: z.number().int(),
   full_interval_days: z.number().int(),
   visited_today: z.boolean(),
+  /** Đội theo hạn FULL bắt buộc (từ 20261228051919): đang có FULL dở hôm nay ở toà này, kể cả tạm dừng. */
+  full_open: z.boolean().optional(),
+  /** Như trên: còn nợ kiểm nhanh sau thu tiền, hoặc đang kiểm nhanh dở. */
+  quick_due: z.boolean().optional(),
   latitude: z.number().nullable(),
   longitude: z.number().nullable(),
   reason: z.string().nullable().optional(),

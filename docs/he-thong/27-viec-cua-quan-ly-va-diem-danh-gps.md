@@ -14,8 +14,8 @@ Những điểm đã chốt:
 
 | Màn | Route | Ai vào | Nội dung |
 |---|---|---|---|
-| Cả đội | `/my-day/team` | Chủ công ty, super admin | Thẻ từng quản lý, toà quá hạn ghé, lối vào báo cáo và cài đặt. Mở từ Hôm nay → **Cài đặt** → **Việc của quản lý** |
-| Một quản lý | `/my-day/nguoi/:userId` | như trên | Ngày công, phiên đang làm, dấu chân gần nhất, dải mốc điểm danh, toà còn phải ghé, việc đang mở |
+| Cả đội | `/my-day/team` | Chủ công ty, super admin | Thẻ từng quản lý, toà FULL bắt buộc và quá hạn, lối vào báo cáo và cài đặt. Mở từ Hôm nay → **Cài đặt** → **Việc của quản lý** |
+| Một quản lý | `/my-day/nguoi/:userId` | như trên | Ngày công, phiên đang làm, dấu chân gần nhất, dải mốc điểm danh, toà còn phải kiểm tra FULL, việc đang mở |
 | Hành trình | `/my-day/nguoi/:userId/hanh-trinh?ngay=` | như trên | Bản đồ các điểm dừng, dòng thời gian, tổng kết ngày |
 | Lịch tháng | `/my-day/nguoi/:userId/lich?thang=` | như trên | Mỗi ô một ngày, từ tháng bắt đầu chấm v5 |
 | Báo cáo | `/my-day/bao-cao` | như trên | 12 chỉ số đặt cạnh nhau, dải ngày công, toà quá hạn, nhận xét A/B/C, xuất Excel |
@@ -45,6 +45,17 @@ Năm bảng `gps_checkin_*` và hai bảng `staff_call_log*` bật RLS, không p
 Dấu vị trí giữ 180 ngày (`retention_days` của `gps_checkin_settings_set_v1`; màn cài đặt chưa có ô này). Quá hạn thì không màn nào đọc được toạ độ nữa. Toạ độ bị xoá hẳn ở lần kế tiếp một máy của tổ chức báo về hoặc chủ lưu cài đặt, giữ dòng để còn đếm. Không có cron: nếu mọi máy đã gỡ và không ai lưu cài đặt thì dòng cũ nằm yên, chỉ không đọc được.
 
 `get_my_day_summary()` không dùng lại được cho chủ vì nó có ghi (`v5_recompute_streak`) và trả tiền tạm tính. Vì vậy chuỗi ngày ở màn của chủ đọc `salary_streak_state` nguyên trạng.
+
+## Hạn kiểm tra FULL của đội vận hành
+
+Chủ chốt 28/12/2026, áp cho người trong danh sách ở điểm 2 của công ty iHome; công ty khác giữ nhịp cũ. Migration [20261228051919](../../supabase/migrations/20261228051919_full_toi_da_3_ngay.sql).
+
+- **Tối đa 3 ngày.** Ngày kiểm tra là ngày 0: FULL đạt 28/12 thì hạn là 31/12. Hạn rơi vào Chủ nhật hoặc ngày lễ của công ty thì lùi về ngày làm việc liền trước, không đẩy sang sau. Chỉ lần FULL đạt mới tính lại hạn; ghé toà, thu tiền và kiểm nhanh không thay được.
+- **Khai ngày nghỉ muộn.** Ngày nghỉ khai trước ngày hạn mới thì hạn lùi về trước như trên. Khai từ đúng ngày đó trở đi thì hạn chuyển sang ngày làm việc kế tiếp, cùng ngày máy dời phiếu kiểm tra, để người làm đúng hạn không bị tính trễ.
+- **Bỏ một ngày nghỉ đã khai.** Hạn luôn tính theo lịch nghỉ đang khai. Hạn của kỳ lùi ra sau thì phiếu máy đã giao đi theo ngay trong thao tác xoá (trigger `z30_salary_holiday_removed` gọi `full_ticket_follow_due_v1`), trừ phiếu đã có người dời hạn và phiếu đã quá hạn. Phiếu chỉ dời ra sau, không rút lại hạn đã báo; việc máy giao khác không đổi hạn khi xoá ngày nghỉ. Lúc đó lượt quét vừa sinh phiếu kiểm tra nhà mà chưa ghi xong, hoặc có người đang thao tác phiếu sắp dời, thì thao tác xoá đợi tối đa khoảng 5 giây; quá giờ thì ngày nghỉ chưa bị xoá và màn cài đặt báo đợi vài giây rồi xoá lại. Trong lúc đợi, thao tác xoá không giữ phiếu nào. Tới giờ quét mà đang có người xoá thì lượt quét vẫn chạy và vẫn dời việc khỏi ngày nghỉ, chỉ để phần sinh phiếu kiểm tra nhà lại cho lượt sau. Máy dời bị lỗi khác thì ngày nghỉ vẫn xoá được, lượt quét 15 phút làm lại. Bỏ một ngày nghỉ đã qua thì số lần trễ của kỳ đó tính lại, giống ngày công chuẩn và chuỗi ngày.
+- **Danh sách ngoài chỉ có việc phải làm.** «Hôm nay» của quản lý và màn của chủ chỉ hiện toà đến hạn FULL (chữ đỏ), phiên đang làm dở, kiểm nhanh sau thu tiền và việc thật. Toà chưa đến hạn không hiện; xem hạn từng toà và tự **Kiểm tra sớm** trong **Xếp tuyến**. Máy chủ báo toà chưa đến hạn của đội bằng nhãn `full_upcoming` (hạn không quá ngày làm việc kế tiếp) và `full_later`; phiên dở và kiểm nhanh còn nợ của từng người gửi cho màn của chủ qua khoá `full_open`, `quick_due`.
+- **Hỏi khi hoàn thành việc.** Hoàn thành một việc tại toà có hạn FULL hôm nay, đã quá hạn, chưa từng FULL, hoặc có hạn là ngày làm việc kế tiếp thì phải chọn «Kiểm tra FULL luôn» hay «Để sau» rồi mới xong được ([useFullQuestion](../../src/hooks/staff-day/useFullQuestion.ts)). Không hỏi với việc làm từ xa (`job_types.on_site = false`), toà đã FULL hôm nay, hoặc khi đang FULL chính toà đó. Toà của việc, hạn và phiên đang chạy đều đọc lại lúc mở phiếu. Quá 4 giây chưa đọc được hạn thì hỏi theo tuyến máy đã đọc trong ngày; không có thì cho hoàn thành, không hỏi. Đã đọc được thì câu hỏi luôn theo bản mới nhất, quay lại tab là đọc lại: phiên FULL ở toà đó vừa tạm dừng, hay hạn vừa đổi, thì phải chọn trước khi hoàn thành, kể cả khi máy ảnh đang mở. Việc vừa có toà hoặc đổi toà, kể cả đổi rồi quay lại, thì đọc lại và hỏi lại từ đầu cho toà đó, tính lại 4 giây. Ảnh chỉ tính cho toà lúc mở máy ảnh: chủ chuyển việc sang toà khác trong lúc đó thì việc chưa hoàn thành, app đọc lại toà mới và bắt chụp lại ở đó. Việc thường chụp xong là hoàn thành ngay, nên đổi toà rồi quay lại lúc máy ảnh còn mở cũng phải trả lời lại và chụp lại. Việc đóng qua Hermes không đi qua câu hỏi này.
+- **Một nguồn hạn.** `app_private.full_cycle_due_v1(công ty, ngày FULL)` cho tuyến, phiếu máy sinh và số «Chu kỳ FULL quá hạn» của báo cáo. Kỳ đã quá hạn theo luật cũ trước ngày bắt đầu giữ nguyên cách đếm cũ.
 
 ## Thu tiền trên hành trình
 

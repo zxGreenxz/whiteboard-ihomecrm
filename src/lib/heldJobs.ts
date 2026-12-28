@@ -137,7 +137,7 @@ export function heldJobSub(job: HeldJob, today: string) {
     .filter(Boolean)
     .join(" · ");
   const due = job.leave_day ? (job.leave_day === today ? "hạn hôm nay" : "hạn " + shortDate(job.leave_day)) : null;
-  const kind = isAutoInspection(job) ? "đến nhịp kiểm tra" : job.job_type_name;
+  const kind = isAutoInspection(job) ? "đến hạn kiểm tra" : job.job_type_name;
   return [place || null, kind, due].filter(Boolean).join(" · ");
 }
 
