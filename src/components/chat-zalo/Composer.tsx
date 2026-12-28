@@ -103,6 +103,15 @@ export default function Composer({
     document.addEventListener(press, outside);
     return () => document.removeEventListener(press, outside);
   }, [panel, phone]);
+  // Câu báo nhỏ của web trên điện thoại đứng ngay trên ô soạn, dù ô soạn đang cao thấp thế nào.
+  useEffect(() => {
+    const node = box.current;
+    if (!phone || !node || typeof ResizeObserver === 'undefined') return;
+    const { style } = document.documentElement;
+    const observer = new ResizeObserver(() => style.setProperty('--cz-soan', `${node.offsetHeight}px`));
+    observer.observe(node);
+    return () => { observer.disconnect(); style.removeProperty('--cz-soan'); };
+  }, [phone]);
   // Nút quay lại của điện thoại đóng bảng chọn hoặc thanh ghi âm trước, chưa rời cuộc chat.
   useBackLevel(phone && (!!panel || (recording && !sending && !locked)), () => { setPanel(null); setRecording(false); });
 

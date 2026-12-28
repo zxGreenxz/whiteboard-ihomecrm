@@ -20,7 +20,7 @@ const money = new Intl.NumberFormat('vi-VN');
 function roomText(room: NonNullable<ZaloCrmSummary['room']>): string {
   const { name, code, floor, building_name: building } = room;
   return [
-    name || code, floor != null && `tầng ${floor}`, building && (/^(toà|tòa|nhà)\s/i.test(building) ? building : `toà ${building}`),
+    name || code, floor != null && `tầng ${floor}`, building && (/^(toà|tòa|nhà)\s/i.test(building) ? building : `toà\u00a0${building}`),
   ].filter(Boolean).join(', ');
 }
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Dựng cả trang, mọi hook chạy thật trên một cơ sở dữ liệu giả: kiểm chỗ nối giữa danh sách, cuộc chat, hồ sơ, nick và các hộp.
-import { cleanup, fireEvent, getConfig, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, getConfig, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { BrowserRouter } from 'react-router-dom';
@@ -157,6 +157,17 @@ describe('soạn và gửi', () => {
     await waitFor(() => expect(sent('zalo_send_message')).toEqual([expect.objectContaining({ p_conversation_id: 'minh', p_body: 'Dạ còn anh' })]));
     fireEvent.click(row('Chị Hoa'));
     expect(box().value).toBe('Dạ để em xem');
+  });
+
+  it('điện thoại mở bàn phím: cuộc chat và câu báo nhỏ của web đều đứng trên bàn phím, đóng lại thì trả chỗ', async () => {
+    let keyboard = 336;
+    const viewport = Object.defineProperties(new EventTarget(), { scale: { value: 1 }, offsetTop: { value: 0 }, height: { get: () => window.innerHeight - keyboard } });
+    vi.stubGlobal('visualViewport', viewport); phoneScreen(); open();
+    await waitFor(() => expect(inList('Chị Hoa')).toBe(true));
+    const covered = () => document.documentElement.style.getPropertyValue('--cz-phim');
+    expect(covered()).toBe('336px'); expect(list().parentElement?.style.bottom).toBe('336px');
+    keyboard = 0; act(() => { viewport.dispatchEvent(new Event('resize')); });
+    expect(covered()).toBe(''); expect(list().parentElement?.style.bottom).toBe('');
   });
 
   it('chỉ được xem thì không có ô soạn, không có nút gửi hàng loạt, soạn tin mới hay đổi hồ sơ', async () => {

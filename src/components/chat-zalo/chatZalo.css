@@ -381,12 +381,15 @@
 .cz .nhanh button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; height: 66px; border: 1px solid var(--ke); border-radius: 13px; background: #fff; font-size: 13px; font-weight: 600; color: var(--xanh); white-space: nowrap; }
 .cz.mt .nhanh button { height: 58px; font-size: 12.5px; }
 .cz.mt .nhanh button:hover { background: var(--nen2); }
-.cz .hd { padding: 15px 16px 16px; }
+.cz .hd { padding: 15px 16px 16px; container-type: inline-size; }
 .cz .hd .dau-hd { display: flex; align-items: center; gap: 8px; font-size: 16px; }
 .cz .hd .dau-hd b { flex: 1; }
 .cz .moc-hd { display: flex; align-items: baseline; white-space: nowrap; justify-content: space-between; margin-top: 12px; font-size: 14px; }
 .cz .moc-hd b { color: var(--xanh); }
 .cz.mt .moc-hd { font-size: 13px; }
+/* Khung hẹp không đủ chỗ cho ba mốc trên một dòng: hai ngày đứng trên, số ngày còn lại xuống dưới. */
+@container (max-width: 284px) { .cz.dt .moc-hd { flex-wrap: wrap; } .cz.dt .moc-hd b { order: 1; width: 100%; } }
+@container (max-width: 264px) { .cz.mt .moc-hd { flex-wrap: wrap; } .cz.mt .moc-hd b { order: 1; width: 100%; } }
 .cz .thanh-hd { height: 8px; margin-top: 7px; border-radius: 4px; background: #e8e4da; }
 .cz .thanh-hd i { display: block; height: 8px; border-radius: 4px; background: var(--xanh2); }
 .cz .hd dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; margin: 14px 0; }
@@ -473,7 +476,7 @@
 .cz .dau-ds { flex: none; display: flex; align-items: center; gap: 4px; height: 64px; padding: 0 10px 0 16px; }
 .cz .dau-ds .gi { flex: 1; min-width: 0; }
 .cz .dau-ds h1 { font-size: 19px; font-weight: 800; line-height: 24px; letter-spacing: -.01em; }
-.cz .dau-ds .nick { display: flex; align-items: center; gap: 6px; height: 30px; margin: -2px 0 -4px; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--vua); }
+.cz .dau-ds .nick { display: flex; align-items: center; gap: 4px; max-width: 100%; height: 30px; margin: -2px 0 -4px; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--vua); }
 .cz .dau-ds .nick i { width: 8px; height: 8px; border-radius: 50%; }
 .cz .chan-ds { flex: none; display: flex; align-items: center; gap: 9px; height: 46px; padding: 0 12px 0 16px; border-top: 1px solid var(--ke); font-size: 13.5px; font-weight: 600; color: var(--vua); }
 .cz .chan-ds:hover { background: var(--nen2); }
@@ -534,6 +537,12 @@
   .cz .cot-ds { width: 324px; }
   .cz .cot-chat { left: 324px; right: 300px; }
   .cz .cot-tt { width: 300px; }
+}
+/* Cột hẹp: nút gửi hàng loạt bỏ hình, để dòng nick hiện đủ chữ. */
+@container khung (min-width: 861px) and (max-width: 1240px) {
+  .cz .dau-ds .nick { font-size: 12.5px; }
+  .cz .dau-ds .nv { padding: 0 8px; }
+  .cz .dau-ds .nv .i { display: none; }
 }
 @container khung (max-width: 1120px) {
   .cz .cot-tt { display: none; }
@@ -722,3 +731,6 @@
 /* Bàn phím điện thoại đang mở: nhường chỗ cho dòng tin. */
 .cz.dt.go-phim .bang { height: 176px; }
 .cz.dt.go-phim .dau-man > :is(.dong, button.canh) { display: none; }
+
+/* Câu báo nhỏ của web trên điện thoại: đứng trên ô soạn, trên nút cuối màn và trên bàn phím, không che chỗ đang bấm. */
+@media (max-width: 767px) { body:has(.cz.dt) [data-sonner-toaster][data-y-position="bottom"] { bottom: calc(var(--cz-phim, 0px) + max(var(--cz-soan, 0px), 104px + env(safe-area-inset-bottom, 0px)) + 10px); } }

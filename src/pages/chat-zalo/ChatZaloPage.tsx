@@ -1,5 +1,5 @@
 import '@/components/chat-zalo/chatZalo.css';
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { TriangleAlert } from 'lucide-react';
@@ -269,6 +269,12 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
   const typing = phone ? keyboard : null;
   const frame: CSSProperties | undefined = typing
     ? { position: 'fixed', top: typing.top, bottom: typing.bottom, left: 0, right: 0, width: 'auto', height: 'auto', ...{ '--day': '0px' } } : undefined;
+  // Câu báo nhỏ của web nằm ngoài khung này, phải nói cho nó biết bàn phím đang che tới đâu.
+  useLayoutEffect(() => {
+    const { style } = document.documentElement;
+    if (typing) style.setProperty('--cz-phim', `${typing.bottom}px`);
+    return () => { style.removeProperty('--cz-phim'); };
+  }, [typing]);
 
   return (
     <MainLayout fullBleed hideMobileHeader={phone}>
