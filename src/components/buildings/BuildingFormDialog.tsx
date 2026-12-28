@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { confirmedRecordId, recordWriteMessage, repeatableWrite } from '@/lib/recordWriteOutcome';
+import { readRecordById } from '@/lib/clientRecordCreate';
 import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -241,7 +242,6 @@ export default function BuildingFormDialog({
       // mã, tạo tòa mới (không gắn chủ sở hữu, dịch vụ vào tòa đã xoá); đọc hỏng ⇒ chưa rõ, không ghi gì.
       const reuse = building ? null : savedId ?? remembered?.id ?? null;
       if (reuse) {
-        const { readRecordById } = await import('@/lib/clientRecordCreate');
         const read = await readRecordById<{ id: string; deleted_at?: string | null }>('buildings', reuse);
         if (read.state === 'unreadable') throw new RepeatableWriteUnknownError('kiểm tra tòa đã tạo ở lần lưu trước', undefined, [{ id: reuse, label: 'Tòa đã tạo, cần đối chiếu' }], 'Chưa đọc lại được tòa đã tạo nên chưa ghi gì thêm. Bấm Lưu lại để thử lần nữa.');
         if (read.state === 'found' && !read.row.deleted_at) { savedId = reuse; recovering = true; }

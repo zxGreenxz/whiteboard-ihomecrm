@@ -1,15 +1,17 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ContractMeterBoundaryPanel } from '../ContractMeterBoundaryPanel';
 
 const meter = '00000000-0000-4000-8000-000000000005';
-const state = vi.hoisted(() => ({ set: null as Record<string, unknown> | null, mutateAsync: vi.fn() }));
+const state = vi.hoisted(() => ({ set: null as Record<string, unknown> | null, entered: null as unknown, mutateAsync: vi.fn() }));
 vi.mock('@/hooks/useContractMeterBoundaries', () => ({
   useContractMeterBoundaries: () => ({ isPending: false, isError: false, data: state.set }),
   useReviseContractMeterBoundaries: () => ({ isPending: false, mutateAsync: state.mutateAsync }),
 }));
-vi.mock('../ContractMeterBoundaryFields', () => ({ ContractMeterBoundaryFields: () => null }));
+// Bộ ô nhập số: bấm một nút là nhập xong `state.entered`.
+vi.mock('../ContractMeterBoundaryFields', () => ({ ContractMeterBoundaryFields: ({ onChange }: { onChange: (value: unknown) => void }) =>
+  <button type="button" onClick={() => onChange(state.entered)}>Nhập số</button> }));
 
 const set = (overrides: Record<string, unknown>) => ({
   id: '00000000-0000-4000-8000-000000000009', revision: 3, state: 'MISSING', history: [], effective_on: '2026-09-28',
@@ -93,7 +95,7 @@ describe('bấm lại sau khi mất phản hồi', () => {
   const reading = { id: 'r1', meter_id: meter, meter_code: 'E1', meter_type: 'ELECTRICITY', reading: 1890, measured_at: '2026-09-28T16:59:59+00:00', evidence: 'Chỉ số chốt' };
   const press = () => fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đã đối soát' }));
   const panel = () => <ContractMeterBoundaryPanel contractId="contract" roomId="room" canEdit exit={{ state: 'FINALIZED', current_kind: 'EARLY_RETURN' }} />;
-  const firstPress = async (failure: unknown) => {
+  const firstPress = async (failure: unknown, after: Record<string, unknown> = { state: 'REVIEW', readings: [reading] }) => {
     state.mutateAsync.mockRejectedValueOnce(failure);
     state.set = set({ state: 'REVIEW', revision: 3, readings: [reading] });
     const view = render(panel());
@@ -102,7 +104,7 @@ describe('bấm lại sau khi mất phản hồi', () => {
     press();
     await vi.waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(1));
     // Trang đọc lại hồ sơ: lần gửi trước (hoặc người khác) đã làm tăng phiên bản.
-    state.set = set({ state: 'REVIEW', revision: 4, readings: [reading] });
+    state.set = set({ revision: 4, ...after });
     view.rerender(panel());
     return state.mutateAsync.mock.calls[0][0];
   };
@@ -121,11 +123,92 @@ describe('bấm lại sau khi mất phản hồi', () => {
     expect(state.mutateAsync.mock.calls[1][0]).toMatchObject({ expectedRevision: 4, reason: 'Đã thu thêm 8 kWh' });
     expect(state.mutateAsync.mock.calls[1][0].idempotencyKey).not.toBe(first.idempotencyKey);
   });
+  it('lần thử lại bị từ chối quyền: lần đầu vẫn chưa rõ, nên lần ba vẫn gửi y nguyên yêu cầu đầu', async () => {
+    const first = await firstPress({ message: 'TypeError: Load failed', details: '', hint: '', code: '' });
+    state.mutateAsync.mockRejectedValueOnce({ code: '42501', message: 'permission denied' });
+    press();
+    await vi.waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(2));
+    await act(async () => { await Promise.resolve(); });
+    press();
+    await vi.waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(3));
+    expect(state.mutateAsync.mock.calls.map(([input]) => input)).toEqual([first, first, first]);
+  });
+  it('lần thử lại bị từ chối vì mốc đã đổi: lần đầu chưa ghi, nên lần ba là yêu cầu mới', async () => {
+    const first = await firstPress({ message: 'TypeError: Load failed', details: '', hint: '', code: '' });
+    state.mutateAsync.mockRejectedValueOnce({ code: 'PT409', message: 'Mốc vừa được người khác sửa' });
+    press();
+    await vi.waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(2));
+    await act(async () => { await Promise.resolve(); });
+    press();
+    await vi.waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(3));
+    expect(state.mutateAsync.mock.calls[2][0]).toMatchObject({ expectedRevision: 4 });
+    expect(state.mutateAsync.mock.calls[2][0].idempotencyKey).not.toBe(first.idempotencyKey);
+  });
+  it('trong lúc đó người khác sửa số: không gửi, phải xem lại rồi mới đối soát theo số mới', async () => {
+    await firstPress({ message: 'TypeError: Load failed', details: '', hint: '', code: '' }, { state: 'REVIEW', readings: [{ ...reading, reading: 1900 }] });
+    expect(screen.getByRole('alert').textContent).toContain('Chỉ số vừa được sửa trong lúc bạn đang đối soát');
+    expect(screen.getByRole('button', { name: 'Xác nhận đã đối soát' })).toHaveProperty('disabled', true);
+    fireEvent.click(screen.getByRole('button', { name: 'Đối soát theo số mới' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByLabelText('Đã đối soát thế nào')).toHaveProperty('value', 'Đã thu thêm 7 kWh');
+    press();
+    await vi.waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(2));
+    expect(state.mutateAsync.mock.calls[1][0]).toMatchObject({ expectedRevision: 4, boundary: { readings: [{ reading: 1900 }] } });
+  });
+  it('mốc đã sang «Đã kiểm tra»: sửa lý do rồi bấm nữa thì không gửi thêm yêu cầu mới', async () => {
+    await firstPress({ message: 'TypeError: Load failed', details: '', hint: '', code: '' }, { state: 'VERIFIED', readings: [reading] });
+    fireEvent.change(screen.getByLabelText('Đã đối soát thế nào'), { target: { value: 'Đã thu thêm 8 kWh' } });
+    press();
+    expect((await screen.findByRole('alert')).textContent).toContain('không còn chờ đối soát');
+    expect(state.mutateAsync).toHaveBeenCalledTimes(1);
+  });
   it('máy chủ từ chối rõ vì mốc vừa đổi: bấm lại là yêu cầu mới, không mắc kẹt ở phiên bản cũ', async () => {
     const first = await firstPress({ code: 'PT409', message: 'Mốc vừa được người khác sửa' });
     press();
     await vi.waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(2));
     expect(state.mutateAsync.mock.calls[1][0]).toMatchObject({ expectedRevision: 4 });
     expect(state.mutateAsync.mock.calls[1][0].idempotencyKey).not.toBe(first.idempotencyKey);
+  });
+});
+
+// Nhập số mới khác số đã tính tiền: máy chủ ghi và để «Cần đối soát». Mất phản hồi rồi gửi lại ĐÚNG các số đó bằng yêu cầu mới thì
+// máy chủ coi là đã đối soát, dù người dùng chỉ sửa lý do hay giờ đo.
+describe('nhập số mới mà mất phản hồi', () => {
+  const row = (reading: number) => ({ id: 'r1', meter_id: meter, meter_code: 'E1', meter_type: 'ELECTRICITY', reading, measured_at: '2026-09-28T03:00:00+00:00', evidence: null });
+  const typed = (reading: number, measuredAt = '2026-09-28T03:00:00.000Z') => ({ state: 'VERIFIED', readings: [{ meterId: meter, reading, measuredAt, evidence: null }] });
+  const panel = () => <ContractMeterBoundaryPanel contractId="contract" roomId="room" canEdit exit={{ state: 'FINALIZED', current_kind: 'EARLY_RETURN' }} />;
+  const enter = (value: unknown) => { state.entered = value; fireEvent.click(screen.getByRole('button', { name: 'Nhập số' })); };
+  const explain = (text: string) => fireEvent.change(screen.getByLabelText('Lý do bổ sung / sửa'), { target: { value: text } });
+  const press = () => fireEvent.click(screen.getByRole('button', { name: 'Lưu chỉ số đã kiểm tra' }));
+  /** Mốc đang ghi 1.800; nhập 1.890, máy chủ ghi thành phiên bản 4 «Cần đối soát» nhưng trả lời không về tới máy. */
+  const loseReply = async () => {
+    state.mutateAsync.mockRejectedValueOnce({ message: 'TypeError: Load failed', details: '', hint: '', code: '' });
+    state.set = set({ state: 'VERIFIED', readings: [row(1800)] });
+    const view = render(panel());
+    fireEvent.click(screen.getByRole('button', { name: 'Bổ sung / sửa chỉ số' }));
+    enter(typed(1890)); explain('Đọc lại đồng hồ'); press();
+    await vi.waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(1));
+    state.set = set({ state: 'REVIEW', revision: 4, readings: [row(1890)] });
+    view.rerender(panel());
+  };
+  it.each([
+    ['lý do', () => explain('Đọc lại đồng hồ lúc 10 giờ')],
+    ['giờ đo', () => enter(typed(1890, '2026-09-28T04:00:00.000Z'))],
+  ])('chỉ sửa %s rồi bấm nữa: không gửi, người dùng phải tự bấm «Đã đối soát»', async (_name, edit) => {
+    await loseReply();
+    edit(); press();
+    expect((await screen.findByRole('alert')).textContent).toContain('đang chờ đối soát');
+    expect(state.mutateAsync).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Đã đối soát, giữ số này' }));
+    fireEvent.change(screen.getByLabelText('Đã đối soát thế nào'), { target: { value: 'Đã thu thêm 90 kWh' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đã đối soát' }));
+    await vi.waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(2));
+    expect(state.mutateAsync.mock.calls[1][0]).toMatchObject({ expectedRevision: 4, reason: 'Đã thu thêm 90 kWh' });
+  });
+  it('sửa sang số khác thì là yêu cầu mới, gửi bình thường', async () => {
+    await loseReply();
+    enter(typed(1895)); press();
+    await vi.waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(2));
+    expect(state.mutateAsync.mock.calls[1][0]).toMatchObject({ expectedRevision: 4, boundary: { readings: [{ reading: 1895 }] } });
   });
 });

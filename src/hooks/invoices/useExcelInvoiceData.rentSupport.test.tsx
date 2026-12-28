@@ -4,10 +4,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { useSubmitExcelInvoices } from './useExcelInvoiceData';
 import { NotSentError } from '@/lib/beforeWrite';
 import { buildExcelRows, requoteExcelRowSupport } from '@/lib/excelInvoiceRows';
-const api = vi.hoisted(() => ({ create: vi.fn(), read: vi.fn() }));
+const api = vi.hoisted(() => ({ create: vi.fn(), read: vi.fn(), savedRow: vi.fn() }));
 vi.mock('@/hooks/useInvoices', () => ({ useCreateInvoice: () => ({ mutateAsync: api.create, isPending: false }) }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org1' }) }));
 vi.mock('@/lib/invoiceRentSupport', async original => ({ ...await original<typeof import('@/lib/invoiceRentSupport')>(), readSavedInvoiceSupportRequest: api.read }));
+vi.mock('@/integrations/supabase/client', () => { const query = { select: () => query, eq: () => query, maybeSingle: api.savedRow }; return { supabase: { from: () => query } }; });
 afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); });
 it('reuses an unchanged failed row request and skips a successful sibling on retry', async () => {
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -53,7 +54,10 @@ const oneSupportRow = () => {
 it('chưa gửi lệnh tạo, bấm lại khi mạng vẫn rớt: dòng không khoá; mạng về thì tạo đúng một hoá đơn bằng mã cũ', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   api.create.mockReset().mockRejectedValueOnce(new NotSentError('tạo hoá đơn', lost)).mockResolvedValueOnce({ id: 'i1' });
-  api.read.mockReset().mockRejectedValueOnce(lost).mockResolvedValue(null);
+  // Đi qua hàm đọc thật: nó gói lỗi lại, và phải giữ nguyên nhân thì lô mới biết là mất mạng.
+  const { readSavedInvoiceSupportRequest } = await vi.importActual<typeof import('@/lib/invoiceRentSupport')>('@/lib/invoiceRentSupport');
+  api.read.mockReset().mockImplementation(readSavedInvoiceSupportRequest);
+  api.savedRow.mockReset().mockResolvedValueOnce({ data: null, error: lost }).mockResolvedValue({ data: null, error: null });
   const press = oneSupportRow();
   for (const attempt of [await press(), await press()]) {
     expect(attempt.rows[0]).toMatchObject({ outcomeUnknown: false, supportRecoveryPending: false, error: expect.stringContaining('Chưa gửi lệnh tạo hoá đơn') });
@@ -66,7 +70,7 @@ it('chưa gửi lệnh tạo, bấm lại khi mạng vẫn rớt: dòng không k
 it('chưa rõ lệnh tạo đã ghi hay chưa, bấm lại khi mạng vẫn rớt: dòng vẫn phải đối chiếu', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   api.create.mockReset().mockRejectedValueOnce(lost);
-  api.read.mockReset().mockRejectedValueOnce(lost);
+  api.read.mockReset().mockRejectedValueOnce(Object.assign(new Error('Chưa xác minh được kết quả lần lưu trước.'), { cause: lost }));
   const press = oneSupportRow();
   for (const attempt of [await press(), await press()]) {
     expect(attempt.rows[0]).toMatchObject({ outcomeUnknown: true, supportRecoveryPending: true });

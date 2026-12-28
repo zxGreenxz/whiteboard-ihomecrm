@@ -18,7 +18,8 @@ export async function readSavedInvoiceSupportRequest(organizationId: string, con
     .eq('organization_id', organizationId).eq('contract_id', contractId).eq('rent_support_request_id', requestId);
   if (invoiceId) query = query.eq('id', invoiceId);
   const { data, error } = await query.maybeSingle();
-  if (error) throw new Error('Chưa xác minh được kết quả lần lưu trước. Vui lòng thử kiểm tra lại.');
+  // Giữ lỗi gốc: nơi gọi phân biệt mất mạng (bấm lại được) với bị từ chối.
+  if (error) throw Object.assign(new Error('Chưa xác minh được kết quả lần lưu trước. Vui lòng thử kiểm tra lại.'), { cause: error });
   return data;
 }
 export async function readInvoiceRentSupportPlan(organizationId: string, contractId: string) {

@@ -1,6 +1,6 @@
 // Bước đọc trước lệnh ghi đầu tiên: mất mạng ở đó là chắc chắn chưa gửi gì, nên câu báo và việc khoá form phải khác lúc mất
 // phản hồi của lệnh ghi.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { beforeWrite, NotSentError } from '../beforeWrite';
 import { collectionFailureMessage } from '../collectionFeedback';
 import { FinancialWorkflowError } from '../financialWorkflowError';
@@ -11,7 +11,6 @@ import { recordWriteBlocked, recordWriteMessage } from '../recordWriteOutcome';
 import { voucherFailureMessage } from '../voucherFeedback';
 
 const failureOf = (task: Promise<unknown>) => task.then(() => { throw new Error('Lẽ ra phải báo lỗi'); }, (reason: unknown) => reason);
-afterEach(() => { vi.doUnmock('../clientRecordCreate'); vi.resetModules(); });
 
 describe('beforeWrite', () => {
   it('đọc được thì trả đúng dữ liệu', async () => {
@@ -49,16 +48,5 @@ describe('beforeWrite', () => {
     for (const message of [recordWriteMessage(error, 'lưu thử'), invoiceFailureMessage(error, 'lưu thử'), voucherFailureMessage(error, 'lưu thử'), collectionFailureMessage(error)]) {
       expect(message).toBe(error.message);
     }
-  });
-});
-
-describe('loadRecordCreate', () => {
-  it('không nạp được phần mềm vì mất mạng: chưa tạo gì', async () => {
-    vi.resetModules();
-    vi.doMock('../clientRecordCreate', () => { throw new TypeError('Importing a module script failed.'); });
-    const fresh = await import('../beforeWrite');
-    const error = await failureOf(fresh.loadRecordCreate('tạo khu vực'));
-    expect(error).toBeInstanceOf(fresh.NotSentError);
-    expect((error as Error).message).toContain('Chưa gửi lệnh tạo khu vực');
   });
 });

@@ -435,6 +435,26 @@ describe('lưu nháp ở bước quyết toán', () => {
     expect(spies.save.mock.calls[0][0]).toMatchObject({ expectedVersion: null, payload: { kind: 'EARLY_RETURN' } });
   });
 
+  // 28/12/2026: mất phản hồi lúc lưu nháp rồi đọc lại cũng hỏng thì khung nháp biến mất. «Đóng và mở lại» là mất số đang gõ.
+  it('đang quyết toán mà đọc lại nháp hỏng: tải lại được tại chỗ, không phải đóng hộp', async () => {
+    drafts.data = saved({ schema: 1, kind: 'EARLY_RETURN', changeReason: '', extra, refund, moveOut: null });
+    const dialog = () => <TerminateDialog open onOpenChange={vi.fn()} contract={contract} exitCase={exitCase} resumeDraft />;
+    const view = render(dialog());
+    await waitFor(() => expect(screen.getByText('Quyết toán — Khách rời phòng')).toBeTruthy());
+    const saveDraft = () => screen.getByRole('button', { name: 'Lưu nháp' }).hasAttribute('disabled');
+    expect(saveDraft()).toBe(false);
+    drafts.isError = true;
+    view.rerender(dialog());
+    expect(screen.getByRole('alert').textContent).toContain('Số đang điền vẫn giữ trên màn hình');
+    expect(saveDraft()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Tải lại' }));
+    expect(spies.refetch).toHaveBeenCalledOnce();
+    drafts.isError = false;
+    view.rerender(dialog());
+    expect(screen.getByText('Quyết toán — Khách rời phòng')).toBeTruthy();
+    expect(saveDraft()).toBe(false);
+  });
+
   it('thanh lý mới (chưa có hồ sơ): quay lại bước 1 thì bước quyết toán dựng lại theo ngày mới, không giữ số theo ngày cũ', () => {
     render(<TerminateDialog open onOpenChange={vi.fn()} contract={{ ...contract, status: 'ACTIVE' } as ContractWithRelations} />);
     fireEvent.click(screen.getByLabelText('Hết hạn hợp đồng'));

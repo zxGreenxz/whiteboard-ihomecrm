@@ -104,8 +104,8 @@ export function exitSettlementDraftErrorMessage(error: unknown, action: 'save' |
   if (code === '42501') return 'Bạn không có quyền quyết toán hồ sơ ở tòa nhà này.';
   if (code === '22023' || error instanceof z.ZodError) return 'Nội dung nháp không hợp lệ hoặc quá dài.';
   if (hasUnconfirmedResponse(error)) return action === 'discard'
-    ? 'Chưa rõ đã bỏ bản nháp hay chưa vì mất kết nối hoặc máy chủ chưa trả lời. Số đang điền vẫn giữ trên màn hình. Xem khung bản nháp phía trên: còn bản nháp thì kiểm tra giờ và người lưu rồi mới bỏ.'
-    : 'Chưa rõ đã lưu nháp hay chưa vì mất kết nối hoặc máy chủ chưa trả lời. Số đang điền vẫn giữ trên màn hình. Bấm Lưu nháp lại; nếu máy hỏi ghi đè, xem giờ và người lưu: có thể là bản bạn vừa lưu.';
+    ? 'Chưa rõ đã bỏ bản nháp hay chưa vì mất kết nối hoặc máy chủ chưa trả lời. Số đang điền vẫn giữ trên màn hình. Xem khung bản nháp phía trên (có nút «Tải lại» thì bấm trước): còn bản nháp thì kiểm tra giờ và người lưu rồi mới bỏ.'
+    : 'Chưa rõ đã lưu nháp hay chưa vì mất kết nối hoặc máy chủ chưa trả lời. Số đang điền vẫn giữ trên màn hình. Phía trên có nút «Tải lại» thì bấm nút đó trước. Bấm Lưu nháp lại; nếu máy hỏi ghi đè, xem giờ và người lưu: có thể là bản bạn vừa lưu.';
   return (error as ExitSettlementDraftRpcError | null)?.message || 'Không lưu được bản nháp quyết toán.';
 }
 /** "10:45 30/10 bởi Tên" — ai lưu nháp, lúc nào. */

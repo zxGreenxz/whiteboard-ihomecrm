@@ -1,5 +1,5 @@
 import { manualStatusAllowed, type RoomVersion, type ActivityState } from '@/lib/roomActivity';
-import { loadRecordCreate } from '@/lib/beforeWrite';
+import { createRecordOnce, normalizeVietnameseName } from '@/lib/clientRecordCreate';
 import { FinancialWorkflowError } from '@/lib/financialWorkflow';
 import { confirmedRecordId, recordWriteNotice, repeatableWrite } from '@/lib/recordWriteOutcome';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -152,7 +152,6 @@ export const useCreateRoom = () => {
       if (!user) throw { code: 'PGRST301', message: 'Not authenticated' };
       const payload = withOrg(room, selectedOrganizationId);
       const created = await repeatableWrite('tạo căn hộ', async () => {
-        const { createRecordOnce, normalizeVietnameseName } = await loadRecordCreate('tạo căn hộ');
         const { row } = await createRecordOnce<Room>({
           table: 'rooms', userId: user.id, organizationId: payload.organization_id,
           matchKeys: [`b:${room.building_id}|n:${normalizeVietnameseName(room.name)}`],

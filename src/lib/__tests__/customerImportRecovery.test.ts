@@ -49,6 +49,15 @@ describe('nhập khách Excel', () => {
     expect(pendingKeys()).toEqual([]);
   });
 
+  it('mất mạng lúc nạp phần đối chiếu dấu cũ: vẫn nhập đủ các dòng', async () => {
+    vi.doMock('../legacyPendingExit', () => { throw new TypeError('Importing a module script failed.'); });
+    try {
+      const { report, thrown } = await runImport(rowsAB(), async row => ({ id: row.client_id }));
+      expect(thrown).toBeUndefined();
+      expect(report?.successRows.map(row => row.id)).toEqual(['id-a', 'id-b']);
+    } finally { vi.doUnmock('../legacyPendingExit'); }
+  });
+
   // Review lượt 2 (N2): dòng chưa rõ thật ra đã ghi ⇒ lần nhập lại máy chủ báo trùng mã, đọc lại thấy khách (replayed).
   // Lần trước chưa tới bước ảnh, nên lần này phải tải ảnh và tính thành công, không xếp vào «bỏ qua».
   it('nhập lại dòng chưa rõ mà khách đã có: vẫn tải ảnh CCCD và tính thành công', async () => {

@@ -11,6 +11,7 @@ import { getSessionUser } from "@/lib/authSession";
 import { toast } from "sonner";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { withOrg, withOrgAll } from "@/lib/orgPayload";
+import { repeatableWrite, settleZeroRowDelete } from "@/lib/recordWriteOutcome";
 import type { SalaryForm, SalaryBasis } from "@/lib/managementSalary";
 
 // --- Types ---
@@ -185,7 +186,6 @@ export const useSaveManagerWithSalaries = () => {
         const user = await getSessionUser();
         if (!user) throw { code: 'PGRST301', message: 'Not authenticated' };
         const uid = user.id;
-        const { repeatableWrite, settleZeroRowDelete } = await import('@/lib/recordWriteOutcome');
         const result = await repeatableWrite(operation, async () => {
           // 1) Sửa hoặc thêm hồ sơ quản lý
           // Công ty của hồ sơ quản lý vừa ghi/sửa — quy tắc lương và liên kết nhà dùng đúng công ty này.

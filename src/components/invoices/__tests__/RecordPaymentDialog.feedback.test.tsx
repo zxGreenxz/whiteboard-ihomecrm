@@ -99,6 +99,17 @@ it('mất mạng trước khi gửi: nói chưa gửi, sửa số tiền rồi b
  await waitFor(()=>expect(h.record).toHaveBeenCalledTimes(2));
  expect(h.record.mock.calls[1][0].tenders[0].gross_amount).toBe(50000);
 });
+it('đã chọn «Vẫn thu tiếp» mà mất mạng trước khi gửi: bấm lại dò và hỏi lại, vì người khác có thể vừa thu',async()=>{
+ h.recent.mockResolvedValue([{id:'c1',invoice_id:'invoice',status:'ACTIVE',actor_id:'x',gross_amount:100000,created_at:new Date(Date.now()-60_000).toISOString(),collector_name:'Hiển'}]);
+ h.record.mockRejectedValueOnce(new NotSentError('thu tiền',{message:'TypeError: Load failed',code:''}));show();
+ const submit=screen.getByRole('button',{name:'Ghi nhận thanh toán'});
+ fireEvent.click(submit);
+ fireEvent.click(await screen.findByRole('button',{name:'Vẫn thu tiếp'}));
+ expect(await screen.findByText(/^Chưa gửi lệnh thu tiền: mất kết nối/)).toBeTruthy();
+ fireEvent.click(submit);
+ expect(await screen.findByRole('button',{name:'Vẫn thu tiếp'})).toBeTruthy();
+ expect(h.record).toHaveBeenCalledOnce();expect(h.recent).toHaveBeenCalledTimes(2);
+});
 // Đợt 2 (24/11/2026): đối chiếu kết luận lần thu trước đã ghi thì hộp khoá như khi chưa rõ kết quả; đã bị hoàn tác
 // thì không khoá để người dùng thu lại.
 it('lần thu trước còn hiệu lực: báo đã ghi kèm mã và khoá gửi tiếp',async()=>{

@@ -1,4 +1,5 @@
-import {beforeWrite,loadRecordCreate} from '@/lib/beforeWrite';
+import {beforeWrite} from '@/lib/beforeWrite';
+import { createRecordOnce } from '@/lib/clientRecordCreate';
 import {FinancialWorkflowError} from '@/lib/financialWorkflow';
 import {confirmedRecordId,recordWriteNotice,repeatableWrite} from '@/lib/recordWriteOutcome';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -367,7 +368,6 @@ export const useCreateMeter = () => {
       const serviceId = await beforeWrite('tạo công tơ', () => resolveServiceId(meter.meter_type, selectedOrganizationId));
       const payload = withOrg({ ...meter, user_id: user.id, service_id: serviceId }, selectedOrganizationId);
       const created = await repeatableWrite('tạo công tơ', async () => {
-        const { createRecordOnce } = await loadRecordCreate('tạo công tơ');
         const { row } = await createRecordOnce<Meter>({
           table: 'meters', userId: user.id, organizationId: payload.organization_id,
           matchKeys: [`c:${String(meter.code ?? '').trim()}`],

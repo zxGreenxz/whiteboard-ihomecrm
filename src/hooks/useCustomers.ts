@@ -1,9 +1,8 @@
 import { customerListArgs, parseCustomerList } from '@/lib/customerList';
-import { beforeWrite, loadRecordCreate } from '@/lib/beforeWrite';
+import { beforeWrite } from '@/lib/beforeWrite';
+import { createWithClientMemory, loadLegacyPendingExit, personMatchKeys } from '@/lib/clientRecordCreate';
 import { FinancialAlreadyRecordedError, FinancialWorkflowError, type CompletedFinancialStep } from '@/lib/financialWorkflow';
 import { confirmedRecordId, confirmedRecordBatch, recordWriteMessage, recordWriteNotice, repeatableWrite } from '@/lib/recordWriteOutcome';
-// Nạp động: hai module của đợt 4 chỉ cần lúc tạo, nạp tĩnh từ nhiều trang làm Vite tách thành chunk dùng chung và
-// thêm tên chunk vào danh sách phụ thuộc của chunk entry (cửa bundle-inventory).
 import type { FinancialPendingRecord } from '@/lib/financialPending';
 import { useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -231,8 +230,8 @@ export type CreateCustomerInput = CustomerFormData & { clientId?: string; entryK
  * giấy tờ; không có SĐT thì cùng tên) thì báo «có thể đã tạo» kèm mã và không tạo; lần bấm sau là lượt mới.
  */
 async function checkLegacyCustomerPending(matchKeys: readonly string[]): Promise<void> {
-  const {settleLegacyPending}=await import('@/lib/legacyPendingExit');
-  const {personMatchKeys}=await import('@/lib/clientRecordCreate');
+  const exit=await loadLegacyPendingExit();if(!exit)return;
+  const {settleLegacyPending}=exit;
   const settled = await settleLegacyPending({namespace:'customer-create',businessKey:'create'}, (pending, context) => legacyCustomerCandidates(pending, context));
   const match = settled?.verdict.find(candidate => personMatchKeys({name:candidate.full_name,phone:candidate.phone,idNumber:candidate.id_number}).some(key => matchKeys.includes(key)));
   if (match) throw new FinancialAlreadyRecordedError(`Có thể khách hàng ${match.full_name || ''} đã được tạo ở lần gửi trước bị kẹt (mã ${match.id}). Mở danh sách khách để kiểm tra; bấm lưu lại nếu vẫn muốn tạo thêm.`.replace(/\s+/g, ' '), [match.id]);
@@ -270,7 +269,6 @@ export const useCreateCustomer = (options: {silent?:boolean} = {}) => {
       vehicles?.forEach(vehicle=>validatedVehicleType(vehicle.vehicle_type));
       const payload=withOrg({...customerData,user_id:user.id,status_v2:'WALK_IN'} as Record<string,unknown>,selectedOrganizationId);
       const person={name:customerData.full_name,phone:customerData.phone,idNumber:customerData.id_number};
-      const {createWithClientMemory,personMatchKeys}=await loadRecordCreate('tạo khách hàng');
       if(!clientId)await checkLegacyCustomerPending(personMatchKeys(person));
       // Chưa rõ kết quả thì báo «bấm lại» và không khoá form, như các màn tạo khác: lần bấm sau gửi lại đúng mã này.
       const {row,replayed}=await repeatableWrite('tạo khách hàng',()=>createWithClientMemory<Customer&{id:string}>({

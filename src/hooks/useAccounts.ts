@@ -10,6 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { readsBetweenBatches } from "@/lib/moneyBatch";
 import { getSessionUser } from "@/lib/authSession";
 import { rpcNullable } from "@/lib/rpcNullable";
+import { repeatableWrite } from '@/lib/recordWriteOutcome';
 import { toast } from "sonner";
 
 // --- Types ---
@@ -312,7 +313,6 @@ export const useUpdateAccount = (options?: {silent?: boolean}) => {
     // trách); sổ đã chốt thì trigger chỉ cấm khi giá trị khác cũ. Chạy lại cùng nội dung cho cùng kết quả, không cộng dồn
     // ⇒ không giữ dấu «chờ đối chiếu»; chưa rõ thì báo và cho lưu lại.
     mutationFn: async (input: { id: string; values: AccountFormValues }) => {
-      const { repeatableWrite } = await import('@/lib/recordWriteOutcome');
       await repeatableWrite('lưu thay đổi sổ quỹ', async () => {
         // Canonical update_cashbook_metadata_v1 — RPC lo phần "chỉ đổi user_id /
         // is_default khi form thực sự gửi". Không còn fallback ghi thẳng bảng

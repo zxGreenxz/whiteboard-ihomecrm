@@ -273,6 +273,29 @@ describe('tạo phiếu nhập (material-purchase, khoá create)', () => {
     expect(stock('m-1')).toBe(14);
   });
 
+  // 28/12/2026: chưa biết nội dung nào đã tới máy chủ, nên phiếu phải còn nhận ra cả nội dung trước khi sửa.
+  const edited = { ...purchase, items: [{ material_id: 'm-1', quantity: 5, unit_price: 120 }] };
+  it('dòng đã ghi mà mất phản hồi, sửa dòng lại mất mạng, mở form mới nhập lại nội dung đầu: vẫn một phiếu, tồn cộng một lần', async () => {
+    lostResponse('material_purchase_items');
+    expectRetryable(await createPurchase()(purchase).catch(failure => failure));
+    io.server.failNext('material_purchase_items', 'read', 'drop-before');
+    expectRetryable(await createPurchase()(edited).catch(failure => failure));
+    await createPurchase()({ ...purchase, draft: 'nhap-2' });
+    expect(headers()).toHaveLength(1);
+    expect(stock('m-1')).toBe(14);
+  });
+
+  it('đầu phiếu đã ghi mà mất phản hồi, sửa dòng lại mất mạng, mở form mới nhập lại nội dung đầu: vẫn một phiếu, tồn cộng một lần', async () => {
+    lostResponse('material_purchases');
+    expectRetryable(await createPurchase()(purchase).catch(failure => failure));
+    io.server.failNext('material_purchases', 'insert', 'drop-before');
+    io.server.failNext('material_purchases', 'read', 'drop-before');
+    expectRetryable(await createPurchase()(edited).catch(failure => failure));
+    await createPurchase()({ ...purchase, draft: 'nhap-2' });
+    expect(headers()).toHaveLength(1);
+    expect(stock('m-1')).toBe(14);
+  });
+
   it('dòng bị máy chủ từ chối rõ: gỡ phiếu tạm, báo từ chối (không khoá, không lộ lỗi gốc); bấm lại là lượt mới', async () => {
     rejectNextInsert('material_purchase_items', { code: '23514', message: 'unit_price check raw SQL' });
     const error = await createPurchase()(purchase).catch(failure => failure);

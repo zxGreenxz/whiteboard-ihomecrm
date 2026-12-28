@@ -56,7 +56,7 @@ export function useTamTruKetQuaSync(): void {
         } catch (error) {
           if (!daBaoLoi.current.has(k.submCode)) {
             daBaoLoi.current.add(k.submCode);
-            const message = error instanceof RegistrationError ? error.message : await import('@/lib/recordWriteOutcome')
+            const message = error instanceof RegistrationError ? error.message : await import('@/lib/friendlyError')
               .then(({ recordWriteMessage }) => recordWriteMessage(error, 'ghi mã hồ sơ tạm trú'))
               .catch(cause => {
                 console.warn('[residence] feedback unavailable', cause);

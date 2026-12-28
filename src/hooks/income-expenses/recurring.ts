@@ -1,6 +1,7 @@
 import {persistentFinancialWorkflow} from '@/lib/persistentFinancialWorkflow';
 import {FinancialWorkflowError,workflowErrorMessage} from '@/lib/financialWorkflow';
 import { voucherFailureMessage } from "@/lib/voucherFeedback";
+import { repeatableWrite } from '@/lib/recordWriteOutcome';
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -23,8 +24,6 @@ export const useStopRecurring = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      // Nạp động: tệp này chưa từng nạp tĩnh module đó (cửa bundle-inventory).
-      const { repeatableWrite } = await import('@/lib/recordWriteOutcome');
       const receipt = await repeatableWrite('dừng lặp phiếu', async () => {
         const {data,error} = await supabase.rpc("ie_stop_recurring_v1", { p_id: id });
         if (error) throw error;

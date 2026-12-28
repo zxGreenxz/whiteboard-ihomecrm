@@ -1,4 +1,4 @@
-import { loadRecordCreate } from './beforeWrite';
+import { createRecordOnce, forgetUnconfirmed, joinMatchKeys, pickClientId, rememberUnconfirmed } from './clientRecordCreate';
 import { FinancialAlreadyRecordedError, FinancialWorkflowError, RepeatableWriteUnknownError, isConfirmedFinancialRejection, workflowErrorMessage } from './financialWorkflow';
 
 export function materialVoucherFailureMessage(error: unknown, operation: string): string {
@@ -159,17 +159,17 @@ const voucherLabel = (noun: string, row: VoucherRow, lower = false) => {
  * - lỗi của bước tạo đầu phiếu đi nguyên (`createRecordOnce`); nơi gọi bọc `repeatableWrite`.
  */
 export async function createMaterialVoucherOnce<T extends { id: string }>(input: MaterialVoucherCreate): Promise<MaterialVoucherCreated<T>> {
-  const memory = await loadRecordCreate(input.operation);
   const { supabase } = await import('@/integrations/supabase/client');
   const db = supabase as unknown as { from: (table: string) => LooseQuery };
   const { headerTable, lineTable, userId, organizationId } = input;
   // Có lần bấm trước còn chưa rõ của cùng phiếu không: chỉ khi đó «đã có trên máy chủ» mới là do lần bấm trước ghi.
-  const prior = memory.pickClientId(headerTable, userId, organizationId, input.matchKeys).reused;
+  const earlierAttempt = pickClientId(headerTable, userId, organizationId, input.matchKeys);
+  const prior = earlierAttempt.reused;
   // Đầu phiếu của lần bấm trước mang thông tin khác bản đang nhập: giữ lại dòng đó để câu báo nói được phiếu đó có dòng chưa.
   const earlier: { row?: VoucherRow } = {};
   let created: { row: T; replayed: boolean };
   try {
-    created = await memory.createRecordOnce<T>({
+    created = await createRecordOnce<T>({
       table: headerTable, userId, organizationId, matchKeys: input.matchKeys, payload: input.headerPayload, operation: input.operation,
       sameAs: row => { const same = input.sameHeader(row); earlier.row = same ? undefined : row; return same; },
       describe: row => voucherLabel(input.noun, row),
@@ -184,8 +184,9 @@ export async function createMaterialVoucherOnce<T extends { id: string }>(input:
   const id = header.id;
   const name = voucherLabel(input.noun, headerRow);
   // Đầu phiếu đã có trên máy chủ: nhớ lại mã tới khi các dòng được xác nhận, để lần bấm sau dùng lại ĐÚNG phiếu này.
-  memory.rememberUnconfirmed(headerTable, userId, organizationId, { id, matchKeys: [...input.matchKeys] });
-  const settle = () => { memory.forgetUnconfirmed(headerTable, userId, organizationId, id); pendingLineIds.delete(`${lineTable}|${id}`); };
+  // Cùng phiếu với lần bấm trước thì giữ cả khoá của lần đó: các dòng của nó có thể đã ghi.
+  rememberUnconfirmed(headerTable, userId, organizationId, { id, matchKeys: earlierAttempt.id === id ? joinMatchKeys(earlierAttempt, input.matchKeys) : [...input.matchKeys] });
+  const settle = () => { forgetUnconfirmed(headerTable, userId, organizationId, id); pendingLineIds.delete(`${lineTable}|${id}`); };
   const unknown = (cause: unknown) => new RepeatableWriteUnknownError(
     `lưu các dòng vật tư của ${voucherLabel(input.noun, headerRow, true)}`, cause,
     [{ id, label: `${name} đã tạo, các dòng vật tư chưa xác nhận` }],

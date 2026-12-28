@@ -224,7 +224,8 @@ const DraftInvoiceEditor = ({ open, onOpenChange, invoice }: EditInvoiceDialogPr
       }
       if (prepared.context) formData.rent_support_context = prepared.context;
     } catch (error) {
-      setSubmitError(invoiceFailureMessage(error, 'sửa hoá đơn')); return;
+      // Bước này chỉ đọc: mất mạng ở đây là lượt bấm này chưa gửi gì.
+      setSubmitError(voucherOutcomeUnknown(error) ? 'Mất kết nối lúc kiểm tra lần bấm trước. Kiểm tra mạng rồi bấm lại.' : invoiceFailureMessage(error, 'sửa hoá đơn')); return;
     }
     updateMutation.mutate(
       { id: invoice.id, formData },

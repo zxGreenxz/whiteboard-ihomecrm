@@ -13,7 +13,13 @@
 //   để sửa SĐT hay sửa tên giữa hai lần vẫn nhận ra; sửa cả hai thì nhận ra nhờ dấu của form, `entryKey`) trong cùng
 //   người dùng và công ty mà chưa biết chắc kết quả, kể cả lần còn đang gửi, thì dùng lại mã đó. Chọn nhầm người khác trùng tên chỉ dẫn tới MỘT lần báo «đã có» (dòng đọc
 //   lại khác người đang tạo, xem `samePerson`), không bao giờ ghi đè hay trùng. Bộ nhớ này sống theo tab, không ghi vào trình duyệt, không chặn gì: tải lại trang là quên.
+//
+// NẠP TĨNH, cùng màn hình (28/12/2026)
+//   Trước đây phần này nạp lúc bấm Lưu. Mất mạng đúng lúc đó thì trang tự tải lại (`vite:preloadError`) và chữ đang gõ mất; chặn
+//   việc tải lại cũng không cứu được, vì trình duyệt không bao giờ nạp lại một tệp đã hỏng trong cùng trang (đo trên WebKit và
+//   Chromium). Nơi tạo bản ghi nhập thẳng từ đây, không `import()`.
 import { supabase } from '@/integrations/supabase/client';
+import { importInBackground } from './chunkReload';
 import { FinancialAlreadyRecordedError, FinancialWorkflowError } from './financialWorkflowError';
 import { payloadFingerprint } from './financialPending';
 import { hasUnconfirmedResponse } from './operationOutcome';
@@ -66,7 +72,6 @@ export function personMatchKeys(fields: { name?: unknown; phone?: unknown; idNum
   return keys;
 }
 
-/** Cùng một người theo các trường nhận dạng: tên chuẩn hoá, SĐT (chữ số), số giấy tờ (trường nào có ở cả hai bên). */
 /** Khoá để chọn lại mã trong bộ nhớ: như `personMatchKeys` nhưng luôn có tên (sửa SĐT giữa hai lần vẫn khớp). */
 export function memoryMatchKeys(fields: { name?: unknown; phone?: unknown; idNumber?: unknown }): string[] {
   const keys = personMatchKeys(fields);
@@ -74,6 +79,7 @@ export function memoryMatchKeys(fields: { name?: unknown; phone?: unknown; idNum
   return name && !keys.includes(`n:${name}`) ? [...keys, `n:${name}`] : keys;
 }
 
+/** Cùng một người theo các trường nhận dạng: tên chuẩn hoá, SĐT (chữ số), số giấy tờ (trường nào có ở cả hai bên). */
 export function samePerson(a: { name?: unknown; phone?: unknown; idNumber?: unknown }, b: { name?: unknown; phone?: unknown; idNumber?: unknown }): boolean {
   const same = (x: string, y: string) => !x || !y || x === y;
   const idA = typeof a.idNumber === 'string' ? a.idNumber.trim() : '';
@@ -94,14 +100,22 @@ export interface ClientIdChoice {
   reused: boolean;
   /** Dấu vân tay nội dung của các lần đã gửi mã này (nếu nơi gọi có nhớ). */
   prints?: readonly string[];
+  /** Khoá của các lần đã gửi mã này. */
+  matchKeys?: readonly string[];
 }
 
 /** Chọn mã cho lần tạo này: dùng lại mã của lần gửi chưa biết chắc kết quả gần nhất của cùng người, không có thì mã mới. */
 export function pickClientId(table: ClientCreateTable, userId: string, organizationId: string, matchKeys: readonly string[]): ClientIdChoice {
   const entries = liveEntries(memoryKey(table, userId, organizationId), Date.now());
   const same = [...entries].reverse().find(entry => entry.matchKeys.some(key => matchKeys.includes(key)));
-  return same ? { id: same.id, reused: true, prints: same.prints } : { id: crypto.randomUUID(), reused: false };
+  return same ? { id: same.id, reused: true, prints: same.prints, matchKeys: same.matchKeys } : { id: crypto.randomUUID(), reused: false };
 }
+
+/**
+ * Khoá để nhớ cùng một mã: gộp với khoá của các lần trước. Chưa biết lần nào tới được máy chủ, nên A chưa rõ rồi sửa thành B vẫn phải
+ * nhận ra A khi A được nhập lại ở form khác.
+ */
+export const joinMatchKeys = (choice: ClientIdChoice, matchKeys: readonly string[]): string[] => [...new Set([...(choice.matchKeys ?? []), ...matchKeys])];
 
 /** Nhớ mã của một lần gửi chưa biết chắc kết quả (ghi TRƯỚC khi gửi, để lần bấm khi lệnh cũ còn treo cũng dùng lại). */
 export function rememberUnconfirmed(table: ClientCreateTable, userId: string, organizationId: string, entry: Omit<UnconfirmedCreate, 'at'>): void {
@@ -115,6 +129,16 @@ export function forgetUnconfirmed(table: ClientCreateTable, userId: string, orga
   const key = memoryKey(table, userId, organizationId);
   const kept = (unconfirmed.get(key) ?? []).filter(item => item.id !== id);
   if (kept.length) unconfirmed.set(key, kept); else unconfirmed.delete(key);
+}
+
+/**
+ * Phần đối chiếu dấu «chờ đối chiếu» của bản trước đợt 4: hiếm khi có dấu nên vẫn nạp lúc tạo. Không nạp được thì trả `null` và nơi
+ * gọi làm tiếp như không có dấu.
+ */
+export async function loadLegacyPendingExit() {
+  try { return await importInBackground(() => import('./legacyPendingExit')); }
+  catch { /* Mất mạng đúng lúc nạp. Dấu cũ không chặn gì, còn nguyên trong máy; lần tạo sau đối chiếu lại. */ }
+  return null;
 }
 
 /** Xoá cả bộ nhớ (test, đổi tài khoản). */
@@ -233,7 +257,7 @@ export async function createWithClientMemory<T extends Row>(input: CreateWithMem
   const choice: ClientIdChoice = input.clientId ? { id: input.clientId, reused: false } : pickClientId(table, userId, organizationId, matchKeys);
   const print = payloadFingerprint(input.payload);
   let prints = [...(choice.prints ?? []), print];
-  rememberUnconfirmed(table, userId, organizationId, { id: choice.id, matchKeys, prints });
+  rememberUnconfirmed(table, userId, organizationId, { id: choice.id, matchKeys: joinMatchKeys(choice, matchKeys), prints });
   let id = choice.id;
   let outcome: ClientCreateOutcome<T>;
   try {
@@ -297,7 +321,7 @@ export interface CreateRecordOnceInput {
 export async function createRecordOnce<T extends Row>(input: CreateRecordOnceInput): Promise<CreateWithMemoryOutcome<T>> {
   const { table, userId, organizationId, matchKeys } = input;
   const choice = pickClientId(table, userId, organizationId, matchKeys);
-  if (matchKeys.length) rememberUnconfirmed(table, userId, organizationId, { id: choice.id, matchKeys: [...matchKeys] });
+  if (matchKeys.length) rememberUnconfirmed(table, userId, organizationId, { id: choice.id, matchKeys: joinMatchKeys(choice, matchKeys) });
   let id = choice.id;
   let outcome: ClientCreateOutcome<T>;
   try {

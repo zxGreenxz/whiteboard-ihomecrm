@@ -489,36 +489,65 @@ it('mốc chuyển phòng và thanh lý không thay chỉ số điện cuối th
   }));
 });
 
-// 28/12/2026: chỉ số điện ghi xong, rồi mất mạng ở lần tính hỗ trợ ngay trước lệnh tạo. Câu báo bảo bấm lại thì phải bấm lại được.
+// 28/12/2026: chỉ số điện đã gửi rồi mới mất mạng ở lần tính hỗ trợ, ngay trước lệnh tạo. Từ lúc đó mà cho sửa hay xoá số cuối rồi bấm lại
+// thì sổ chỉ số và hoá đơn lệch nhau, hoặc chỉ số được ghi hai lần (máy chủ chỉ giữ hai số lẻ). Form khoá để đối chiếu.
+const lost = { message: 'TypeError: Load failed', details: '', hint: '', code: '' };
+const enterReading = async (value: string) => {
+  fireEvent.change(screen.getByLabelText('Số cuối'), { target: { value } });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Tạo' })).toHaveProperty('disabled', false));
+};
 it.each([
-  ['chỉ số đã ghi', { error: null }, /^Đã ghi chỉ số điện\. Chưa gửi lệnh tạo hoá đơn: mất kết nối/],
-  ['chưa rõ chỉ số đã ghi hay chưa', { error: { message: 'TypeError: Load failed', details: '', hint: '', code: '' } }, /^Chưa gửi lệnh tạo hoá đơn: mất kết nối/],
-])('%s rồi mất mạng trước lệnh tạo: bấm lại tạo được, không ghi chỉ số lần hai', async (_name, reply, message) => {
+  ['chỉ số đã ghi', { error: null }, /^Đã ghi chỉ số điện\. Chưa xác nhận được kết quả tạo hoá đơn/],
+  ['chưa rõ chỉ số đã ghi hay chưa', { error: lost }, /^Chưa xác nhận được kết quả tạo hoá đơn/],
+])('%s rồi mất mạng trước lệnh tạo: bấm lại chỉ đối chiếu, không ghi chỉ số lần hai và không tạo với số đã sửa', async (_name, reply, message) => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   api.withMeter = true;
-  // Máy chủ đã nhận chỉ số ở cả hai ca; chỉ khác là trình duyệt có nhận được trả lời hay không.
-  api.saveReading.mockImplementation(async (row: { current_reading: number }) => { reissue.periodReading = row.current_reading; return reply; });
-  api.create.mockRejectedValueOnce(new NotSentError('tạo hoá đơn', { message: 'TypeError: Load failed', code: '' }));
+  api.saveReading.mockImplementation(async (row: { current_reading: number }) => { reissue.periodReading = Math.round(row.current_reading * 100) / 100; return reply; });
+  api.create.mockRejectedValueOnce(new NotSentError('tạo hoá đơn', lost));
   open();
-  await waitFor(() => expect((screen.getByLabelText('Chỉ số đầu') as HTMLInputElement).value).toBe('1200'));
-  fireEvent.change(screen.getByLabelText('Số cuối'), { target: { value: '1251' } });
-  const submit = screen.getByRole('button', { name: 'Tạo' }) as HTMLButtonElement;
-  await waitFor(() => expect(submit.disabled).toBe(false));
+  await waitFor(() => expect(screen.getByLabelText('Chỉ số đầu')).toHaveProperty('value', '1200'));
+  await enterReading('1251.123');
+  const submit = screen.getByRole('button', { name: 'Tạo' });
   fireEvent.click(submit);
   await screen.findByText(message);
+  for (const [index, value] of ['1251.123', '1200'].entries()) {
+    await enterReading(value);
+    fireEvent.click(submit);
+    await waitFor(() => expect(api.read).toHaveBeenCalledTimes(index + 1));
+    await screen.findByText(/^Chưa xác minh được lần lưu trước/);
+  }
   expect(api.create).toHaveBeenCalledTimes(1);
-  await waitFor(() => expect(submit.disabled).toBe(false));
-  // Bấm lại khi mạng vẫn rớt: báo tiếng Việt, chưa gửi gì, nút vẫn bấm được.
-  api.read.mockRejectedValueOnce({ message: 'TypeError: Load failed', code: '' });
-  fireEvent.click(submit);
-  await waitFor(() => expect(api.toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Chưa thể tạo hóa đơn', description: expect.stringMatching(/^Mất kết nối lúc kiểm tra lần bấm trước/) })));
-  expect(api.create).toHaveBeenCalledTimes(1);
-  await waitFor(() => expect(submit.disabled).toBe(false));
-  fireEvent.click(submit);
-  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(2));
   expect(api.saveReading).toHaveBeenCalledTimes(1);
-  expect(api.create.mock.calls[1][0].items).toEqual(api.create.mock.calls[0][0].items);
-  await waitFor(() => expect(api.toast).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringMatching(/^Đã tạo/) })));
+});
+it('hợp đồng không có lịch hỗ trợ: chỉ số đã ghi rồi mất mạng trước lệnh tạo thì nút Tạo khoá', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  reissue.secondCredit = 0;
+  api.withMeter = true;
+  api.create.mockRejectedValueOnce(new NotSentError('tạo hoá đơn', lost));
+  open();
+  await waitFor(() => expect(screen.getByLabelText('Chỉ số đầu')).toHaveProperty('value', '1200'));
+  await enterReading('1251');
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo' }));
+  await screen.findByText(/^Đã ghi chỉ số điện\. Chưa xác nhận được kết quả tạo hoá đơn/);
+  expect(screen.getByRole('button', { name: 'Tạo' })).toHaveProperty('disabled', true);
+});
+it('mất mạng trước khi ghi chỉ số (chưa gửi gì): bấm lại được, số cuối đã sửa thành 0đ tiền điện thì vẫn hỏi', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  api.withMeter = true;
+  open();
+  await waitFor(() => expect(screen.getByLabelText('Chỉ số đầu')).toHaveProperty('value', '1200'));
+  await enterReading('1251');
+  reissue.periodQuery.mockImplementationOnce(() => { throw lost; });
+  const submit = screen.getByRole('button', { name: 'Tạo' });
+  fireEvent.click(submit);
+  await screen.findByText(/^Chưa gửi lệnh tạo hoá đơn: mất kết nối/);
+  expect(api.saveReading).not.toHaveBeenCalled();
+  await enterReading('1200');
+  fireEvent.click(submit);
+  expect((await screen.findByRole('alertdialog')).textContent).toContain('Số cuối bằng số đầu');
+  expect(api.create).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Đúng, vẫn lập điện 0đ' }));
+  await waitFor(() => expect(api.create).toHaveBeenCalledOnce());
 });
 
 for (const debtAtSource of [false, true]) {

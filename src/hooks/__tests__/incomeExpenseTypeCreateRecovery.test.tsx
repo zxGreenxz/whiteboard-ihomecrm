@@ -42,6 +42,12 @@ describe('tạo loại thu chi', () => {
     expect(io.server.rows.income_expense_types).toHaveLength(1);
   });
 
+  it('mất mạng lúc nạp phần đối chiếu dấu cũ: vẫn tạo được loại', async () => {
+    vi.doMock('@/lib/legacyPendingExit', () => { throw new TypeError('Importing a module script failed.'); });
+    try { await expect(create()({ name: 'Vệ sinh', type: 'expense' })).resolves.toMatchObject({ name: 'Vệ sinh' }); }
+    finally { vi.doUnmock('@/lib/legacyPendingExit'); }
+  });
+
   it('lệnh tới nhưng mất phản hồi: tra theo tên chuẩn hoá thấy loại vừa tạo, trả loại đó, không gửi lần hai', async () => {
     io.server.failNext('income_expense_types', 'insert', 'drop-after');
     const created = await create()({ name: 'Vệ sinh', type: 'expense' });

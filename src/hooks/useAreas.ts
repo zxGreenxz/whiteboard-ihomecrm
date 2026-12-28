@@ -1,4 +1,4 @@
-import { loadRecordCreate } from '@/lib/beforeWrite';
+import { createRecordOnce, normalizeVietnameseName } from '@/lib/clientRecordCreate';
 import { FinancialWorkflowError, RepeatableWriteUnknownError } from '@/lib/financialWorkflow';
 import { confirmedRecordId, recordWriteBlocked, recordWriteMessage, recordWriteNotice, repeatableWrite, settleZeroRowDelete } from '@/lib/recordWriteOutcome';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -154,7 +154,6 @@ export const useCreateArea = () => {
 
       const payload = withOrg({ ...area, user_id: user.id }, selectedOrganizationId);
       const created = await repeatableWrite('tạo khu vực', async () => {
-        const { createRecordOnce, normalizeVietnameseName } = await loadRecordCreate('tạo khu vực');
         const { row } = await createRecordOnce<Database["public"]["Tables"]["areas"]["Row"]>({
           table: 'areas', userId: user.id, organizationId: payload.organization_id,
           matchKeys: [`n:${normalizeVietnameseName(area.name)}`],

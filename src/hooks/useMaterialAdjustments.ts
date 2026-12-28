@@ -7,6 +7,7 @@ import type { Material, MaterialAdjustment, MaterialAdjustmentItem } from '@/typ
 import { todayISO } from '@/lib/collect';
 import { FinancialAlreadyRecordedError, FinancialWorkflowError, RepeatableWriteUnknownError } from '@/lib/financialWorkflow';
 import { repeatableWrite } from '@/lib/recordWriteOutcome';
+import { forgetUnconfirmed, pickClientId } from '@/lib/clientRecordCreate';
 import { createMaterialVoucherOnce, materialVoucherFailureMessage, sameVoucherHeader, materialVoucherMatchKeys } from '@/lib/materialVoucherOutcome';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { withOrg, withOrgAll } from '@/lib/orgPayload';
@@ -104,9 +105,8 @@ async function setStockOnce(input: SetStockInput, userId: string, selectedOrgani
   const delta = roundQuantity(target - before);
   if (delta === 0) {
     // Tồn đã khớp (có thể nhờ lần bấm trước): không ghi gì; lần đặt tồn sau của vật tư này là lượt mới.
-    const memory = await import('@/lib/clientRecordCreate');
-    const prior = memory.pickClientId('material_adjustments', userId, organizationId, matchKeys);
-    if (prior.reused) memory.forgetUnconfirmed('material_adjustments', userId, organizationId, prior.id);
+    const prior = pickClientId('material_adjustments', userId, organizationId, matchKeys);
+    if (prior.reused) forgetUnconfirmed('material_adjustments', userId, organizationId, prior.id);
     return null;
   }
   const type = delta > 0 ? 'IN' : 'OUT';

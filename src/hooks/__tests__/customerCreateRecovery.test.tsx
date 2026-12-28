@@ -185,6 +185,18 @@ describe('tạo khách: sửa cả tên lẫn SĐT giữa hai lần bấm trên 
     expect(io.server.rows.customers).toHaveLength(1);
   });
 
+  // Codex soát lượt 2: chưa biết lần nào đã tới máy chủ, nên mã phải còn nhận ra A sau khi form đã sửa thành B.
+  it('A đã ghi mà mất phản hồi, sửa thành B lại mất mạng, mở form khác nhập lại A: vẫn một khách', async () => {
+    const mutate = create();
+    const firstId = await firstPress(mutate, 'drop-after');
+    io.server.failNext('customers', 'insert', 'drop-before');
+    io.server.failNext('customers', 'read', 'drop-before');
+    await expect(mutate({ ...binh, entryKey: 'form-1' })).rejects.toMatchObject({ outcome: 'unknown' });
+    await expect(mutate({ ...an, entryKey: 'form-2' })).resolves.toMatchObject({ replayed: true, customer: { id: firstId, full_name: 'Khách An' } });
+    expect(customerInserts().map(row => row.id)).toEqual([firstId, firstId, firstId]);
+    expect(io.server.rows.customers).toHaveLength(1);
+  });
+
   it('mở form lần khác để nhập người khác: là khách mới, không dính lần chưa rõ kết quả', async () => {
     const mutate = create();
     await firstPress(mutate, 'drop-after');
@@ -295,6 +307,14 @@ describe('tạo khách: dấu khoá chung của bản trước còn trong trình
     const key = seedLegacyPending(legacyScope, new Date(Date.now() - 30_000));
     await create()(binh);
     expect(io.server.rows.customers).toHaveLength(1);
+    expect(localStorage.getItem(key)).not.toBeNull();
+  });
+
+  it('mất mạng lúc nạp phần đối chiếu dấu cũ: vẫn tạo được khách, dấu để nguyên cho lần sau', async () => {
+    const key = seedLegacyPending(legacyScope, new Date(Date.now() - 10 * 60_000));
+    vi.doMock('@/lib/legacyPendingExit', () => { throw new TypeError('Importing a module script failed.'); });
+    try { await expect(create()(binh)).resolves.toMatchObject({ customer: { full_name: 'Khách Bình' } }); }
+    finally { vi.doUnmock('@/lib/legacyPendingExit'); }
     expect(localStorage.getItem(key)).not.toBeNull();
   });
 

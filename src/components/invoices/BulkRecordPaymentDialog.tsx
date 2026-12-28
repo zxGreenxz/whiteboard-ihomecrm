@@ -625,18 +625,15 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
 
   /**
    * Thu trùng (đợt 1 sửa phiếu): phòng nào vừa có khoản thu CÒN HIỆU LỰC cùng
-   * tổng tiền trong 30 phút? Bỏ qua dòng đang gọi lại đúng lần gửi trước (cùng
-   * idempotency key — máy chủ trả kết quả cũ, không ghi thêm). null = không trùng.
+   * tổng tiền trong 30 phút? Dò MỌI dòng ở MỌI lần bấm: dòng còn chọn được ở đây
+   * là dòng chưa ghi (đã ghi hoặc chưa rõ thì khoá), nên khoản trùng tìm thấy là
+   * của người khác, kể cả khi họ vừa thu xen giữa hai lần bấm. null = không trùng.
    */
   const findBulkDuplicates = async (selected: RowData[]): Promise<string[] | null | 'unavailable'> => {
-    const toCheck = selected.filter(
-      (r) => submitAttemptsRef.current.get(r.invoice_id)?.fingerprint !== rowFingerprint(r),
-    );
-    if (toCheck.length === 0) return null;
     try {
-      const recent = await fetchRecentInvoiceCollections(toCheck.map((r) => r.invoice_id));
+      const recent = await fetchRecentInvoiceCollections(selected.map((r) => r.invoice_id));
       const now = Date.now();
-      const lines = toCheck.flatMap((r) => {
+      const lines = selected.flatMap((r) => {
         const dup = findRecentDuplicateCollection(
           recent.filter((c) => c.invoice_id === r.invoice_id),
           r.amount_tm + r.amount_tk + r.amount_tt,
@@ -646,7 +643,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
           ? [`${r.room_name}: ${fmt(dup.gross_amount)} đ lúc ${collectionClock(dup.created_at)} bởi ${dup.collector_name || 'một người khác'}`]
           : [];
       });
-      for (const row of toCheck) {
+      for (const row of selected) {
         if (!row.contractDebts) continue;
         const message = await contractDuplicate(row.invoice_id, paymentDate, row.amount_tm + row.amount_tk + row.amount_tt);
         if (message) lines.push(row.room_name + ' · ' + message);
@@ -691,7 +688,10 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
           return;
         }
       }
-      if (bulkDupAckRef.current !== ackKey) {
+      // «Vẫn thu tiếp» chỉ dùng cho đúng lần gửi này: lần gửi sau (sau khi mất mạng) dò lại từ đầu.
+      const duplicateConfirmed = bulkDupAckRef.current === ackKey;
+      bulkDupAckRef.current = null;
+      if (!duplicateConfirmed) {
         const dupLines = await findBulkDuplicates(selected);
         if (dupLines === 'unavailable') return;
         if (dupLines) {
@@ -743,7 +743,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
         return {
           invoice_id: r.invoice_id,
           contractDebts: r.contractDebts,
-          duplicateConfirmed: bulkDupAckRef.current === ackKey,
+          duplicateConfirmed,
           invoice_number: r.invoice_number,
           room_name: r.room_name,
           amount_tm: r.amount_tm,

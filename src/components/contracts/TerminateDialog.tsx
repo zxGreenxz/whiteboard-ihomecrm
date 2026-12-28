@@ -464,10 +464,13 @@ export function TerminateDialog({
         {!exitCase && kind === "FORFEIT" && contract.created_at && Date.now() - Date.parse(contract.created_at) < 86_400_000 &&
           <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-950">Lập nhầm? Dùng nút Huỷ hợp đồng lập nhầm.</p>}
         {exitCase && step !== 3 && !waitingDraft && (draftQuery.isError
-          ? <p role="alert" className="text-sm text-destructive">Không tải được bản nháp của hồ sơ. Đóng và mở lại để thử; chưa lưu nháp được lúc này.</p>
+          ? <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-destructive">
+              <span>Không tải được bản nháp của hồ sơ nên chưa lưu nháp được. Số đang điền vẫn giữ trên màn hình.</span>
+              <Button type="button" variant="outline" size="sm" disabled={draftQuery.isFetching} onClick={() => void draftQuery.refetch()}>{draftQuery.isFetching ? 'Đang tải…' : 'Tải lại'}</Button>
+            </div>
           : draft ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900" data-testid="exit-draft-banner">
               <span>{baseVersion !== undefined && draft.version !== baseVersion
-                ? `Có bản nháp lưu lúc ${draftSavedBy(draft)} chưa có trong form này. Bấm Lưu nháp sẽ hỏi trước khi thay bản đó.`
+                ? `Có bản nháp lưu lúc ${draftSavedBy(draft)} chưa có trong form này. Bấm Lưu nháp sẽ hỏi trước khi thay bản đó; muốn mở bản đó thì đóng rồi mở lại.`
                 : !draft.payload ? `Bản nháp lưu lúc ${draftSavedBy(draft)} không đọc được. Lưu nháp lần này sẽ thay bản đó.`
                   : resumeDraft ? `Đang mở bản nháp lưu lúc ${draftSavedBy(draft)}.`
                     : `Hồ sơ đã có bản nháp lưu lúc ${draftSavedBy(draft)}. Bấm Lưu nháp sẽ thay bản đó.`}</span>

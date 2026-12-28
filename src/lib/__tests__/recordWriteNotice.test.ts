@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FinancialWorkflowError, RepeatableWriteUnknownError } from '../financialWorkflowError';
+import { FinancialAlreadyRecordedError, FinancialWorkflowError, RepeatableWriteUnknownError } from '../financialWorkflowError';
 import { friendlyError } from '../friendlyError';
 import { recordWriteNotice } from '../recordWriteOutcome';
 
@@ -33,6 +33,12 @@ describe('tiêu đề hộp báo khi ghi hỏng', () => {
     ['ghi được một phần', new FinancialWorkflowError('Đã lưu 1/2 xe.', 'partial', []), 'Đã lưu 1/2 xe.'],
   ])('%s: giữ tiêu đề cũ và lý do', (_case, error, reason) => {
     expect(notice(error)).toEqual(['Chưa tạo được khách hàng', { description: reason }]);
+  });
+
+  // Ảnh chụp trên màn iPhone: sửa tên rồi bấm lại, nội dung nói khách đã được tạo mà tiêu đề vẫn là «Chưa tạo được khách hàng».
+  it('lần gửi trước đã ghi: tiêu đề không nói ngược nội dung', () => {
+    const description = 'Khách hàng An đã được tạo ở lần gửi trước với thông tin lúc đó (mã k1).';
+    expect(notice(new FinancialAlreadyRecordedError(description, ['k1']))).toEqual(['Kiểm tra lần bấm trước', { description }]);
   });
 
   it('không hộp báo nào ghép tiêu đề khẳng định «Chưa …» với câu báo chung mà bỏ qua hàm này', () => {
@@ -71,6 +77,14 @@ describe('friendlyError với kết quả chưa rõ do app tự gói', () => {
   ])('tiêu đề có dấu chấm thì tiêu đề thay thế cũng có, để ghép câu không dính (%s)', (_case, error, title) => {
     expect(friendlyError(error, 'Chưa xóa tầng.', { operation: 'xóa tầng' }).title).toBe(title);
     expect(friendlyError(error, 'Chưa xóa tầng', { operation: 'xóa tầng' }).title).toBe(title.slice(0, -1));
+  });
+
+  it.each([
+    ['hộp báo', 'Chưa lập được phiếu thu', 'Kiểm tra lần bấm trước'],
+    ['câu ghép, tiêu đề có dấu chấm', 'Chưa lập phiếu thu.', 'Kiểm tra lần bấm trước.'],
+  ])('lần gửi trước đã ghi (%s): không khẳng định là chưa làm được', (_case, fallback, title) => {
+    const description = 'Phiếu đã được lập ở lần gửi trước.';
+    expect(friendlyError(new FinancialAlreadyRecordedError(description), fallback, { operation: 'lập phiếu thu' })).toMatchObject({ title, description, outcome: 'failure' });
   });
 
   it.each(['failure', 'partial'] as const)('kết quả đã rõ (%s): giữ tiêu đề của nơi gọi', outcome => {

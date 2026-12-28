@@ -2,6 +2,7 @@ import {financialReadNumber} from '@/lib/financialReadValidation';
 import {jsonProp} from '@/lib/jsonValue';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { rpcNullable } from "@/lib/rpcNullable";
+import { repeatableWrite } from '@/lib/recordWriteOutcome';
 
 import { supabase } from '@/integrations/supabase/client';
 
@@ -35,8 +36,6 @@ export function useIeAutoApproveThreshold() {
 export function useSetIeAutoApproveThreshold() {
   const qc = useQueryClient();
   return async (nguong: number | null): Promise<void> => {
-    // Nạp động: tệp này chưa từng nạp tĩnh module đó (cửa bundle-inventory).
-    const { repeatableWrite } = await import('@/lib/recordWriteOutcome');
     await repeatableWrite("lưu mức cảnh báo khoản chi", async () => {
       const { data, error } = await supabase.rpc('set_ie_auto_approve_threshold_v1', {
         p_threshold: rpcNullable(nguong),

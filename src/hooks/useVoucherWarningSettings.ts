@@ -1,6 +1,7 @@
 // Cài đặt cảnh báo thu chi của công ty: loại nào bật, ai nhận tin. Chỉ chủ công ty đọc và đổi được (máy chủ tự kiểm); mức
 // tiền ở hook riêng useIeAutoApproveThreshold.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { repeatableWrite } from '@/lib/recordWriteOutcome';
 import { z } from 'zod';
 import { supabase } from '@/integrations/supabase/client';
 
@@ -37,7 +38,6 @@ export function useSaveVoucherWarningSettings(organizationId: string | null) {
     meta: { handlesFeedback: true },
     mutationFn: async (next: VoucherWarningSettings) => {
       if (!organizationId) throw new Error('Chưa xác định được công ty đang chọn');
-      const { repeatableWrite } = await import('@/lib/recordWriteOutcome');
       await repeatableWrite('lưu cài đặt cảnh báo', async () => {
         const ids = (canApprove: boolean) => next.people.filter(p => p.canApprove === canApprove && p.receives !== canApprove).map(p => p.userId);
         const { data, error } = await supabase.rpc('thu_chi_canh_bao_dat_v1', {

@@ -127,5 +127,5 @@ it('nơi nào tự dò câu mất mạng cũng phải dùng hàm chung, để kh
   walk(root);
   expect(missing).toEqual([]);
   // Phép quét phải thật sự thấy các nơi đang có, nếu không nó xanh rỗng.
-  expect(seen).toEqual(expect.arrayContaining(['lib/lostConnectionText.ts', 'lib/operationOutcome.ts', 'lib/personalFinance/service.ts', 'lib/companyWallet/service.ts']));
+  expect(seen).toEqual(expect.arrayContaining(['lib/lostConnectionText.ts', 'lib/financialWorkflowError.ts', 'lib/personalFinance/service.ts', 'lib/companyWallet/service.ts']));
 });

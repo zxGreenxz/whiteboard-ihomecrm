@@ -518,6 +518,8 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
     }
     if (selectedContract?.id !== data.contract_id) return;
     let readingSaved=false;
+    // Lệnh lưu chỉ số của lượt này đã đi và máy chủ không từ chối: đã lưu, hoặc chưa rõ.
+    let readingSent=false;
     try {
     const roomData = selectedContract.room;
     const buildingId = roomData?.building_id || '';
@@ -529,7 +531,8 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
       toast({ variant: 'destructive', title: 'Chưa tải được lịch hỗ trợ', description: 'Đợi lịch hỗ trợ của tháng đã chọn trước khi tạo hóa đơn.' });
       return;
     }
-    if (!confirmedZeroElectric && !reconcileRequired && !sourcesUnavailable && !support.hasPending) {
+    // Hỏi cả khi lần bấm trước chưa gửi được: giữa hai lần bấm số cuối có thể đã bị xoá hoặc sửa.
+    if (!confirmedZeroElectric && !reconcileRequired && !sourcesUnavailable) {
       const reason = zeroElectricReason({
         hasMeter: !!meterId,
         form: 'single',
@@ -631,12 +634,13 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
               recorded_by: user.id,
             } as any, selectedOrganizationId));
           if (readingErr) {
+            readingSent = voucherOutcomeUnknown(readingErr);
             console.error('Ghi chỉ số điện thất bại:', readingErr);
             readingWarn = readingErr.code === '23514' && readingErr.message?.includes('meter_readings_current_gte_previous') &&
               lastReading != null && data.current_reading < Number(lastReading)
               ? `Số cuối ${data.current_reading} nhỏ hơn chỉ số ${lastReading} đã ghi trong kỳ.`
               : invoiceFailureMessage(readingErr, 'lưu chỉ số điện');
-          } else { readingSaved=true; }
+          } else { readingSaved=true; readingSent=true; }
         }
       }
     } else if (data.current_reading != null && Number(data.current_reading) > 0) {
@@ -660,9 +664,11 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
     handleClose();
     } catch(error) {
       if(error instanceof InvoicePartialError) setCompletedInvoiceId(error.invoiceId);
-      setSubmitError(`${readingSaved?'Đã ghi chỉ số điện. ':''}${invoiceFailureMessage(error,'tạo hoá đơn')}`);
-      // Lệnh tạo chưa gửi thì bấm lại được, kể cả khi chỉ số đã ghi: lượt sau đọc lại chỉ số, trùng số cuối thì không ghi nữa.
-      if((readingSaved&&!(error instanceof NotSentError))||error instanceof InvoicePartialError||voucherOutcomeUnknown(error)) setReconcileRequired(true);
+      // Chỉ số đã đi trước lệnh tạo thì «chưa gửi, bấm lại» không còn đúng: sửa hay xoá số cuối rồi bấm lại sẽ để sổ chỉ số và hoá
+      // đơn lệch nhau. Khoá để đối chiếu, và báo nguyên nhân gốc. Chưa gửi gì cả thì bấm lại được.
+      const cause=readingSent&&error instanceof NotSentError?error.cause:error;
+      setSubmitError(`${readingSaved?'Đã ghi chỉ số điện. ':''}${invoiceFailureMessage(cause,'tạo hoá đơn')}`);
+      if(readingSent||error instanceof InvoicePartialError||voucherOutcomeUnknown(error)) setReconcileRequired(true);
     } finally {
       submitInFlight.current = false;
       setSubmitting(false);

@@ -10,6 +10,7 @@ import { getSessionUser } from "@/lib/authSession";
 import { toast } from "sonner";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { withOrg, withOrgAll } from "@/lib/orgPayload";
+import { repeatableWrite, settleZeroRowDelete } from "@/lib/recordWriteOutcome";
 
 // --- Types ---
 export interface Shareholder {
@@ -139,7 +140,6 @@ export const useCreateShareholder = () => {
       const auth = { user: await getSessionUser() };
       if (!auth.user) throw { code: 'PGRST301', message: 'Not authenticated' };
       const user = auth.user;
-      const { repeatableWrite } = await import('@/lib/recordWriteOutcome');
       return repeatableWrite('tạo cổ đông', async () => {
         const account = values.auth_user_id ?? null;
         if (account) {
@@ -196,7 +196,6 @@ export const useUpdateShareholder = () => {
       if (input.values.auth_user_id !== undefined) {
         patch.auth_user_id = input.values.auth_user_id;
       }
-      const { repeatableWrite } = await import('@/lib/recordWriteOutcome');
       await repeatableWrite('lưu hồ sơ cổ đông', async () => {
         const { data, error } = await supabase
           .from("shareholders" as any)
@@ -257,7 +256,6 @@ export const useSyncShareholderBuildings = () => {
       if (Object.keys(validateShareRows(input.rows)).length) throw new FinancialWorkflowError('Kiểm tra từng tòa và tỷ lệ cổ đông trước khi lưu.', 'failure', []);
       const user = await getSessionUser();
       if (!user) throw { code: 'PGRST301', message: 'Not authenticated' };
-      const { repeatableWrite, settleZeroRowDelete } = await import('@/lib/recordWriteOutcome');
       let removedCount = 0;
       try {
         await repeatableWrite('lưu tỷ lệ cổ đông', async () => {

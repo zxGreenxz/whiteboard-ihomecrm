@@ -209,24 +209,32 @@ describe("actual CCCD component lifecycle", () => {
     expect(name.value).toBe("Manual");
     expect(b.writes).not.toHaveBeenCalled();
   });
-  it("hộp tạo nhanh: bấm lại mang cùng một dấu, đóng rồi mở lại hộp là dấu khác", async () => {
-    b.writes.mockRejectedValue(new Error("Chưa rõ kết quả"));
+  it("hộp tạo nhanh: đóng rồi mở lại còn nguyên chữ thì vẫn cùng một dấu; lưu xong mới sang dấu khác", async () => {
+    b.writes.mockRejectedValueOnce(new Error("Chưa rõ kết quả")).mockResolvedValue({ customer: { id: "khach-1" } });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const v = render(<CreateCustomerDialog open onOpenChange={vi.fn()} />, {
       wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
     });
+    const field = (name: string) => screen.getByRole("dialog").querySelector(`input[name="${name}"]`) as HTMLInputElement;
+    const fill = (name: string, phone: string) => {
+      fireEvent.change(field("full_name"), { target: { value: name } });
+      fireEvent.change(field("phone"), { target: { value: phone } });
+    };
     const press = async (times: number) => {
-      const dialog = screen.getByRole("dialog");
-      fireEvent.change(dialog.querySelector('input[name="full_name"]')!, { target: { value: "An" } });
-      fireEvent.change(dialog.querySelector('input[name="phone"]')!, { target: { value: "0900000001" } });
-      fireEvent.submit(dialog.querySelector("form")!);
+      fireEvent.submit(screen.getByRole("dialog").querySelector("form")!);
       await waitFor(() => expect(b.writes).toHaveBeenCalledTimes(times));
       await act(async () => { await Promise.resolve(); });
     };
+    fill("An", "0900000001");
     await press(1);
-    await press(2);
     v.rerender(<CreateCustomerDialog open={false} onOpenChange={vi.fn()} />);
     v.rerender(<CreateCustomerDialog open onOpenChange={vi.fn()} />);
+    // Chữ còn nguyên nên người dùng đang sửa tiếp đúng khách vừa nhập.
+    expect(field("full_name").value).toBe("An");
+    fill("Anh", "0900000009");
+    await press(2);
+    await waitFor(() => expect(field("full_name").value).toBe(""));
+    fill("Bình", "0900000002");
     await press(3);
     const [first, again, other] = b.writes.mock.calls.map(([input]) => (input as { entryKey?: unknown }).entryKey);
     expect(first).toMatch(/\S/);
