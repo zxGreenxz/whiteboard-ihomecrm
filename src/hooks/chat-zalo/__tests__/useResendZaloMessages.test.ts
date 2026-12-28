@@ -190,9 +190,11 @@ it('người khác vừa gửi lại đúng chùm ảnh này: máy chủ báo tr
   expect(hidden()).toEqual(['a', 'b', 'c']);
 });
 
-it('máy chủ từ chối thì giữ nguyên tin lỗi để bấm lại', async () => {
-  mock.jobs = [{ message_id: 'm1', payload: { type: 'text', body: 'Dạ' }, result: null, last_error: 'x' }];
+it.each([
+  ['chữ', { message_id: 'a', payload: { type: 'text', body: 'Dạ' }, result: null, last_error: 'x' }, ['a']], ['chùm ảnh', album, ['a', 'b', 'c']],
+])('máy chủ từ chối gửi lại %s thì giữ nguyên tin lỗi để bấm lại', async (_name, job, ids) => {
+  mock.jobs = [job]; mock.rows = ids.map(id => row(id));
   mock.rpc.mockResolvedValue({ data: null, error: { code: '42501', message: 'Bạn không có quyền' } });
-  await expect(run({ messages: [failed('m1')] })).rejects.toMatchObject({ code: '42501' });
+  await expect(run({ messages: ids.map(id => failed(id)) })).rejects.toMatchObject({ code: '42501' });
   expect(hidden()).toEqual([]);
 });

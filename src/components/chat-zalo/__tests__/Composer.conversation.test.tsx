@@ -455,6 +455,36 @@ describe('nhiều lượt gửi chồng nhau', () => {
     expect(input().value).toBe('Phòng 302\ncòn trống ạ');
   });
 
+  it.each([['chú thích của ảnh', false], ['câu trả lời đi sau ảnh', true]])('chữ trả về được viết thêm rồi gửi làm %s, lúc đó tin sau cũng bị từ chối: chỉ tin sau nằm lại, phần đã tới khách thì không', async (_name, replying) => {
+    const text = held(), files = held();
+    const { container } = open({ text: text.send, files: files.send });
+    type('Tin thứ nhất'); enter();
+    type('Tin thứ hai'); enter();
+    await text.fail(refused, 0);
+    if (replying) answer();
+    choose(container, photo('a.png'));
+    type('Tin thứ nhất\nviết thêm'); enter();
+    await text.fail(refused, 1);
+    expect(input().value).toBe('Tin thứ hai\nTin thứ nhất\nviết thêm');
+    await files.done();
+    expect([files.send.mock.lastCall, text.send.mock.lastCall].flat()).toContainEqual(replying ? expect.objectContaining({ body: 'Tin thứ nhất\nviết thêm' }) : 'Tin thứ nhất\nviết thêm');
+    expect([input().value, answering()]).toEqual(['Tin thứ hai', null]);
+  });
+
+  it('gửi lại đúng chữ vừa trả về, rồi gửi ảnh có chú thích mở đầu giống hệt: tin bị từ chối muộn đứng trên, không chen vào giữa chú thích', async () => {
+    const text = held(), files = held();
+    const { container } = open({ text: text.send, files: files.send });
+    type('Dạ'); enter();
+    type('Tin thứ hai'); enter();
+    await text.fail(refused, 0);
+    enter();
+    choose(container, photo('a.png'));
+    type('Dạ\nảnh phòng đây ạ'); enter();
+    await text.fail(refused, 1);
+    await files.done();
+    expect(input().value).toBe('Tin thứ hai');
+  });
+
   it('đang khoá mà tin sau bị từ chối: nói rõ tin nào chưa đi, bỏ bản nháp thì tin đó về trước phần gõ thêm, còn nhớ người được nhắc', async () => {
     const text = held();
     open({ text: text.send }, conversation('N', { isGroup: true }), { members: { 7: { name: 'Nam' }, 8: { name: 'Nam' } } });
@@ -665,15 +695,55 @@ describe('tin đang trả lời', () => {
     expect(text).toHaveBeenLastCalledWith(expect.anything(), quoting('m9'));
   });
 
-  it('gửi mỗi ảnh để trả lời, đang tải thì chèn thêm chữ: ảnh xong là thôi trả lời, chữ chèn thêm không dính vào tin cũ', async () => {
-    const files = held();
-    const { container, drafts } = open({ files: files.send });
+  it.each(sends.slice(0, 2).flatMap(([name, go]) => [{ name, go, unsure: false, end: 'gửi xong' }, { name, go, unsure: true, end: 'chưa rõ đã gửi chưa' }]))(
+    'gửi mỗi $name để trả lời, đang gửi thì chèn thêm chữ: $end là thôi trả lời, chữ chèn thêm không dính vào tin cũ', async ({ go, unsure }) => {
+      const media = held();
+      const { container, drafts } = open({ files: media.send, voice: media.send });
+      answer();
+      await go(container);
+      act(() => drafts.update('A', { text: 'Link phòng trống' }));
+      if (unsure) { await media.fail(new ZaloMediaSendError('x', true)); dismiss(); } else await media.done();
+      expect([input().value, answering()]).toEqual(['Link phòng trống', null]);
+    });
+
+  it('ảnh kèm câu trả lời mà ảnh chưa rõ đã gửi chưa: bỏ bản nháp chỉ bỏ ảnh, câu trả lời chưa đi thì còn nguyên và vẫn đúng tin đó', async () => {
+    const files = held(), text = vi.fn(async () => undefined);
+    const { container } = open({ files: files.send, text });
     answer();
-    choose(container, photo('a.png')); enter();
-    act(() => drafts.update('A', { text: 'Link phòng trống' }));
-    await files.done();
+    choose(container, photo('a.png'));
+    type('Em sửa xong rồi ạ'); enter();
+    await files.fail(new ZaloMediaSendError('x', true));
+    expect(text).not.toHaveBeenCalled();
+    dismiss();
+    expect([input().value, !!screen.queryByAltText('a.png')]).toEqual(['Em sửa xong rồi ạ', false]);
+    enter();
+    expect(text).toHaveBeenLastCalledWith(expect.anything(), quoting('m9'));
+  });
+
+  it('ảnh kèm câu trả lời chưa gửi được thì vẫn trả lời tin đã chọn lúc bấm Gửi, không nhảy sang tin chọn thêm lúc đang tải', async () => {
+    const files = held(), text = vi.fn(async () => undefined);
+    const { container } = open({ files: files.send, text });
+    answer('m9', 'Vòi nước bị rò em ơi');
+    choose(container, photo('a.png'));
+    type('Em sửa xong rồi ạ'); enter();
+    answer('m10', 'Còn phòng trống không em');
+    await files.fail(new ZaloMediaSendError('Mới tải được 0 trong 1 tệp'));
+    expect(screen.getByText('Vòi nước bị rò em ơi')).toBeTruthy();
+    enter();
+    await files.done(1);
+    expect(text).toHaveBeenLastCalledWith(expect.anything(), quoting('m9'));
+  });
+
+  it('ảnh có chú thích chưa gửi được thì vẫn là chú thích, không thành câu trả lời cho tin chọn thêm lúc đang tải', async () => {
+    const files = held();
+    const { container } = open({ files: files.send });
+    choose(container, photo('a.png'));
+    type('Phòng 302 ạ'); enter();
+    answer();
+    await files.fail(new ZaloMediaSendError('Mới tải được 0 trong 1 tệp'));
     expect(answering()).toBeNull();
-    expect(input().value).toBe('Link phòng trống');
+    enter();
+    expect(files.send).toHaveBeenLastCalledWith(expect.anything(), 'image', [expect.any(File)], 'Phòng 302 ạ');
   });
 
   it('câu trả lời bị từ chối thì về ô soạn kèm tin đang trả lời, gửi lại vẫn đúng tin đó', async () => {
@@ -687,6 +757,41 @@ describe('tin đang trả lời', () => {
     enter();
     expect(text).toHaveBeenCalledTimes(2);
     expect(text).toHaveBeenLastCalledWith(expect.anything(), quoting('m9'));
+  });
+
+  it.each([['đang trả lời một tin', true], ['không trả lời ai', false]])('câu %s bị từ chối thì về ô soạn trống vẫn như lúc bấm Gửi, không dính vào tin chọn thêm trong lúc chờ', async (_name, replying) => {
+    const text = held();
+    open({ text: text.send });
+    if (replying) answer('m9', 'Vòi nước bị rò em ơi');
+    type('Em sửa xong rồi ạ'); enter();
+    answer('m10', 'Còn phòng trống không em');
+    await text.fail(refused);
+    enter();
+    expect(text.send).toHaveBeenCalledTimes(2);
+    expect(text.send).toHaveBeenLastCalledWith(expect.anything(), replying ? quoting('m9') : expect.objectContaining({ reply: null }));
+  });
+
+  it('đang viết dở câu trả lời tin khác thì câu bị từ chối về đứng trên, vẫn giữ tin của câu đang viết', async () => {
+    const text = held();
+    open({ text: text.send });
+    answer('m9', 'Vòi nước bị rò em ơi');
+    type('Em sửa xong rồi ạ'); enter();
+    answer('m10', 'Còn phòng trống không em');
+    type('Dạ còn ạ');
+    await text.fail(refused);
+    expect(input().value).toBe('Em sửa xong rồi ạ\nDạ còn ạ');
+    expect(screen.getByText('Còn phòng trống không em')).toBeTruthy();
+  });
+
+  it('hai câu cùng bị từ chối, chỉ câu sau trả lời một tin: về ô soạn vẫn còn tin đó', async () => {
+    const text = held();
+    open({ text: text.send });
+    type('Em chào chị'); enter();
+    answer();
+    type('Em sửa xong rồi ạ'); enter();
+    await text.fail(refused, 0);
+    await text.fail(refused, 1);
+    expect([input().value, !!answering()]).toEqual(['Em chào chị\nEm sửa xong rồi ạ', true]);
   });
 
   it('ảnh chưa gửi được thì câu trả lời đi kèm cũng ở lại, bấm Enter hai lần không gửi ảnh hai lượt', async () => {

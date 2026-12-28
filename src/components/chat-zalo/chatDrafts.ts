@@ -51,14 +51,14 @@ const stack = (above: string, below: string): string => [above, below].filter(pa
 
 /**
  * Những gì còn lại khi một lượt gửi đã đi. Trong lúc chờ, chữ khác có thể được trả lại ở trên hoặc chèn thêm ở dưới, luôn thành
- * dòng riêng, nên chỉ lấy ra đúng những dòng đã gửi. Hết chữ thì cũng thôi trả lời, để tin soạn sau không dính vào tin cũ.
+ * dòng riêng, nên chỉ lấy ra đúng những dòng đã gửi. `reply` là tin mà lượt gửi này trả lời: gửi rồi thì thôi trả lời, để tin
+ * soạn sau không dính vào tin cũ.
  */
 export function withoutSent(now: ChatDraft, { text: words = '', files = [], reply = null }: Partial<Outgoing>): Pick<ChatDraft, 'text' | 'picked' | 'reply' | 'files'> {
   const at = words ? `\n${now.text}\n`.lastIndexOf(`\n${words}\n`) : -1;
   const text = at < 0 ? now.text : stack(now.text.slice(0, Math.max(0, at - 1)), now.text.slice(at + words.length + 1));
-  const empty = !text.trim();
   return {
-    text, picked: empty ? EMPTY.picked : now.picked, reply: empty && now.reply === reply ? null : now.reply,
+    text, picked: text.trim() ? now.picked : EMPTY.picked, reply: now.reply === reply ? null : now.reply,
     files: now.files.filter(file => !files.includes(file)),
   };
 }

@@ -9,7 +9,7 @@ import type { ZaloTemplateItem } from '@/hooks/useZaloChat';
 import { actionErrorMessage } from '@/lib/actionFeedback';
 import { friendlyError } from '@/lib/friendlyError';
 import { isZaloSendRejected } from '@/lib/zaloActionFeedback';
-import { giveBack, inDoubt, useChatDraft, withoutSent, type ChatDrafts, type Outgoing, type ReplyTarget } from './chatDrafts';
+import { giveBack, inDoubt, useChatDraft, withoutSent, type ChatDraft, type ChatDrafts, type Outgoing, type ReplyTarget } from './chatDrafts';
 import AttachmentTray from './composer/AttachmentTray';
 import EmojiPicker from './composer/EmojiPicker';
 import MentionBar from './composer/MentionBar';
@@ -54,6 +54,8 @@ const MIN_HEIGHT = 44, MAX_HEIGHT = 112;
 let turns = 0;
 /** Vài chữ đầu của tin, để câu báo lỗi nói rõ đang nói tin nào. */
 const brief = (body: string) => { const letters = [...body]; return letters.length > 40 ? `${letters.slice(0, 40).join('').trimEnd()}…` : body; };
+/** Tin mà ảnh, sticker, tin thoại sắp gửi đang trả lời. Ô soạn có chữ thì chữ mới là câu trả lời, phần kia chỉ đi kèm. */
+const answeredBy = ({ text, reply }: ChatDraft) => text.trim() ? null : reply;
 
 /** Ô soạn của một cuộc chat, kèm khay ảnh, khay trả lời, các bảng chọn và thanh ghi âm. Nơi gọi đặt `key` theo cuộc chat. */
 export default function Composer({
@@ -177,25 +179,28 @@ export default function Composer({
     addFiles(pasted);
   };
 
-  // Tệp và tin thoại ở lại ô soạn tới khi gửi xong. Bị từ chối thì còn nguyên để gửi lại; không rõ kết quả thì để riêng phần đó ra.
+  // Tệp và tin thoại ở lại ô soạn tới khi gửi xong. Bị từ chối thì còn nguyên để gửi lại, kèm tin đã chọn trả lời lúc bấm Gửi;
+  // không rõ kết quả thì để riêng phần đó ra.
   const sendMedia = async (run: () => Promise<unknown>, sent: Partial<Outgoing>, fallback: string) => {
+    const { reply: chosen } = drafts.get(conversationId);
     update({ sending: true, error: '' });
     try {
       await run();
     } catch (error) {
       const known = error instanceof ZaloMediaSendError ? error : null;
       update(now => known?.outcomeUnknown ? { ...withoutSent(now, sent), sending: false, doubt: inDoubt(now.doubt, sent) }
-        : { sending: false, error: known?.message ?? actionErrorMessage(error, fallback) });
+        : { sending: false, reply: chosen, error: known?.message ?? actionErrorMessage(error, fallback) });
       return false;
     }
     update(now => ({ ...withoutSent(now, sent), sending: false }));
     return true;
   };
 
-  // Chữ rời ô soạn ngay khi bấm gửi. Bị từ chối thì trả lại, đứng trước phần có thêm trong lúc chờ, kèm những người đã nhắc.
+  // Chữ rời ô soạn ngay khi bấm gửi. Bị từ chối thì trả lại, đứng trước phần có thêm trong lúc chờ, kèm những người đã nhắc và
+  // tin nó trả lời. Đang viết dở câu khác để trả lời tin khác thì giữ tin của câu đang viết.
   const sendText = async (body: string, mentions: Mention[], quoted: ReplyTarget | null) => {
     const turn = ++turns;
-    update(now => ({ ...withoutSent(now, { text: body }), reply: now.reply === quoted ? null : now.reply }));
+    update(now => withoutSent(now, { text: body, reply: quoted }));
     try {
       await onSend({ body, mentions, reply: quoted });
     } catch (error) {
@@ -203,7 +208,7 @@ export default function Composer({
         if (!isZaloSendRejected(error)) return { doubt: inDoubt(now.doubt, { text: body, reply: quoted }) };
         const { above, ...back } = giveBack(now, { turn, text: body });
         return {
-          ...back, picked: pickAgain(now.picked, body, mentions, above, people), reply: now.reply ?? quoted,
+          ...back, picked: pickAgain(now.picked, body, mentions, above, people), reply: now.text.trim() ? now.reply ?? quoted : quoted,
           error: `Chưa gửi được «${brief(body)}». ${friendlyError(error).description}`,
         };
       });
@@ -215,26 +220,26 @@ export default function Composer({
     setPanel(null);
     const body = now.text.trim();
     if (!body && !now.files.length) return;
-    update({ text: body, error: '' });
+    // Từ đây cả ô soạn là một tin mới: chữ bị từ chối sau đó đứng trên nó, không chen vào giữa.
+    update({ text: body, error: '', refused: [] });
     const mentions = readMentions(body, people, now.picked);
     if (now.files.length) {
       // Chú thích của ảnh, tệp không trích được tin khác, cũng không nhắc được tên ai: khi đó chữ đi sau tệp, thành một tin riêng.
-      const sent = { text: now.reply || mentions.length ? '' : body, files: now.files, reply: now.reply };
+      const sent = { text: now.reply || mentions.length ? '' : body, files: now.files, reply: answeredBy(now) };
       const done = await sendMedia(() => onSendFiles(now.kind, sent.files.map(({ file }) => file), sent.text), sent, 'Chưa gửi được tệp');
       if (!done || sent.text) return;
     }
     // Chữ đi sau tệp vẫn trả lời tin đã chọn lúc bấm Gửi. Tin chọn thêm trong lúc chờ tệp là để dành cho tin sau.
     if (body) await sendText(body, mentions, now.reply);
-    else update(latest => latest.reply === now.reply ? { reply: null } : {});
   };
   const sendVoice = async (blob: Blob, durationMs: number, mime: string) => {
     const now = drafts.get(conversationId);
     if (now.sending) return;
-    if (await sendMedia(() => onSendVoice(blob, durationMs, mime), { voice: true, reply: now.reply }, 'Chưa gửi được tin thoại')) setRecording(false);
+    if (await sendMedia(() => onSendVoice(blob, durationMs, mime), { voice: true, reply: answeredBy(now) }, 'Chưa gửi được tin thoại')) setRecording(false);
   };
   const sendSticker = (sticker: StickerItem) => {
     setPanel(null);
-    update(now => withoutSent(now, { reply: now.reply }));
+    update(now => withoutSent(now, { reply: answeredBy(now) }));
     onSendSticker(sticker);
   };
   // Câu báo lỗi ở lại: phần chưa gửi được vừa hiện ra lại.
