@@ -88,9 +88,11 @@ test('TEST owner: preview3+9 → real saved draft → DOCX bytes → reopen → 
   await row.getByRole('button', { name: 'Sửa nháp', exact: true }).click();
   let editor = page.getByRole('dialog', { name: /Tạo hợp đồng mới/ });
   await expect(editor).toBeVisible();
-  for (const [name, value] of [['start_date', '20/09/2026'], ['end_date', '20/09/2027'], ['start_billing_date', '20/09/2026'], ['end_billing_date', '05/10/2026']]) {
+  for (const [name, value] of [['start_date', '20/09/2026'], ['end_date', '20/09/2027'], ['start_billing_date', '20/09/2026']]) {
     await editor.locator(`input[name="${name}"]`).fill(value); await editor.locator(`input[name="${name}"]`).blur();
   }
+  const billingEnd = editor.locator('input[name="end_billing_date"]');
+  await expect(billingEnd).toHaveValue('05/10/2026');
   await openSupport(editor);
   await editor.getByLabel('Tháng bắt đầu hỗ trợ', { exact: true }).fill('2026-09');
   await editor.getByLabel('Số tháng giai đoạn 1', { exact: true }).fill('3');
@@ -106,11 +108,18 @@ test('TEST owner: preview3+9 → real saved draft → DOCX bytes → reopen → 
   await expect(editor.getByText(/Thông tin người nhận nhập trên phiếu/)).toBeVisible();
   await assertSchedule(editor);
   await editor.locator('input[name="start_billing_date"]').fill('28/09/2026'); await editor.locator('input[name="start_billing_date"]').blur();
-  await editor.locator('input[name="end_billing_date"]').fill('31/10/2026'); await editor.locator('input[name="end_billing_date"]').blur();
+  await billingEnd.fill('31/10/2026');
+  await billingEnd.blur();
   await expect(editor.getByText(/09\/2026 chưa có kỳ hóa đơn đủ điều kiện/)).toBeVisible();
   await expect(editor.getByText(/Kỳ đầu dự kiến: 10\/2026/)).toBeVisible();
   await editor.locator('input[name="start_billing_date"]').fill('20/09/2026'); await editor.locator('input[name="start_billing_date"]').blur();
-  await editor.locator('input[name="end_billing_date"]').fill('05/10/2026'); await editor.locator('input[name="end_billing_date"]').blur();
+  await billingEnd.fill('05/10/2026');
+  const warning = page.getByRole('alertdialog', { name: 'Kiểm tra ngày cuối tháng' });
+  await expect(warning).toContainText('Tháng 10/2026 kết thúc vào ngày 31/10/2026.');
+  await warning.getByRole('button', { name: 'Giữ nguyên', exact: true }).click();
+  await expect(warning).toHaveCount(0);
+  await expect(billingEnd).toHaveValue('05/10/2026');
+  await expect(editor.getByText(/Kỳ đầu dự kiến: 09\/2026/)).toBeVisible();
   const savedPromise = rpcResponse(page, 'save_contract_draft');
   await editor.getByRole('button', { name: 'Lưu', exact: true }).click();
   await page.getByRole('dialog', { name: 'Bạn muốn lưu hợp đồng thế nào?' }).getByRole('button', { name: 'Lưu nháp', exact: true }).click();

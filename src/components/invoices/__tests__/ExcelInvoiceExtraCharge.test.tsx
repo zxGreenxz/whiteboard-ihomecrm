@@ -7,6 +7,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ExcelInvoiceDialog from '../ExcelInvoiceDialog';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+type QuickMeterProps = React.ComponentProps<typeof import('@/components/meters/MeterForm').QuickElectricMeter>;
+const quickMeter = vi.fn<(props: QuickMeterProps) => void>();
+vi.mock('@/components/meters/MeterForm', () => ({
+  QuickElectricMeter: (props: QuickMeterProps) =>
+    <button disabled={props.disabled} onClick={() => quickMeter(props)}>Tạo công tơ điện phòng {props.roomName}</button>,
+}));
 const api = vi.hoisted(() => ({ load: vi.fn(), meter: vi.fn(), rents: vi.fn(), debt: vi.fn(), create: vi.fn(), toast: vi.fn(), buildingServices: vi.fn(), refetch: vi.fn() }));
 vi.mock('@/lib/authSession', () => ({ getSessionUser: async () => ({ id: 'user' }) }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {
@@ -17,7 +23,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {
 } }));
 vi.mock('@/hooks/invoices/useExcelInvoiceData', async original => ({ ...await original<typeof import('@/hooks/invoices/useExcelInvoiceData')>(), fetchExcelInvoiceSource: api.load, fetchPreviousDebtForContract: api.debt }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org1' }) }));
-vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => ({ data: [{ id: 'b1', name: 'Toà A' }, { id: 'b2', name: 'Toà B' }] }) }));
+vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => ({ data: [{ id: 'b1', name: 'Toà A', organization_id: 'org1' }, { id: 'b2', name: 'Toà B' }] }) }));
 vi.mock('@/hooks/useBuildingServices', () => ({ useBuildingServices: () => ({ data: api.buildingServices(), refetch: api.refetch, isLoading: false, isError: false }) }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: api.toast }) }));
 vi.mock('@/components/ui/select', async original => { const actual = await original<typeof import('@/components/ui/select')>(); return { ...actual, SelectContent: (props: React.ComponentProps<typeof actual.SelectContent>) => <actual.SelectContent {...props} position="item-aligned" /> }; });
@@ -35,6 +41,7 @@ beforeEach(() => {
   api.rents.mockReset().mockResolvedValue({ data: {}, error: null });
   api.load.mockReset(); api.debt.mockReset(); api.create.mockReset().mockResolvedValue({ data: { id: 'created', invoice_number: 'HD-1' }, error: null }); api.toast.mockClear();
   api.meter.mockReset().mockResolvedValue({ error: null });
+  quickMeter.mockClear();
   api.buildingServices.mockReset().mockReturnValue([]);
   api.refetch.mockReset().mockImplementation(async () => ({ data: api.buildingServices() }));
   vi.stubGlobal('PointerEvent', MouseEvent); HTMLElement.prototype.scrollIntoView = vi.fn(); HTMLElement.prototype.hasPointerCapture = vi.fn(() => false); HTMLElement.prototype.releasePointerCapture = vi.fn();
@@ -244,6 +251,55 @@ it('bỏ tích phòng sắp trả, tính lại khi đổi kỳ và giữ phòng 
   expect(selected('P202').getAttribute('aria-checked')).toBe('true');
   expect(selected('P205').getAttribute('aria-checked')).toBe('false');
   expect(api.load).toHaveBeenCalledTimes(1);
+});
+
+it('tạo công tơ tại Chỉ số đầu chỉ cập nhật đúng phòng, giữ các chỉnh sửa và dùng số lắp đặt khi lập hoá đơn', async () => {
+  const data = source('P202', 'c2');
+  api.load.mockResolvedValue({ ...data, contracts: [
+    { ...data.contracts[0], contract_services: [{ service_id: 'elec', unit_price: 3000, service: { name: 'Điện' } }] },
+    source('P201', 'c1').contracts[0],
+  ], meterByRoom: new Map([['r-c1', 'm1']]), lastReading: new Map([['m1', 120]]) });
+  open(); await load('Toà A', 'P202');
+  expect(screen.queryByRole('button', { name: 'Tạo công tơ điện phòng P201' })).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Chọn phòng P201' }));
+  fireEvent.change(screen.getByLabelText('Chỉ số cuối phòng P201'), { target: { value: '145' } });
+  fireEvent.change(screen.getByLabelText('Thu thêm phòng P202'), { target: { value: '20000' } });
+  fireEvent.change(screen.getByLabelText('Nội dung thu thêm phòng P202'), { target: { value: 'Gửi xe' } });
+  const current = screen.getByLabelText<HTMLInputElement>('Chỉ số cuối phòng P202');
+  expect(current.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo công tơ điện phòng P202' }));
+  const [props] = quickMeter.mock.calls[0];
+  expect(props).toMatchObject({ buildingId: 'b1', buildingName: 'Toà A', buildingOrganizationId: 'org1', roomId: 'r-c2', roomName: 'P202' });
+  act(() => props.onCreated({ id: 'm2', initial_reading: 321.5 }));
+  expect(api.load).toHaveBeenCalledTimes(1);
+  expect(within(rowOf('P202')).getByText('321,5')).toBeTruthy();
+  expect(current.disabled).toBe(false);
+  expect(current.value).toBe('');
+  expect(screen.getByLabelText<HTMLInputElement>('Chỉ số cuối phòng P201').value).toBe('145');
+  expect(api.create).not.toHaveBeenCalled();
+  fireEvent.change(current, { target: { value: '331.5' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo 1 hoá đơn' }));
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
+  expect(api.meter).toHaveBeenCalledWith('meter_readings', expect.objectContaining({
+    meter_id: 'm2', previous_reading: 321.5, current_reading: 331.5,
+  }));
+  expect(api.create.mock.calls[0][1]).toMatchObject({
+    p_contract_id: 'c2', p_items: expect.arrayContaining([
+      expect.objectContaining({ service_id: 'elec', previous_reading: 321.5, current_reading: 331.5, quantity: 10, amount: 30000 }),
+      expect.objectContaining({ type: 'OTHER', description: 'Gửi xe', unit_price: 20000 }),
+    ]),
+  });
+});
+
+it('không gắn kết quả tạo công tơ về muộn sau khi chuyển kỳ', async () => {
+  api.load.mockResolvedValue(source('P201', 'c1'));
+  open(); await load('Toà A', 'P201');
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo công tơ điện phòng P201' }));
+  const [props] = quickMeter.mock.calls[0];
+  fireEvent.change(document.querySelector('input[type="month"]')!, { target: { value: '2026-12' } });
+  act(() => props.onCreated({ id: 'm1', initial_reading: 888 }));
+  expect(screen.getByLabelText<HTMLInputElement>('Chỉ số cuối phòng P201').disabled).toBe(true);
+  expect(screen.getByRole('button', { name: 'Tạo công tơ điện phòng P201' })).toBeTruthy();
 });
 
 it('hỏi lý do điện 0đ của phòng đã tích, giữ số đã nhập và chỉ tạo khi xác nhận', async () => {

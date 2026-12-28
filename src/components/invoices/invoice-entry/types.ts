@@ -90,6 +90,8 @@ export interface InvoiceEntryProps {
   duplicate?: InvoiceEntryDuplicate | null;
   pricing: InvoiceEntryPricing;
   meterId: string | null;
+  /** Chỉ cấp cho luồng tạo khi đã xác nhận phòng chưa có công tơ điện. */
+  createMeter?: ReactNode;
   debt: InvoiceEntryDebt;
   creditBalance: number;
   defaultDepositAmount: number;
