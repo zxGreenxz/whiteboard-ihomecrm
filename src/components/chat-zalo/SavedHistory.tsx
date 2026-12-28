@@ -1,59 +1,77 @@
-import { useState } from 'react';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { useState, type CSSProperties } from 'react';
+import { CalendarDays } from 'lucide-react';
+import { usePhoneViewport } from '@/hooks/use-mobile';
 import { useSavedHistory, type HistoryCursor } from '@/hooks/useZaloChat';
+import { formatISODateVN, vnTodayISO } from '@/lib/vnDate';
+import { ReadError, Waiting } from './infoCards';
 import MessageList from './MessageList';
 import { withMessageSenders } from './messageSenders';
 import type { ZaloAccount, ZaloConversation, ZaloGroupMembers } from './types';
+import { PersonName } from './ui/bits';
+import Ic from './ui/Ic';
+import { ChatScreen } from './ui/Layer';
+import { useChatPlates } from './ui/plates';
+import ZaloAvatar from './ZaloAvatar';
+import './hoSo.css';
 
-const labels = {
-  queued: 'Chờ đồng bộ', running: 'Đang đồng bộ lịch sử', confirm: 'Xác nhận trên điện thoại',
-  retry: 'Bị gián đoạn, sẽ tự thử lại', paused: 'Tạm dừng đồng bộ',
-  partial: 'Còn dữ liệu chưa nhập', done: 'Đã quét xong lịch sử',
-};
+const STEP: CSSProperties = { minHeight: 44, padding: '0 9px', color: 'var(--xanh)' };
 
-export function HistoryStatus({ account }: { account: ZaloAccount }) {
-  const h = account.history;
-  if (!h) return null;
-  const warning = ['paused', 'partial', 'confirm', 'retry'].includes(h.state);
-  return <details className={warning ? 'mx-3 rounded-md bg-amber-50 p-2 text-xs text-amber-900' : 'mx-3 rounded-md bg-emerald-50 p-2 text-xs text-emerald-900'}>
-    <summary className="cursor-pointer font-medium">{labels[h.state]}{h.total > 0 && ` · ${h.done}/${h.total}`}</summary>
-    <div className="mt-1 space-y-1">
-      <p>{h.messages.toLocaleString('vi-VN')} tin đã đối chiếu từ 01/01/2021.</p>
-      <p>{h.blocked + h.unresolved} hội thoại gặp lỗi, {h.excluded} riêng tư, {h.skipped} tin bỏ qua.</p>
-      <p>Cập nhật lúc {new Date(h.at).toLocaleString('vi-VN')}. Phạm vi phụ thuộc dữ liệu còn trên điện thoại.</p>
-    </div>
-  </details>;
+interface Props {
+  conv: ZaloConversation;
+  account?: ZaloAccount;
+  members?: ZaloGroupMembers;
+  contacts: ZaloConversation[];
+  close: () => void;
 }
 
-export function SavedHistory({ conv, account, members, contacts, close }: {
-  conv: ZaloConversation; account?: ZaloAccount; members?: ZaloGroupMembers;
-  contacts: ZaloConversation[]; close: () => void;
-}) {
+/** Bản lưu tin nhắn trong CRM, mỗi trang tối đa 100 tin tới hết ngày đã chọn theo giờ Việt Nam. Chỉ để xem. */
+export function SavedHistory({ conv, account, members, contacts, close }: Props) {
+  const phone = usePhoneViewport();
+  const { name, tag } = useChatPlates().plate(conv);
   const [day, setDay] = useState('');
   const [stack, setStack] = useState<HistoryCursor[]>([]);
   const page = useSavedHistory(conv, day, stack.at(-1));
   const next = page.data?.next;
   const messages = withMessageSenders(page.data?.rows ?? [], conv, contacts, account, members);
-  return <Dialog open onOpenChange={open => { if (!open) close(); }}>
-    <DialogContent className="flex h-[85dvh] w-[96vw] max-w-2xl flex-col gap-3 overflow-hidden p-4">
-      <DialogHeader className="min-w-0 pr-5 text-left">
-        <DialogTitle className="truncate">Lịch sử đã lưu · {conv.name}</DialogTitle>
-        <DialogDescription>Mỗi trang hiển thị tối đa 100 tin đến hết ngày đã chọn theo giờ Việt Nam.</DialogDescription>
-      </DialogHeader>
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <label className="flex basis-full items-center gap-2 sm:basis-auto">Đến ngày
-          <input type="date" className="rounded-md border bg-background p-1.5" value={day}
-            onChange={e => { setDay(e.target.value); setStack([]); }} />
-        </label>
-        <button type="button" className="ml-auto rounded-md border px-3 py-2 disabled:opacity-40" disabled={!next}
-          onClick={() => next && setStack([...stack, next])}>Cũ hơn</button>
-        <button type="button" className="rounded-md border px-3 py-2 disabled:opacity-40" disabled={!stack.length}
-          onClick={() => setStack(stack.slice(0, -1))}>Mới hơn</button>
+  const retry = () => { void page.refetch(); };
+  const shownDay = day || vnTodayISO();
+
+  return (
+    <ChatScreen
+      open onClose={close} title="Lịch sử đã lưu" backLabel="Về cuộc chat" whiteHead bare box="tam rong" height={780}
+      subtitle={<PersonName name={name} tag={tag} />}
+      lead={<ZaloAvatar url={conv.avatarUrl} initials={conv.initials} tone={conv.tone} size={40} fontSize={14} />}
+      top={
+        <div style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 8, ...(phone ? { padding: '4px 16px 12px' } : { padding: '6px 22px 12px', borderBottom: '1px solid var(--ke)' }) }}>
+          <span className="phu den-ngay" aria-hidden="true" style={{ flex: 'none', fontSize: 13.5 }}>Đến ngày</span>
+          <span className="truong so gia" style={{ flex: 1, minWidth: 0, maxWidth: 190, gap: 5, minHeight: 44, padding: '8px 9px 8px 11px', fontSize: 14 }}>
+            <span aria-hidden="true">{formatISODateVN(shownDay)}</span><Ic icon={CalendarDays} size="sm" />
+            {/* Ô ngày nằm trong suốt trên chữ. Máy tính chỉ mở lịch khi bấm đúng hình tờ lịch của ô, nên tự mở. */}
+            <input
+              type="date" aria-label="Xem tới ngày" value={shownDay} onChange={event => { setDay(event.target.value); setStack([]); }}
+              onClick={phone ? undefined : event => event.currentTarget.showPicker?.()}
+            />
+          </span>
+          <button type="button" className="nv" style={{ ...STEP, marginLeft: 'auto' }} disabled={!next} onClick={() => next && setStack([...stack, next])}>Cũ hơn</button>
+          <button type="button" className="nv" style={STEP} disabled={!stack.length} onClick={() => setStack(stack.slice(0, -1))}>Mới hơn</button>
+        </div>
+      }
+      footer={<p className="phu" role="status" style={{ fontSize: 13.5, textAlign: 'center' }}>{messages.length > 0 && `${messages.length} tin trong trang này. `}Bản lưu trong CRM, chỉ để xem.</p>}
+    >
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: 'var(--nen)' }}>
+        {page.isError && <ReadError stale={!!page.data} what="lịch sử" error={page.error} onRetry={retry} style={{ margin: phone ? '14px 16px' : '16px 22px' }} />}
+        {!page.data ? !page.isError && <Waiting label="lịch sử" onRetry={retry}><TalkSkeleton /></Waiting>
+          : !messages.length ? <p className="trong-ds" role="status"><b>Chưa có tin nào</b>CRM chưa có tin trong khoảng này.</p>
+          : <MessageList key={day + '/' + stack.length} conv={{ ...conv, messages }} />}
       </div>
-      {page.isError ? <button type="button" onClick={() => void page.refetch()}>Không tải được lịch sử. Thử lại</button>
-        : page.isPending ? <p role="status">Đang tải lịch sử…</p>
-        : !messages.length ? <p role="status">CRM chưa có tin trong khoảng này.</p>
-        : <MessageList key={day + '/' + stack.length} conv={{ ...conv, messages }} />}
-    </DialogContent>
-  </Dialog>;
+    </ChatScreen>
+  );
 }
+
+const TalkSkeleton = () => (
+  <div style={{ display: 'grid', gap: 12, padding: '18px 16px' }}>
+    {[58, 42, 66, 36, 50].map((width, index) => (
+      <span key={width} className="xam" style={{ width: `${width}%`, height: 44, borderRadius: 18, marginLeft: index % 2 ? 'auto' : undefined }} />
+    ))}
+  </div>
+);
