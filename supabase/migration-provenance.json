@@ -1,14 +1,14 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-28T03:23:55.912Z",
+  "generatedAt": "2026-12-28T03:51:27.879Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1182,
+    "ledger-applied": 1183,
     "unknown": 91,
-    "catalog-proven": 211,
+    "catalog-proven": 210,
     "superseded": 15
   },
   "duplicateVersions": {
@@ -16842,9 +16842,9 @@
       "name": "phong_trong_cong_khai_rut_gon",
       "scheme": "timestamp14",
       "sha256": "47873a1e137abce2a4d2b76b45fa06941c3d27248656942f232aa54542d4d8b1",
-      "state": "catalog-proven",
+      "state": "ledger-applied",
       "evidence": [
-        "catalog:function:public.get_public_available_rooms"
+        "receipt:2026-12-28T03:50:51.851Z|bien-nhan-backup"
       ]
     },
     {

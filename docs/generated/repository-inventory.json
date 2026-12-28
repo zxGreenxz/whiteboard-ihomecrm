@@ -3,7 +3,7 @@
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
   "tongSoFileTest": 2412,
   "soFileDocBangFs": 615,
-  "tongLoiGoi": 1615,
+  "tongLoiGoi": 1617,
   "khongPhanLoaiDuoc": 726,
   "theoLoai": {
     "ma-nguon": {
@@ -11,7 +11,7 @@
       "moTa": "Đọc mã nguồn rồi khẳng định trên văn bản — thứ cần chuyển sang data-driven."
     },
     "manifest": {
-      "soFile": 84,
+      "soFile": 85,
       "moTa": "Đọc manifest/cấu hình. Hợp lệ: đây đúng là dữ liệu, và lệch manifest là thứ cần canh."
     },
     "tai-lieu": {
@@ -312,6 +312,15 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "src/lib/__tests__/salePhongTheoCongTyMigration.test.ts",
+      "soGoi": 9,
+      "loai": {
+        "sql": 8,
+        "manifest": 1
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
       "file": "src/lib/__tests__/soTongLoiNhuanBanLuiMigration.test.ts",
       "soGoi": 9,
       "loai": {
@@ -470,14 +479,6 @@
       "soGoi": 7,
       "loai": {},
       "khongPhanLoaiDuoc": 7
-    },
-    {
-      "file": "src/lib/__tests__/salePhongTheoCongTyMigration.test.ts",
-      "soGoi": 7,
-      "loai": {
-        "sql": 7
-      },
-      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "src/lib/__tests__/zaloBroadcastOneshotMigration.test.ts",
