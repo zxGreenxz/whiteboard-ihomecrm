@@ -920,15 +920,17 @@ describe("số liệu đổi hoặc về chậm", () => {
     expect(button("Xác nhận xong").disabled).toBe(true);
   });
 
-  it("phiếu mở đã quá 4 giây, việc làm từ xa vừa đổi thành làm tại toà: hỏi", async () => {
+  it("phiếu mở đã quá 4 giây, việc làm từ xa vừa đổi thành làm tại toà mà chưa đọc được hạn: đợi rồi hỏi", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     h.facts = facts({}, { on_site: false });
+    const answer = holdRoute();
     open();
-    await screen.findByRole("button", { name: "Xác nhận xong" });
+    await waitFor(() => expect(button("Xác nhận xong").disabled).toBe(false));
     await later(4100);
-    expect(button("Xác nhận xong").disabled).toBe(false);
     noQuestion();
     await reread(TOA);
+    await waitFor(() => expect(button("Xác nhận xong").disabled).toBe(true));
+    await answer([DUE]);
     await question();
     expect(button("Xác nhận xong").disabled).toBe(true);
   });
