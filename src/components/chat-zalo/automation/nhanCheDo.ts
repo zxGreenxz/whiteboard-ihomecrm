@@ -1,54 +1,46 @@
-// =============================================================================
-// nhanCheDo.ts — bảng nhãn + tông màu cho `mode` của một lượt tự động hoá.
-//
-// Vì sao là file riêng chứ không nằm trong RunLog.tsx: hai chỗ cần nó —
-// `RunLog` (bảng nhật ký đầy đủ) và `AutomationPanel` (dòng "lần chạy cuối").
-// Bản đầu tiên có hai bản chép của đúng bảng này; worker thêm một `mode` mới thì
-// phải sửa hai nơi, và quên một nơi thì badge hiện nhãn thô viết hoa mà không
-// gate nào đỏ. Tách ra `.ts` thuần (không component) để import từ đâu cũng được
-// mà không vướng quy tắc react-refresh của ESLint.
-//
-// Tập giá trị phải khớp CHECK constraint `zalo_automation_runs.mode` trong
-// migration 20260830163815.
-// =============================================================================
-import type { TagKey } from '@/components/chat-zalo/types';
+// Cách đọc một lượt tự động. Nhật ký và dòng «lượt gần nhất» của màn tổng cùng dùng, để chương trình gửi thêm kiểu mới thì
+// hai chỗ không lệch nhau. Tập `mode` khớp ràng buộc CHECK của bảng zalo_automation_runs.
+import type { ZaloAutomationRun } from '@/hooks/useZaloChat';
+import { vnTodayISO } from '@/lib/vnDate';
+import { vnClock } from './schedule';
 
-export interface NhanCheDo {
-  ten: string;
-  tone: TagKey;
-  /** Làm mờ badge: lượt "đang tắt" không phải sự kiện đáng chú ý. */
-  mo?: boolean;
-}
+/** Hook nhật ký chỉ lấy chừng này lượt mới nhất. */
+export const RUNS_LOADED = 50;
 
-export const NHAN_CHE_DO_LUOT: Record<string, NhanCheDo> = {
-  full: { ten: 'ĐẦY ĐỦ', tone: 'info' },
-  compact: { ten: 'GỌN', tone: 'neutral' },
-  event: { ten: 'BỔ SUNG', tone: 'purple' },
-  reply: { ten: 'TRẢ LỜI', tone: 'success' },
-  skipped: { ten: 'BỎ LƯỢT', tone: 'warning' },
-  off: { ten: 'ĐANG TẮT', tone: 'neutral', mo: true },
-  failed: { ten: 'LỖI', tone: 'danger' },
+/** `bo` là lượt không gửi, `loi` là lượt lỗi, bỏ trống là lượt có gửi. */
+interface ModeLabel { label: string; tone?: 'bo' | 'loi' }
+
+const MODES: Record<string, ModeLabel> = {
+  full: { label: 'Đầy đủ' },
+  compact: { label: 'Gọn' },
+  event: { label: 'Gửi thêm' },
+  reply: { label: 'Trả lời' },
+  skipped: { label: 'Bỏ lượt', tone: 'bo' },
+  off: { label: 'Nghỉ', tone: 'bo' },
+  failed: { label: 'Lỗi', tone: 'loi' },
 };
 
-/** Nhãn an toàn cho `mode` lạ — worker bản mới hơn web thì vẫn đọc được. */
-export function nhanCuaLuot(mode: string | null | undefined): NhanCheDo {
-  return NHAN_CHE_DO_LUOT[String(mode ?? '')] ?? {
-    ten: String(mode || '—').toUpperCase(),
-    tone: 'neutral',
+export function describeRun({ id, kind, mode, reason, recipientsCount, messagesCount, createdAt }: ZaloAutomationRun) {
+  const at = new Date(createdAt), sent = messagesCount > 0, reply = kind === 'auto_reply';
+  return {
+    id,
+    day: vnTodayISO(at),
+    clock: vnClock(at),
+    // Chương trình gửi mới hơn web thì vẫn đọc được: kiểu lạ hiện đúng chữ đã ghi.
+    ...(MODES[mode] ?? { label: mode }),
+    messages: messagesCount,
+    places: sent ? `${recipientsCount} nơi` : reply ? 'Không trả lời' : 'Không gửi',
+    title: sent ? `${recipientsCount} nơi nhận` : reply ? 'Không trả lời' : 'Không gửi tin nào',
+    // Lý do giữ nguyên văn. Riêng lượt lỗi có thể mang câu báo lỗi của máy chủ, người dùng đọc không được gì.
+    reason: mode === 'failed' ? 'Lượt này chưa xong. Xem lại kết nối của nick Zalo, vẫn lỗi thì báo quản trị viên.' : reason || 'Không ghi lý do.',
   };
 }
 
-/** Nhãn chế độ CÀI cho một ngày trong tuần — tập hẹp hơn (không có lượt chạy). */
-const NHAN_CHE_DO_NGAY: Record<string, NhanCheDo> = {
-  full: { ten: 'ĐẦY ĐỦ', tone: 'info' },
-  compact: { ten: 'GỌN', tone: 'neutral' },
-  off: { ten: 'KHÔNG GỬI', tone: 'warning' },
-};
+export type RunView = ReturnType<typeof describeRun>;
 
-/** Ngày chưa cài / cài giá trị lạ → coi như "không gửi". Trả hàm chứ không phơi
- *  bảng ra: dưới `noUncheckedIndexedAccess` mọi phép tra `Record<string, T>` đều
- *  ra `T | undefined`, và chỗ gọi sẽ phải rải `??` khắp nơi — dễ quên đúng một
- *  chỗ rồi vỡ ở CI thay vì ở đây. */
-export function nhanCuaNgay(cheDo: string | null | undefined): NhanCheDo {
-  return NHAN_CHE_DO_NGAY[String(cheDo ?? '')] ?? NHAN_CHE_DO_NGAY.off!;
+/** «2 lượt hôm nay». */
+export function runsHint(runs: readonly ZaloAutomationRun[], now: Date): string {
+  if (!runs.length) return 'Chưa có lượt nào';
+  const today = vnTodayISO(now), count = runs.filter(run => vnTodayISO(new Date(run.createdAt)) === today).length;
+  return `${count}${count >= RUNS_LOADED ? '+' : ''} lượt hôm nay`;
 }
