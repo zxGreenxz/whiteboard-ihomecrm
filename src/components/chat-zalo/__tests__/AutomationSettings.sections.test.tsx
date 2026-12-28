@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
+import type { PropsWithChildren } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ZaloAutomationRun } from '@/hooks/useZaloChat';
 import AutomationSettingsDialog from '../automation/AutomationSettingsDialog';
@@ -20,6 +22,17 @@ vi.mock('@/hooks/useZaloChat', () => ({
   useSaveAutomation: () => save,
   useSyncZaloGroups: () => sync,
 }));
+// Bài kiểm lượt lưu thật dùng hook thật, chỉ thay phần gọi máy chủ.
+const db = vi.hoisted(() => ({ rpc: vi.fn(), read: vi.fn() }));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: {
+  rpc: db.rpc,
+  from: (table: string) => {
+    const where: Record<string, unknown> = {};
+    const rows = { select: () => rows, eq: (column: string, value: unknown) => { where[column] = value; return rows; }, maybeSingle: () => db.read(table, where) };
+    return rows;
+  },
+} }));
+vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ organization: { id: 'org' } }) }));
 
 const account: ZaloAccount = { id: 'a', name: 'Nick A', kind: 'personal', status: 'connected' };
 const conversations = ['a-1', 'a-2'].map(id => ({
@@ -118,16 +131,32 @@ describe('rời mục khi chưa lưu', () => {
 });
 
 describe('lưu', () => {
-  it('trả lời tự động gửi kèm đúng trạng thái công tắc đang chạy, không tự tắt bật', () => {
-    // Bản cài đặt trong máy còn ghi «tắt», công tắc ở phần tổng vừa được bật.
-    server.switches = loaded({ broadcastOn: true, autoReplyOn: true });
+  it('trả lời tự động chỉ gửi phần cài đặt, không gửi kèm bật hay tắt', () => {
     render(dialog({ section: 'autoReply' }));
     fireEvent.change(screen.getByLabelText('Từ mới để trả lời'), { target: { value: '  Ở Ghép ' } });
     fireEvent.keyDown(screen.getByLabelText('Từ mới để trả lời'), { key: 'Enter' });
     press('Lưu');
-    expect(sent()).toMatchObject({ kind: 'auto_reply', enabled: true, config: { keywords: ['phòng', 'giá', 'ở ghép'] } });
+    expect(sent()).toEqual({ kind: 'auto_reply', config: expect.objectContaining({ keywords: ['phòng', 'giá', 'ở ghép'] }) });
     act(() => outcome().onSuccess(null));
     expect(has('Lưu')).toBe(false);
+  });
+
+  it('trả lời tự động: đọc lại công tắc ngay trước khi lưu nên người khác vừa tắt thì vẫn tắt; đọc hỏng thì không lưu gì', async () => {
+    const { useSaveAutomation } = await vi.importActual<typeof import('@/hooks/useZaloChat')>('@/hooks/useZaloChat');
+    const client = new QueryClient();
+    const { result } = renderHook(() => useSaveAutomation(), { wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+    const config = { keywords: ['phòng'] };
+    const write = async () => { await act(() => result.current.mutateAsync({ kind: 'auto_reply', config })); };
+    db.rpc.mockResolvedValue({ error: null });
+    for (const row of [{ enabled: false }, { enabled: true }, null]) {
+      db.read.mockResolvedValue({ data: row, error: null });
+      await write();
+      expect(db.read).toHaveBeenLastCalledWith('zalo_automations', { organization_id: 'org', kind: 'auto_reply' });
+      expect(db.rpc).toHaveBeenLastCalledWith('zalo_luu_tu_dong_hoa', { p_kind: 'auto_reply', p_enabled: !!row?.enabled, p_config: config, p_organization_id: 'org' });
+    }
+    db.read.mockResolvedValue({ data: null, error: new Error('Failed to fetch') });
+    await expect(write()).rejects.toThrow('Failed to fetch');
+    expect(db.rpc).toHaveBeenCalledTimes(3);
   });
 
   it('nút Thêm: ô trống thì đưa con trỏ vào ô, từ đã có thì không thêm lần nữa, thêm xong gõ tiếp được', () => {
@@ -156,7 +185,58 @@ describe('lưu', () => {
     press(/^Để Hermes tư vấn/, 'switch');
     expect(screen.queryByRole('alert')).toBeNull();
     press('Lưu');
-    expect(sent()).toMatchObject({ kind: 'auto_reply', enabled: true, config: { saleAdvisor: true, keywords: [] } });
+    expect(sent()).toMatchObject({ kind: 'auto_reply', config: { saleAdvisor: true, keywords: [] } });
+  });
+
+  it.each([
+    { name: 'phần tổng còn ghi bật, bản cài đặt vừa tải về ghi tắt', older: true, blocked: false },
+    { name: 'phần tổng còn ghi tắt, bản cài đặt vừa tải về ghi bật', older: false, blocked: true },
+  ])('bỏ hết từ khoá thì xét theo công tắc đọc về sau cùng: $name', ({ older, blocked }) => {
+    server.switches = loaded({ broadcastOn: true, autoReplyOn: older }, 1);
+    const fresh = rows();
+    server.configs = loaded({ ...fresh, auto_reply: { ...fresh.auto_reply, enabled: !older } }, 2);
+    render(dialog({ section: 'autoReply' }));
+    press('Bỏ từ phòng');
+    press('Bỏ từ giá');
+    press('Lưu');
+    expect(save.mutate).toHaveBeenCalledTimes(blocked ? 0 : 1);
+  });
+
+  it('mở «Thêm giờ» thì chưa có gì để lưu; đã chọn giờ mà quên bấm Thêm thì hỏi trước khi rời và vẫn lưu kèm', () => {
+    render(dialog());
+    press('Thêm giờ');
+    expect(has('Lưu')).toBe(false);
+    const pick = (value: string) => fireEvent.change(screen.getByLabelText('Giờ mới'), { target: { value } });
+    pick('16:30');
+    press('Đóng');
+    expect(onOpenChange).not.toHaveBeenCalled();
+    press('Thôi, để vậy');
+    press('Bỏ thay đổi');
+    expect(screen.queryByLabelText('Giờ mới')).toBeNull();
+
+    press('Thêm giờ');
+    pick('08:48');
+    expect(has('Lưu')).toBe(false);
+    pick('16:30');
+    press('Lưu');
+    expect(sent()).toMatchObject({ changes: { schedule: { time: '08:48', extraTimes: ['16:30'] } }, add: [], remove: [] });
+    act(() => outcome().onSuccess({ enabled: true, config: { recipients: ['a-1'], schedule: { time: '08:48', extraTimes: ['16:30'] } } }));
+    expect(screen.queryByLabelText('Giờ mới')).toBeNull();
+    expect(screen.getByText('16:30', { selector: '.so' })).toBeTruthy();
+    expect(has('Lưu')).toBe(false);
+  });
+
+  it('nội dung tin: xem thử bỏ dòng @all khi lượt gửi không gửi dòng đó, và nói rõ khi nào mới gửi', () => {
+    server.configs = loaded(rows({ template: { introText: 'Còn 10 phòng\n@all' } }));
+    render(dialog({ section: 'content' }));
+    const told = () => screen.queryByText(/^Dòng @all chỉ gửi khi/) !== null;
+    expect(screen.getByText('Còn 10 phòng', { selector: '.bong' })).toBeTruthy();
+    expect(told()).toBe(true);
+    press('Gửi muộn hơn: Lời mở đầu và link');
+    expect(screen.getByText('Còn 10 phòng @all', { selector: '.bong' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Lời mở đầu'), { target: { value: 'Còn 10 phòng' } });
+    expect(told()).toBe(false);
+    expect(screen.getByText(/^Riêng nhóm chỉ nhận phòng của một toà/)).toBeTruthy();
   });
 
   it('đang bật gửi phòng trống mà bỏ hết nội dung thì không cho lưu', () => {

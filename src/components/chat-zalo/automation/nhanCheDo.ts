@@ -23,8 +23,10 @@ const MODES: Record<string, ModeLabel> = {
 
 /** Lượt lỗi: câu chương trình gửi tự viết thì giữ nguyên văn, còn câu báo lỗi của máy thì người dùng đọc không được gì. */
 function whyFailed(reason: string | null): string {
-  if (reason && /^(Chỉ xếp hàng được|Chưa xác nhận được tin|Cần đối soát tin|Đợt gửi đã hết|Tự dừng đợt)/.test(reason)) return reason;
-  if (reason?.startsWith('Không đọc được danh sách phòng')) return 'Không đọc được danh sách phòng nên chưa gửi.';
+  // Hai câu này kết bằng lỗi của máy, chỉ giữ phần trước dấu hai chấm.
+  const unread = /^(Lượt gửi một lần \(.+?\): )?(Không đọc được danh sách phòng|Chưa đọc được trạng thái tự dừng của đợt trước)/.exec(reason ?? '');
+  if (unread) return `${unread[0]} nên chưa gửi.`;
+  if (reason && /^(Lượt gửi một lần|Chỉ xếp hàng được|Chưa xác nhận được tin|Cần đối soát tin|Đợt gửi đã hết|Tự dừng đợt)/.test(reason)) return reason;
   return 'Lượt này chưa xong. Xem lại kết nối của nick Zalo, vẫn lỗi thì báo quản trị viên.';
 }
 

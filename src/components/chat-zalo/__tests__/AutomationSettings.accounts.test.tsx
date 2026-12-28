@@ -12,7 +12,11 @@ vi.mock('@/hooks/useZaloChat', () => ({
   useSaveAutomation: () => ({ mutate, isPending: false }),
   useZaloAutomationRuns: () => ({ data: [] }),
 }));
-vi.mock('../SyncGroupsButton', () => ({ default: () => <button>Đồng bộ nhóm</button> }));
+// Nút giữ tên nick lúc mới hiện ra, để thấy sang nick khác có phải là một nút mới hay không.
+vi.mock('../SyncGroupsButton', async () => {
+  const { useState } = await import('react');
+  return { default: function Sync({ account }: { account: ZaloAccount }) { const [name] = useState(account.name); return <button>Đồng bộ nhóm của {name}</button>; } };
+});
 afterEach(() => { cleanup(); mutate.mockClear(); config.recipients = ['a-1', 'b-1']; });
 
 const accounts: ZaloAccount[] = [
@@ -36,9 +40,36 @@ it('chỉnh khoảng cách giữa các nhóm', () => {
   press(/^Giữ an toàn/);
   press('Thêm Nghỉ giữa hai nhóm');
   press('Thêm Nghỉ giữa hai nhóm');
-  expect(screen.getByText('240 giây')).toBeTruthy();
+  expect(screen.getByLabelText<HTMLInputElement>('Nghỉ giữa hai nhóm, giây').value).toBe('240');
   press('Lưu');
   expect(mutate.mock.calls[0][0]).toMatchObject({ changes: { antiSpam: { gapBetweenRecipientsSec: 240 } }, add: [], remove: [] });
+});
+
+it('gõ thẳng con số: giữ nguyên chữ đang gõ, gõ xong mới kẹp vào khoảng cho phép, để trống thì về số cũ', () => {
+  render(view());
+  press(/^Giữ an toàn/);
+  const box = screen.getByLabelText<HTMLInputElement>('Nghỉ giữa hai nhóm, giây');
+  const type = (value: string) => { act(() => box.focus()); fireEvent.change(box, { target: { value } }); };
+  type('');
+  expect(box.value).toBe('');
+  act(() => box.blur());
+  expect(box.value).toBe('180');
+  expect(screen.queryByRole('button', { name: 'Lưu' })).toBeNull();
+
+  type('5000');
+  expect(box.value).toBe('5000');
+  act(() => box.blur());
+  expect(box.value).toBe('3600');
+  type('hai phút');
+  fireEvent.keyDown(box, { key: 'Enter' });
+  expect(box.value).toBe('3600');
+  type('47');
+  // Vừa gõ xong bấm luôn nút bên cạnh: số lẻ đi tới mốc chẵn kế tiếp.
+  press('Thêm Nghỉ giữa hai nhóm');
+  expect(box.value).toBe('60');
+  type('200');
+  press('Lưu');
+  expect(mutate.mock.calls[0][0]).toMatchObject({ changes: { antiSpam: { gapBetweenRecipientsSec: 200 } } });
 });
 
 it('adds and removes daily slots without changing the selected groups or pacing', () => {
@@ -110,9 +141,12 @@ it('đang chọn dở nơi nhận thì hỏi lại trước khi sang nick khác:
   press(/^Nick B/, 'radio');
   press('Thôi, để vậy');
   expect(screen.getByText('Đã chọn 2')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Đồng bộ nhóm của Nick A' })).toBeTruthy();
   press(/^Nick B/, 'radio');
   press('Bỏ thay đổi');
   expect(screen.getByText('Người nhận · Nick B')).toBeTruthy();
+  // Lượt đồng bộ đang chạy của Nick A không được hiện thành của Nick B.
+  expect(screen.getByRole('button', { name: 'Đồng bộ nhóm của Nick B' })).toBeTruthy();
   press(/^Nick A/, 'radio');
   expect(screen.getByText('Đã chọn 1')).toBeTruthy();
 });

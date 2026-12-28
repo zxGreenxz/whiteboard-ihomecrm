@@ -3,11 +3,14 @@ import type { ZaloAutomationRow } from '@/hooks/useZaloChat';
 import { chuanHoaAutoReply, chuanHoaBroadcast } from '../automationConfig';
 import type { CauHinhAutoReply, CauHinhBroadcast } from '../automationConfig';
 import type { ZaloConversation } from '../types';
+import { withTime } from './schedule';
 
 export interface Draft {
   /** Bản máy chủ đang giữ, để nguyên. Lúc lưu gửi kèm phần cũ, máy chủ từ chối nếu người khác vừa sửa đúng phần đó. */
   raw: Record<string, unknown>;
   broadcast: CauHinhBroadcast;
+  /** Giờ gửi đã chọn mà chưa bấm «Thêm». Vẫn tính là phần đang sửa, lưu là thêm luôn. */
+  newTime: string | null;
   savedReply: CauHinhAutoReply;
   reply: CauHinhAutoReply;
   /** Lúc bản máy chủ này được tải về hoặc được lưu. */
@@ -18,15 +21,17 @@ export interface Draft {
 export function loadDraft(rows: Record<string, ZaloAutomationRow>, loadedAt: number): Draft {
   const config = rows.broadcast_vacant?.config, reply = chuanHoaAutoReply(rows.auto_reply?.config);
   const raw: Record<string, unknown> = config && typeof config === 'object' && !Array.isArray(config) ? { ...config } : {};
-  return { raw, broadcast: chuanHoaBroadcast(raw), savedReply: reply, reply, loadedAt };
+  return { raw, broadcast: chuanHoaBroadcast(raw), newTime: null, savedReply: reply, reply, loadedAt };
 }
+
+const toSave = ({ broadcast, newTime }: Draft): CauHinhBroadcast => ({ ...broadcast, schedule: withTime(broadcast.schedule, newTime) });
 
 /** Bỏ chọn rồi chọn lại một nơi làm đổi thứ tự chứ không đổi nội dung, nên xếp lại trước khi so. */
 const content = ({ recipients, groupBuildings, ...rest }: CauHinhBroadcast) =>
   JSON.stringify([rest, [...recipients].sort(), Object.entries(groupBuildings).sort()]);
 
-export const isDirty = ({ raw, broadcast, savedReply, reply }: Draft) =>
-  content(chuanHoaBroadcast(raw)) !== content(broadcast) || JSON.stringify(savedReply) !== JSON.stringify(reply);
+export const isDirty = (draft: Draft) =>
+  content(chuanHoaBroadcast(draft.raw)) !== content(toSave(draft)) || JSON.stringify(draft.savedReply) !== JSON.stringify(draft.reply);
 
 /**
  * Dữ liệu tự tải lại khi quay về trang. Chưa sửa gì thì lấy bản mới, để không lưu đè lên thay đổi của người khác; đang sửa dở
@@ -49,8 +54,8 @@ export function recipientsByNick(recipients: readonly string[], conversations: r
  * Chỉ gửi phần đã đổi. Lịch gửi là của cả công ty còn danh sách nơi nhận chia theo nick, nên phạm vi toà cũng chỉ gửi các
  * nhóm thuộc nick đang sửa.
  */
-export function broadcastPayload({ raw, broadcast }: Draft, accountId: string, conversations: readonly ZaloConversation[]) {
-  const before = chuanHoaBroadcast(raw), after = chuanHoaBroadcast(broadcast);
+export function broadcastPayload(draft: Draft, accountId: string, conversations: readonly ZaloConversation[]) {
+  const { raw } = draft, before = chuanHoaBroadcast(raw), after = chuanHoaBroadcast(toSave(draft));
   const changes: Record<string, unknown> = {}, expected: Record<string, unknown> = {};
   for (const part of ['schedule', 'template', 'antiSpam', 'eventDriven'] as const) {
     if (JSON.stringify(before[part]) === JSON.stringify(after[part])) continue;

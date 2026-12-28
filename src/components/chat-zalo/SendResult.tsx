@@ -1,8 +1,9 @@
 // Kết quả một lượt gửi chữ khi máy chủ chưa xếp đủ nơi, hoặc không trả lời. Dùng cho «Gửi hàng loạt» và «Gửi cho người khác».
-import { useId, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import { usePhoneViewport } from '@/hooks/use-mobile';
-import type { SentBatch, SentTo } from './recipients';
+import { Pager } from './RecipientList';
+import { pageOf, type SentBatch, type SentTo } from './recipients';
 import Ic from './ui/Ic';
 import { CloseButton, Layer, LayerTitle } from './ui/Layer';
 import { PersonName } from './ui/bits';
@@ -54,21 +55,26 @@ export default function SendResult({ open, batch, onClose, onDone, onRestart, re
   const field = useId();
   const { queued, recipients, body, code } = batch;
   const { title, text, heading, hint, status } = wording(queued, recipients.length);
+  const scroller = useRef<HTMLDivElement>(null);
+  const [page, setPage] = useState(0);
+  const { last, current, visible } = pageOf(recipients, page);
+  useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = 0; }, [current]);
   return (
     // Máy tính: chạm ra ngoài hay phím Esc không làm mất kết quả. Điện thoại không khoá, để nút quay lại của máy vẫn đóng được màn.
     <Layer open={open} onClose={onClose} locked={!phone} className={phone ? 'man' : 'tam'} backdrop={phone ? 'none' : 'dim'} style={phone ? undefined : { width: 560 }}>
       {phone
         ? <div className="tieude"><CloseButton onClose={onClose} /><LayerTitle asChild><h1>Kết quả gửi</h1></LayerTitle></div>
         : <div className="td"><LayerTitle className="t gi">Kết quả gửi</LayerTitle><CloseButton onClose={onClose} /></div>}
-      <div className={phone ? 'than cuon' : 'nd cuon'}>
+      <div ref={scroller} className={phone ? 'than cuon' : 'nd cuon'}>
         <div role="alert" className="canh vang dai" style={{ padding: 16, borderRadius: 20, fontSize: 14.5 }}>
           <Ic icon={TriangleAlert} />
           <span className="gi"><b style={{ display: 'block', marginBottom: 4, fontSize: 16.5 }}>{title}</b>{text}</span>
         </div>
         <div className="nhom-ten" style={{ marginTop: 20 }}>{heading}{hint && <small>{hint}</small>}</div>
         <ul className="khoi" style={{ padding: '0 6px 0 14px' }}>
-          {recipients.map(to => <SentRow key={to.id} to={to} onOpenChat={onOpenChat}>{to.nick ? `${status}, qua ${to.nick}` : status}</SentRow>)}
+          {visible.map(to => <SentRow key={to.id} to={to} onOpenChat={onOpenChat}>{to.nick ? `${status}, qua ${to.nick}` : status}</SentRow>)}
         </ul>
+        <Pager page={current} last={last} onPage={setPage} />
         <label className="nhan" htmlFor={field} style={{ marginTop: 18 }}>Nội dung tin</label>
         <textarea id={field} className="truong cuon" rows={3} disabled value={body} />
         <p className="phu" style={{ marginTop: 10, fontSize: 12.5, overflowWrap: 'anywhere' }}>Mã lượt gửi trên máy này: {code}</p>

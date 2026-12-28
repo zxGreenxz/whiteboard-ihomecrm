@@ -5,7 +5,7 @@ import { chuanHoaBroadcast, KHOI_MAC_DINH, MAC_DINH_BROADCAST } from '../automat
 import type { KhoiTin, MauTin } from '../automationConfig';
 import Ic from '../ui/Ic';
 import { Tick } from '../ui/bits';
-import { fillTemplate, introFields, ROOM_FIELDS, type FillIn } from './preview';
+import { fillTemplate, introFields, introPreview, ROOM_FIELDS, type FillIn } from './preview';
 import { Warning } from './uiChung';
 
 interface Props { value: MauTin; onChange: (value: MauTin) => void }
@@ -38,6 +38,7 @@ export default function TemplateBuilder({ value, onChange }: Props) {
   // Xem thử theo đúng bản sẽ lưu: ô để trống thì chương trình gửi dùng lại lời có sẵn.
   const saved = chuanHoaBroadcast({ template: value }).template;
   const introParts = introFields(saved.shareUrl, new Date());
+  const intro = introPreview(saved.introText, saved.blocks, introParts);
 
   return (
     <div className="hai">
@@ -63,6 +64,7 @@ export default function TemplateBuilder({ value, onChange }: Props) {
           })}
         </div>
         {!blocks.length && <Warning style={{ marginTop: 10 }}>Chưa chọn phần nào nên lượt gửi không có gì để gửi.</Warning>}
+        <p className="phu" style={{ marginTop: 8 }}>Riêng nhóm chỉ nhận phòng của một toà luôn nhận từng phòng kèm ảnh, rồi tới câu liên hệ, dù ở đây chọn gì.</p>
         <label className="nhom-ten" htmlFor={linkId} style={{ display: 'block', marginTop: 22 }}>Link trang phòng trống<small>Để trống thì chỗ Link trong tin cũng trống.</small></label>
         <input
           id={linkId} className="truong" type="text" inputMode="url" autoCapitalize="none" autoComplete="off" spellCheck={false} placeholder="https://" style={{ marginTop: 8 }}
@@ -74,7 +76,8 @@ export default function TemplateBuilder({ value, onChange }: Props) {
           label="Lời mở đầu" rows={4} value={value.introText} placeholder={MAC_DINH_BROADCAST.template.introText} fields={introParts}
           onChange={introText => onChange({ ...value, introText })}
         />
-        <Preview text={fillTemplate(saved.introText, introParts)} />
+        <Preview text={intro.text} />
+        {intro.callsAll && <p className="phu" style={{ marginTop: 8 }}>Dòng @all chỉ gửi khi phần này gửi sau cùng, có Ảnh bảng phòng trống và lượt đó không sót phòng hay ảnh nào.</p>}
       </div>
       <div>
         <Wording

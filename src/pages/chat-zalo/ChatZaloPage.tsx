@@ -349,7 +349,7 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
         <LinkCustomerDialog open={!!linkConv} onOpenChange={open => { if (!open) setLinkConv(null); }} conv={linkConv} />
         <ForwardMediaDialog
           open={sharing.open && canSend} onOpenChange={open => setSharing(now => ({ ...now, open }))} messages={sharing.messages} text={sharing.text} from={sharing.from}
-          conversations={sendable} labels={countedLabels} accountNames={Object.fromEntries(accounts.map(account => [account.id, account.name]))}
+          conversations={sendable} labels={countedLabels} accounts={accounts}
           sending={forwarding || broadcasting} onOpenChat={openChat}
           onSend={(conversationIds, requestId) => forward({ conversationIds, sourceMessageIds: sharing.messages.map(message => message.id ?? ''), requestId })}
           onSendText={(conversationIds, body) => broadcast({ conversationIds, body })}

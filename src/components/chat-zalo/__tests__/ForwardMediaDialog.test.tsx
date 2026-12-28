@@ -5,13 +5,15 @@ import type { PropsWithChildren, ReactElement } from 'react';
 import type { ForwardMediaResult } from '@/lib/zaloForwardMedia';
 import ForwardMediaDialog from '../ForwardMediaDialog';
 import { describeConversation, namePlate } from '../roomTag';
-import type { ZaloConversation, ZaloLabel, ZaloMessage } from '../types';
+import type { ZaloAccount, ZaloConversation, ZaloLabel, ZaloMessage } from '../types';
 import { PlatesProvider } from '../ui/plates';
 
 vi.mock('@/hooks/chat-zalo/useSignedMediaUrl', () => ({ useSignedMediaUrl: (url: string) => url }));
 vi.mock('@/hooks/chat-zalo/useMediaThuLai', () => ({ useMediaThuLai: (url: string) => ({ src: url, loi: false, onError: vi.fn() }) }));
 
 afterEach(cleanup);
+// Vẽ mấy trăm dòng rồi bấm nhiều lần trong một ca: máy đang chạy nhiều việc thì quá 5 giây mặc định.
+vi.setConfig({ testTimeout: 20_000 });
 const media = (id = 'image-1'): ZaloMessage => ({ id, type: 'image', mediaUrl: `https://example.test/${id}.jpg`, label: `${id}.jpg`, text: 'Chú thích ảnh gốc', tick: 'sent' });
 const conv = (id: string, accountId = 'account-a', isGroup = false) => ({
   id, accountId, isGroup, name: `Người nhận ${id}`, phone: '', sub: '', initials: 'N', tone: 'emerald', labelIds: [7], profile: { kind: 'unknown' },
@@ -21,8 +23,11 @@ const labels: ZaloLabel[] = [
   { accountId: 'account-a', accountName: 'Zalo A', labelId: 7, name: 'Sale A' },
   { accountId: 'account-b', accountName: 'Zalo B', labelId: 7, name: 'Sale B' },
 ];
+const accounts: ZaloAccount[] = [
+  { id: 'account-a', name: 'Zalo A', kind: 'personal', status: 'connected' }, { id: 'account-b', name: 'Zalo B', kind: 'personal', status: 'connected' },
+];
 const queued = (id: string): ForwardMediaResult['recipients'][number] => ({ conversation_id: id, status: 'queued', message_ids: [`forwarded-${id}`], job_id: `job-${id}`, reused: false });
-const props = { open: true, onOpenChange: vi.fn(), messages: [media()], conversations, labels, sending: false };
+const props = { open: true, onOpenChange: vi.fn(), messages: [media()], conversations, labels, accounts, sending: false };
 const plates = {
   plate: (conversation: ZaloConversation) => namePlate(conversation),
   describe: (conversation: ZaloConversation) => describeConversation(conversation, conversation.accountId === 'account-b' ? 'Zalo B' : 'Zalo A'),
@@ -257,4 +262,62 @@ it('chữ: lượt trước xong muộn không đóng hộp đang mở cho tin k
   expect(openChange).not.toHaveBeenCalled();
   expect(row('B').getAttribute('aria-checked')).toBe('true');
   expect(sendText).toHaveBeenCalledTimes(1);
+});
+
+it('đóng rồi mở lại là chọn từ đầu: người chọn dở ở lần trước không đi kèm', async () => {
+  const sendText = vi.fn().mockResolvedValue(1);
+  const view = show(<ForwardMediaDialog {...textProps} onSendText={sendText} />);
+  choose('A');
+  view.rerender(<ForwardMediaDialog {...textProps} onSendText={sendText} open={false} />);
+  view.rerender(<ForwardMediaDialog {...textProps} onSendText={sendText} />);
+  expect(row('A').getAttribute('aria-checked')).toBe('false');
+  choose('B');
+  await act(async () => press('Gửi tới 1 nơi'));
+  expect(sendText).toHaveBeenCalledExactlyOnceWith(['B'], 'Phòng còn trống nha chị');
+});
+
+it('nick mất kết nối hoặc cuộc chat không còn: tự rời danh sách đã chọn, không còn ai thì không gửi', async () => {
+  const send = vi.fn().mockResolvedValue({ recipients: [queued('A')] });
+  const lostB = accounts.map(account => (account.id === 'account-b' ? { ...account, status: 'disconnected' as const } : account));
+  const view = show(<ForwardMediaDialog {...props} onSend={send} />);
+  choose('A'); choose('B');
+  expect(screen.getByRole('button', { name: 'Gửi tới 2 nơi' })).toBeTruthy();
+  view.rerender(<ForwardMediaDialog {...props} accounts={lostB} onSend={send} />);
+  expect(screen.getByText('Nick Zalo B đang mất kết nối nên 1 nơi của nick này chưa gửi được.')).toBeTruthy();
+  expect(screen.queryByRole('checkbox', { name: /Người nhận B/ })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Gửi tới 1 nơi' })).toHaveProperty('disabled', false);
+  view.rerender(<ForwardMediaDialog {...props} accounts={lostB} conversations={[]} onSend={send} />);
+  const none = screen.getByRole('button', { name: 'Chọn nơi nhận' });
+  expect(none).toHaveProperty('disabled', true);
+  fireEvent.click(none);
+  expect(send).not.toHaveBeenCalled();
+  view.rerender(<ForwardMediaDialog {...props} accounts={lostB} onSend={send} />);
+  await act(async () => press('Gửi tới 1 nơi'));
+  expect(send).toHaveBeenCalledExactlyOnceWith(['A'], expect.any(String));
+});
+
+it('một nhóm mà hai nick cùng vào thì chỉ nhận một lần, bấm dòng kia là đổi nick', async () => {
+  const send = vi.fn().mockResolvedValue({ recipients: [queued('B')] });
+  const same = [conv('A', 'account-a', true), conv('B', 'account-b', true)].map(group => ({ ...group, threadId: 'group-1' }));
+  show(<ForwardMediaDialog {...props} conversations={same} onSend={send} />);
+  const ticked = () => ['A', 'B'].map(name => row(name).getAttribute('aria-checked'));
+  press('Chọn cả 1');
+  expect(ticked()).toEqual(['true', 'false']);
+  expect(screen.getByText('Đã chọn qua nick khác')).toBeTruthy();
+  choose('B');
+  expect(ticked()).toEqual(['false', 'true']);
+  await act(async () => press('Gửi tới 1 nơi'));
+  expect(send).toHaveBeenCalledExactlyOnceWith(['B'], expect.any(String));
+});
+
+it('chữ có @all đứng riêng: chọn nhóm rồi thì nói trước là cả nhóm đều được nhắc', () => {
+  const view = show(<ForwardMediaDialog {...textProps} text="Mai cúp nước nha @all" onSendText={vi.fn()} />);
+  const told = () => screen.queryByText(/^Tin có @all/) !== null;
+  choose('A');
+  expect(told()).toBe(false);
+  choose('B');
+  expect(told()).toBe(true);
+  view.rerender(<ForwardMediaDialog {...textProps} text="Gửi về tam@all.vn nha" onSendText={vi.fn()} />);
+  choose('B');
+  expect(told()).toBe(false);
 });

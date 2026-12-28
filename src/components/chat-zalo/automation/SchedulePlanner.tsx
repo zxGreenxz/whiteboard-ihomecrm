@@ -4,26 +4,30 @@ import clsx from 'clsx';
 import { CHE_DO_NGAY } from '../automationConfig';
 import type { GuiTheoSuKien, LichGui } from '../automationConfig';
 import Ic from '../ui/Ic';
-import { DAY_MODES, sendTimes, WEEK } from './schedule';
+import { DAY_MODES, sendTimes, WEEK, withTime } from './schedule';
 import { FieldError, StepRow, SwitchRow, TimeField, Warning } from './uiChung';
 
 interface Props {
   value: LichGui;
   onChange: (value: LichGui) => void;
+  /** Giờ đã chọn ở ô «Giờ mới» mà chưa bấm «Thêm»; null là chưa chọn gì. */
+  newTime: string | null;
+  onNewTime: (time: string | null) => void;
   eventDriven: GuiTheoSuKien;
   onEventDrivenChange: (value: GuiTheoSuKien) => void;
 }
 
 /** Mục «Lịch gửi»: giờ gửi, kiểu gửi từng ngày và các luật tự điều chỉnh. */
-export default function SchedulePlanner({ value, onChange, eventDriven, onEventDrivenChange }: Props) {
-  const [adding, setAdding] = useState<{ time: string; taken: boolean } | null>(null);
-  const times = sendTimes(value);
+export default function SchedulePlanner({ value, onChange, newTime, onNewTime, eventDriven, onEventDrivenChange }: Props) {
+  const [adding, setAdding] = useState(newTime === null ? null : { taken: false });
+  const times = sendTimes(value), shown = newTime ?? '12:00';
 
-  // Giờ đầu tiên là giờ chính, mỗi ngày chỉ chạy một lần, nên thêm giờ mới không được chiếm chỗ của nó.
+  // Giờ đầu tiên là giờ chính: bỏ nó thì giờ kế tiếp lên thay.
   const setTimes = ([time = value.time, ...extraTimes]: string[]) => onChange({ ...value, time, extraTimes: extraTimes.sort() });
-  const add = (time: string) => {
-    if (times.includes(time)) { setAdding({ time, taken: true }); return; }
-    setTimes([value.time, ...value.extraTimes, time]);
+  const add = () => {
+    if (times.includes(shown)) { setAdding({ taken: true }); return; }
+    onChange(withTime(value, shown));
+    onNewTime(null);
     setAdding(null);
   };
 
@@ -43,15 +47,15 @@ export default function SchedulePlanner({ value, onChange, eventDriven, onEventD
             </span>
           ))}
           {!adding && (
-            <button type="button" className="link" style={{ padding: '0 8px' }} onClick={() => setAdding({ time: '12:00', taken: false })}>
+            <button type="button" className="link" style={{ padding: '0 8px' }} onClick={() => setAdding({ taken: false })}>
               <Ic icon={Plus} size="sm" />Thêm giờ
             </button>
           )}
         </div>
         {adding && (
           <div className="them-tu">
-            <TimeField label="Giờ mới" value={adding.time} onChange={time => setAdding({ time, taken: false })} />
-            <button type="button" className="nut" onClick={() => add(adding.time)}>Thêm</button>
+            <TimeField label="Giờ mới" value={shown} onChange={time => { onNewTime(time); setAdding({ taken: false }); }} />
+            <button type="button" className="nut" onClick={add}>Thêm</button>
           </div>
         )}
         {adding?.taken && <FieldError>Giờ này đã có trong lịch.</FieldError>}
