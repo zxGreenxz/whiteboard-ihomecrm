@@ -1,13 +1,13 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useStableCallback } from '../useStableCallback';
-import { backOneView, changeView } from './backLevels';
+import { backOneView, changeView, STUCK_MS } from './backLevels';
 
 export type ChatView = 'list' | 'chat' | 'profile';
 interface Place { id: string; profile: boolean }
 
-/** Màn mới có thể hiện chậm trên máy yếu; trong chừng này mà bấm nữa thì vẫn là cú bấm thừa. */
-const TWICE_MS = 1500;
+/** Màn mới có thể hiện chậm trên máy yếu; trong chừng này mà bấm nữa thì vẫn là cú bấm thừa. Ngắn hơn lúc chờ trình duyệt lùi thì hai cú bấm lùi hai màn. */
+const TWICE_MS = STUCK_MS;
 
 function readPlace(state: unknown): Place | null {
   const place: unknown = typeof state === 'object' && state !== null && 'chatZalo' in state ? state.chatZalo : null;

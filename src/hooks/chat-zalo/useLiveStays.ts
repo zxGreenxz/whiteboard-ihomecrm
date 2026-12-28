@@ -3,11 +3,10 @@ import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { fetchAllRows } from '@/lib/supabaseFetchAll';
 import type { LiveStay, ZaloConversation } from '@/components/chat-zalo/types';
-import { currentContract, LIVE_CONTRACT, stayOf, type StayContract } from './useZaloCrmProfile';
+import { currentContract, LIVE_CONTRACT, REREAD_MS, stayOf, type StayContract } from './useZaloCrmProfile';
 
 /** Mã khách nằm trong đường dẫn khi hỏi, nên chia nhỏ để đường dẫn không quá dài. */
 const IDS_PER_READ = 150;
-const REREAD_MS = 10 * 60_000;
 type Stays = ReadonlyMap<string, LiveStay | null>;
 const NONE: Stays = new Map();
 
@@ -22,7 +21,7 @@ export function useLiveStays(conversations: ZaloConversation[], orgId: string | 
     queryKey: ['zalo', 'live-stays', orgId, ids],
     meta: { label: 'phòng của khách trong danh sách chat', errorDisplay: 'inline' },
     enabled: !!orgId && ids.length > 0,
-    // Trang mở cả ngày thì thẻ vẫn đổi theo khi khách dời hay trả phòng. Tab đang ẩn thì không đọc, nên quay lại mà quá hạn là đọc ngay.
+    // Tab đang ẩn thì không tự đọc, nên quay lại mà quá hạn là đọc ngay.
     refetchInterval: REREAD_MS,
     refetchOnWindowFocus: ({ state }) => Date.now() - state.dataUpdatedAt >= REREAD_MS,
     placeholderData: previous => previous,

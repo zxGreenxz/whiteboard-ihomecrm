@@ -111,6 +111,20 @@ it('tab ẩn cả buổi: quay lại là đọc ngay, mới ẩn vài phút thì
   expect(result.current.stays.get('k1')).toBeNull();
 });
 
+it('hồ sơ đang mở cũng đổi theo khi khách dời phòng: trang mở lâu, hoặc quay lại sau khi tab bị ẩn', async () => {
+  vi.useFakeTimers({ now: new Date('2026-12-28T05:00:00Z'), toFake: ['Date', 'setInterval', 'clearInterval'] });
+  const conv = chat('a', 'k1'), shown = () => result.current.data?.room?.name;
+  m.rows = [{ contracts: rent('hd-1', '2026-03-01', '302') }];
+  const { result } = renderHook(() => useZaloCrmSummary(conv), { wrapper: wrapper() });
+  await vi.waitFor(() => expect(shown()).toBe('302'), { interval: 0 });
+  m.rows = [{ contracts: rent('hd-2', '2026-12-28', '405') }];
+  act(() => { vi.advanceTimersByTime(10 * 60_000); });
+  await vi.waitFor(() => expect(shown()).toBe('405'), { interval: 0 });
+  m.rows = [{ contracts: rent('hd-3', '2026-12-28', '501') }];
+  act(() => { focusManager.setFocused(false); vi.advanceTimersByTime(4 * 60_000); focusManager.setFocused(true); });
+  await vi.waitFor(() => expect(shown()).toBe('501'), { interval: 0 });
+});
+
 it('mở hồ sơ thấy phòng và hợp đồng đang ở, dù cuộc chat không lưu mã phòng hay đang lưu mã của lần thuê trước', async () => {
   m.stored = { customer: { id: 'k1', full_name: 'Khách mẫu', phone: '' }, contract: { id: 'hd-cu', status: 'TERMINATED' }, room: { id: 'p-cu', name: '101' } };
   m.rows = [{ contracts: rent('hd-1', '2026-03-01', '302') }];

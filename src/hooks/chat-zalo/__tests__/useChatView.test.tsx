@@ -55,7 +55,7 @@ const calm = () => getConfig().asyncWrapper(async () => { for (let turn = 0; tur
 const pressBack = async () => { window.history.back(); await calm(); };
 
 beforeEach(async () => { calls.length = 0; window.history.pushState(null, '', '/truoc-do'); window.history.pushState(null, '', '/chat-zalo'); });
-afterEach(async () => { cleanup(); await calm(); vi.restoreAllMocks(); });
+afterEach(async () => { cleanup(); vi.useRealTimers(); await calm(); vi.restoreAllMocks(); });
 
 it('ba màn điện thoại lùi đúng thứ tự, hết màn mới rời trang', async () => {
   start();
@@ -147,6 +147,32 @@ it('đang ở hồ sơ mà xoay ngang rồi mở cuộc khác: xoay về, quay l
   press('Mở anh Minh'); await calm(); expect(shown()).toBe('chat minh');
   rotate(true); await pressBack(); expect(shown()).toBe('list');
   await pressBack(); expect(screen.getByText('Trang khác')).toBeTruthy();
+});
+
+/** Xoay ngang lúc đang ở hồ sơ rồi mở anh Minh: phải lùi một màn trước. Trình duyệt giữ lệnh lùi lại cho tới khi gọi hàm trả về. */
+const openSlowly = () => {
+  const { rotate } = start();
+  press('Mở chị Hoa'); press('Hồ sơ'); rotate(false);
+  const go = window.history.go.bind(window.history), held: number[] = [];
+  vi.spyOn(window.history, 'go').mockImplementation(steps => { held.push(steps ?? 0); });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  press('Mở anh Minh');
+  return { rotate, release: async () => { vi.useRealTimers(); held.forEach(go); await calm(); } };
+};
+
+it('trình duyệt lùi chậm gần hai giây: cuộc vừa mở không bị lùi mất, sốt ruột bấm thêm cũng chỉ lùi một màn', async () => {
+  const { rotate, release } = openSlowly();
+  act(() => { vi.advanceTimersByTime(1900); });
+  press('Mở anh Minh'); expect(shown()).toBe('profile hoa');
+  await release(); expect(shown()).toBe('chat minh');
+  rotate(true); await pressBack(); expect(shown()).toBe('list');
+  await pressBack(); expect(screen.getByText('Trang khác')).toBeTruthy();
+});
+
+it('trình duyệt không báo là đã lùi: chờ hai giây rồi vẫn mở cuộc vừa bấm', () => {
+  openSlowly();
+  act(() => { vi.advanceTimersByTime(2000); });
+  expect(shown()).toBe('chat minh');
 });
 
 it('xoay máy lúc đang mở hộp: hộp không để lại nấc thừa trong lịch sử', async () => {

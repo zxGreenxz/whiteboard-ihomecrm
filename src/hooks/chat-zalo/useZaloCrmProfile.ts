@@ -21,6 +21,8 @@ export interface ZaloCrmSummary {
 }
 
 export const LIVE_CONTRACT = ['ACTIVE', 'EXTENDED'] as const;
+/** Trang mở cả ngày thì phòng và hợp đồng vẫn đổi theo khi khách dời hay trả phòng. */
+export const REREAD_MS = 10 * 60_000;
 export interface StayContract {
   id: string; start_date: string;
   rooms: { id: string; name: string | null; buildings: { name: string | null; code: string | null } | null } | null;
@@ -51,6 +53,9 @@ export function useZaloCrmSummary(conv: ZaloConversation) {
     meta: {label:'hồ sơ khách hàng của hội thoại',errorDisplay:'inline'},
     enabled: hasCustomerFile(conv),
     staleTime: 60_000,
+    // Thẻ phòng tự đọc lại (useLiveStays) thì hồ sơ đang mở cũng phải đọc lại, kẻo thẻ ghi phòng mới mà hợp đồng bên dưới vẫn phòng cũ.
+    refetchInterval: REREAD_MS,
+    refetchOnWindowFocus: true,
     retry: 1,
     queryFn: async (): Promise<ZaloCrmSummary> => {
       const [{ data, error }, rental] = await Promise.all([
