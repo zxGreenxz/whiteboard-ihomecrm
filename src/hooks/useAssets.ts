@@ -1,6 +1,6 @@
 import { inventoryHistory } from '@/lib/inventoryHistory';
 import {FinancialWorkflowError} from '@/lib/financialWorkflow';
-import {confirmedRecordId,recordWriteMessage,repeatableWrite} from '@/lib/recordWriteOutcome';
+import {confirmedRecordId,recordWriteNotice,repeatableWrite} from '@/lib/recordWriteOutcome';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { getSessionUser } from "@/lib/authSession";
@@ -13,7 +13,7 @@ import { normalizeVietnamese } from "@/lib/utils";
 import { friendlyError } from "@/lib/friendlyError";
 
 function reportAssetFailure(error: unknown, title: string, operation: string) {
-  if(error instanceof FinancialWorkflowError){toast.error(title,{description:recordWriteMessage(error,operation)});return;}
+  if(error instanceof FinancialWorkflowError){toast.error(...recordWriteNotice(error,operation,title));return;}
   const feedback = friendlyError(error, title, { operation });
   toast.error(feedback.title, { description: feedback.description });
 }

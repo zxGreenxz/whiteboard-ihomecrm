@@ -2,7 +2,7 @@
 // 28/12/2026, thử trên trình duyệt thật: lưu tờ khai hỏng là ô vừa gõ bị xoá trắng, nên câu báo «giữ nguyên thông tin rồi
 // bấm lưu lại» không làm được. react-hook-form chỉ theo dõi «đã sửa» khi có nơi đọc nó trong lượt vẽ; form chỉ đọc trong
 // effect nên luôn thấy «chưa sửa» và điền lại từ hồ sơ khách. Trước đây việc khoá form che mất lỗi này.
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { FinancialWorkflowError, RepeatableWriteUnknownError } from '@/lib/financialWorkflowError';
 
@@ -26,7 +26,8 @@ vi.mock('@/components/customers/CT01PrintLayout', () => ({ default: () => null }
 import CT01FormPage from '../CT01FormPage';
 
 // Tờ khai thật rất nhiều ô nên máy bận có thể quá 5 giây. Quá hạn thì phần còn lại vẫn chạy và bấm lẫn sang ca sau.
-vi.setConfig({ testTimeout: 20_000 });
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 10_000 });
 const authority = () => screen.getByPlaceholderText('Nhập cơ quan đăng ký cư trú') as HTMLInputElement;
 const saveButton = () => screen.getByText('Lưu phiếu CT01') as HTMLButtonElement;
 const print = vi.fn();
@@ -41,12 +42,14 @@ it.each([
   render(<CT01FormPage />);
   fireEvent.change(authority(), { target: { value: 'Công an phường A' } });
   fireEvent.click(saveButton());
-  await waitFor(() => expect(document.querySelector('p[role="alert"]')?.textContent).toMatch(/^Chưa/), { timeout: 10_000 });
+  await waitFor(() => expect(document.querySelector('p[role="alert"]')?.textContent).toMatch(/^Chưa/));
   await waitFor(() => expect(saveButton().disabled).toBe(false));
   expect(authority().value).toBe('Công an phường A');
   fireEvent.click(saveButton());
   await waitFor(() => expect(io.save).toHaveBeenCalledTimes(2));
   expect(io.save.mock.calls[1]).toEqual(io.save.mock.calls[0]);
+  // Lệnh in hẹn trễ 0,1 giây: đợi nó xong để không rơi sang ca sau.
+  await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
 });
 
 it('lưu xong thì tờ khai trở về theo hồ sơ khách: lỡ bấm lưu lần nữa không tạo tờ thứ hai y hệt', async () => {

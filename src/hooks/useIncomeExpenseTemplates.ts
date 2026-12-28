@@ -1,6 +1,6 @@
 import { feedbackRecordName } from '@/lib/feedbackRecordName';
 import { FinancialWorkflowError } from '@/lib/financialWorkflow';
-import { confirmedRecordId, confirmedRecordBatch, recordWriteBlocked, recordWriteMessage, repeatableWrite, settleZeroRowDelete } from '@/lib/recordWriteOutcome';
+import { confirmedRecordId, confirmedRecordBatch, recordWriteBlocked, recordWriteMessage, recordWriteNotice, repeatableWrite, settleZeroRowDelete } from '@/lib/recordWriteOutcome';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { getSessionUser } from "@/lib/authSession";
@@ -110,7 +110,7 @@ export const useCreateIncomeExpenseTemplate = () => {
     },
     onError: (error) => {
       queryClient.invalidateQueries({queryKey:['income-expense-templates']});
-      if(error instanceof FinancialWorkflowError) {toast.error('Chưa tạo mẫu in thu chi',{description:recordWriteMessage(error,'tạo mẫu in thu chi')});return;}
+      if(error instanceof FinancialWorkflowError) {toast.error(...recordWriteNotice(error, 'tạo mẫu in thu chi', 'Chưa tạo mẫu in thu chi'));return;}
       const feedback = friendlyError(error, "Chưa tạo được mẫu in thu chi", { operation: "tạo mẫu in thu chi" });
       toast.error(feedback.title, { description: feedback.description });
       console.error("Error creating income expense template:", error);
@@ -160,7 +160,7 @@ export const useUpdateIncomeExpenseTemplate = () => {
     },
     onError: (error) => {
       queryClient.invalidateQueries({queryKey:['income-expense-templates']});
-      if(error instanceof FinancialWorkflowError) {toast.error('Chưa cập nhật mẫu in thu chi',{description:recordWriteMessage(error,'cập nhật mẫu in thu chi')});return;}
+      if(error instanceof FinancialWorkflowError) {toast.error(...recordWriteNotice(error, 'cập nhật mẫu in thu chi', 'Chưa cập nhật mẫu in thu chi'));return;}
       const feedback = friendlyError(error, "Chưa cập nhật được mẫu in thu chi", { operation: "cập nhật mẫu in thu chi" });
       toast.error(feedback.title, { description: feedback.description });
       console.error("Error updating income expense template:", error);
@@ -204,7 +204,7 @@ export const useDeleteIncomeExpenseTemplate = () => {
     },
     onError: (error) => {
       queryClient.invalidateQueries({queryKey:['income-expense-templates']});
-      if(error instanceof FinancialWorkflowError) {toast.error('Chưa xoá mẫu in thu chi',{description:recordWriteMessage(error,'xoá mẫu in thu chi')});return;}
+      if(error instanceof FinancialWorkflowError) {toast.error(...recordWriteNotice(error, 'xoá mẫu in thu chi', 'Chưa xoá mẫu in thu chi'));return;}
       const feedback = friendlyError(error, "Chưa xóa được mẫu in thu chi", { operation: "xóa mẫu in thu chi" });
       toast.error(feedback.title, { description: feedback.description });
       console.error("Error deleting income expense template:", error);

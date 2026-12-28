@@ -29,6 +29,14 @@ export function recordWriteMessage(error: unknown, operation: string, options: F
   const feedback = friendlyError(error, `Chưa ${operation}.`, {...options, operation});
   return `${feedback.title} ${feedback.description}`;
 }
+/**
+ * Hộp báo của một lần ghi hỏng, truyền thẳng vào `toast.error(...recordWriteNotice(...))`. Chưa rõ kết quả thì tiêu đề không
+ * được khẳng định «Chưa tạo được …»: máy chủ có thể đã ghi, và người dùng đọc tiêu đề trước câu giải thích.
+ */
+export function recordWriteNotice(error: unknown, operation: string, failedTitle: string, options: FeedbackOptions = {}): [string, { description: string }] {
+  const feedback = friendlyError(error, failedTitle, {...options, operation});
+  return [feedback.outcome === 'unknown' ? feedback.title : failedTitle, { description: recordWriteMessage(error, operation, options) }];
+}
 
 /**
  * Đợt 8 (luật 5): chạy một lệnh ghi LẶP LẠI ĐƯỢC (đặt giá trị theo mã, xoá theo mã, xoá mềm) mà KHÔNG giữ dấu «chờ đối

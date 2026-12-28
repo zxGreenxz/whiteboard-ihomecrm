@@ -1,5 +1,5 @@
 import {FinancialWorkflowError} from '@/lib/financialWorkflow';
-import {confirmedRecordId,recordWriteMessage,repeatableWrite} from '@/lib/recordWriteOutcome';
+import {confirmedRecordId,recordWriteNotice,repeatableWrite} from '@/lib/recordWriteOutcome';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { getSessionUser } from "@/lib/authSession";
@@ -17,7 +17,7 @@ function meterMutationFailure(error: unknown, action: string) {
   // Đợt 9: trùng mã mà đã tra ra công tơ đang giữ mã đó thì câu báo nêu mã công tơ đó.
   if (isDuplicateMeterCode(error)) { toast.error('Mã công tơ đã tồn tại', error instanceof FinancialWorkflowError ? { description: error.message } : undefined); return; }
   if (error instanceof MeterServiceError) { toast.error(error.message); return; }
-  if(error instanceof FinancialWorkflowError){toast.error(`Chưa ${action} được công tơ`,{description:recordWriteMessage(error,`${action} công tơ`)});return;}
+  if(error instanceof FinancialWorkflowError){toast.error(...recordWriteNotice(error, `${action} công tơ`, `Chưa ${action} được công tơ`));return;}
   const feedback = friendlyError(error, `Chưa ${action} được công tơ`, { operation: `${action} công tơ` });
   toast.error(feedback.title, { description: feedback.description });
 }

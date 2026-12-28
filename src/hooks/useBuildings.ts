@@ -1,5 +1,5 @@
 import { FinancialWorkflowError } from '@/lib/financialWorkflow';
-import { confirmedRecordId, recordWriteMessage, repeatableWrite } from '@/lib/recordWriteOutcome';
+import { confirmedRecordId, recordWriteNotice, repeatableWrite } from '@/lib/recordWriteOutcome';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { withOrg } from '@/lib/orgPayload';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -133,7 +133,7 @@ export const useCreateBuilding = (options:{silentSuccess?:boolean}={}) => {
       return created;
     },
     onSuccess:data=>{refresh();if(!options.silentSuccess)toast.success(`Đã tạo tòa nhà ${data.name || data.id}`);},
-    onError:error=>{refresh();toast.error('Chưa tạo được tòa nhà',{description:recordWriteMessage(error,'tạo tòa nhà')});},
+    onError:error=>{refresh();toast.error(...recordWriteNotice(error, 'tạo tòa nhà', 'Chưa tạo được tòa nhà'));},
   });
 };
 export const useUpdateBuilding = (options:{silentSuccess?:boolean}={}) => {
@@ -148,7 +148,7 @@ export const useUpdateBuilding = (options:{silentSuccess?:boolean}={}) => {
       if(error)throw error;confirmedRecordId(data,'cập nhật tòa nhà',id);return data;
     },
     onSuccess:data=>{refresh();queryClient.invalidateQueries({queryKey:['commission-prefill']});queryClient.invalidateQueries({queryKey:['commission-interventions']});if(!options.silentSuccess)toast.success(`Đã cập nhật tòa nhà ${data.name || data.id}`);},
-    onError:error=>{refresh();toast.error('Chưa cập nhật được tòa nhà',{description:recordWriteMessage(error,'cập nhật tòa nhà')});},
+    onError:error=>{refresh();toast.error(...recordWriteNotice(error, 'cập nhật tòa nhà', 'Chưa cập nhật được tòa nhà'));},
   });
 };
 // Soft delete building
@@ -232,7 +232,7 @@ export const useUpdateBuildingStatus = () => {
       return { previousBuildings };
     },
     onError: (error, _variables, context) => {
-      toast.error('Chưa đổi được trạng thái tòa nhà',{description:recordWriteMessage(error,'đổi trạng thái tòa nhà')});
+      toast.error(...recordWriteNotice(error, 'đổi trạng thái tòa nhà', 'Chưa đổi được trạng thái tòa nhà'));
       // Revert on error
       if (context?.previousBuildings) {
         queryClient.setQueryData(["buildings"], context.previousBuildings);

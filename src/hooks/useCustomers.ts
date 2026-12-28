@@ -1,6 +1,6 @@
 import { customerListArgs, parseCustomerList } from '@/lib/customerList';
 import { FinancialAlreadyRecordedError, FinancialWorkflowError, type CompletedFinancialStep } from '@/lib/financialWorkflow';
-import { confirmedRecordId, confirmedRecordBatch, recordWriteMessage, repeatableWrite } from '@/lib/recordWriteOutcome';
+import { confirmedRecordId, confirmedRecordBatch, recordWriteMessage, recordWriteNotice, repeatableWrite } from '@/lib/recordWriteOutcome';
 // Nạp động: hai module của đợt 4 chỉ cần lúc tạo, nạp tĩnh từ nhiều trang làm Vite tách thành chunk dùng chung và
 // thêm tên chunk vào danh sách phụ thuộc của chunk entry (cửa bundle-inventory).
 import type { FinancialPendingRecord } from '@/lib/financialPending';
@@ -303,7 +303,7 @@ export const useCreateCustomer = (options: {silent?:boolean} = {}) => {
         ? `Khách hàng ${result.customer.full_name || result.customer.id} đã có trên máy chủ (lần gửi trước hoặc lần gửi mất phản hồi đã tạo); không tạo thêm.`
         : `Đã tạo khách hàng ${result.customer.full_name || result.customer.id}`);
     },
-    onError:error=>{refresh();if(!options.silent)toast.error('Chưa tạo được khách hàng',{description:recordWriteMessage(error,'tạo khách hàng')});},
+    onError:error=>{refresh();if(!options.silent)toast.error(...recordWriteNotice(error, 'tạo khách hàng', 'Chưa tạo được khách hàng'));},
   });
 };
 
@@ -403,7 +403,7 @@ export const useUpdateCustomer = () => {
       if(result.vehicleError){toast.error(`Khách hàng ${result.customer.full_name || result.customer.id} đã cập nhật, phương tiện chưa hoàn tất.`,{description:recordWriteMessage(result.vehicleError,'đồng bộ phương tiện')});return;}
       toast.success(`Đã cập nhật khách hàng ${result.customer.full_name || result.customer.id}`);
     },
-    onError:error=>{refresh();toast.error('Chưa cập nhật được khách hàng',{description:recordWriteMessage(error,'cập nhật khách hàng')});},
+    onError:error=>{refresh();toast.error(...recordWriteNotice(error, 'cập nhật khách hàng', 'Chưa cập nhật được khách hàng'));},
   });
 };
 
@@ -503,7 +503,7 @@ export const useDeleteCustomer = () => {
       } else if (error?.code === "23503") {
         toast.error("Dữ liệu liên quan không tồn tại");
       } else {
-        toast.error('Chưa xoá được khách hàng', {description:recordWriteMessage(error, 'xoá khách hàng')});
+        toast.error(...recordWriteNotice(error, 'xoá khách hàng', 'Chưa xoá được khách hàng'));
       }
       console.error("Error deleting customer:", error);
     },

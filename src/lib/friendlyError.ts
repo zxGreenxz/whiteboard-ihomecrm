@@ -110,6 +110,15 @@ const LEGACY_REASONS: Record<string, readonly string[]> = {
     'Hợp đồng có tiền cọc, chứng từ hoặc hồ sơ nghiệp vụ liên quan. Cần giữ hợp đồng để đối chiếu.'],
   'PT409': ['Hợp đồng đã thay đổi hoặc không còn hiển thị. Đóng và mở lại trước khi lưu.'],
 };
+/**
+ * Chưa rõ kết quả mà lấy tiêu đề «Chưa xóa được …» của nơi gọi là khẳng định sai: máy chủ có thể đã ghi. Tiêu đề vốn không
+ * khẳng định thì giữ. Nơi ghép tiêu đề với nội dung thành một câu đưa tiêu đề có dấu chấm; giữ đúng dấu đó.
+ */
+function unknownTitle(fallbackTitle: string, operation?: string): string {
+  if (/^Chưa (?:xác nhận|xác minh|hoàn tất|rõ) /.test(fallbackTitle)) return fallbackTitle;
+  const title = operation ? `Chưa rõ đã ${operation} hay chưa` : 'Chưa xác nhận được kết quả thao tác';
+  return fallbackTitle.endsWith('.') ? `${title}.` : title;
+}
 export function friendlyError(error: unknown, fallbackTitle = 'Chưa thực hiện được thao tác', options: FeedbackOptions = {}): FriendlyError {
   const record = details(error);
   const code = String(record.code ?? '').trim();
@@ -121,7 +130,10 @@ export function friendlyError(error: unknown, fallbackTitle = 'Chưa thực hi�
     operation: options.operation, fieldErrors: {}, outcome: 'failure', recovery: 'reload', code: code || undefined, cause: error,
   };
   const result = (change: Partial<FriendlyError>): FriendlyError => ({ ...base, ...change });
-  if(error instanceof FinancialWorkflowError)return result({description:workflowFeedbackDescription(error),outcome:error.outcome,recovery:error.outcome==='failure'?'reload':'reconcile'});
+  if(error instanceof FinancialWorkflowError){
+    const title=error.outcome==='unknown'?unknownTitle(fallbackTitle,options.operation):fallbackTitle;
+    return result({title,description:workflowFeedbackDescription(error),outcome:error.outcome,recovery:error.outcome==='failure'?'reload':'reconcile'});
+  }
   if (code === '55000' && raw.includes('RENT_SUPPORT_WRITERS_DISABLED')) return result({ description: 'Chức năng lưu lịch hỗ trợ tiền thuê chưa được bật. Nội dung đang nhập vẫn được giữ; chưa ghi nhận thay đổi.' });
   if (isInvoiceComponentMismatch(error)) return result({ description: INVOICE_COMPONENT_MISMATCH_MESSAGE, recovery: 'correct-fields' });
   // Chỉ chuyển tiếp câu do trigger viết cho người dùng khi mã khoá đứng đầu.

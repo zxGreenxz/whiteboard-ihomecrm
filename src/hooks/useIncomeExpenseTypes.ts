@@ -2,7 +2,7 @@ import { feedbackRecordName } from '@/lib/feedbackRecordName';
 import {useOrganization} from '@/contexts/OrganizationContext';
 import {withOrg} from '@/lib/orgPayload';
 import { FinancialWorkflowError } from '@/lib/financialWorkflow';
-import { confirmedRecordId, recordWriteMessage, repeatableWrite, settleZeroRowDelete } from '@/lib/recordWriteOutcome';
+import { confirmedRecordId, recordWriteNotice, repeatableWrite, settleZeroRowDelete } from '@/lib/recordWriteOutcome';
 // Nạp động: hai module của đợt 4 chỉ cần lúc tạo, nạp tĩnh từ nhiều trang làm Vite tách thành chunk dùng chung và
 // thêm tên chunk vào danh sách phụ thuộc của chunk entry (cửa bundle-inventory).
 import { hasUnconfirmedResponse } from '@/lib/operationOutcome';
@@ -357,7 +357,7 @@ export const useCreateIncomeExpenseType = () => {
       invalidateIeTypesCache();
       queryClient.invalidateQueries({queryKey:['income-expense-types']});
       queryClient.invalidateQueries({queryKey:['income-expense-type-categories']});
-      if (error instanceof FinancialWorkflowError) { toast.error('Chưa tạo được loại thu chi', {description:recordWriteMessage(error, 'tạo loại thu chi')}); return; }
+      if (error instanceof FinancialWorkflowError) { toast.error(...recordWriteNotice(error, 'tạo loại thu chi', 'Chưa tạo được loại thu chi')); return; }
       const feedback = friendlyError(error, "Chưa tạo được loại thu chi", { operation: "tạo loại thu chi" });
       toast.error(feedback.title, { description: feedback.description });
       console.error("Error creating income expense type:", error);
@@ -416,7 +416,7 @@ export const useUpdateIncomeExpenseType = () => {
       invalidateIeTypesCache();
       queryClient.invalidateQueries({queryKey:['income-expense-types']});
       queryClient.invalidateQueries({queryKey:['income-expense-type-categories']});
-      if (error instanceof FinancialWorkflowError) { toast.error('Chưa cập nhật được loại thu chi', {description:recordWriteMessage(error, 'cập nhật loại thu chi')}); return; }
+      if (error instanceof FinancialWorkflowError) { toast.error(...recordWriteNotice(error, 'cập nhật loại thu chi', 'Chưa cập nhật được loại thu chi')); return; }
       const feedback = friendlyError(error, "Chưa cập nhật được loại thu chi", { operation: "cập nhật loại thu chi" });
       toast.error(feedback.title, { description: feedback.description });
       console.error("Error updating income expense type:", error);
@@ -486,7 +486,7 @@ export const useDeleteIncomeExpenseType = () => {
       invalidateIeTypesCache();
       queryClient.invalidateQueries({queryKey:['income-expense-types']});
       queryClient.invalidateQueries({queryKey:['income-expense-type-categories']});
-      if (error instanceof FinancialWorkflowError) { toast.error('Chưa xóa được loại thu chi', {description:recordWriteMessage(error, 'xóa loại thu chi')}); return; }
+      if (error instanceof FinancialWorkflowError) { toast.error(...recordWriteNotice(error, 'xóa loại thu chi', 'Chưa xóa được loại thu chi')); return; }
       const feedback = friendlyError(error, "Chưa xóa được loại thu chi", { operation: "xóa loại thu chi", rules: [{ message: "Không thể xoá loại thu chi đang được sử dụng bởi phiếu thu/chi", description: "Loại thu chi đang được dùng trong phiếu thu/chi. Kiểm tra phiếu liên quan trước khi xóa." }] });
       toast.error(feedback.title, { description: feedback.description });
       console.error("Error deleting income expense type:", error);
