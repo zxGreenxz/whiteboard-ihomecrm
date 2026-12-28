@@ -536,8 +536,9 @@ DECLARE
   v_ctx text;
 BEGIN
   IF app_private.org_work_flag_v1(OLD.organization_id, 'autogen') THEN
-    -- Đợi lượt quét hoặc người đang thao tác nhả phiếu rồi mới dời. Bỏ qua phiếu đang khoá thì sau 23:45 không còn lượt quét nào
-    -- kịp làm lại trong ngày.
+    -- Đợi lượt quét đang chạy ghi xong (cùng khoá với job_autogen_run_v1): phiếu nó vừa sinh mà chưa ghi xong thì ở đây chưa thấy.
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('job_autogen_v1:' || OLD.organization_id::text, 0));
+    -- Rồi đợi người đang thao tác nhả phiếu. Bỏ qua phiếu đang khoá thì sau 23:45 không còn lượt quét nào kịp làm lại trong ngày.
     PERFORM 1 FROM public.job_sources s JOIN public.jobs j ON j.id = s.job_id
       WHERE s.organization_id = OLD.organization_id AND s.source_type = 'INSPECTION_DUE' AND s.state = 'OPEN'
         AND j.status = 'IN_PROGRESS'
@@ -547,7 +548,7 @@ BEGIN
   END IF;
   RETURN NULL;
 EXCEPTION
-  -- Đợi quá 5 giây: chưa xoá ngày nghỉ, màn cài đặt báo chủ thử lại.
+  -- Đợi khoá nào quá 5 giây cũng dừng: chưa xoá ngày nghỉ, màn cài đặt báo chủ đợi rồi xoá lại.
   WHEN lock_not_available OR deadlock_detected THEN RAISE;
   -- Lỗi khác thì vẫn xoá được ngày nghỉ: ghi nhật ký như lượt quét, 15 phút sau máy làm lại.
   WHEN OTHERS THEN

@@ -1,10 +1,23 @@
 import {it,expect,vi} from 'vitest';
-import {salaryJobFeedback,readSalaryWriteReceipt,loadHolidayPreset} from '../salarySettingsFeedback';
+import {holidayDeleteErrorMessage,salaryJobFeedback,readSalaryWriteReceipt,loadHolidayPreset} from '../salarySettingsFeedback';
 it('tác vụ bỏ qua hoặc lỗi một phần không báo đã chạy tất cả',()=>{
  expect(salaryJobFeedback({ok:true,ran:[{job:'tier',skipped:true}]}).kind).toBe('info');
  expect(salaryJobFeedback({ok:true,ran:[{job:'digest',pushes:3,sent:1},{job:'push_drain',ok:false,error:'private'}]}).kind).toBe('warning');
  expect(salaryJobFeedback({ok:true,ran:[{job:'digest',pushes:3,sent:1}]}).message).not.toContain('đã nhận');
  expect(()=>salaryJobFeedback({ok:true})).toThrow();
+});
+it.each([
+ ['55P03','canceling statement due to lock timeout'],
+ ['57014','canceling statement due to statement timeout'],
+ ['40P01','deadlock detected'],
+])('xóa ngày lễ lúc máy chủ bận (%s): nói rõ chưa xóa và cách làm tiếp, không hướng sang sổ quỹ',(code,message)=>{
+ expect(holidayDeleteErrorMessage({code,message,details:null,hint:null}))
+  .toBe('Chưa xóa ngày lễ. Máy chủ đang bận. Ngày lễ vẫn còn trong lịch, đợi vài giây rồi xóa lại.');
+});
+it('xóa ngày lễ mất mạng hoặc thiếu quyền: báo đúng tình trạng, không nhắc sổ quỹ',()=>{
+ const lost=holidayDeleteErrorMessage(new TypeError('Failed to fetch'));
+ expect(lost).toContain('Chưa xác nhận được kết quả xóa ngày lễ');expect(lost).not.toMatch(/sổ quỹ|giao dịch|vẫn còn trong lịch/);
+ expect(holidayDeleteErrorMessage({code:'42501',message:'permission denied'})).toContain('Bạn không có quyền xóa ngày lễ');
 });
 it('khoản lương cần biên nhận thật',()=>{
  expect(()=>readSalaryWriteReceipt(null,'item_id')).toThrow();

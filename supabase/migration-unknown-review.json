@@ -1352,7 +1352,7 @@
       ]
     },
     "supabase/migrations/20261228051919_full_toi_da_3_ngay.sql": {
-      "sha256": "5a39f1b7def4eaec222fed25217041e2939f7923f31f4d4b2955fc040a8b0b7a",
+      "sha256": "2a1aff9648ae06eaad0e12a40d64a057777e64eb1d2f2a29b7b80ef291b390c6",
       "missingObjects": [
         "function:app_private.full_cycle_due_v1",
         "function:app_private.full_ticket_follow_due_v1",
@@ -1375,7 +1375,7 @@
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.full_ticket_follow_due_v1(p_org uuid, p_now timestamptz)"
         },
         {
-          "duong_dan": "supabase/migrations/20261228051919_full_toi_da_3_ngay.sql:562",
+          "duong_dan": "supabase/migrations/20261228051919_full_toi_da_3_ngay.sql:563",
           "trich_doan": "CREATE TRIGGER z30_salary_holiday_removed AFTER DELETE ON public.salary_holidays"
         },
         {

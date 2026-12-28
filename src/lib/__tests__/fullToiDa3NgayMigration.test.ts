@@ -449,6 +449,10 @@ describe("phiếu kiểm tra nhà khi chủ bỏ ngày nghỉ", () => {
     expect(await hanPhieu()).toBe(cn + " 23:59:59.999");
   });
 
+  /** Khoá một lượt quét của iHome, lấy đúng biểu thức trong thân job_autogen_run_v1 đang chạy. */
+  const KHOA_QUET = /pg_try_advisory_xact_lock\((pg_catalog\.hashtextextended\('job_autogen_v1:' \|\| p_org::text, 0\))\)/
+    .exec(readFileSync("supabase/migrations/20261218224742_hom_nay_gia_han_chuan_bi_phong_cham_ngay.sql", "utf8"))![1]!.replace("p_org::text", `'${CTY}'`);
+
   /** Hàm dời phiếu hỏng với mã lỗi `ma`; cả ca nằm trong giao dịch huỷ. */
   const hongVoi = (ma: string) => db.exec(`BEGIN; CREATE OR REPLACE FUNCTION app_private.full_ticket_follow_due_v1(p_org uuid, p_now timestamptz)
     RETURNS integer LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'hong thu' USING ERRCODE='${ma}'; END $$`);
@@ -471,8 +475,16 @@ describe("phiếu kiểm tra nhà khi chủ bỏ ngày nghỉ", () => {
     // Chỉ dòng của iHome: công ty khác xoá ngày nghỉ không phải đợi khoá phiếu.
     const { rows: [trg] } = await db.query<{ d: string }>("SELECT pg_get_triggerdef(oid) d FROM pg_trigger WHERE tgname='z30_salary_holiday_removed'");
     expect(trg.d).toContain(`WHEN ((old.organization_id = '${CTY}'::uuid))`);
-    // Đợi khoá (không SKIP LOCKED) rồi mới dời: PGlite chỉ có một kết nối nên phần đợi thật thử trên TEST.
-    expect(ham.than.replace(/\s+/g, " ")).toMatch(/ORDER BY j\.id FOR UPDATE OF j; PERFORM app_private\.full_ticket_follow_due_v1/);
+    // Đợi khoá (không SKIP LOCKED) rồi mới dời: PGlite chỉ có một kết nối nên phần đợi thật thử trên TEST. Khoá của lượt quét
+    // phải lấy trước khi đọc phiếu, nếu không thì phiếu lượt quét vừa sinh mà chưa ghi xong sẽ bị sót.
+    expect(ham.than.replace(/--.*/g, "").replace(/\s+/g, " ")).toMatch(
+      /PERFORM pg_catalog\.pg_advisory_xact_lock\(.*?\); PERFORM 1 FROM public\.job_sources .* FOR UPDATE OF j; PERFORM app_private\.full_ticket_follow_due_v1/);
+    await giao(FULL_XA, HAN_XA, khaiSom(NGHI_XA));
+    await db.exec("BEGIN");
+    await xoaNghi();
+    const { rows: khoa } = await db.query(`SELECT mode FROM pg_locks WHERE locktype='advisory' AND ((classid::bigint << 32) | objid::bigint) = ${KHOA_QUET}`);
+    await db.exec("ROLLBACK");
+    expect(khoa).toEqual([{ mode: "ExclusiveLock" }]);
     for (const ma of ["55P03", "40P01"]) {
       await giao(FULL_XA, HAN_XA, khaiSom(NGHI_XA));
       await hongVoi(ma);

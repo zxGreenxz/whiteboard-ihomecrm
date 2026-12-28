@@ -143,12 +143,28 @@ const finished = () => screen.findByText("Đã hoàn thành công việc");
 const reading = () => screen.queryByText("Đang xem hạn kiểm tra FULL của toà…");
 /** Tuyến máy đã đọc trước khi mở phiếu, còn «mới» theo hạn nhớ 60 giây của app. */
 const cacheRoute = (rows: unknown[], at = Date.now() - 1_000) => client.setQueryData(["v5-my-missions"], rows, { updatedAt: at });
-/** Máy chủ chưa trả tuyến cho tới khi gọi hàm nhận về. */
-function holdRoute() {
-  let answer = (_rows: unknown[]) => {};
-  h.route = () => new Promise((resolve) => { answer = resolve; });
-  return (rows: unknown[]) => act(async () => answer(rows));
+/** Máy chủ chưa trả tuyến: mỗi lần app hỏi tuyến thêm một hàm trả lời riêng, để trả lời lần cũ sau lần mới. */
+function holdRoutes() {
+  const answers: ((rows: unknown[]) => Promise<void>)[] = [];
+  h.route = () => new Promise((resolve) => { answers.push((rows) => act(async () => resolve(rows))); });
+  return answers;
 }
+/** Như trên, trả lời lần hỏi mới nhất; app chưa kịp hỏi thì đợi. */
+function holdRoute() {
+  const answers = holdRoutes();
+  return async (rows: unknown[]) => {
+    await waitFor(() => expect(answers.length).toBeGreaterThan(0));
+    await answers.at(-1)!(rows);
+  };
+}
+/** Câu trả lời tuyến đã về tới app, ở bất kỳ lượt hỏi nào. */
+const routeArrived = () => waitFor(() =>
+  expect(client.getQueriesData<unknown[]>({ queryKey: ["v5-my-missions"] }).some(([, rows]) => rows?.length)).toBe(true));
+/** App đọc lại việc (đổi ở máy khác) và thấy nó ở toà `building_id`. */
+const reread = async (building_id: string, over: Record<string, unknown> = {}) => {
+  h.facts = facts({ building_id, ...over });
+  await act(async () => { await client.invalidateQueries({ queryKey: ["job-rule-facts"] }); });
+};
 const completions = () => h.rpc.mock.calls.filter(([fn]) => fn === "complete_job_v1").length;
 const camera = () => screen.getByText("Dùng ảnh thử");
 const later = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
@@ -442,8 +458,145 @@ describe("số liệu đổi hoặc về chậm", () => {
     await later(4000);
     expect(button("Xác nhận xong").disabled).toBe(false);
     await answer([DUE]);
-    await waitFor(() => expect(client.getQueryData<unknown[]>(["v5-my-missions"])).toHaveLength(1));
+    await routeArrived();
     noQuestion();
+  });
+
+  it("việc chuyển toà lúc tuyến đọc lần đầu còn treo: câu trả lời cũ về muộn không mở nút cho toà mới", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    h.facts = facts({ source_kind: "OWNER" });
+    const answers = holdRoutes();
+    open();
+    await screen.findByRole("button", { name: "Chụp ảnh & hoàn thành" });
+    await later(4100);
+    fireEvent.click(button("Chụp ảnh & hoàn thành"));
+    h.facts = facts({ source_kind: "OWNER", building_id: TOA_KHAC });
+    fireEvent.click(camera());
+    expect((await screen.findByRole("alert")).textContent).toContain("việc vừa chuyển sang tòa khác");
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await answers[0]!([DUE]);
+    await later(100);
+    expect(button("Chụp ảnh & hoàn thành").disabled).toBe(true);
+    expect(button("Huỷ").disabled).toBe(false);
+    await answers[1]!([DUE, row(TOA_KHAC, "Toà Hai", "full_upcoming", 2)]);
+    expect((await question()).textContent).toContain("Toà Hai");
+    expect(button("Chụp ảnh & hoàn thành").disabled).toBe(true);
+    fireEvent.click(button("Để sau"));
+    fireEvent.click(button("Chụp ảnh & hoàn thành"));
+    fireEvent.click(camera());
+    await finished();
+    expect(h.complete.mock.calls.map(([input]) => input.building_id)).toEqual([TOA, TOA_KHAC]);
+  });
+
+  it("việc chuyển toà lúc phiên đang mở đọc lần đầu còn treo: bản cũ báo toà mới đang FULL thì không tin, vẫn hỏi", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    h.facts = facts({ source_kind: "OWNER" });
+    h.route = async () => [row(TOA, "Toà Một", "full_later", 1), row(TOA_KHAC, "Toà Hai", "mandatory_full", 3)];
+    const answers: ((paused: boolean) => Promise<void>)[] = [];
+    const read = h.from.getMockImplementation()!;
+    h.from.mockImplementation((table: string) => (table !== "inspection_sessions" ? read(table) : chain(new Promise((resolve) => {
+      answers.push((paused) => act(async () => resolve({ error: null,
+        data: [{ id: "p", building_id: TOA_KHAC, type: "FULL", status: "open", photos_count: 1, reqs: { full_paused: paused }, buildings: null }] })));
+    }))));
+    open();
+    await waitFor(() => expect(button("Chụp ảnh & hoàn thành").disabled).toBe(false));
+    fireEvent.click(button("Chụp ảnh & hoàn thành"));
+    h.facts = facts({ source_kind: "OWNER", building_id: TOA_KHAC });
+    fireEvent.click(camera());
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await answers[0]!(false);
+    await later(100);
+    expect(button("Chụp ảnh & hoàn thành").disabled).toBe(true);
+    await answers[1]!(true);
+    expect((await question()).textContent).toContain("Toà Hai đến hạn kiểm tra FULL hôm nay.");
+    expect(button("Chụp ảnh & hoàn thành").disabled).toBe(true);
+  });
+
+  it("việc chuyển toà lúc đọc việc lần đầu còn treo: bản cũ về muộn không kéo việc về toà cũ", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    h.postpone = false;
+    h.route = async () => [row(TOA, "Toà Một", "full_later", 1), { ...row(TOA_KHAC, "Toà Hai", "full_later", 1), latitude: 20.5 }];
+    const answers: ((building_id: string) => Promise<void>)[] = [];
+    const read = h.from.getMockImplementation()!;
+    h.from.mockImplementation((table: string) => (table !== "jobs" ? read(table) : chain(new Promise((resolve) => {
+      answers.push((building_id) => act(async () => resolve({ data: facts({ building_id }), error: null })));
+    }))));
+    open();
+    await screen.findByRole("button", { name: "Chụp ảnh & hoàn thành" });
+    await later(4100);
+    fireEvent.click(button("Chụp ảnh & hoàn thành"));
+    h.facts = facts({ building_id: TOA_KHAC });
+    fireEvent.click(camera());
+    expect((await screen.findByRole("alert")).textContent).toContain("việc vừa chuyển sang tòa khác");
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await answers[0]!(TOA);
+    await later(4100);
+    fireEvent.click(button("Chụp ảnh & hoàn thành"));
+    expect(camera().dataset).toMatchObject({ lat: "20.5", scope: `complete:${JOB}:${TOA_KHAC}` });
+    fireEvent.click(camera());
+    await finished();
+    expect(h.complete.mock.calls.map(([input]) => input.building_id)).toEqual([TOA, TOA_KHAC]);
+  });
+
+  it("việc sang toà khác rồi quay về: hỏi lại từ đầu, dù lần đầu đã cho qua vì mạng chậm", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    holdRoute();
+    open();
+    await waitFor(() => expect(client.getQueryData(["job-rule-facts", JOB])).toBeTruthy());
+    await later(4100);
+    expect(button("Xác nhận xong").disabled).toBe(false);
+    h.route = async () => [DUE, row(TOA_KHAC, "Toà Hai", "mandatory_full", 3)];
+    await reread(TOA_KHAC);
+    await waitFor(async () => expect((await question()).textContent).toContain("Toà Hai"));
+    fireEvent.click(button("Để sau"));
+    expect(button("Xác nhận xong").disabled).toBe(false);
+    await reread(TOA);
+    await waitFor(async () => expect((await question()).textContent).toContain("Toà Một"));
+    expect(button("Để sau").getAttribute("aria-pressed")).toBe("false");
+    expect(button("Xác nhận xong").disabled).toBe(true);
+    fireEvent.click(button("Để sau"));
+    fireEvent.click(button("Xác nhận xong"));
+    await finished();
+  });
+
+  it("việc có bước chụp bị chuyển toà lúc gửi: tuyến đọc trước đó chưa có toà mới thì không tính, chụp lại rồi vẫn phải chọn", async () => {
+    h.facts = facts({}, { photo_required: true });
+    h.route = async () => [];
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Chụp ảnh" }));
+    fireEvent.click(camera());
+    await waitFor(() => expect(button("Xác nhận xong").disabled).toBe(false));
+    h.finish = { code: "PT409", message: "Việc vừa đổi ở nơi khác." };
+    h.facts = facts({ building_id: TOA_KHAC, updated_at: "2026-12-18T01:30:00.000Z" }, { photo_required: true });
+    const answers = holdRoutes();
+    fireEvent.click(button("Xác nhận xong"));
+    expect((await screen.findByRole("alert")).textContent).toContain("Việc vừa chuyển sang tòa khác. Hãy chụp lại ảnh tại tòa mới.");
+    await waitFor(() => expect(answers.length).toBeGreaterThan(1));
+    for (const answer of answers.slice(0, -1)) await answer([]);
+    h.finish = null;
+    await waitFor(() => expect(button("Chụp ảnh").disabled).toBe(false));
+    fireEvent.click(button("Chụp ảnh"));
+    fireEvent.click(camera());
+    await waitFor(() => expect(screen.getAllByText("1/1 ảnh")).toHaveLength(2));
+    expect(button("Xác nhận xong").disabled).toBe(true);
+    const rows = [row(TOA_KHAC, "Toà Hai", "full_upcoming", 2)];
+    await answers.at(-1)!(rows);
+    expect((await question()).textContent).toContain("Toà Hai");
+    expect(button("Xác nhận xong").disabled).toBe(true);
+    h.route = async () => rows;
+    fireEvent.click(button("Để sau"));
+    fireEvent.click(button("Xác nhận xong"));
+    await finished();
+  });
+
+  it("đọc lại mà việc vẫn ở toà đó thì giữ lựa chọn, không hỏi lại", async () => {
+    open();
+    await question();
+    fireEvent.click(button("Để sau"));
+    await reread(TOA, { updated_at: "2026-12-18T01:30:00.000Z" });
+    await act(async () => { await client.invalidateQueries({ queryKey: ["v5-my-missions"] }); });
+    expect(button("Để sau").getAttribute("aria-pressed")).toBe("true");
+    expect(button("Xác nhận xong").disabled).toBe(false);
   });
 
   it("việc có bước chụp chuyển toà lúc đang xem lại ảnh: ảnh đó không tính cho toà mới", async () => {
@@ -458,7 +611,7 @@ describe("số liệu đổi hoặc về chậm", () => {
     await waitFor(() => expect(camera().dataset.lat).toBe(""));
     // Ảnh lưu tạm mang bản việc lúc mở máy ảnh: mở lại phiếu ở toà mới không nhận nhầm ảnh toà cũ.
     expect(camera().dataset.scope).toBe(scope);
-    expect(scope).toContain("2026-12-18T01:00:00.000Z");
+    expect(JSON.parse(scope!)).toEqual(["step", JOB, TOA, "2026-12-18T01:00:00.000Z", null]);
     fireEvent.click(screen.getByText("Dùng ảnh thử"));
     expect((await screen.findByRole("alert")).textContent).toContain("Việc vừa chuyển sang tòa khác. Hãy chụp lại ảnh tại tòa mới.");
     expect(button("Xác nhận xong").disabled).toBe(true);
@@ -543,7 +696,7 @@ describe("số liệu đổi hoặc về chậm", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
     expect(button("Xác nhận xong").disabled).toBe(false);
     await answer([DUE]);
-    await waitFor(() => expect(client.getQueryData<unknown[]>(["v5-my-missions"])).toHaveLength(1));
+    await routeArrived();
     noQuestion();
     expect(button("Xác nhận xong").disabled).toBe(false);
   });
