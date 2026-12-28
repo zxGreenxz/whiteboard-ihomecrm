@@ -17,7 +17,9 @@
 --   app_private.full_cycle_days_v1           MỚI, số ngày đang áp dụng cho một người vào một ngày.
 --   app_private.full_due_in_days_v1          thân của full_cycle_due_v1 cũ, số 3 thành tham số.
 --   app_private.full_building_due_v1         MỚI, nguồn hạn duy nhất của đội vận hành, thay full_cycle_due_v1 (bỏ hẳn).
---   Sáu hàm đang đọc hạn cũ vá tại chỗ sang nguồn mới: tuyến, máy giao việc, dời phiếu khi bỏ ngày nghỉ (hai hàm), báo cáo kỳ.
+--   Bảy hàm vá tại chỗ sang nguồn mới: tuyến, máy giao việc, dời phiếu khi bỏ ngày nghỉ (hai hàm), báo cáo kỳ, và lượt quét dời
+--     hạn khỏi ngày nghỉ. Nới thời hạn làm phiếu đang mở có hạn ở ngày tới; chủ khai nghỉ đúng ngày đó thì phiếu về cùng ngày với
+--     tuyến, không nhảy sang ngày làm sau.
 --   public.get_full_cycle_days_v1, public.set_full_cycle_days_v1   MỚI, cho mục «Thời hạn kiểm tra nhà» ở nút Cài đặt.
 --
 -- KHÔNG ĐỔI: công ty khác, người ngoài đội, công thức lương, cách chấm một lần FULL.
@@ -142,6 +144,20 @@ ARRAY[$v1a$THEN app_private.full_cycle_due_v1(p_org, a.last_full) - a.last_full$
     ('app_private.full_ticket_follow_due_v1(uuid,timestamptz)', 'f4639d278feeec21184db9a7f4c782e1', '1aabda10a7e3e9a32fd51e2dbaa4d16c', ARRAY[
 ARRAY[$v0a$app_private.full_cycle_due_v1(p_org, (s.meta->>'last_full')::date)$v0a$, $v0b$app_private.full_building_due_v1(p_org, s.source_ref_id, (s.meta->>'last_full')::date)$v0b$],
 ARRAY[$v1a$'Công ty bỏ ngày nghỉ, hạn kiểm tra FULL chuyển từ '$v1a$, $v1b$'Lịch nghỉ hoặc người phụ trách toà đổi, hạn kiểm tra FULL chuyển từ '$v1b$]
+    ]),
+    ('app_private.job_holiday_shift_v1(uuid,timestamptz)', '60d6d71adfdc746bf10d4bfa9a625758', '8aa8cab1f18dac1ff00629d1b33cefa7', ARRAY[
+ARRAY[$v0a$      v_next := app_private.org_next_workday_v1(p_org, r.d);
+      IF v_next IS NOT NULL AND v_next > r.d THEN
+$v0a$, $v0b$      -- Phiếu kiểm tra nhà của đội vận hành về đúng hạn của kỳ như trên tuyến: ngày nghỉ khai trước thì hạn là ngày làm liền trước.
+      v_next := COALESCE((
+        SELECT h.han FROM public.job_sources s
+         CROSS JOIN LATERAL (SELECT app_private.full_building_due_v1(p_org, s.source_ref_id, (s.meta->>'last_full')::date) AS han) h
+         WHERE p_org = 'aaaa0000-0000-4000-8000-000000000001'::uuid
+           AND s.job_id = r.id AND s.organization_id = p_org AND s.source_type = 'INSPECTION_DUE' AND s.state = 'OPEN' AND h.han >= v_day
+           AND NOT EXISTS (SELECT 1 FROM public.job_deadline_changes c WHERE c.job_id = r.id AND c.kind <> 'HOLIDAY_SHIFT')
+         LIMIT 1), app_private.org_next_workday_v1(p_org, r.d));
+      IF v_next IS NOT NULL AND v_next <> r.d THEN
+$v0b$]
     ]),
     ('app_private.salary_holiday_removed_v1()', 'b722eb0e606fc16a2624698c3bdd2c19', '19f683c1e934a2a2810e3b9245b38d5e', ARRAY[
 ARRAY[$v0a$app_private.full_cycle_due_v1(OLD.organization_id, (s.meta->>'last_full')::date)$v0a$, $v0b$app_private.full_building_due_v1(OLD.organization_id, s.source_ref_id, (s.meta->>'last_full')::date)$v0b$]

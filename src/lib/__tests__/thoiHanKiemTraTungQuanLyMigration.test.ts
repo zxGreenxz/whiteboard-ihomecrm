@@ -110,7 +110,7 @@ CREATE FUNCTION public.staff_period_report_v1(p_from date, p_to date, p_org uuid
     ["20261218103057_bo_sinh_viec_lich_su_doi_han", "app_private.job_deadline_on_day_v1("],
     [TRUOC, "app_private.full_cycle_due_v1("], [TRUOC, "app_private.inspection_full_interval_v1("],
     [TRUOC, "app_private.inspection_due_buildings_v1("], [TRUOC, "public.v5_route_candidates("],
-    [TRUOC, "app_private.full_ticket_follow_due_v1("], [TRUOC, "app_private.salary_holiday_removed_v1("],
+    [TRUOC, "app_private.full_ticket_follow_due_v1("], [TRUOC, "app_private.salary_holiday_removed_v1("], [TRUOC, "app_private.job_holiday_shift_v1("],
   ]) await db.exec(ham(tep, dau));
   await db.exec(`CREATE TRIGGER z30_salary_holiday_removed AFTER DELETE ON public.salary_holidays FOR EACH ROW EXECUTE FUNCTION app_private.salary_holiday_removed_v1();
     INSERT INTO public.nguoi VALUES ('${A}','${CTY}'),('${B}','${CTY}'),('${CHU}','${CTY}'),('${NGOAI}','${CTY}'),('${KHAC}','${CTY2}');
@@ -308,6 +308,43 @@ describe("chủ đổi thời hạn", () => {
     await db.query("INSERT INTO public.building_duties VALUES ($1,$2,$3,false) ON CONFLICT DO NOTHING", [CTY, toa, A]);
     expect(await mot(`SELECT app_private.full_building_due_v1('${CTY}','${toa}','${cong(HOM_NAY, -5)}')::text v`)).toBe(ngayLamTu(cong(HOM_NAY, 1), {}));
   });
+
+  it("nới hạn rồi khai nghỉ trùng hạn mới: phiếu và tuyến cùng một ngày; phiếu đã dời tay và việc khác thì sang ngày làm sau", async () => {
+    const quet = () => mot<number>("SELECT app_private.job_holiday_shift_v1($1, now()) v", [CTY]);
+    const DOI_TAY = viecCua(8, 1), KHAC_LOAI = id(8, 50);
+    let veTruoc = 0, raSau = 0;
+    for (const ngay of [5, 9])
+      for (let k = 1; k <= 9; k++) {
+        const nghiNgay = cong(HOM_NAY, k), nghi = { [nghiNgay]: HOM_NAY };
+        if (chuNhat(nghiNgay)) continue;
+        await db.exec("DELETE FROM public.job_deadline_changes; DELETE FROM public.job_sources; DELETE FROM public.jobs; DELETE FROM app_private.full_cycle_days");
+        await datNghi({});
+        await giaoPhieu(A, 7);
+        await dat(A, ngay, 3);
+        const cu = await hanPhieu(7);
+        await db.exec(`INSERT INTO public.jobs(id,organization_id,assignee_id,user_id,status,source_kind,deadline) SELECT x::uuid,'${CTY}','${A}','${A}','IN_PROGRESS','SYSTEM','${nghiNgay} 23:59:59.999+07' FROM unnest('{${DOI_TAY},${KHAC_LOAI}}'::text[]) x;
+          INSERT INTO public.job_sources(organization_id,source_type,job_id,state,meta,source_ref_id) VALUES ('${CTY}','INSPECTION_DUE','${DOI_TAY}','OPEN','{"last_full":"${cong(HOM_NAY, -3)}"}','${id(7, 103)}'),('${CTY}','TURNOVER','${KHAC_LOAI}','OPEN','{}',NULL);
+          INSERT INTO public.job_deadline_changes(organization_id,job_id,seq,kind,status) VALUES ('${CTY}','${DOI_TAY}',1,'POSTPONE','APPLIED')`);
+        await datNghi(nghi);
+        await quet();
+        const moi = await hanPhieu(7);
+        for (const [i, full] of LUI.entries()) {
+          const viec = viecCua(7, i), truocDo = cu[viec]?.slice(0, 10);
+          if (!truocDo || truocDo <= HOM_NAY) continue;
+          const han = hanToa(full, (d) => (d >= HOM_NAY ? ngay : 3), HOM_NAY, nghi), nhan = `${ngay} ngày, FULL ${full}, nghỉ ${nghiNgay}`;
+          expect(moi[viec], nhan).toBe(han + " 23:59:59.999");
+          expect(await mot(`SELECT app_private.full_building_due_v1('${CTY}','${id(7, 100 + i)}','${full}')::text v`), nhan).toBe(han);
+          if (han < truocDo) veTruoc++;
+          if (han > truocDo) raSau++;
+        }
+        const sau = ngayLamTu(cong(nghiNgay, 1), nghi) + " 23:59:59.999";
+        expect(await hanPhieu(8)).toEqual({ [DOI_TAY]: sau, [KHAC_LOAI]: sau });
+        expect(await quet()).toBe(0);
+      }
+    expect(veTruoc).toBeGreaterThan(3);
+    expect(raSau).toBeGreaterThan(0);
+    await datNghi({});
+  }, 60_000);
 
   it("chỉ chủ công ty; số ngày, người và bản đang xem đều được kiểm", async () => {
     const loi = (code: string) => expect.objectContaining({ code });
