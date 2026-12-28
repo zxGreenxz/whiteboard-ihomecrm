@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { inertIf, useLayerFocus } from './layer';
+import { Photo } from './Photo';
 import { fitImage, keepInFrame, RESET, zoomAround, type Point, type Size, type Zoom } from './zoom';
 
 /** Từ mức này trở lên coi là đang phóng to. */
@@ -49,6 +50,7 @@ export function ImageViewer({
   const [big, setBig] = useState(false);
   const [loaded, setLoaded] = useState<string>();
   const [broken, setBroken] = useState<string>();
+  const [soft, setSoft] = useState<string>();
 
   const place = useCallback((next: Zoom, smooth = false) => {
     const box = frame.current;
@@ -192,6 +194,8 @@ export function ImageViewer({
 
   const failed = !!src && broken === src;
   const waiting = !children && !failed && (!src || loaded !== src);
+  // Ảnh phòng: bản nhẹ đỡ trong lúc chờ, và cả khi ảnh gốc hỏng. Ảnh gốc về thì phủ kín lên trên nên không phải gỡ ra.
+  const under = kind === 'photo' ? src : undefined;
   return (
     <section ref={layer} className="sl-view" role="dialog" aria-modal="true" aria-label={name} tabIndex={-1} onKeyDown={onKeyDown}
       {...inertIf(covered)}>
@@ -200,6 +204,7 @@ export function ImageViewer({
         <button type="button" className="sl-view-round" aria-label="Đóng ảnh" onClick={onClose}><X /></button>
       </div>
       <div ref={frame} className="sl-view-frame">
+        {under && <span key={`soft-${under}`} className="sl-view-soft"><Photo src={under} onSettled={() => setSoft(under)} /></span>}
         {src && !failed && (
           <img key={src} ref={image} src={src} alt={alt} draggable={false} className={loaded === src ? '' : 'off'}
             onError={() => setBroken(src)}
@@ -209,7 +214,7 @@ export function ImageViewer({
               fit(false);
             }} />
         )}
-        {waiting && <><span role="status" className="sr-only">Đang mở ảnh</span><i className="sl-view-wait ld-appear" /></>}
+        {waiting && <><span role="status" className="sr-only">Đang mở ảnh</span>{!(src && soft === src) && <i className="sl-view-wait ld-appear" />}</>}
         {failed && <div className="sl-view-say"><p>Chưa tải được ảnh này. Kiểm tra mạng rồi mở lại.</p></div>}
         {children}
       </div>

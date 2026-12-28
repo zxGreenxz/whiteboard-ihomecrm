@@ -6,6 +6,7 @@ import { ImageViewer } from './ImageViewer';
 import { Sheet } from './Sheet';
 import { roomEvent, roomPhotos, roomVideos, type Offer } from './offers';
 import { CopyButton } from './parts';
+import { Photo } from './Photo';
 import { RoomFacts } from './RoomFacts';
 import { roomTitle } from './roomWords';
 
@@ -84,6 +85,8 @@ export function RoomView(props: Props) {
   };
 
   const alt = (index: number) => `Ảnh ${index + 1} phòng ${room.code}`;
+  // Dải ảnh trên điện thoại: ảnh gốc chỉ lấy tới hai tấm kế, vuốt tới đâu lấy tiếp tới đó.
+  const soon = (index: number) => index < at + 3;
   const marks = (
     <>
       <button type="button" className="sl-round sl-back" aria-label="Về danh sách" onClick={props.onClose}><ArrowLeft /></button>
@@ -100,7 +103,7 @@ export function RoomView(props: Props) {
           {wide ? (
             <div className="sl-album">
               <div className="sl-stage">
-                {none || <button type="button" className="sl-stage-photo" aria-label={`Xem ảnh ${at + 1} cả màn hình`} onClick={() => openPhoto(at)}><img src={photos[at]} alt={alt(at)} /></button>}
+                {none || <button type="button" className="sl-stage-photo" aria-label={`Xem ảnh ${at + 1} cả màn hình`} onClick={() => openPhoto(at)}><Photo sharp src={photos[at]!} alt={alt(at)} /></button>}
                 {marks}
                 {photos.length > 1 && <button type="button" className="sl-round sl-prev" aria-label="Ảnh trước" onClick={() => step(-1)}><ChevronLeft /></button>}
                 {photos.length > 1 && <button type="button" className="sl-round sl-next" aria-label="Ảnh sau" onClick={() => step(1)}><ChevronRight /></button>}
@@ -109,7 +112,7 @@ export function RoomView(props: Props) {
                 <div ref={thumbs} className="sl-thumbs">
                   {photos.map((src, index) => (
                     <button key={src} type="button" aria-label={`Ảnh ${index + 1}`} aria-pressed={index === at} onClick={() => setPicked(index)}>
-                      <img loading="lazy" decoding="async" src={src} alt="" />
+                      <Photo lazy src={src} />
                     </button>
                   ))}
                 </div>
@@ -121,7 +124,7 @@ export function RoomView(props: Props) {
                 <div ref={strip} className="sl-strip" onScroll={onScroll}>
                   {photos.map((src, index) => (
                     <button key={src} type="button" aria-label={`Xem ảnh ${index + 1} cả màn hình`} onClick={() => openPhoto(index)}>
-                      <img loading={index < at + 3 ? 'eager' : 'lazy'} decoding="async" src={src} alt={alt(index)} />
+                      <Photo sharp={soon(index)} lazy={!soon(index)} src={src} alt={alt(index)} />
                     </button>
                   ))}
                 </div>
