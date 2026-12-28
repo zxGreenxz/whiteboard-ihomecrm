@@ -437,15 +437,32 @@ export function useZaloGroupMembers(conversation?: ZaloConversation) {
   });
 }
 
+const SEND_TEXT = ['zalo', 'send-text'] as const;
+/** Tin trước bị treo thì tin sau chỉ chờ tới đây rồi đi, để một lượt mạng hỏng không giữ cả cuộc chat. */
+const MAX_WAIT_FOR_TURN = 8_000;
+const lastSend = new Map<string, Promise<unknown>>();
+/** Tin của cùng một cuộc chat đi lần lượt: gõ nhanh hai tin thì khách vẫn nhận đúng thứ tự. */
+function inTurn<T>(conversationId: string, send: () => Promise<T>): Promise<T> {
+  const before = lastSend.get(conversationId);
+  const turn = (before
+    ? Promise.race([before.catch(() => undefined), new Promise(resolve => setTimeout(resolve, MAX_WAIT_FOR_TURN))])
+    : Promise.resolve()).then(send);
+  lastSend.set(conversationId, turn);
+  const leave = () => { if (lastSend.get(conversationId) === turn) lastSend.delete(conversationId); };
+  turn.then(leave, leave);
+  return turn;
+}
+
 // ── Gửi tin text (optimistic → thay bằng dòng thật khi RPC trả về) ──
 export function useSendZaloMessage() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (v: {
+    mutationKey: SEND_TEXT,
+    mutationFn: (v: {
       conversationId: string; body: string;
       replyToMessageId?: string; replyPreview?: ZaloReply | null;
       mentions?: { uid: string; pos: number; len: number }[];
-    }) => {
+    }) => inTurn(v.conversationId, async () => {
       // §13.15 — cli id phải TOÀN CỤC duy nhất; bộ đếm per-view trùng trong
       // cửa sổ dedup làm tin thứ 2 bị nuốt.
       const cliId = crypto.randomUUID();
@@ -458,20 +475,19 @@ export function useSendZaloMessage() {
       if (error) throw error;
       if (!data || typeof data !== 'object' || typeof data.id !== 'string') throw new Error('Unconfirmed Zalo text queue response');
       return { row: data, cliId };
-    },
+    }),
     onMutate: async (v) => {
       const key = QK.messages(v.conversationId);
       await qc.cancelQueries({ queryKey: key });
-      const prev = qc.getQueryData<ZaloMessage[]>(key);
-      const cliId = `optimistic_${Date.now()}`;
+      const cliId = `optimistic_${crypto.randomUUID()}`;
       const optimistic: ZaloMessage = {
         dir: 'out', text: v.body, cliId,
         reply: v.replyPreview || undefined,
         time: `${pad(new Date().getHours())}:${pad(new Date().getMinutes())}`, tick: 'pending',
         createdAt: new Date().toISOString(),
       };
-      qc.setQueryData<ZaloMessage[]>(key, [...(prev || []), optimistic]);
-      return { prev, key, optimisticCliId: cliId };
+      qc.setQueryData<ZaloMessage[]>(key, (cur) => [...(cur || []), optimistic]);
+      return { key, optimisticCliId: cliId };
     },
     onSuccess: (res, v, ctx) => {
       // Thay bubble lạc quan bằng dòng thật NGAY (có id → thao tác được liền),
@@ -483,12 +499,15 @@ export function useSendZaloMessage() {
       }
     },
     onError: (err, _v, ctx) => {
-      if (ctx?.key) qc.setQueryData(ctx.key, ctx.prev);
+      // Chỉ bỏ đúng bong bóng của lượt này: tin khác tới hoặc gửi trong lúc chờ phải còn nguyên.
+      if (ctx?.key) qc.setQueryData<ZaloMessage[]>(ctx.key, (cur) => cur?.filter((m) => m.cliId !== ctx.optimisticCliId));
       notifyActionError(err, 'Chưa xác nhận được kết quả gửi tin nhắn Zalo');
       console.error('zalo_send_message', err);
     },
     onSettled: (_d, _e, v) => {
-      qc.invalidateQueries({ queryKey: QK.messages(v.conversationId) });
+      // Còn tin đang gửi mà đọc lại ngay thì bong bóng của tin đó biến mất rồi hiện lại: để lượt cuối cùng đọc.
+      const waiting = qc.isMutating({ mutationKey: SEND_TEXT, predicate: one => (one.state.variables as typeof v | undefined)?.conversationId === v.conversationId });
+      if (waiting <= 1) qc.invalidateQueries({ queryKey: QK.messages(v.conversationId) });
       qc.invalidateQueries({ queryKey: QK.conversations });
     },
   });
@@ -514,20 +533,23 @@ export function useReactMessage() {
   });
 }
 
-// ── Thu hồi tin của mình ──
+// ── Thu hồi tin của mình (một chùm ảnh là nhiều tin) ──
 export function useRecallMessage() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (v: { messageId: string; conversationId: string }) => {
-      const { error } = await db.rpc('zalo_recall_message', { p_message_id: v.messageId });
-      if (error) throw error;
+    mutationFn: async (v: { messageIds: string[]; conversationId: string }) => {
+      for (const id of v.messageIds) {
+        const { error } = await db.rpc('zalo_recall_message', { p_message_id: id });
+        if (error) throw error;
+      }
     },
-    onSuccess: (_d, v) => {
-      toast.info('Đã tiếp nhận yêu cầu thu hồi tin nhắn. Chưa xác nhận kết quả thu hồi trên Zalo.');
+    onSuccess: () => { toast.info('Đã gửi yêu cầu thu hồi tới Zalo.'); },
+    onError: (e: any) => { notifyActionError(e, 'Không thu hồi được'); console.error('zalo_recall', e); },
+    // Hỏng giữa chừng thì những tin đã xong vẫn phải hiện là đã thu hồi.
+    onSettled: (_d, _e, v) => {
       qc.invalidateQueries({ queryKey: QK.messages(v.conversationId) });
       qc.invalidateQueries({ queryKey: QK.conversations });
     },
-    onError: (e: any) => { notifyActionError(e, 'Không thu hồi được'); console.error('zalo_recall', e); },
   });
 }
 

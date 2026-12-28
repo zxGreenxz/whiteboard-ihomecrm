@@ -62,7 +62,7 @@ export function createZaloMediaSender() {
   return async (v: MediaInput): Promise<ZaloMessage[]> => {
     if (!v.attachments.length) throw new MediaValidationError('Chưa chọn tệp nào.');
     if (v.kind === 'image' && v.attachments.length > MAX_ALBUM) throw new MediaValidationError(`Tối đa ${MAX_ALBUM} ảnh mỗi lần gửi.`);
-    for (const a of v.attachments) if (a.file.size > MAX_MEDIA_BYTES) throw new MediaValidationError(`Tệp “${a.file.name}” vượt 25MB. Chọn tệp nhỏ hơn.`);
+    for (const a of v.attachments) if (a.file.size > MAX_MEDIA_BYTES) throw new MediaValidationError(`Tệp “${a.file.name}” nặng hơn 25 MB. Chọn tệp nhỏ hơn.`);
     // A length mismatch short-circuits before comparing each matching attachment index.
     if (!batch || batch.conversationId !== v.conversationId || batch.files.length !== v.attachments.length || batch.files.some((file,index) => file !== v.attachments[index]!.file)) {
       batch = {conversationId:v.conversationId,files:v.attachments.map(a=>a.file),uploaded:[],clientMessageId:crypto.randomUUID()};
@@ -73,7 +73,7 @@ export function createZaloMediaSender() {
       // The while condition proves this attachment index is within the input array.
       const attachment = v.attachments[pendingBatch.uploaded.length]!;
       try { pendingBatch.uploaded.push(await uploadOne(v.accountId,v.conversationId,attachment)); }
-      catch (cause) { throw new ZaloMediaSendError([...pendingBatch.uploaded],false,pendingBatch.clientMessageId,`Đã tải ${pendingBatch.uploaded.length}/${v.attachments.length} tệp. Chưa tải được “${attachment.file.name}”; chưa gửi yêu cầu Zalo. Các tệp đã tải được giữ để tiếp tục phần còn lại.`,cause); }
+      catch (cause) { throw new ZaloMediaSendError([...pendingBatch.uploaded],false,pendingBatch.clientMessageId,`${pendingBatch.uploaded.length ? `Mới tải lên được ${pendingBatch.uploaded.length} trong ${v.attachments.length} tệp. ` : ''}Chưa tải lên được “${attachment.file.name}”. Chưa có gì gửi đi, bấm Gửi để làm tiếp.`,cause); }
     }
     try {
       const {data,error} = await supabase.rpc('zalo_send_media',{p_conversation_id:v.conversationId,p_kind:v.kind,p_media:pendingBatch.uploaded,p_caption:v.caption?.trim() || undefined,p_cli_msg_id:pendingBatch.clientMessageId});
@@ -81,7 +81,7 @@ export function createZaloMediaSender() {
       if (!Array.isArray(data) || data.length !== v.attachments.length || data.some(row=>!row || typeof row.id !== 'string')) throw new Error('Unconfirmed media queue response');
       const rows=data.map(mapMsg); batch=null; return rows;
     } catch (cause) {
-      pendingBatch.unknown=new ZaloMediaSendError([...pendingBatch.uploaded],true,pendingBatch.clientMessageId,`Đã tải ${pendingBatch.uploaded.length} tệp, nhưng chưa xác nhận được kết quả tiếp nhận tin Zalo. Giữ bản soạn và kiểm tra cuộc trò chuyện trước khi gửi thêm.`,cause);
+      pendingBatch.unknown=new ZaloMediaSendError([...pendingBatch.uploaded],true,pendingBatch.clientMessageId,'Chưa rõ tệp đã gửi đi chưa. Xem lại cuộc chat trước khi gửi thêm.',cause);
       throw pendingBatch.unknown;
     }
   };
@@ -111,7 +111,8 @@ export function useSendZaloSticker() {
         p_conversation_id: v.conversationId,
         p_kind: 'sticker',
         p_media: [],
-        p_sticker: { id: v.sticker.id, cateId: v.sticker.cateId, type: v.sticker.type },
+        // `url` để cuộc chat hiện được hình; phía gửi chỉ đọc ba số đứng trước.
+        p_sticker: { id: v.sticker.id, cateId: v.sticker.cateId, type: v.sticker.type, ...(v.sticker.url ? { url: v.sticker.url } : {}) },
         p_cli_msg_id: crypto.randomUUID(),
       });
       if (error) throw error;
@@ -147,7 +148,7 @@ export function useStickerSearch() {
         if (job?.status === 'sent') return (job.result as unknown as StickerItem[]) || [];
         if (job?.status === 'failed') throw new Error(job.last_error || 'Không tìm được sticker');
       }
-      throw new Error('Tìm sticker quá lâu — worker có đang chạy không?');
+      throw new Error('Zalo chưa trả lời. Thử tìm lại sau ít phút.');
     },
     onError: (e: Error) => { notifyActionError(e, 'Không tìm được sticker'); },
   });
