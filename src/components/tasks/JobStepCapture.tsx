@@ -24,6 +24,7 @@ export default function JobStepCapture({
   job,
   facts,
   geofence,
+  locked = false,
   onCompleted,
   onStale,
   onCancel,
@@ -32,6 +33,8 @@ export default function JobStepCapture({
   job: JobWithRelations;
   facts: JobFacts;
   geofence: { enabled: boolean; radiusM: number } | undefined;
+  /** Chưa chọn «Kiểm tra FULL luôn» hay «Để sau» ở đầu phiếu: chụp ảnh được, chưa bấm xong được. */
+  locked?: boolean;
   /** Máy chủ đã nhận Xong: nơi gọi chạy thưởng + ngày công như đường cũ. */
   onCompleted: () => Promise<void>;
   /** PT409: việc vừa đổi ở nơi khác ⇒ đọc lại. */
@@ -59,7 +62,7 @@ export default function JobStepCapture({
   };
 
   const confirm = async () => {
-    if (busy || missing > 0 || unknown) return;
+    if (busy || locked || missing > 0 || unknown) return;
     setMessage(null);
     onBusyChange(true);
     const last = [...photos].reverse().find((p) => p.lat !== null && p.lng !== null);
@@ -168,7 +171,7 @@ export default function JobStepCapture({
       <div className="flex flex-col gap-2">
         <button
           type="button"
-          disabled={busy || missing > 0 || unknown}
+          disabled={busy || locked || missing > 0 || unknown}
           onClick={() => void confirm()}
           className={btn + " min-h-14 w-full bg-emerald-700 text-base text-white"}
         >
@@ -176,6 +179,7 @@ export default function JobStepCapture({
           {complete.isPending ? "Đang gửi…" : "Xác nhận xong"}
         </button>
         {missing > 0 && <p className="text-center text-xs text-slate-600">Còn {missing} ảnh nữa thì nút mới bấm được.</p>}
+        {locked && <p className="text-center text-xs text-slate-600">Chọn kiểm tra FULL luôn hay để sau ở đầu phiếu thì nút mới bấm được.</p>}
         <button type="button" disabled={busy} onClick={onCancel} className={btn + " w-full border bg-white"}>
           Huỷ
         </button>

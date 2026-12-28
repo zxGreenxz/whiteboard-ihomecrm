@@ -258,6 +258,8 @@ Khoản trả cho người quản lý điều hành được trừ khỏi LN t�
 - Quyền: `anon`/`authenticated` không còn INSERT/UPDATE/DELETE trên `inspection_sessions`; mọi đường ghi là RPC SECURITY DEFINER.
 - Thứ tự lên bản: áp migration (máy chủ nhận tham số mới, luật mới hiệu lực, cờ tắt) → web gửi vị trí → sinh lại types → khi các máy đã tải bản mới, chủ bật cờ.
 
+**Hạn FULL của đội vận hành** (tối đa 3 ngày một lần, câu hỏi khi hoàn thành việc, ngày nghỉ khai muộn): xem [27](27-viec-cua-quan-ly-va-diem-danh-gps.md#hạn-kiểm-tra-full-của-đội-vận-hành). Hạn này không có trong công thức lương, nhưng phiếu kiểm tra nhà máy sinh là một việc: từ kỳ luật ngày làm việc chạy thật, để quá hạn thì ngày đó có việc bỏ dở và hệ số ngày giảm.
+
 **Chuỗi (streak) — `v5_recompute_streak`**: walk từng ngày của tháng từ SAD; CN/Lễ/phép (kể cả `pending_leave`) = **bắc cầu**. Từ kỳ 09/2026 (V5.1): ngày-làm quá khứ bị lỡ → tiêu khiên free (1) → kho tháng-hoàn-hảo → điểm CN (1.0/ngày) → **đứt**; tháng < 09/2026 đi nhánh `v5_recompute_streak_legacy` (cơ chế khiên cũ: free 3 → dự trữ cap tiêu 1 → đứt) **nhưng cùng thang mốc 2.5tr đỉnh động `n_top`** (26/08 đợt 2 — không còn mốc trọn-tháng ở bất kỳ kỳ nào). Mốc đạt theo `best_streak` được **bank** (không rơi khi đứt sau đó); tháng ngắn: mốc vượt N_chuẩn bị cắt, delta dồn vào đỉnh động — `public_v5_effective_milestones`, mirror TS ở [v5Calendar.ts](src/lib/v5Calendar.ts) — sửa 1 bên phải sửa bên kia + chạy `scripts/v5-calendar-parity.mjs`.
 
 > **Giữ cách tính lại từ đầu tháng** (đo 22/12/2026 trên TEST, 8 người, mỗi tháng 12 lượt chạy, trong ROLLBACK): lượt chậm nhất 61 ms khi tính trọn tháng 11, dưới 5 ms ở tháng 10 và 12. Tính lại trọn tháng còn tự sửa đúng khi sổ ngày công bị sửa lùi, nên không đổi sang cộng dồn. Điểm Chủ nhật không có trần là luật của chủ (mục ③ của V5.1), không phải thiếu sót.
@@ -337,7 +339,7 @@ Sidebar mục "Bảng lương" với **nhân viên** mở trang này ở **TAB M
 Màn trung tâm vòng lặp V5 phía nhân viên, mobile-first (desktop bó 480px), tile "Hôm nay ☀️" trên Home launcher. **Gain-framing tuyệt đối**: không màu đỏ, không chữ "mất/trừ", mọi số tiền là "TẠM TÍNH". Dữ liệu 1 round-trip `get_my_day_summary()` + `v5_daily_missions_self()` ([useMyDay](src/hooks/useMyDay.ts)):
 1. **Khối A** — trạng thái ngày: đã tick (nguồn gì, +day_rate, chuỗi 🔥) / nghỉ phép / chưa có → gợi ý kiểm tra toà điểm cao nhất.
 2. **Khối D** — nhắc treo "check nhà sau khi thu tiền" per toà → mở phiên QUICK 3–5 phút.
-3. **Khối B** — "Hôm nay nên ghé": tối đa 3 toà red/yellow kèm lý-do-bằng-chữ.
+3. **Khối B** — toà đến hạn FULL (đội vận hành iHome, xem [27](27-viec-cua-quan-ly-va-diem-danh-gps.md#hạn-kiểm-tra-full-của-đội-vận-hành)); công ty khác còn có toà nên ghé và sắp đến nhịp. Đủ mọi toà kèm hạn nằm trong **Xếp tuyến**.
 4. **Khối C** — việc đang mở của tôi (link `/tasks`).
 5. **Khối F** — 2 thanh tiến trình: chuyên cần `ticked/N_chuẩn` + tiền tạm tính/budget; chuỗi hiện mốc kế, khiên `free+reserve`, chip mốc 🔒 banked.
 6. **Xin nghỉ phép** từ ngày → đến ngày trong một đơn ([LeaveRequestForm](src/components/staff-day/LeaveRequestForm.tsx), hiện số dư còn lại; xem trước đọc `vn_workdays`) + **onboarding "Tôi đã hiểu"** bắt buộc từ chặng `shadow_money` (lưu `ui_preferences.v5_onboarding_ack`).

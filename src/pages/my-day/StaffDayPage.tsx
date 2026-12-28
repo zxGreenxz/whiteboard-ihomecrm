@@ -73,15 +73,12 @@ function NowCard({ now }: { now: NonNullable<StaffSummary["now"]> }) {
 }
 
 function RouteCard({ items }: { items: readonly StaffRouteItem[] }) {
-  const remaining = items.filter((item) => {
-    const full = fullAction(item);
-    return full ? !full.tomorrow : !item.visited_today && item.priority_bucket <= 1;
-  });
+  const remaining = items.filter((item) => fullAction(item) || (!item.visited_today && item.priority_bucket <= 1));
   const visited = items.filter((item) => item.visited_today && !remaining.includes(item));
   if (visited.length + remaining.length === 0) return null;
   return (
     <Card label="Còn phải ghé hôm nay">
-      <CardTitle icon={<Route className="h-[18px] w-[18px] text-blue-500" aria-hidden="true" />} right="tuyến gợi ý">
+      <CardTitle icon={<Route className="h-[18px] w-[18px] text-blue-500" aria-hidden="true" />}>
         Còn phải ghé hôm nay · {remaining.length}/{visited.length + remaining.length}
       </CardTitle>
       {remaining.map((item) => (
@@ -92,7 +89,7 @@ function RouteCard({ items }: { items: readonly StaffRouteItem[] }) {
               ? (item.days_since_full == null ? "chưa FULL lần nào" : `${item.days_since_full} ngày chưa FULL`)
               : (item.days_since_touch == null ? "chưa ghé lần nào" : `ghé ${item.days_since_touch} ngày trước`)}
           </span>
-          <StatusPill tone={item.priority_bucket === 0 ? "warning" : "info"}>{fullAction(item)?.label ?? (item.priority_bucket === 0 ? "đến nhịp" : "nên ghé")}</StatusPill>
+          <StatusPill tone={item.priority_bucket === 0 ? "warning" : "info"}>{fullAction(item)?.label ?? (item.priority_bucket === 0 ? "đến hạn FULL" : "nên ghé")}</StatusPill>
         </div>
       ))}
       {visited.length > 0 ? (

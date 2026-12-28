@@ -183,7 +183,7 @@ export default function DayBoard({
                   note: data?.full_notes?.find((n) => n.building === v.id)
                     ?.note,
                   report:
-                    data && v.full.report
+                    data
                       ? () => {
                           setReportId(v.id);
                           write("");
@@ -197,7 +197,7 @@ export default function DayBoard({
   const rows = todayList ? work.filter(({ ticket }) => !(ticket?.source_kind === "SYSTEM" &&
     ticket.sys_type?.system_key === "kiem_tra_nha" && currentVisits.some((v) => v.id === ticket.building_id))) : work;
   const reportVisit = currentVisits.find((v) => v.id === reportId);
-  const requiredCount = currentVisits.filter((v) => v.full?.required).length;
+  const requiredCount = currentVisits.filter((v) => v.full).length;
   const team = !!data?.owner && self && exchange;
 
   const mine =
@@ -783,12 +783,10 @@ export default function DayBoard({
       )}
       {panel === "full" && (
         <WorkModal title={reportVisit?.title ?? "Kiểm tra FULL"} close={close}>
-          {reportVisit?.full && reportVisit.full.report && !reportVisit.note ? (
+          {reportVisit?.full && !reportVisit.note ? (
             <>
               <p className="mb-3 text-sm">
-                {reportVisit.full.required
-                  ? "Báo cho chủ biết lý do. FULL vẫn bắt buộc hôm nay và giữ nguyên hạn."
-                  : "Báo chủ và hẹn kiểm tra vào ngày mai. Chỉ hẹn một lần trong chu kỳ."}
+                Báo cho chủ biết lý do. FULL vẫn bắt buộc hôm nay và giữ nguyên hạn.
               </p>
               <textarea
                 className={input}
@@ -818,9 +816,7 @@ export default function DayBoard({
                   }
                 }}
               >
-                {reportVisit.full.required
-                  ? "Báo chủ, giữ nguyên hạn"
-                  : "Hẹn ngày mai và báo chủ"}
+                Báo chủ, giữ nguyên hạn
               </button>
             </>
           ) : (

@@ -20,7 +20,7 @@ const route = (
   priority_bucket,
   priority_label,
   days_since_full: age,
-  full_interval_days: 6,
+  full_interval_days: 3,
   days_since_touch: 0,
   touch_sla_days: 4,
   visited_today: true,
@@ -28,12 +28,10 @@ const route = (
   longitude: null,
 });
 const records = [
-  route(0, "mandatory_full", 7),
-  route(1, "full_bundle", 4),
-  route(2, "due_soon", 2),
+  route(0, "mandatory_full", 4),
+  { ...route(3, "fresh", 1), full_open: true },
+  route(3, "full_upcoming", 2),
   route(4, "checked_today", 0),
-  route(3, "fresh", 1),
-  route(3, "full_tomorrow", 5),
 ];
 const task: WorkRow = {
   key: "t",
@@ -62,14 +60,29 @@ describe("Theo dõi đội trên Hôm nay", () => {
       expect(selectedWorkDate(key, today)).toBe(today);
     expect(selectedWorkDate("2026-12-16", today)).toBe("2026-12-16");
   });
-  it("không tính ghé nhanh thay FULL, không sinh hành động làm thay hoặc đưa lịch hẹn mai vào hôm nay", () => {
+  it("chỉ hiện FULL bắt buộc, FULL đang dở và toà đã kiểm; toà chưa đến hạn không vào danh sách", () => {
     const view = workVisits(records, false);
-    expect(view.map((v) => v.id)).toEqual(["7", "4", "2", "0"]);
+    expect(view.map((v) => [v.id, v.detail])).toEqual([
+      ["4", "FULL quá hạn 1 ngày"],
+      ["1", "FULL đang làm dở"],
+      ["0", "Đã kiểm tra FULL"],
+    ]);
     expect(view.filter((v) => v.done).map((v) => v.id)).toEqual(["0"]);
     expect(view.some((v) => "start" in v)).toBe(false);
-    expect(view[0].full?.late).toBe(true);
-    expect(view[1].full?.required).toBe(false);
-    expect(workVisits(records, true).map((v) => v.id)).toEqual(["7", "4", "0"]);
+    expect(view.map((v) => v.full?.late)).toEqual([true, undefined, undefined]);
+  });
+  it("ngày nghỉ: toà đến hạn chờ ngày làm, FULL đang dở vẫn hiện", () => {
+    const rest = [route(2, "due_soon", 4), ...records.slice(1)];
+    expect(workVisits(rest, true).map((v) => v.id)).toEqual(["1", "0"]);
+  });
+  it("công ty chưa dùng hạn FULL bắt buộc giữ danh sách gợi ý như cũ", () => {
+    const old = [route(0, "full_overdue", 8), route(1, "visit_due", 4), route(2, "due_soon", 2), route(3, "fresh", 1)];
+    expect(workVisits(old, false).map((v) => [v.id, v.detail, v.full])).toEqual([
+      ["8", "Đến hạn FULL", undefined],
+      ["4", "Nên ghé hôm nay", undefined],
+      ["2", "Sắp đến nhịp", undefined],
+    ]);
+    expect(workVisits(old, true)).toEqual([]);
   });
   it("cả đội và bảng cá nhân cùng tiến độ, bỏ việc hủy khỏi mẫu số", () => {
     const rows: WorkRow[] = [
@@ -91,16 +104,16 @@ describe("Theo dõi đội trên Hôm nay", () => {
     ];
     const summary = workProgress(rows, workVisits(records, false), today, 630);
     expect(summary).toEqual({
-      total: 6,
+      total: 5,
       finished: 2,
       cancelled: 1,
       due: 1,
-      remaining: 4,
+      remaining: 3,
     });
     expect(
       workProgress(
         rows,
-        [{ start: () => {} }, { start: () => {} }, { start: () => {} }, {}],
+        [{ start: () => {} }, { start: () => {} }, {}],
         today,
         630,
       ),

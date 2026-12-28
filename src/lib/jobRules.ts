@@ -64,11 +64,14 @@ export const jobFactsSchema = z.object({
   postpone_count: z.number().int().nonnegative().nullable(),
   source_kind: z.string().nullable(),
   assignee_id: z.string().nullable(),
+  building_id: z.string().nullable().optional(),
   job_type: z
     .object({
       system_key: z.string().nullable(),
       steps: z.array(stepSchema).nullable(),
       photo_required: z.boolean().nullable(),
+      /** false: việc làm từ xa, không cần tới toà. null: loại cũ chưa khai. */
+      on_site: z.boolean().nullable().optional(),
     })
     .nullable(),
   pending: z.array(z.object({ id: z.string(), status: z.string() })).nullable().optional(),

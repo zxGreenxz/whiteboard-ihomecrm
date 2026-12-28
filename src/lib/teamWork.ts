@@ -29,23 +29,25 @@ export function workVisits(items: readonly StaffRouteItem[], sunday: boolean) {
   return items.flatMap((item) => {
     const full = fullAction(item);
     const done = item.priority_bucket === 4;
+    // FULL đang dở vẫn nằm trong danh sách của người đó, kể cả toà chưa đến hạn và ngày nghỉ.
+    const started = !done && !full && !!item.full_open;
     if (
       !done &&
       !full &&
+      !started &&
       (sunday || item.priority_bucket < 0 || item.priority_bucket > 2)
     )
       return [];
-    if (full?.tomorrow && item.priority_bucket !== 1) return [];
     const detail =
       full?.label ??
       (done
         ? "Đã kiểm tra FULL"
-        : item.priority_bucket === 0
-          ? "Đến nhịp FULL"
-          : item.priority_bucket === 1
-            ? "Nên ghé hôm nay"
-            : item.priority_label === "full_upcoming"
-              ? "Ưu tiên FULL · hạn ngày mai"
+        : started
+          ? "FULL đang làm dở"
+          : item.priority_bucket === 0
+            ? "Đến hạn FULL"
+            : item.priority_bucket === 1
+              ? "Nên ghé hôm nay"
               : "Sắp đến nhịp");
     return [
       {

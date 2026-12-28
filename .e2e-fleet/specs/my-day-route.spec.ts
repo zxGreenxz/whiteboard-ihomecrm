@@ -150,7 +150,7 @@ test('My Day shows every due building and persists a manually reordered route', 
   for (const name of ['512TC', '403PVB', '44TL']) {
     await expect(page.getByText('Kiểm tra ' + name, {exact: true})).toBeVisible();
   }
-  await expect(page.getByText('Đến nhịp FULL', {exact: true})).toHaveCount(1);
+  await expect(page.getByText('Đến hạn FULL', {exact: true})).toHaveCount(1);
   await expect(page.getByText('Nên ghé hôm nay', {exact: true})).toHaveCount(3);
   await expect(page.getByText('Sắp đến nhịp', {exact: true})).toHaveCount(2);
   await page.getByRole('button', {name: /^Đã xử lý\s*\d+$/}).click();
@@ -174,7 +174,7 @@ test('My Day shows every due building and persists a manually reordered route', 
   await expect(page.getByText('6 toà trong tuyến')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Chặng 1 · 4 toà' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Chặng 2 · 1 toà' })).toBeVisible();
-  await expect(page.getByText('FULL 2/7 ngày · ghé 1/4 ngày')).toBeVisible();
+  await expect(page.getByText('Hạn FULL: Thứ Tư, 22/07')).toHaveCount(6);
   await expect(page.getByText('Giữ lại để đối chiếu · không đưa lại vào tuyến hôm nay')).toBeVisible();
 
   const firstChunkUrl = await page.getByRole('link', { name: 'Chặng 1 · 4 toà' }).getAttribute('href');
@@ -221,12 +221,14 @@ test('My Day shows every due building and persists a manually reordered route', 
   expect(consoleErrors, `console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
 });
 
-test('FULL ngày 4, hạn ngày 6 và báo vướng khi đã có công, vừa thu tiền', async ({ page }) => {
+test('hạn FULL 3 ngày: ngoài chỉ hiện toà bắt buộc, báo vướng giữ nguyên hạn, toà chưa đến hạn nằm trong Xếp tuyến', async ({ page }) => {
   const consoleErrors = trackConsoleErrors(page);
   await loginAt(page);
-  const paired = mission(1, 'A12', 1, 4, 0, 10.7, 106.7, {full_interval_days:6,priority_label:'full_bundle'});
-  const due = mission(2, 'B34', 0, 6, 0, 10.7, 106.7, {full_interval_days:6,priority_label:'mandatory_full'});
-  const late = mission(3, 'C56', 0, 7, 0, 10.7, 106.7, {full_interval_days:6,priority_label:'mandatory_full'});
+  const full = (index: number, name: string, bucket: number, days: number, last: string, label: string) =>
+    mission(index, name, bucket, days, 0, 10.7, 106.7, {full_interval_days:3,last_full_date:last,priority_label:label});
+  const later = full(1, 'A12', 3, 1, '2026-07-20', 'fresh');
+  const due = full(2, 'B34', 0, 3, '2026-07-18', 'mandatory_full');
+  const late = full(3, 'C56', 0, 4, '2026-07-17', 'mandatory_full');
   const notes: {building:string;note:string}[]=[];
   await page.route(RPC('day_work_v1'),async route=>{
     const {p}=route.request().postDataJSON();
@@ -240,17 +242,16 @@ test('FULL ngày 4, hạn ngày 6 và báo vướng khi đã có công, vừa th
     await fulfillJson(route,{today:p.date,who:p.who,owner:false,members:[],contacts:[],items:[],rules:[],confirmed:null,summary:null,followups:[],full_notes:notes});
   });
   await page.route(RPC('get_my_day_summary'),route=>fulfillJson(route,{...summary,today:{...summary.today,status:'ticked',tick_source:'JOB'},pending_checks:[{building_id:due.building_id,building_name:due.building_name}]}));
-  await page.route(RPC('v5_route_candidates_self'),route=>fulfillJson(route,[late,due,paired]));
+  await page.route(RPC('v5_route_candidates_self'),route=>fulfillJson(route,[late,due,later]));
   await page.route('**/rest/v1/inspection_sessions?*',route=>fulfillJson(route,[]));
   await page.goto(APP_URL+'/my-day');
   await expect(page.getByText('2 FULL bắt buộc',{exact:true})).toBeVisible();
-  await expect(page.getByText('Ghép FULL · còn 2 ngày')).toBeVisible();
   await expect(page.getByText('FULL quá hạn 1 ngày')).toBeVisible();
+  await expect(page.getByText(/A12/)).toHaveCount(0);
   const target=page.getByRole('button',{name:/Kiểm tra B34/});
   await expect(target).toHaveCount(1);
   await expect(target).toContainText('FULL bắt buộc · Sau thu tiền');
   await target.click();
-  await expect(page.getByRole('button',{name:'Hẹn ngày mai'})).toHaveCount(0);
   await page.getByRole('button',{name:'Báo vướng',exact:true}).click();
   await page.getByLabel('Lý do báo chủ').fill('Khách đổi giờ');
   await page.getByRole('button',{name:'Báo chủ, giữ nguyên hạn'}).click();
@@ -258,10 +259,17 @@ test('FULL ngày 4, hạn ngày 6 và báo vướng khi đã có công, vừa th
   await expect(page.getByText('2 FULL bắt buộc',{exact:true})).toBeVisible();
   for (const width of [390,1280]){
     await page.setViewportSize({width,height:844});
-    await expect(page.getByRole('button',{name:'Bắt đầu FULL'})).toHaveCount(3);
+    await expect(page.getByRole('button',{name:'Bắt đầu FULL'})).toHaveCount(2);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
-    await test.info().attach('FULL '+width,{body:await target.locator('..').screenshot(),contentType:'image/png'});
+    await test.info().attach('FULL '+width,{body:await page.screenshot(),contentType:'image/png'});
   }
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole('button',{name:'Xếp tuyến'}).click();
+  await expect(page.getByText('2 toà trong tuyến')).toBeVisible();
+  await expect(page.getByText('Hạn FULL: Thứ Ba, 21/07')).toBeVisible();
+  await expect(page.getByText('Hạn FULL: Thứ Năm, 23/07')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Kiểm tra sớm'})).toHaveCount(1);
+  await test.info().attach('Xếp tuyến 390',{body:await page.screenshot(),contentType:'image/png'});
   expect(consoleErrors).toEqual([]);
 });
 

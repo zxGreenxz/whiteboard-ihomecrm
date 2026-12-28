@@ -127,13 +127,11 @@ function MemberCard({
       ...open,
     ]),
   ].slice(0, 2);
-  const full = visits.filter((v) => v.full?.required);
-  const combined = visits.filter(
-    (v) => v.full && !v.full.required && !v.full.tomorrow,
-  );
+  const full = visits.filter((v) => v.full);
   const missed = full.filter((v) => v.full?.late);
   const assigned = new Set(route.data?.items.map((item) => item.building_id));
-  const overdueVisits = overdue.filter(
+  // Đội theo hạn FULL bắt buộc (máy chủ có đếm full_required) thì lâu chưa ghé không phải là quá hạn.
+  const overdueVisits = member.full_required != null ? [] : overdue.filter(
     (o) => o.kind === "touch" && assigned.has(o.building_id),
   );
   const onLeave = member.day.status === "leave_approved";
@@ -273,8 +271,7 @@ function MemberCard({
           )}
           {(due > 0 ||
             blocked.length > 0 ||
-            full.length > 0 ||
-            combined.length > 0) && (
+            full.length > 0) && (
             <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs font-semibold">
               {due > 0 && (
                 <Link
@@ -294,11 +291,6 @@ function MemberCard({
                 <Link to={list} className="text-red-700">
                   {full.length} FULL bắt buộc
                   {missed.length ? " · " + missed.length + " quá hạn" : ""}
-                </Link>
-              )}
-              {combined.length > 0 && (
-                <Link to={list} className="text-blue-700">
-                  {combined.length} ghép FULL
                 </Link>
               )}
             </div>
@@ -328,7 +320,7 @@ function MemberCard({
               ))}
             </div>
           )}
-          {full.length + combined.length + overdueVisits.length > 0 && (
+          {full.length + overdueVisits.length > 0 && (
             <details className="group rounded-lg bg-slate-50 px-2.5 text-xs">
               <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1 font-medium text-slate-700">
                 <ListChecks size={15} /> Tòa cần chú ý
@@ -337,17 +329,14 @@ function MemberCard({
                   size={14}
                 />
               </summary>
-              {[...full, ...combined].map((v) => (
+              {full.map((v) => (
                 <Link key={v.id} to={list} className={small}>
                   <b>{v.full?.name}</b>
                   <span>{v.detail}</span>
                 </Link>
               ))}
               {overdueVisits
-                .filter(
-                  (o) =>
-                    ![...full, ...combined].some((v) => v.id === o.building_id),
-                )
+                .filter((o) => !full.some((v) => v.id === o.building_id))
                 .map((o) => (
                   <Link key={o.building_id} className={small} to={list}>
                     {o.building_name}

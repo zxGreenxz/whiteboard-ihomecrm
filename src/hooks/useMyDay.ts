@@ -113,9 +113,10 @@ export function useMyDaySummary() {
   });
 }
 
-export function useMyMissions() {
+export function useMyMissions(enabled = true) {
   return useQuery({
     queryKey: ["v5-my-missions"],
+    enabled,
     // Thao tác ở máy này đã làm mới khoá, mở màn và quay lại tab thì đọc ngay. Nhịp này chỉ là lưới an toàn cho thay đổi từ máy khác.
     refetchInterval: 5 * 60_000,
     refetchOnMount: "always",

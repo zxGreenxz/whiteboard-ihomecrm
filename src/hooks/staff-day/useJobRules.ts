@@ -62,9 +62,9 @@ export function useWorkSwitches(): WorkSwitches & { ready: boolean } {
 }
 
 const FACTS_SELECT =
-  "id, status, updated_at, priority, deadline, postpone_count, source_kind, assignee_id, " +
+  "id, status, updated_at, priority, deadline, postpone_count, source_kind, assignee_id, building_id, " +
   // Lịch sử đổi hạn của một việc chỉ vài dòng: lọc «đang chờ chủ» ở máy (postponeBlock).
-  "job_type:job_types(system_key, steps, photo_required), pending:job_deadline_changes(id, status)";
+  "job_type:job_types(system_key, steps, photo_required, on_site), pending:job_deadline_changes(id, status)";
 
 /** Đọc mới một việc khi mở Xong / Dời (cần updated_at đúng bản đang xem để máy chủ chặn PT409). */
 export function useJobFacts(jobId: string | null | undefined, enabled: boolean) {

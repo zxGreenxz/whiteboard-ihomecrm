@@ -60,6 +60,7 @@ import {
   type RouteCoordinates,
   type V5SavedRoutePlan,
 } from "@/lib/v5Routing";
+import { fullDueOnRestDay, fullDueText, isVisitSuggestion } from "@/lib/fullInspection";
 
 const ROUTE_PLAN_KEY = "v5_route_plan";
 function matchesSavedRoute(preferences: unknown, value: V5SavedRoutePlan): boolean {
@@ -75,10 +76,10 @@ function matchesSavedRoute(preferences: unknown, value: V5SavedRoutePlan): boole
 const ACTIVE_BUCKETS = new Set([0, 1, 2]);
 
 const BUCKET_COPY: Record<number, { label: string; className: string }> = {
-  0: { label: "Đến nhịp FULL", className: "bg-amber-100 text-amber-800" },
+  0: { label: "Đến hạn FULL", className: "bg-amber-100 text-amber-800" },
   1: { label: "Nên ghé hôm nay", className: "bg-sky-100 text-sky-800" },
   2: { label: "Sắp đến nhịp", className: "bg-cyan-50 text-cyan-800" },
-  3: { label: "Mới được ghé", className: "bg-slate-100 text-slate-600" },
+  3: { label: "Chưa đến hạn", className: "bg-slate-100 text-slate-600" },
   4: { label: "Đã ghé hôm nay", className: "bg-emerald-100 text-emerald-800" },
 };
 
@@ -133,13 +134,11 @@ export function MissionVisitHistory({ mission }: { mission: Mission }) {
 }
 
 function missionTiming(mission: Mission): string {
-  const full = mission.days_since_full == null
-    ? "FULL chưa có lần đầu"
-    : `FULL ${mission.days_since_full}/${mission.full_interval_days} ngày`;
+  if (!isVisitSuggestion(mission)) return fullDueText(mission);
   const touch = mission.days_since_touch == null
     ? "chưa có lần ghé"
     : `ghé ${mission.days_since_touch}/${mission.touch_sla_days} ngày`;
-  return `${full} · ${touch}`;
+  return `${fullDueText(mission)} · ${touch}`;
 }
 
 function getCurrentPosition(): Promise<RouteCoordinates> {
@@ -179,7 +178,7 @@ function SortableMission({
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: mission.building_id,
   });
-  const bucket = BUCKET_COPY[normalizePriorityBucket(mission.priority_bucket)] ?? BUCKET_COPY[3];
+  const bucket = BUCKET_COPY[fullDueOnRestDay(mission) ? 0 : normalizePriorityBucket(mission.priority_bucket)] ?? BUCKET_COPY[3];
 
   return (
     <article
@@ -208,7 +207,7 @@ function SortableMission({
             </span>
             <h3 className="min-w-0 truncate text-sm font-semibold text-slate-900">{mission.building_name}</h3>
             <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-semibold", bucket.className)}>
-              {fullAction(mission)?.label ?? (mission.priority_label === "full_upcoming" ? "Ưu tiên FULL · hạn ngày mai" : bucket.label)}
+              {fullAction(mission)?.label ?? bucket.label}
             </span>
           </div>
           <p className="mt-1 text-xs leading-relaxed text-slate-600">{mission.reason}</p>
@@ -262,7 +261,7 @@ function SortableMission({
   );
 }
 
-function ReferenceMission({ mission }: { mission: Mission }) {
+function ReferenceMission({ mission, onStartInspection }: Pick<SortableMissionProps, "mission" | "onStartInspection">) {
   const completed = mission.checked_today || normalizePriorityBucket(mission.priority_bucket) === 4;
   return (
     <div className={cn(
@@ -272,14 +271,14 @@ function ReferenceMission({ mission }: { mission: Mission }) {
       {completed
         ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
         : <CircleDot className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />}
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="truncate text-sm font-medium">{mission.building_name}</span>
           <span className={cn(
             "rounded-full px-2 py-0.5 text-[10px] font-semibold",
             completed ? "bg-emerald-100 text-emerald-800" : "bg-white text-slate-500",
           )}>
-            {completed ? "Đã ghé hôm nay" : "Mới được ghé"}
+            {BUCKET_COPY[completed ? 4 : 3].label}
           </span>
         </div>
         <p className="mt-0.5 text-[11px] text-slate-500">
@@ -290,6 +289,11 @@ function ReferenceMission({ mission }: { mission: Mission }) {
         )}
         <MissionVisitHistory mission={mission} />
       </div>
+      {!completed && (
+        <Button size="sm" variant="outline" className="h-9 shrink-0" onClick={() => onStartInspection(mission)}>
+          Kiểm tra sớm
+        </Button>
+      )}
     </div>
   );
 }
@@ -523,7 +527,7 @@ export default function RoutePlannerSheet({
             </div>
             {ordered.length === 0 ? (
               <div className="rounded-2xl border border-dashed p-5 text-center text-sm text-slate-500">
-                Không có toà nào đang đến nhịp · hôm nay nhẹ nhàng nhé.
+                Hôm nay không có toà nào đến hạn FULL.
               </div>
             ) : (
               <DndContext
@@ -574,7 +578,9 @@ export default function RoutePlannerSheet({
                 Tất cả toà còn lại
               </h2>
               <div className="space-y-2">
-                {referenceMissions.map((mission) => <ReferenceMission key={mission.building_id} mission={mission} />)}
+                {referenceMissions.map((mission) => (
+                  <ReferenceMission key={mission.building_id} mission={mission} onStartInspection={onStartInspection} />
+                ))}
               </div>
             </section>
           )}

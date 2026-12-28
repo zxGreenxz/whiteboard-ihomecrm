@@ -183,6 +183,8 @@ const routeItemSchema = z.object({
   touch_sla_days: z.number().int(),
   full_interval_days: z.number().int(),
   visited_today: z.boolean(),
+  /** Người đó đang có FULL dở hôm nay ở toà này, kể cả tạm dừng (từ 20261228051919). */
+  full_open: z.boolean().optional(),
   latitude: z.number().nullable(),
   longitude: z.number().nullable(),
   reason: z.string().nullable().optional(),
