@@ -1350,39 +1350,6 @@
           "trich_doan": "describe('zalo_worker_send_facts_v1', () => {"
         }
       ]
-    },
-    "supabase/migrations/20261228051919_full_toi_da_3_ngay.sql": {
-      "sha256": "357a343ecafeb212f7e1e013f8735125aa8879ff27d7b4a274ef76f1b6524659",
-      "missingObjects": [
-        "function:app_private.full_cycle_due_v1",
-        "function:app_private.full_ticket_follow_due_v1",
-        "function:app_private.salary_holiday_removed_v1",
-        "trigger:public.salary_holidays.z30_salary_holiday_removed"
-      ],
-      "ketLuan": "chua-ap-dung-cho-y",
-      "lyLe": "Hạn kiểm tra FULL tối đa 3 ngày cho đội vận hành, chủ chốt 28/12/2026. File thêm một hàm tính hạn chỉ đọc, một hàm dời phiếu kiểm tra nhà theo hạn mới, một trigger gọi hàm đó khi chủ xoá ngày nghỉ của iHome, và thay thân tám hàm đang chạy, có chốt md5 trước và sau. Đã chạy thử trên TEST, gồm ca nhiều kết nối cùng giữ một phiếu và ca xoá ngày nghỉ đúng lượt quét 23:45 trong lúc phiếu khác đang bị giữ, và bằng PGlite theo từng người; đọc production 28/12 thấy tám thân cũ đúng md5 đã rà. Đang chờ forward lane trên production.",
-      "bangChung": [
-        {
-          "duong_dan": "supabase/migrations/20261228051919_full_toi_da_3_ngay.sql:61",
-          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.full_cycle_due_v1(p_org uuid, p_last_full date)"
-        },
-        {
-          "duong_dan": "supabase/migrations/20261228051919_full_toi_da_3_ngay.sql:91",
-          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.inspection_full_interval_v1(p_org uuid, p_user uuid, p_day date)"
-        },
-        {
-          "duong_dan": "supabase/migrations/20261228051919_full_toi_da_3_ngay.sql:444",
-          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.full_ticket_follow_due_v1(p_org uuid, p_now timestamptz)"
-        },
-        {
-          "duong_dan": "supabase/migrations/20261228051919_full_toi_da_3_ngay.sql:722",
-          "trich_doan": "CREATE TRIGGER z30_salary_holiday_removed AFTER DELETE ON public.salary_holidays"
-        },
-        {
-          "duong_dan": "src/lib/__tests__/fullToiDa3NgayMigration.test.ts",
-          "trich_doan": "it(\"người trong đội: nhóm, nhãn, màu và số ngày tới hạn đúng cho mọi toà mọi ngày\", () => {"
-        }
-      ]
     }
   }
 }
