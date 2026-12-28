@@ -26,7 +26,9 @@ const change = (id: number | undefined, part: Partial<Turn>) => (turn: Turn | nu
   turn && turn.id === id ? { ...turn, ...part } : turn;
 
 export type FullQuestion = {
-  /** Toà của việc theo bản vừa đọc; chưa đọc được thì theo máy chủ vừa báo, rồi tới phiếu trong danh sách. */
+  /** Số của lượt hỏi đang có hiệu lực; việc đổi toà thì sang số khác. Ảnh chụp trong lượt trước không dùng cho lượt sau. */
+  turn: number | undefined;
+  /** Toà của việc theo bản vừa đọc hoặc bản sẽ gửi; chưa có thì theo máy chủ vừa báo, rồi tới phiếu trong danh sách. */
   building: string | null;
   /** Dòng tuyến của toà đó, để lấy toạ độ khi việc đã rời toà trên phiếu. */
   stop: Mission | undefined;
@@ -50,8 +52,11 @@ export type FullQuestion = {
 export function useFullQuestion(
   job: { id: string; building_id?: string | null } | null,
   open: boolean,
-  /** Bản đọc mới của việc: chủ có thể vừa đổi toà, hoặc vừa gắn toà cho phiếu chưa có. `on` là có đọc hay không. */
-  facts: { data?: JobFacts; dataUpdatedAt: number; errorUpdatedAt: number; on: boolean },
+  /**
+   * Bản đọc mới của việc: chủ có thể vừa đổi toà, hoặc vừa gắn toà cho phiếu chưa có. `on` là có đọc hay không. `sent`: bấm
+   * xong sẽ gửi theo chính bản này (việc có bước), nên bản cũ còn trong máy cũng phải hỏi theo toà của nó.
+   */
+  facts: { data?: JobFacts; dataUpdatedAt: number; errorUpdatedAt: number; on: boolean; sent: boolean },
 ): FullQuestion {
   const { data: user } = useAuth();
   const client = useQueryClient();
@@ -62,7 +67,7 @@ export function useFullQuestion(
   const current = open && visit?.job === jobId ? visit : null;
 
   // Đọc hỏng hoặc chưa về thì dùng toà máy chủ vừa báo hoặc toà trên phiếu đang mở; chưa biết loại việc thì vẫn hỏi.
-  const place = current && facts.dataUpdatedAt >= current.at ? facts.data : undefined;
+  const place = current && (facts.sent || facts.dataUpdatedAt >= current.at) ? facts.data : undefined;
   const building = (place ? place.building_id : current?.to === undefined ? job?.building_id : current.to) ?? null;
 
   const [latest, setTurn] = useState<Turn | null>(null);
@@ -105,6 +110,7 @@ export function useFullQuestion(
 
   const now = (ask && turn?.now) ?? null;
   return {
+    turn: turn?.id,
     building,
     stop,
     waiting: waiting && !!current && !!building, // khung hình đầu tiên và việc chưa có toà chỉ khoá nút, chưa hiện chữ
@@ -118,7 +124,6 @@ export function useFullQuestion(
       void client.cancelQueries(key);
       void client.invalidateQueries(key);
       setVisit({ job: jobId, at: Date.now(), to });
-      setTurn(null);
     },
     locked: waiting || (!!ask && now === null),
     start: (turn?.now && mission) || null,

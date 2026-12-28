@@ -192,6 +192,7 @@ GRANT EXECUTE ON FUNCTION public.staff_period_report_v1(date,date,uuid) TO authe
     ["20261218103059_nguon_kiem_tra_nha_den_han", "app_private.inspection_full_interval_v1("],
     ["20261218103059_nguon_kiem_tra_nha_den_han", "app_private.inspection_full_days_v1("],
     ["20261218103059_nguon_kiem_tra_nha_den_han", "app_private.inspection_due_buildings_v1("],
+    ["20261218103059_nguon_kiem_tra_nha_den_han", "app_private.job_autogen_inspection_due_v1("],
     ["20261223024715_tuyen_va_quyen_nhanh_hon", "public.v5_route_candidates("],
     ["20261109042700_staff_day_xem_theo_nguoi_v1", "app_private.staff_day_route_items_v1("],
     ["20260731061000_org_timezone_today", "app_private.org_timezone_v1("],
@@ -450,10 +451,6 @@ describe("phiếu kiểm tra nhà khi chủ bỏ ngày nghỉ", () => {
     expect(await hanPhieu()).toBe(cn + " 23:59:59.999");
   });
 
-  /** Khoá một lượt quét của iHome, lấy đúng biểu thức trong thân job_autogen_run_v1 đang sống: lượt quét đổi khoá thì ca dưới đỏ. */
-  const KHOA_QUET = /pg_try_advisory_xact_lock\((pg_catalog\.hashtextextended\('job_autogen_v1:' \|\| p_org::text, 0\))\)/
-    .exec(thanHamSong("app_private.job_autogen_run_v1").than)![1]!.replace("p_org::text", `'${CTY}'`);
-
   /** Hàm dời phiếu hỏng với mã lỗi `ma`; cả ca nằm trong giao dịch huỷ. */
   const hongVoi = (ma: string) => db.exec(`BEGIN; CREATE OR REPLACE FUNCTION app_private.full_ticket_follow_due_v1(p_org uuid, p_now timestamptz)
     RETURNS integer LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'hong thu' USING ERRCODE='${ma}'; END $$`);
@@ -476,16 +473,10 @@ describe("phiếu kiểm tra nhà khi chủ bỏ ngày nghỉ", () => {
     // Chỉ dòng của iHome: công ty khác xoá ngày nghỉ không phải đợi khoá phiếu.
     const { rows: [trg] } = await db.query<{ d: string }>("SELECT pg_get_triggerdef(oid) d FROM pg_trigger WHERE tgname='z30_salary_holiday_removed'");
     expect(trg.d).toContain(`WHEN ((old.organization_id = '${CTY}'::uuid))`);
-    // Đợi khoá (không SKIP LOCKED) rồi mới dời: PGlite chỉ có một kết nối nên phần đợi thật thử trên TEST. Khoá của lượt quét
+    // Đợi khoá (không SKIP LOCKED) rồi mới dời: PGlite chỉ có một kết nối nên phần đợi thật thử trên TEST. Khoá sinh phiếu
     // phải lấy trước khi đọc phiếu, nếu không thì phiếu lượt quét vừa sinh mà chưa ghi xong sẽ bị sót.
     expect(ham.than.replace(/--.*/g, "").replace(/\s+/g, " ")).toMatch(
       /PERFORM pg_catalog\.pg_advisory_xact_lock\(.*?\); PERFORM 1 FROM public\.job_sources .* FOR UPDATE OF j; PERFORM app_private\.full_ticket_follow_due_v1/);
-    await giao(FULL_XA, HAN_XA, khaiSom(NGHI_XA));
-    await db.exec("BEGIN");
-    await xoaNghi();
-    const { rows: khoa } = await db.query(`SELECT mode FROM pg_locks WHERE locktype='advisory' AND ((classid::bigint << 32) | objid::bigint) = ${KHOA_QUET}`);
-    await db.exec("ROLLBACK");
-    expect(khoa).toEqual([{ mode: "ExclusiveLock" }]);
     for (const ma of ["55P03", "40P01"]) {
       await giao(FULL_XA, HAN_XA, khaiSom(NGHI_XA));
       await hongVoi(ma);
@@ -493,6 +484,44 @@ describe("phiếu kiểm tra nhà khi chủ bỏ ngày nghỉ", () => {
       await db.exec("ROLLBACK");
       expect((await db.query(`SELECT 1 FROM public.salary_holidays WHERE organization_id='${CTY}'`)).rows, ma).toHaveLength(1);
     }
+  });
+
+  it("xoá ngày nghỉ và bước sinh phiếu của lượt quét giữ cùng một khoá riêng, không giữ khoá của cả lượt quét", async () => {
+    /** Các khoá mà `viec` giữ tới hết giao dịch. */
+    const khoa = async (viec: () => Promise<unknown>) => {
+      await db.exec("BEGIN");
+      try {
+        await viec();
+        return (await db.query<{ k: string }>(
+          "SELECT ((classid::bigint << 32) | objid::bigint)::text k FROM pg_locks WHERE locktype='advisory'")).rows.map((r) => r.k);
+      } finally {
+        await db.exec("ROLLBACK");
+      }
+    };
+    await giao(FULL_XA, HAN_XA, khaiSom(NGHI_XA));
+    const xoa = await khoa(() => xoaNghi());
+    const sinh = await khoa(async () => {
+      await db.exec(`DELETE FROM public.job_sources; ALTER TABLE public.job_sources ADD COLUMN id uuid, ADD COLUMN source_ref_id uuid, ADD COLUMN close_reason text;
+        ALTER TABLE public.jobs ADD COLUMN assignee_name text;
+        CREATE FUNCTION app_private.inspection_jobs_complete_v1(uuid,uuid) RETURNS integer LANGUAGE sql AS $$ SELECT 0 $$;
+        CREATE FUNCTION app_private.building_excluded_v1(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
+        CREATE FUNCTION app_private.staff_on_leave_v1(uuid,date) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
+        CREATE FUNCTION app_private.job_system_type_id_v1(uuid,text) RETURNS uuid LANGUAGE sql AS $$ SELECT gen_random_uuid() $$;
+        CREATE FUNCTION app_private.job_source_spawn_v1(uuid,text,text,uuid,text,uuid,uuid,uuid,uuid,timestamptz,text,text,text,jsonb,
+          OUT o_created boolean, OUT o_job_id uuid) LANGUAGE sql AS $$ SELECT true, gen_random_uuid() $$;`);
+      const { rows } = await db.query<{ r: Record<string, number> }>("SELECT app_private.job_autogen_inspection_due_v1($1,'2026-12-30 09:00+07') r", [CTY]);
+      expect(rows[0].r.created).toBe(sau["0|2026-12-30"].giao[CTY].length);
+      expect(rows[0].r.created).toBeGreaterThan(0);
+    });
+    // Biểu thức khoá lấy trong thân job_autogen_run_v1 đang sống: giữ khoá này thì lượt 23:45 bỏ luôn việc dời hạn của việc khác.
+    const caLuot = /pg_try_advisory_xact_lock\((pg_catalog\.hashtextextended\('job_autogen_v1:' \|\| p_org::text, 0\))\)/
+      .exec(thanHamSong("app_private.job_autogen_run_v1").than)![1]!.replace("p_org::text", `'${CTY}'`);
+    expect(xoa).toHaveLength(1);
+    expect(sinh).toEqual(xoa);
+    expect((await db.query(`SELECT (${caLuot})::text k`)).rows).not.toEqual([{ k: xoa[0] }]);
+    // Đang có người xoá thì lượt quét không đợi, và phải thử khoá trước khi đọc toà đến hạn: đọc trước thì còn theo lịch cũ.
+    const than = /CREATE OR REPLACE FUNCTION app_private\.job_autogen_inspection_due_v1\([\s\S]*?\$fn\$;/.exec(MOI)![0].replace(/--.*/g, "").replace(/\s+/g, " ");
+    expect(than).toMatch(/IF NOT pg_catalog\.pg_try_advisory_xact_lock\([^;]*\) THEN RETURN jsonb_build_object\([^;]*'skipped', 'busy'[^;]*; END IF; FOR r IN SELECT \* FROM app_private\.inspection_due_buildings_v1\(/);
   });
 
   it("khai nghỉ đúng ngày hạn vẫn dời như trước, trùng hạn trên tuyến", async () => {

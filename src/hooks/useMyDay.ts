@@ -116,6 +116,7 @@ export function useMyDaySummary() {
 /**
  * `turn` là số lượt của câu hỏi FULL lúc bấm hoàn thành (useFullQuestion): mỗi lượt đọc riêng một khoá con để không nhận nhầm câu
  * trả lời của lượt trước về muộn. Làm mới theo khoá gốc vẫn tới khoá con. Lượt đó đọc hỏng thì câu hỏi tự cho qua, khỏi báo.
+ * Quay lại tab thì đọc lại ngay, không đợi hết 60 giây: phiên FULL có thể vừa mở ở tab hoặc máy khác.
  */
 export function useMyMissions(enabled = true, turn?: number) {
   return useQuery({
@@ -132,7 +133,7 @@ export function useMyMissions(enabled = true, turn?: number) {
       if (!Array.isArray(data)) throw new TypeError("Chưa tải được danh sách tòa cần kiểm tra.");
       return data as Mission[];
     },
-    staleTime: 60_000,
+    staleTime: turn === undefined ? 60_000 : 0,
   });
 }
 
@@ -366,6 +367,7 @@ export function useMyOpenInspections(today?: string, userId?: string, turn?: num
     queryKey: turn === undefined ? ["v5-open-inspections", today, userId] : ["v5-open-inspections", today, userId, turn],
     enabled: !!today && !!userId,
     meta: { silent: turn !== undefined },
+    staleTime: turn === undefined ? 60_000 : 0,
     refetchOnWindowFocus: true,
     queryFn: async (): Promise<OpenInspectionSession[]> => {
       // Bảng v5 chưa có trong types generated → cast (RLS vẫn chỉ trả phiên của mình)

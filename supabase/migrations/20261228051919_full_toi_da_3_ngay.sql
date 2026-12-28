@@ -25,6 +25,7 @@
 --   app_private.job_holiday_shift_v1         lượt quét 15 phút gọi thêm hàm trên.
 --   app_private.salary_holiday_removed_v1    MỚI, trigger trên salary_holidays: gọi hàm trên ngay trong thao tác xoá. Chỉ có
 --                                            lượt quét thì không đủ: xoá sau lượt 23:45, sang ngày phiếu đã thành quá hạn.
+--   app_private.job_autogen_inspection_due_v1   bước sinh phiếu giữ một khoá riêng với thao tác xoá ngày nghỉ, xem mục 5c.
 --   public.staff_day_team_v1                 due_remaining: đã ghé toà không xoá FULL bắt buộc (Hermes đọc số này).
 --   public.staff_period_report_v1            full_late_cycles: kỳ mới đếm khi qua hạn mới, kỳ cũ giữ cách đếm sang ngày 7.
 --
@@ -43,7 +44,8 @@ BEGIN
     ('app_private.inspection_full_interval_v1(uuid,uuid,date)', 'b2dc7b43d2d9470d33cdc62c1b583d13', 'f2480fa2fbcb7f61deaf97c7ca4ca215'),
     ('app_private.inspection_due_buildings_v1(uuid,date)', '42c048224249ce872dda84e4b0dc1a1b', '43cdb8e4bdd820a32d3561ee60f73da2'),
     ('app_private.staff_day_route_items_v1(uuid,date,uuid[])', 'dc9f5122c31bb5ae85696c318d37fab2', '2777ffe6f9f00f726ac6ebb8759ed75c'),
-    ('app_private.job_holiday_shift_v1(uuid,timestamptz)', '6706759e921e55abd5ded9970cab2059', '60d6d71adfdc746bf10d4bfa9a625758')
+    ('app_private.job_holiday_shift_v1(uuid,timestamptz)', '6706759e921e55abd5ded9970cab2059', '60d6d71adfdc746bf10d4bfa9a625758'),
+    ('app_private.job_autogen_inspection_due_v1(uuid,timestamptz)', '5c52de6208345a05eb807f63f24e26ac', 'c54ddd9a470fba2eca9ced9fbf287c9c')
   ) AS t(ham, cu, moi) LOOP
     SELECT md5(replace(p.prosrc, chr(13), '')) INTO than FROM pg_catalog.pg_proc p WHERE p.oid = to_regprocedure(r.ham);
     IF than IS NULL OR than NOT IN (r.cu, r.moi) THEN
@@ -520,7 +522,144 @@ BEGIN
 END
 $fn$;
 
--- 5c. Xoá ngày nghỉ: dời phiếu kiểm tra nhà ngay trong thao tác xoá, để lịch sử đổi hạn mang đúng ngày xoá (máy chấm việc đọc theo
+-- 5c. Thao tác xoá ngày nghỉ và bước sinh phiếu kiểm tra nhà của lượt quét không chạy chồng nhau, vì bên này chưa thấy thứ bên kia
+--     chưa ghi xong. Khoá riêng, không phải khoá của cả lượt quét: giữ khoá đó qua lượt 23:45 thì việc máy giao khác mất lần dời hạn
+--     cuối ngày. Thân cũ (20261218103059), thêm đoạn lấy khoá trước khi sinh.
+CREATE OR REPLACE FUNCTION app_private.job_autogen_inspection_due_v1(p_org uuid, p_now timestamptz)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $fn$
+DECLARE
+  v_tz constant text := app_private.org_timezone_v1(p_org);
+  v_day constant date := (p_now AT TIME ZONE app_private.org_timezone_v1(p_org))::date;
+  v_type uuid;
+  v_deadline timestamptz;
+  v_mgr uuid;
+  v_hold text;
+  r record;
+  v_spawn record;
+  v_due integer := 0;
+  v_created integer := 0;
+  v_held integer := 0;
+  v_done integer := 0;
+  v_closed integer := 0;
+  v_assigned integer := 0;
+BEGIN
+  IF p_org IS NULL OR p_now IS NULL THEN
+    RAISE EXCEPTION 'job_autogen_inspection_due_args' USING ERRCODE = '22023';
+  END IF;
+
+  -- (a)
+  v_done := app_private.inspection_jobs_complete_v1(p_org, NULL);
+
+  -- (b) Toà loại trừ / xoá mềm / toà ảo / ngừng hoạt động / sang công ty khác.
+  FOR r IN
+    SELECT s.id AS sid, j.id AS jid
+      FROM public.job_sources s
+      JOIN public.jobs j ON j.id = s.job_id
+      LEFT JOIN public.buildings b ON b.id = s.source_ref_id
+     WHERE s.organization_id = p_org AND s.source_type = 'INSPECTION_DUE' AND s.state = 'OPEN'
+       AND j.status = 'IN_PROGRESS'
+       AND (b.id IS NULL OR b.organization_id IS DISTINCT FROM p_org OR b.deleted_at IS NOT NULL
+            OR COALESCE(b.is_virtual, false) OR b.status::text IS DISTINCT FROM 'ACTIVE'
+            OR app_private.building_excluded_v1(b.id))
+     ORDER BY j.id
+       FOR UPDATE OF s, j SKIP LOCKED
+  LOOP
+    UPDATE public.jobs
+       SET status = 'COMPLETED', held_reason = NULL, held_at = NULL, exclude_from_salary = true,
+           system_close_reason = 'SOURCE_GONE', system_closed_at = pg_catalog.now()
+     WHERE id = r.jid AND status <> 'COMPLETED';
+    UPDATE public.job_sources SET state = 'SYSTEM_CLOSED', close_reason = 'SOURCE_GONE' WHERE id = r.sid;
+    v_closed := v_closed + 1;
+  END LOOP;
+
+  -- (c) Toà vừa được giao người phụ trách ⇒ giao người đó. Giữ LEAVE theo đúng luật của lượt quét phép: chỉ khi người đó
+  --     nghỉ vào NGÀY HẠN của việc (việc quá hạn từ hôm trước không bị giữ vì người đó nghỉ hôm nay).
+  FOR r IN
+    SELECT j.id AS jid, s.source_ref_id AS bid, j.deadline
+      FROM public.job_sources s
+      JOIN public.jobs j ON j.id = s.job_id
+     WHERE s.organization_id = p_org AND s.source_type = 'INSPECTION_DUE' AND s.state = 'OPEN'
+       AND j.status = 'IN_PROGRESS' AND j.held_reason = 'UNASSIGNED' AND j.assignee_id IS NULL
+     ORDER BY j.id
+       FOR UPDATE OF j SKIP LOCKED
+  LOOP
+    v_mgr := app_private.building_manager_v1(r.bid);
+    IF v_mgr IS NOT NULL AND app_private.org_active_member_v1(p_org, v_mgr) THEN
+      v_hold := CASE WHEN r.deadline IS NOT NULL
+                       AND app_private.staff_on_leave_v1(v_mgr, (r.deadline AT TIME ZONE v_tz)::date) THEN 'LEAVE' END;
+      UPDATE public.jobs
+         SET assignee_id = v_mgr,
+             assignee_name = (SELECT p.full_name FROM public.profiles p WHERE p.id = v_mgr),
+             held_reason = v_hold,
+             held_at = CASE WHEN v_hold IS NOT NULL THEN pg_catalog.now() END
+       WHERE id = r.jid;
+      v_assigned := v_assigned + 1;
+    END IF;
+  END LOOP;
+
+  -- (d) Sinh việc. Ngày nghỉ (Chủ nhật, ngày lễ của công ty) không sinh: hạn luôn là ngày làm.
+  IF NOT COALESCE(app_private.org_is_workday_v1(p_org, v_day), true) THEN
+    RETURN jsonb_build_object('day', v_day, 'workday', false, 'due', 0, 'created', 0, 'held', 0,
+                              'completed', v_done, 'closed', v_closed, 'assigned', v_assigned);
+  END IF;
+  v_type := app_private.job_system_type_id_v1(p_org, 'kiem_tra_nha');
+  IF v_type IS NULL THEN
+    -- Công ty chưa có loại việc hệ thống (không có chủ, hoặc tên trùng bị bỏ qua ở D1B): nguồn tự dừng.
+    RETURN jsonb_build_object('day', v_day, 'workday', true, 'skipped', 'no_job_type', 'completed', v_done,
+                              'closed', v_closed, 'assigned', v_assigned);
+  END IF;
+  v_deadline := (v_day::timestamp + interval '23:59:59.999') AT TIME ZONE v_tz;
+
+  -- Chủ đang xoá ngày nghỉ (salary_holiday_removed_v1 giữ khoá này): lịch sắp đổi mà ở đây chưa thấy, nên lượt này chưa sinh,
+  -- 15 phút sau làm lại. Lấy được khoá thì giữ tới hết giao dịch, để ai xoá ngày nghỉ sau đó đợi các phiếu vừa sinh ghi xong.
+  IF NOT pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended('full_ticket_v1:' || p_org::text, 0)) THEN
+    RETURN jsonb_build_object('day', v_day, 'workday', true, 'skipped', 'busy', 'completed', v_done,
+                              'closed', v_closed, 'assigned', v_assigned);
+  END IF;
+
+  FOR r IN SELECT * FROM app_private.inspection_due_buildings_v1(p_org, v_day) LOOP
+    v_due := v_due + 1;
+    v_hold := CASE WHEN r.manager_user_id IS NULL THEN 'UNASSIGNED'
+                   WHEN app_private.staff_on_leave_v1(r.manager_user_id, v_day) THEN 'LEAVE' END;
+    SELECT * INTO v_spawn FROM app_private.job_source_spawn_v1(
+      p_org,
+      'INSPECTION_DUE',
+      'building:' || r.building_id::text || ':' || COALESCE(to_char(r.last_full_date, 'YYYY-MM-DD'), 'none'),
+      v_type,
+      'Kiểm tra nhà ' || r.building_name,
+      r.building_id,
+      r.building_id,
+      NULL,
+      r.manager_user_id,
+      v_deadline,
+      'NORMAL',
+      CASE WHEN r.last_full_date IS NULL THEN 'Toà chưa có lần kiểm tra FULL nào.'
+           ELSE 'Đến hạn kiểm tra FULL (lần gần nhất ' || to_char(r.last_full_date, 'DD/MM/YYYY') || ').' END,
+      v_hold,
+      jsonb_build_object('last_full', r.last_full_date, 'due_day', v_day, 'full_days', r.full_days));
+    IF v_spawn.o_created THEN
+      v_created := v_created + 1;
+      IF v_hold IS NOT NULL THEN
+        v_held := v_held + 1;
+      END IF;
+      IF r.manager_user_id IS NOT NULL THEN
+        UPDATE public.jobs SET assignee_name = (SELECT p.full_name FROM public.profiles p WHERE p.id = r.manager_user_id)
+         WHERE id = v_spawn.o_job_id AND assignee_name IS NULL;
+      END IF;
+    END IF;
+  END LOOP;
+
+  RETURN jsonb_build_object('day', v_day, 'workday', true, 'due', v_due, 'created', v_created, 'held', v_held,
+                            'completed', v_done, 'closed', v_closed, 'assigned', v_assigned);
+END
+$fn$;
+
+-- 5d. Xoá ngày nghỉ: dời phiếu kiểm tra nhà ngay trong thao tác xoá, để lịch sử đổi hạn mang đúng ngày xoá (máy chấm việc đọc theo
 --     ngày đó). Không đụng việc máy giao khác: chúng vẫn chỉ theo lượt quét.
 CREATE OR REPLACE FUNCTION app_private.salary_holiday_removed_v1()
 RETURNS trigger
@@ -536,8 +675,8 @@ DECLARE
   v_ctx text;
 BEGIN
   IF app_private.org_work_flag_v1(OLD.organization_id, 'autogen') THEN
-    -- Đợi lượt quét đang chạy ghi xong (cùng khoá với job_autogen_run_v1): phiếu nó vừa sinh mà chưa ghi xong thì ở đây chưa thấy.
-    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('job_autogen_v1:' || OLD.organization_id::text, 0));
+    -- Đợi lượt quét vừa sinh phiếu ghi xong (khoá ở mục 5c).
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('full_ticket_v1:' || OLD.organization_id::text, 0));
     -- Rồi đợi người đang thao tác nhả phiếu. Bỏ qua phiếu đang khoá thì sau 23:45 không còn lượt quét nào kịp làm lại trong ngày.
     PERFORM 1 FROM public.job_sources s JOIN public.jobs j ON j.id = s.job_id
       WHERE s.organization_id = OLD.organization_id AND s.source_type = 'INSPECTION_DUE' AND s.state = 'OPEN'
