@@ -22,12 +22,14 @@
 --                                            full_later = hạn xa hơn.
 --   app_private.staff_day_route_items_v1     thêm khoá full_open, quick_due: phiên còn dở và kiểm nhanh còn nợ (màn chủ).
 --   app_private.job_holiday_shift_v1         xoá ngày nghỉ sau khi máy đã giao phiếu kiểm tra nhà thì phiếu theo hạn mới.
+--   app_private.salary_holiday_removed_v1    MỚI, trigger trên salary_holidays: xoá ngày nghỉ thì dời phiếu ngay lúc đó. Lượt
+--                                            quét 15 phút không đủ: xoá sau lượt 23:45 thì sang ngày phiếu đã thành quá hạn.
 --   public.staff_day_team_v1                 due_remaining: đã ghé toà không xoá FULL bắt buộc (Hermes đọc số này).
 --   public.staff_period_report_v1            full_late_cycles: kỳ mới đếm khi qua hạn mới, kỳ cũ giữ cách đếm sang ngày 7.
 --
 -- KHÔNG ĐỔI: chữ ký, cột trả về, quyền gọi hàm, touch_sla_days và báo cáo ghé, cách tính công và lương.
 -- CHẠY LẠI: vô hại. LÙI: đặt lại thân trước bản này (20261223024715, 20261218103059, 20261109042700, 20261218103101; hai hàm vá
---   thì đổi ngược đoạn thay).
+--   thì đổi ngược đoạn thay), bỏ trigger z30_salary_holiday_removed.
 -- =====================================================================
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -40,7 +42,7 @@ BEGIN
     ('app_private.inspection_full_interval_v1(uuid,uuid,date)', 'b2dc7b43d2d9470d33cdc62c1b583d13', 'f2480fa2fbcb7f61deaf97c7ca4ca215'),
     ('app_private.inspection_due_buildings_v1(uuid,date)', '42c048224249ce872dda84e4b0dc1a1b', '43cdb8e4bdd820a32d3561ee60f73da2'),
     ('app_private.staff_day_route_items_v1(uuid,date,uuid[])', 'dc9f5122c31bb5ae85696c318d37fab2', '2777ffe6f9f00f726ac6ebb8759ed75c'),
-    ('app_private.job_holiday_shift_v1(uuid,timestamptz)', '6706759e921e55abd5ded9970cab2059', '99b6a180339b420a63ce129b479d64bc')
+    ('app_private.job_holiday_shift_v1(uuid,timestamptz)', '6706759e921e55abd5ded9970cab2059', '639cd69ab921bbee83a6df6cbc6e8c35')
   ) AS t(ham, cu, moi) LOOP
     SELECT md5(replace(p.prosrc, chr(13), '')) INTO than FROM pg_catalog.pg_proc p WHERE p.oid = to_regprocedure(r.ham);
     IF than IS NULL OR than NOT IN (r.cu, r.moi) THEN
@@ -480,7 +482,7 @@ BEGIN
       JOIN public.jobs j ON j.id = s.job_id
      WHERE p_org = 'aaaa0000-0000-4000-8000-000000000001'::uuid
        AND s.organization_id = p_org AND s.source_type = 'INSPECTION_DUE' AND s.state = 'OPEN'
-       AND j.status = 'IN_PROGRESS'
+       AND j.organization_id = p_org AND j.status = 'IN_PROGRESS'
        AND j.deadline >= (v_day::timestamp AT TIME ZONE v_tz)
        AND NOT EXISTS (SELECT 1 FROM public.job_deadline_changes c WHERE c.job_id = j.id AND c.kind <> 'HOLIDAY_SHIFT')
      ORDER BY j.id
@@ -498,6 +500,38 @@ BEGIN
 END
 $fn$;
 
+-- 5b. Xoá ngày nghỉ: dời phiếu ngay trong thao tác xoá, để lịch sử đổi hạn mang đúng ngày xoá (máy chấm việc đọc theo ngày đó).
+--     Phiếu đang bị thao tác khác giữ thì bỏ qua, lượt quét sau làm.
+CREATE OR REPLACE FUNCTION app_private.salary_holiday_removed_v1()
+RETURNS trigger
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $fn$
+DECLARE
+  v_state text;
+  v_msg text;
+  v_ctx text;
+BEGIN
+  IF app_private.org_work_flag_v1(OLD.organization_id, 'autogen') THEN
+    PERFORM app_private.job_holiday_shift_v1(OLD.organization_id, pg_catalog.now());
+  END IF;
+  RETURN NULL;
+EXCEPTION WHEN OTHERS THEN
+  -- Dời phiếu hỏng thì vẫn xoá được ngày nghỉ: ghi nhật ký như lượt quét, 15 phút sau máy làm lại.
+  GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT, v_ctx = PG_EXCEPTION_CONTEXT;
+  PERFORM app_private.job_autogen_log_error_v1(OLD.organization_id, 'HOLIDAY_SHIFT', pg_catalog.now(), v_state, v_msg, v_ctx);
+  RETURN NULL;
+END
+$fn$;
+ALTER FUNCTION app_private.salary_holiday_removed_v1() OWNER TO postgres;
+REVOKE ALL ON FUNCTION app_private.salary_holiday_removed_v1() FROM PUBLIC, anon, authenticated, service_role;
+DROP TRIGGER IF EXISTS z30_salary_holiday_removed ON public.salary_holidays;
+CREATE TRIGGER z30_salary_holiday_removed AFTER DELETE ON public.salary_holidays
+  FOR EACH ROW WHEN (OLD.organization_id = 'aaaa0000-0000-4000-8000-000000000001'::uuid)
+  EXECUTE FUNCTION app_private.salary_holiday_removed_v1();
+
 -- 6. Hai hàm còn lại vá trên thân đang chạy (thân này do nhiều bản vá ghép thành, không có trọn vẹn trong kho).
 DO $va$
 DECLARE r record; than text; ddl text; n int;
@@ -511,7 +545,7 @@ $moi$        WHERE (r->>'priority_bucket')::int IN (0, 1)
           -- Ghé toà không thay cho FULL bắt buộc. Xem ngày cũ thì đếm như trước, vì tuyến luôn là của hôm nay.
           AND ((v_date = v_today AND r->>'priority_label'='mandatory_full') OR NOT (r->>'visited_today')::boolean)
 $moi$]]),
-    ('public.staff_period_report_v1(date,date,uuid)', 'b9b5fcfa48ec65cd5ca02b164cc6af1d', 'fe15c7ef733dc0166d5b207c97242dd9', ARRAY[
+    ('public.staff_period_report_v1(date,date,uuid)', 'b9b5fcfa48ec65cd5ca02b164cc6af1d', 'db70f8ec3edb1cd381d5026679ad860c', ARRAY[
 ARRAY[$cu$          SELECT count(DISTINCT (s.building_id,s.session_date))
           FROM public.inspection_sessions s
           WHERE s.type='FULL' AND s.status='passed' AND s.building_id=ANY(v_buildings)
@@ -522,7 +556,7 @@ $moi$          SELECT count(DISTINCT (s.building_id,s.session_date))
           CROSS JOIN LATERAL (SELECT CASE WHEN s.session_date+7 < date '2026-12-29' THEN s.session_date+6
             ELSE app_private.full_cycle_due_v1(v_org,s.session_date) END AS han) h
           WHERE s.type='FULL' AND s.status='passed' AND s.building_id=ANY(v_buildings)
-            AND s.session_date>=greatest(p_from,date '2026-12-18')-100
+            AND s.session_date>=greatest(p_from,date '2026-12-18')-373 -- org_next_workday_v1 dò tối đa 366 ngày sau FULL+4
 $moi$],
 ARRAY[$cu$            AND s.session_date+7 BETWEEN greatest(p_from,date '2026-12-18') AND v_to
 $cu$,

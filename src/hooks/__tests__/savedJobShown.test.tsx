@@ -30,6 +30,8 @@ vi.mock("@/integrations/supabase/client", () => ({
         select: (text?: string) => { cols = text ?? "*"; return doc; },
         update: (value: Row) => { patch = value; return doc; },
         eq: (key: string, value: unknown) => { eq.push([key, value]); return doc; },
+        is: (key: string, value: unknown) => { eq.push([key, value]); return doc; },
+        maybeSingle: async () => ({ data: structuredClone(server.rows.find(match)) ?? null, error: null }),
         or: () => doc, gte: () => doc, lt: () => doc, order: () => doc,
         range: async (from: number) => {
           const kind = cols.includes("exclude_from_salary") ? "month" : cols.includes("user_id") ? "day" : "list";
@@ -127,6 +129,22 @@ describe("dòng việc vừa ghi hiện ngay", () => {
     expect(server.reads).toEqual(["list", "list"]);
     expect(rows.current.isFetching).toBe(false);
     expect(rows.current.data?.find((row) => row.id === "a")).toMatchObject({ updated_at: server.rows[0].updated_at });
+  });
+
+  it("việc vừa chuyển toà thì không ghi hoàn thành và báo riêng để chụp lại; đã xong ở máy khác vẫn là lỗi cũ", async () => {
+    server.rows = [job("a", { building_id: "t1" }), job("b")];
+    const save = see(() => useCompleteJob({ silent: true }));
+    const send = async (id: string, building_id?: string | null) => {
+      const result = press(() => save.current.mutateAsync({ ...done(id), building_id }));
+      await tick(1000);
+      return result;
+    };
+    for (const [id, place] of [["a", "t2"], ["a", null], ["b", "t1"]] as const)
+      expect(await send(id, place), `${id} ${place}`).toMatchObject({ code: "JOB_MOVED" });
+    expect(server.rows.map((row) => row.status)).toEqual(["IN_PROGRESS", "IN_PROGRESS"]);
+    expect(await send("a", "t1")).toMatchObject({ id: "a", status: "COMPLETED" });
+    expect(await send("b", null)).toMatchObject({ id: "b", status: "COMPLETED" });
+    expect(await send("a", "t2")).toMatchObject({ code: "PGRST116" });
   });
 
   it("sửa tên, hạn, mức gấp, ghi chú: dòng đổi ngay ở mọi danh sách, tên toà giữ nguyên, không thêm cột lạ", async () => {

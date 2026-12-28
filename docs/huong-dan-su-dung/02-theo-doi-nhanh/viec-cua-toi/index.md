@@ -41,7 +41,7 @@ Nếu bạn đang có phiên kiểm tra làm dở, khung **Đang kiểm tra dở
 
 **Bước 5**: Trong phiên kiểm tra, chụp từng mục bằng camera trong app. Thời gian có mặt tại toà được tính theo giờ thật; cần ít nhất **một ảnh có vị trí trong bán kính toà**. Thiếu ảnh có vị trí, phiên báo **Còn thiếu 1 ảnh có vị trí tại toà** — ra chỗ thoáng chụp thêm một tấm. Ấn **Hoàn tất** khi xong; nếu chưa đủ mục, hệ thống ghi nhận *có mặt* và bạn bổ sung được tới **23:59** cùng ngày (tắt app cũng không mất phiên).
 
-**Bước 6**: Xem khối **Việc của tôi** — các công việc **đang làm** được giao cho bạn. Ấn một dòng, hoặc **Tất cả →** để mở trang [Công việc](/03-quan-ly-van-hanh/cong-viec/). Hoàn thành một việc tại toà đã hoặc sắp đến hạn FULL, màn hình hỏi **Kiểm tra FULL luôn hay để sau?** Chọn một trong hai rồi mới hoàn thành được. Chọn **Kiểm tra FULL luôn** thì xong việc có nút **Bắt đầu kiểm tra FULL**; chọn **Để sau** thì hạn của toà vẫn giữ nguyên.
+**Bước 6**: Xem khối **Việc của tôi** — các công việc **đang làm** được giao cho bạn. Ấn một dòng, hoặc **Tất cả →** để mở trang [Công việc](/03-quan-ly-van-hanh/cong-viec/). Hoàn thành một việc tại toà đã hoặc sắp đến hạn FULL, màn hình hỏi **Kiểm tra FULL luôn hay để sau?** Chọn một trong hai rồi mới hoàn thành được. Chọn **Kiểm tra FULL luôn** thì xong việc có nút **Bắt đầu kiểm tra FULL**; chọn **Để sau** thì hạn của toà vẫn giữ nguyên. Nếu app báo **việc vừa chuyển sang tòa khác** thì chụp lại ảnh tại toà mới.
 
 **Bước 7**: Kéo xuống **Chuyên cần tháng này**: số tiền đã tích / ngân sách tháng, **Chuỗi n ngày** và số ngày tới mốc kế tiếp, số khiên (miễn phí · tháng-hoàn-hảo · điểm Chủ nhật) và các mốc đã **KHOÁ 🔒**. Tất cả là **TẠM TÍNH**.
 

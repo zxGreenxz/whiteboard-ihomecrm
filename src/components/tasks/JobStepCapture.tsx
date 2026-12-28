@@ -3,7 +3,7 @@
 // đường dẫn và phiên bản việc; câu từ chối của máy chủ hiện nguyên văn.
 import { useState } from "react";
 import { Camera, CheckCircle2, Loader2, Trash2 } from "lucide-react";
-import JobCaptureCamera, { type JobCaptureResult } from "@/components/tasks/JobCaptureCamera";
+import JobCaptureCamera, { type JobCaptureBuilding, type JobCaptureResult } from "@/components/tasks/JobCaptureCamera";
 import { StorageImage } from "@/components/ui/storage-image";
 import { useCompleteJobV1 } from "@/hooks/staff-day/useJobRules";
 import { jobRuleReason } from "@/lib/friendlyError";
@@ -23,6 +23,7 @@ const btn =
 export default function JobStepCapture({
   job,
   facts,
+  site,
   geofence,
   locked = false,
   onCompleted,
@@ -32,6 +33,8 @@ export default function JobStepCapture({
 }: {
   job: JobWithRelations;
   facts: JobFacts;
+  /** Toạ độ toà của việc, để đo khoảng cách lúc chụp. */
+  site: JobCaptureBuilding | null | undefined;
   geofence: { enabled: boolean; radiusM: number } | undefined;
   /** Chưa chọn «Kiểm tra FULL luôn» hay «Để sau» ở đầu phiếu: chụp ảnh được, chưa bấm xong được. */
   locked?: boolean;
@@ -44,20 +47,24 @@ export default function JobStepCapture({
 }) {
   const complete = useCompleteJobV1();
   const slots = photoSlots(facts.job_type);
-  const [photos, setPhotos] = useState<TakenPhoto[]>([]);
-  const [camera, setCamera] = useState<{ step: string | null } | null>(null);
+  // Ảnh chỉ tính cho toà lúc mở máy ảnh: chủ chuyển việc sang toà khác thì phải chụp lại.
+  const place = facts.building_id ?? null;
+  const [taken, setTaken] = useState<(TakenPhoto & { place: string | null })[]>([]);
+  const photos = taken.filter((p) => p.place === place);
+  const moved = taken.length > 0 && photos.length === 0;
+  const [camera, setCamera] = useState<{ step: string | null; place: string | null } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [unknown, setUnknown] = useState(false);
   const missing = photosMissing(slots, photos);
   const busy = complete.isPending;
 
   const captured = (result: JobCaptureResult, stored: { path: string; url: string }) => {
-    const step = camera?.step ?? null;
+    const shot = camera ?? { step: null, place };
     setCamera(null);
     setMessage(null);
-    setPhotos((prev) => [
+    setTaken((prev) => [
       ...prev,
-      { ...stored, step, capturedAt: result.capturedAt, lat: result.lat, lng: result.lng },
+      { ...stored, ...shot, capturedAt: result.capturedAt, lat: result.lat, lng: result.lng },
     ]);
   };
 
@@ -96,9 +103,9 @@ export default function JobStepCapture({
 
   return (
     <div className="flex flex-col gap-3">
-      {message && (
+      {(moved || message) && (
         <p role="alert" className="rounded-[10px] border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          {message}
+          {moved ? "Việc vừa chuyển sang tòa khác. Hãy chụp lại ảnh tại tòa mới." : message}
         </p>
       )}
       {slots.length === 0 ? (
@@ -142,7 +149,7 @@ export default function JobStepCapture({
                             type="button"
                             disabled={busy}
                             aria-label={"Bỏ ảnh này, chụp lại: " + slot.label}
-                            onClick={() => setPhotos((prev) => prev.filter((x) => x.path !== p.path))}
+                            onClick={() => setTaken((prev) => prev.filter((x) => x.path !== p.path))}
                             className="absolute -right-2 -top-2 grid size-11 place-items-center rounded-full"
                           >
                             <span className="grid size-6 place-items-center rounded-full bg-white shadow">
@@ -156,7 +163,7 @@ export default function JobStepCapture({
                   <button
                     type="button"
                     disabled={busy || unknown}
-                    onClick={() => setCamera({ step: slot.key })}
+                    onClick={() => setCamera({ step: slot.key, place })}
                     className={btn + " mt-2 w-full border bg-white text-slate-900"}
                   >
                     <Camera className="size-4" aria-hidden="true" />
@@ -189,7 +196,7 @@ export default function JobStepCapture({
         onOpenChange={(open) => {
           if (!open) setCamera(null);
         }}
-        building={job.buildings}
+        building={site}
         geofenceEnabled={geofence?.enabled ?? true}
         radiusM={geofence?.radiusM ?? 70}
         photoScope={JSON.stringify(['step', job.id, facts.updated_at, camera?.step])}

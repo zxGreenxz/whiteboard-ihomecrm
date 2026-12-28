@@ -1,7 +1,7 @@
 import { JobMaterials } from "./JobMaterials";
 import { JobAttachmentLink } from "./JobAttachmentLink";
 import { QueryRegion } from '@/components/errors/QueryRegion';
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Dialog,
@@ -79,16 +79,14 @@ export default function TaskCompleteDialog({
   const [outcomeMessage, setOutcomeMessage] = useState<string | null>(null);
   const [outcomeBlocked, setOutcomeBlocked] = useState(false);
   const [inspecting, setInspecting] = useState<Mission | null>(null);
-  // Đợt 2a: công tắc bật ⇒ việc máy giao / loại việc có bước bấm Xong qua máy chủ. Công tắc tắt vẫn đọc việc, để hỏi FULL.
+  /** Toà của việc lúc mở máy ảnh: ảnh chỉ chứng minh cho toà đó. */
+  const [shotFor, setShotFor] = useState<string | null>(null);
+  // Đợt 2a: công tắc bật ⇒ việc máy giao / loại việc có bước bấm Xong qua máy chủ. Công tắc tắt ⇒ chỉ đọc việc có toà, để hỏi FULL.
   const switches = useWorkSwitches();
-  const facts = useJobFacts(job?.id, open);
+  const readFacts = open && (switches.postpone || !!job?.building_id);
+  const facts = useJobFacts(job?.id, readFacts);
   const serverMode = switches.postpone ? (facts.data ? needsServerComplete(facts.data) : null) : false;
-  const question = useFullQuestion(job, open, facts);
-  // Máy ảnh gọi lại hàm nhận ảnh của lúc bấm gửi; ảnh tải xong thì phải xét câu hỏi đang hiện, không phải của lúc bấm.
-  const latest = useRef(question);
-  useEffect(() => {
-    latest.current = question;
-  });
+  const question = useFullQuestion(job, open, { ...facts, on: readFacts });
 
   useEffect(() => {
     if (open) {
@@ -113,6 +111,8 @@ export default function TaskCompleteDialog({
   if (!job) return null;
 
   const existingAttachments = job.attachments ?? [];
+  // Việc đã rời toà trên phiếu thì đo khoảng cách tới toà mới, lấy toạ độ từ tuyến.
+  const site = question.building === (job.building_id ?? null) ? job.buildings : question.stop;
 
   // Sau khi máy chủ nhận Xong (đường cũ hay complete_job_v1): thưởng rồi ngày công, đúng thứ tự cũ để lương không đổi.
   const afterCompleted = async () => {
@@ -138,11 +138,6 @@ export default function TaskCompleteDialog({
   // Đây là con đường DUY NHẤT để hoàn thành: chưa chụp ảnh thì không xong được.
   const handleCaptured = async (result: JobCaptureResult, { url }: { url: string }) => {
     if (finished || outcomeBlocked || processing) return;
-    // Câu hỏi chỉ hiện ra lúc này khi chủ vừa chuyển việc sang toà khác: chưa chọn thì chưa hoàn thành, và ảnh phải chụp ở toà mới.
-    if (latest.current.locked) {
-      setOutcomeMessage("Chưa hoàn thành: việc vừa chuyển sang tòa khác. Chọn kiểm tra FULL luôn hay để sau, rồi chụp lại ảnh tại tòa mới.");
-      return;
-    }
     setProcessing(true);
     setOutcomeMessage(null);
     setSavedPhoto(url);
@@ -151,6 +146,7 @@ export default function TaskCompleteDialog({
       const merged = [...existingAttachments, url];
       await completeJob.mutateAsync({
         id: job.id,
+        building_id: shotFor,
         completion_captured_at: result.capturedAt,
         completion_attachments: merged,
         completion_lat: result.lat,
@@ -160,8 +156,15 @@ export default function TaskCompleteDialog({
         completion_address: result.address,
       });
     } catch (error) {
-      setOutcomeBlocked(true);
-      setOutcomeMessage(`Ảnh đã tải lên. Chưa xác nhận được kết quả hoàn thành công việc ${job.code || job.id}. Kiểm tra trạng thái công việc trước khi thao tác tiếp; không chụp và gửi lại chỉ vì chưa thấy phản hồi.`);
+      if ((error as { code?: string } | null)?.code === "JOB_MOVED") {
+        // Biết toà mới rồi mới mở lại nút: ảnh sau tính cho toà đó, và toà đó cần FULL thì câu hỏi hiện ra.
+        await facts.refetch();
+        setSavedPhoto(null);
+        setOutcomeMessage("Chưa hoàn thành: việc vừa chuyển sang tòa khác. Hãy chụp lại ảnh tại tòa mới.");
+      } else {
+        setOutcomeBlocked(true);
+        setOutcomeMessage(`Ảnh đã tải lên. Chưa xác nhận được kết quả hoàn thành công việc ${job.code || job.id}. Kiểm tra trạng thái công việc trước khi thao tác tiếp; không chụp và gửi lại chỉ vì chưa thấy phản hồi.`);
+      }
       setProcessing(false);
       return;
     }
@@ -269,6 +272,7 @@ export default function TaskCompleteDialog({
           <JobStepCapture
             job={job}
             facts={facts.data}
+            site={site}
             key={job.id}
             geofence={geofence}
             locked={question.locked}
@@ -295,7 +299,10 @@ export default function TaskCompleteDialog({
       type="button"
       className={`bg-green-600 hover:bg-green-700 text-white ${className}`}
       disabled={processing || outcomeBlocked || question.locked}
-      onClick={() => setCameraOpen(true)}
+      onClick={() => {
+        setShotFor(question.building);
+        setCameraOpen(true);
+      }}
     >
       {processing ? (
         <>
@@ -373,10 +380,10 @@ export default function TaskCompleteDialog({
       <JobCaptureCamera
         key={job.id}
         open={open && cameraOpen}
-        photoScope={'complete:' + job.id}
+        photoScope={'complete:' + job.id + (shotFor ? ':' + shotFor : '')}
         pathForPhoto={uid => jobPhotoPath(uid, job.id)}
         onOpenChange={setCameraOpen}
-        building={question.ask?.mission ?? job.buildings}
+        building={site}
         geofenceEnabled={geofence?.enabled ?? true}
         radiusM={geofence?.radiusM ?? 70}
         onCaptured={handleCaptured}

@@ -26,12 +26,13 @@ vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: { id: "nguoi-gia" } 
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => true }));
 vi.mock("@/hooks/useJobs", () => ({ useCompleteJob: () => ({ mutateAsync: h.complete }) }));
 vi.mock("@/components/tasks/JobCaptureCamera", () => ({
-  default: ({ open, building, onOpenChange, onCaptured }: {
-    open: boolean; building?: { latitude?: number | null } | null; onOpenChange: (v: boolean) => void; onCaptured: (v: unknown, stored: unknown) => void;
+  default: ({ open, building, photoScope, onOpenChange, onCaptured }: {
+    open: boolean; building?: { latitude?: number | null } | null; photoScope?: string; onOpenChange: (v: boolean) => void; onCaptured: (v: unknown, stored: unknown) => void;
   }) =>
     open ? (
       <button
         data-lat={building?.latitude ?? ""}
+        data-scope={photoScope}
         onClick={async () => {
           await h.upload;
           onCaptured(
@@ -63,7 +64,10 @@ const ORG = "00000000-0000-4000-8000-0000000000aa";
 const JOB = "00000000-0000-4000-8000-0000000000bb";
 const TOA = "00000000-0000-4000-8000-0000000000c1";
 const TOA_KHAC = "00000000-0000-4000-8000-0000000000c2";
-const job = { id: JOB, title: "Thay bóng đèn", code: "CV-GIA", attachments: [], buildings: null, building_id: TOA } as never;
+const job = {
+  id: JOB, title: "Thay bóng đèn", code: "CV-GIA", attachments: [], building_id: TOA,
+  buildings: { id: TOA, name: "Toà Một", latitude: 10.5, longitude: 106.5 },
+} as never;
 
 const today = vnDateOf();
 /** Một dòng tuyến như máy chủ trả hôm nay (hoặc ngày `on`). */
@@ -110,7 +114,10 @@ beforeEach(() => {
     if (table !== "inspection_sessions") return chain({ data: table === "jobs" ? h.facts : [], error: null });
     return chain(h.sessions ? { data: h.sessions, error: null } : { data: null, error: { message: "mất mạng" } });
   });
-  h.complete.mockResolvedValue({});
+  // Như useCompleteJob: chỉ ghi khi việc vẫn ở đúng toà lúc mở máy ảnh.
+  h.complete.mockImplementation(async (input: { building_id: string | null }) => {
+    if (input.building_id !== h.facts.building_id) throw Object.assign(new Error("chuyển toà"), { code: "JOB_MOVED" });
+  });
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
 });
 afterEach(() => {
@@ -126,7 +133,8 @@ const wrap = ({ children }: { children: ReactNode }) => (
 );
 const onOpenChange = vi.fn();
 const onSuccess = vi.fn();
-const open = (target = job) => render(<TaskCompleteDialog open onOpenChange={onOpenChange} onSuccess={onSuccess} job={target} />, { wrapper: wrap });
+const phieu = (mo: boolean, target = job) => <TaskCompleteDialog open={mo} onOpenChange={onOpenChange} onSuccess={onSuccess} job={target} />;
+const open = (target = job) => render(phieu(true, target), { wrapper: wrap });
 const question = () => screen.findByRole("region", { name: "Kiểm tra FULL" });
 const noQuestion = () => expect(screen.queryByRole("region", { name: "Kiểm tra FULL" })).toBeNull();
 const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
@@ -226,14 +234,45 @@ describe("toà đến hạn FULL", () => {
     ask.mockRestore();
   });
 
-  it("phiếu trong danh sách chưa có toà nhưng chủ vừa gắn toà: đọc lại việc rồi hỏi, kể cả khi công tắc Dời đang tắt", async () => {
-    h.postpone = false;
-    open({ ...(job as object), building_id: null } as never);
-    expect((await screen.findByRole("button", { name: "Chụp ảnh & hoàn thành" }) as HTMLButtonElement).disabled).toBe(true);
+  it("phiếu trong danh sách chưa có toà nhưng chủ vừa gắn toà: mở lại thì đợi bản mới, rồi hỏi theo toà đó", async () => {
+    const chuaToa = { ...(job as object), building_id: null } as never;
+    h.facts = facts({ building_id: null });
+    const { rerender } = open(chuaToa);
+    await waitFor(() => expect(button("Xác nhận xong").disabled).toBe(false));
+    rerender(phieu(false, chuaToa));
+    let answer = (_result: unknown) => {};
+    const held = new Promise((resolve) => { answer = resolve; });
+    const read = h.from.getMockImplementation()!;
+    h.from.mockImplementation((table: string) => (table === "jobs" ? chain(held) : read(table)));
+    rerender(phieu(true, chuaToa));
+    await waitFor(() => expect(button("Xác nhận xong").disabled).toBe(true));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
     expect(reading()).toBeNull(); // chưa biết toà nào thì chưa nói đang xem hạn
+    await act(async () => answer({ data: facts(), error: null }));
     expect((await question()).textContent).toContain("Toà Một đến hạn kiểm tra FULL hôm nay.");
-    expect(button("Chụp ảnh & hoàn thành").disabled).toBe(true);
+    expect(button("Xác nhận xong").disabled).toBe(true);
   });
+
+  it.each([["đọc lại bị lỗi", true], ["chưa đọc lại xong", false]])(
+    "sau khi xong việc, phiên đang mở %s: báo trước khi mở FULL, không tin bản đọc trước đó", async (_name, fails) => {
+      const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+      open();
+      await question();
+      fireEvent.click(button("Kiểm tra FULL luôn"));
+      fireEvent.click(button("Xác nhận xong"));
+      await finished();
+      await waitFor(() => expect(button("Bắt đầu kiểm tra FULL Toà Một").disabled).toBe(false));
+      const read = h.from.getMockImplementation()!;
+      if (fails) h.sessions = null;
+      else h.from.mockImplementation((table: string) => (table === "inspection_sessions" ? chain(new Promise(() => {})) : read(table)));
+      await act(async () => {
+        void client.invalidateQueries({ queryKey: ["v5-open-inspections"] });
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      fireEvent.click(button("Bắt đầu kiểm tra FULL Toà Một"));
+      expect(ask.mock.calls[0]?.[0]).toContain("Chưa xem được bạn có đang FULL dở ở tòa khác hay không.");
+      ask.mockRestore();
+    });
 });
 
 describe("không hỏi", () => {
@@ -294,32 +333,91 @@ describe("số liệu đổi hoặc về chậm", () => {
     expect(screen.queryByRole("button", { name: /Bắt đầu kiểm tra FULL/ })).toBeNull();
   });
 
-  it("việc chuyển toà lúc ảnh đang tải lên: chưa hoàn thành, hỏi theo toà mới và chụp lại ở đó", async () => {
+  it.each([
+    ["lúc ảnh đang tải lên, app chưa biết, toà mới đến hạn FULL", "", "mandatory_full"],
+    ["lúc ảnh đang tải lên, app đã biết, toà mới chưa đến hạn", "tải", "full_later"],
+    ["lúc đang xem lại ảnh, app đã biết, toà mới chưa đến hạn", "xem", "full_later"],
+  ])("việc chuyển toà %s: chưa hoàn thành, chụp lại ở toà mới", async (_name, known, label) => {
     h.facts = facts({ source_kind: "OWNER" });
-    h.route = async () => [DUE, { ...row(TOA_KHAC, "Toà Hai", "mandatory_full", 3), latitude: 20.5 }];
+    h.route = async () => [DUE, { ...row(TOA_KHAC, "Toà Hai", label, 3), latitude: 20.5 }];
     let uploaded = () => {};
     h.upload = new Promise((resolve) => { uploaded = resolve; });
     open();
     await question();
     fireEvent.click(button("Để sau"));
     fireEvent.click(button("Chụp ảnh & hoàn thành"));
-    expect(screen.getByText("Dùng ảnh thử").dataset.lat).toBe("10.5");
+    expect(screen.getByText("Dùng ảnh thử").dataset).toMatchObject({ lat: "10.5", scope: `complete:${JOB}:${TOA}` });
+    const move = async () => {
+      h.facts = facts({ source_kind: "OWNER", building_id: TOA_KHAC });
+      if (!known) return;
+      await act(async () => { await client.invalidateQueries({ queryKey: ["job-rule-facts"] }); });
+      // Màn hình đã vẽ lại theo toà mới rồi mới đi tiếp, để thử đúng ca «app đã biết».
+      await waitFor(() => expect(screen.getByText("Dùng ảnh thử").dataset.lat).toBe("20.5"));
+    };
+    if (known === "xem") await move();
     fireEvent.click(screen.getByText("Dùng ảnh thử"));
-    h.facts = facts({ source_kind: "OWNER", building_id: TOA_KHAC });
-    await act(async () => { await client.invalidateQueries({ queryKey: ["job-rule-facts"] }); });
-    await waitFor(async () => expect((await question()).textContent).toContain("Toà Hai"));
+    if (known !== "xem") await move();
     await act(async () => uploaded());
     expect((await screen.findByRole("alert")).textContent).toContain("việc vừa chuyển sang tòa khác");
-    expect(h.complete).not.toHaveBeenCalled();
+    expect(screen.queryByText("Đã hoàn thành công việc")).toBeNull();
+    expect(screen.queryByText("Ảnh đã tải lên")).toBeNull();
 
     h.upload = undefined;
-    fireEvent.click(button("Để sau"));
+    if (label === "mandatory_full") {
+      expect((await question()).textContent).toContain("Toà Hai");
+      expect(button("Chụp ảnh & hoàn thành").disabled).toBe(true);
+      fireEvent.click(button("Để sau"));
+    } else noQuestion();
     fireEvent.click(button("Chụp ảnh & hoàn thành"));
-    expect(screen.getByText("Dùng ảnh thử").dataset.lat).toBe("20.5"); // đo khoảng cách tới toà mới
+    // Đo khoảng cách tới toà mới, và không lấy lại ảnh còn lưu của toà cũ.
+    expect(screen.getByText("Dùng ảnh thử").dataset).toMatchObject({ lat: "20.5", scope: `complete:${JOB}:${TOA_KHAC}` });
     fireEvent.click(screen.getByText("Dùng ảnh thử"));
     await finished();
-    expect(h.complete).toHaveBeenCalledOnce();
+    expect(h.complete.mock.calls.map(([input]) => input.building_id)).toEqual([TOA, TOA_KHAC]);
   });
+
+  it("việc có bước chụp chuyển toà lúc đang xem lại ảnh: ảnh đó không tính cho toà mới", async () => {
+    h.facts = facts({}, { photo_required: true });
+    h.route = async () => [];
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Chụp ảnh" }));
+    expect(screen.getByText("Dùng ảnh thử").dataset.lat).toBe("10.5");
+    h.facts = facts({ building_id: TOA_KHAC, updated_at: "2026-12-18T01:30:00.000Z" }, { photo_required: true });
+    await act(async () => { await client.invalidateQueries({ queryKey: ["job-rule-facts"] }); });
+    await waitFor(() => expect(screen.getByText("Dùng ảnh thử").dataset.lat).toBe(""));
+    fireEvent.click(screen.getByText("Dùng ảnh thử"));
+    expect((await screen.findByRole("alert")).textContent).toContain("Việc vừa chuyển sang tòa khác. Hãy chụp lại ảnh tại tòa mới.");
+    expect(button("Xác nhận xong").disabled).toBe(true);
+  });
+
+  it.each([["sang toà khác", TOA_KHAC, 0], ["chỉ đổi chỗ khác, vẫn toà đó", TOA, 1]])(
+    "việc có bước chụp vừa đổi (%s): ảnh chụp ở toà cũ không dùng cho toà mới", async (_name, building_id, kept) => {
+      h.facts = facts({}, { photo_required: true });
+      h.route = async () => [row(TOA, "Toà Một", "full_later", 1), { ...row(TOA_KHAC, "Toà Hai", "full_later", 1), latitude: 20.5 }];
+      open();
+      fireEvent.click(await screen.findByRole("button", { name: "Chụp ảnh" }));
+      expect(screen.getByText("Dùng ảnh thử").dataset.lat).toBe("10.5");
+      fireEvent.click(screen.getByText("Dùng ảnh thử"));
+      await waitFor(() => expect(button("Xác nhận xong").disabled).toBe(false));
+      h.finish = { code: "PT409", message: "Việc vừa đổi ở nơi khác." };
+      h.facts = facts({ building_id, updated_at: "2026-12-18T01:30:00.000Z" }, { photo_required: true });
+      fireEvent.click(button("Xác nhận xong"));
+      await waitFor(() => expect(h.from.mock.calls.filter(([table]) => table === "jobs").length).toBeGreaterThan(1));
+      await waitFor(() => expect(button("Xác nhận xong").disabled).toBe(kept === 0));
+      expect(screen.getAllByText(kept + "/1 ảnh")).toHaveLength(2);
+      expect(screen.getByRole("alert").textContent).toContain(kept ? "Việc vừa đổi ở nơi khác." : "Việc vừa chuyển sang tòa khác. Hãy chụp lại ảnh tại tòa mới.");
+      h.finish = null;
+      if (!kept) {
+        fireEvent.click(button("Chụp ảnh"));
+        expect(screen.getByText("Dùng ảnh thử").dataset.lat).toBe("20.5");
+        fireEvent.click(screen.getByText("Dùng ảnh thử"));
+        await waitFor(() => expect(button("Xác nhận xong").disabled).toBe(false));
+        expect(screen.queryByRole("alert")).toBeNull();
+      }
+      fireEvent.click(button("Xác nhận xong"));
+      await finished();
+      expect(h.rpc.mock.calls.filter(([fn]) => fn === "complete_job_v1").at(-1)![1].p_photos).toHaveLength(1);
+    });
 
   it.each([
     ["đọc từ hôm qua", [row(TOA, "Toà Một", "full_later", 2, addDays(today, -1))], 86_400_000],
@@ -341,8 +439,7 @@ describe("số liệu đổi hoặc về chậm", () => {
 
   it("đóng phiếu rồi mở lại ngay: đọc lại tuyến, không dùng bản vừa đọc", async () => {
     h.route = async () => [row(TOA, "Toà Một", "full_later", 1)];
-    const phieu = (mo: boolean) => <TaskCompleteDialog open={mo} onOpenChange={onOpenChange} onSuccess={onSuccess} job={job} />;
-    const { rerender } = render(phieu(true), { wrapper: wrap });
+    const { rerender } = open();
     await waitFor(() => expect(button("Xác nhận xong").disabled).toBe(false));
     rerender(phieu(false));
     h.route = async () => [DUE];

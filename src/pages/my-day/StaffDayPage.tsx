@@ -87,7 +87,7 @@ function RouteCard({ items }: { items: readonly StaffRouteItem[] }) {
           <span className="min-w-0 flex-1 break-words font-semibold">{item.building_name}</span>
           <span className="text-xs text-muted-foreground">
             {item.priority_bucket === 0 || fullAction(item) || openVisit(item)
-              ? (item.days_since_full == null ? "chưa FULL lần nào" : `${item.days_since_full} ngày chưa FULL`)
+              ? (item.days_since_full == null ? "chưa FULL lần nào" : item.days_since_full === 0 ? "toà đã FULL hôm nay" : `${item.days_since_full} ngày chưa FULL`)
               : (item.days_since_touch == null ? "chưa ghé lần nào" : `ghé ${item.days_since_touch} ngày trước`)}
           </span>
           <StatusPill tone={item.priority_bucket === 0 ? "warning" : "info"}>{fullAction(item)?.label ?? openVisit(item) ?? (item.priority_bucket === 0 ? "đến hạn FULL" : "nên ghé")}</StatusPill>

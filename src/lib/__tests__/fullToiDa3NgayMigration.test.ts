@@ -144,6 +144,9 @@ CREATE TABLE public.jobs(id uuid DEFAULT gen_random_uuid(), building_id uuid, or
 CREATE TABLE public.job_sources(organization_id uuid, source_type text, job_id uuid, state text, meta jsonb);
 CREATE TABLE public.job_deadline_changes(id uuid DEFAULT gen_random_uuid(), organization_id uuid, job_id uuid, seq int, old_deadline timestamptz, new_deadline timestamptz, reason_group text,
   reason_text text, actor_id uuid, kind text, status text, owner_decision text, created_at timestamptz DEFAULT now());
+CREATE TABLE app_private.job_autogen_errors(organization_id uuid, source text, run_at timestamptz, sqlstate text, message text, context text);
+CREATE FUNCTION app_private.org_work_flag_v1(uuid,text) RETURNS boolean LANGUAGE sql STABLE AS
+  $$ SELECT $2='autogen' AND COALESCE(current_setting('test.may',true),'')<>'tat' $$;
 CREATE TABLE public.organization_timezones(organization_id uuid, timezone text);
 CREATE TABLE public.salary_attendance_day(user_id uuid, work_date date, status text, evidence jsonb);
 CREATE TABLE public.salary_monthly(organization_id uuid, user_id uuid, period_month date, locked_at timestamptz, paid numeric);
@@ -191,6 +194,7 @@ GRANT EXECUTE ON FUNCTION public.staff_period_report_v1(date,date,uuid) TO authe
     ["20261223024715_tuyen_va_quyen_nhanh_hon", "public.v5_route_candidates("],
     ["20261109042700_staff_day_xem_theo_nguoi_v1", "app_private.staff_day_route_items_v1("],
     ["20260731061000_org_timezone_today", "app_private.org_timezone_v1("],
+    ["20261218103057_bo_sinh_viec_lich_su_doi_han", "app_private.job_autogen_log_error_v1("],
     ["20261218103057_bo_sinh_viec_lich_su_doi_han", "app_private.job_deadline_shift_v1("],
     ["20261218103057_bo_sinh_viec_lich_su_doi_han", "app_private.job_deadline_on_day_v1("],
     ["20261218103101_nghi_phep_giu_viec_va_hop_chu", "app_private.job_holiday_shift_v1("],
@@ -334,20 +338,25 @@ describe("tuyến và việc máy giao", () => {
 
 describe("phiếu kiểm tra nhà khi chủ bỏ ngày nghỉ", () => {
   const VIEC = id(5, 1);
-  /** Phiếu máy giao sáng ngày `han` cho lần FULL `full`; giữa trưa chủ đổi lịch nghỉ thành `nghi` rồi máy quét. */
-  async function quet(full: string, han: string, nghi: Nghi, { cty = CTY, ai = A, doiTay = "", trua = han } = {}) {
+  /** Phiếu máy giao sáng ngày `han` cho lần FULL `full`; lịch nghỉ là `nghi`. */
+  async function giao(full: string, han: string, nghi: Nghi, { cty = CTY, ai = A, doiTay = "" } = {}) {
     await datLich(nghi);
     await db.exec(`DELETE FROM public.job_deadline_changes; DELETE FROM public.job_sources; DELETE FROM public.jobs WHERE source_kind='SYSTEM';
       INSERT INTO public.jobs(id,organization_id,assignee_id,user_id,status,source_kind,deadline,created_at)
         VALUES ('${VIEC}','${cty}','${ai}','${ai}','IN_PROGRESS','SYSTEM','${han} 23:59:59.999+07','${han} 00:15+07');
       INSERT INTO public.job_sources VALUES ('${cty}','INSPECTION_DUE','${VIEC}','OPEN','{"last_full":"${full}"}');`);
     if (doiTay) await db.exec(`INSERT INTO public.job_deadline_changes(organization_id,job_id,seq,kind,status) VALUES ('${cty}','${VIEC}',1,'${doiTay}','APPLIED')`);
+  }
+  const hanPhieu = async () =>
+    (await db.query<{ d: string }>(`SELECT (deadline AT TIME ZONE 'Asia/Ho_Chi_Minh')::text d FROM public.jobs WHERE id='${VIEC}'`)).rows[0].d;
+  /** Giao phiếu, giữa trưa chủ đổi lịch nghỉ thành `nghi` rồi máy quét hai lượt. */
+  async function quet(full: string, han: string, nghi: Nghi, { cty = CTY, ai = A, doiTay = "", trua = han } = {}) {
+    await giao(full, han, nghi, { cty, ai, doiTay });
     const truocQuet = await chamNgay(han, ai, cty);
     const so = async () => (await db.query<{ n: number }>(`SELECT app_private.job_holiday_shift_v1('${cty}','${trua} 12:15+07') n`)).rows[0].n;
     const lan = [await so(), await so()];
     await db.exec(`UPDATE public.job_deadline_changes SET created_at='${trua} 12:15+07'`);
-    const { rows } = await db.query<{ d: string }>(`SELECT (deadline AT TIME ZONE 'Asia/Ho_Chi_Minh')::text d FROM public.jobs WHERE id='${VIEC}'`);
-    return { lan, han: rows[0].d, truocQuet };
+    return { lan, han: await hanPhieu(), truocQuet };
   }
   /** Kết quả máy chấm cho phiếu đó trong ngày. */
   const chamNgay = async (d: string, ai = A, cty = CTY) =>
@@ -386,6 +395,43 @@ describe("phiếu kiểm tra nhà khi chủ bỏ ngày nghỉ", () => {
     expect((await quet("2027-03-01", "2027-03-03", {}, { trua: "2027-03-04" })).lan).toEqual([0, 0]);
     expect((await quet("2027-03-01", "2027-03-08", {}, { ai: NGOAI })).lan).toEqual([0, 0]);
     expect((await quet("2027-03-01", "2027-03-03", {}, { cty: CTY2, ai: KHAC })).lan).toEqual([0, 0]);
+  });
+
+  // Thao tác xoá dùng đồng hồ thật, nên lấy ngày xa: FULL thứ Hai 06/03/2090, nghỉ thứ Năm 09/03 thì hạn là thứ Tư 08/03.
+  const FULL_XA = "2090-03-06", HAN_XA = "2090-03-08", NGHI_XA = "2090-03-09";
+  const xoaNghi = (cty = CTY) => db.exec(`DELETE FROM public.salary_holidays WHERE organization_id='${cty}' AND holiday_date='${NGHI_XA}'`);
+
+  it("xoá ngày nghỉ thì phiếu theo hạn mới ngay trong thao tác đó, không đợi lượt quét", async () => {
+    await giao(FULL_XA, HAN_XA, khaiSom(NGHI_XA));
+    expect(hanDung(FULL_XA, khaiSom(NGHI_XA))).toBe(HAN_XA);
+    await xoaNghi();
+    expect(await hanPhieu()).toBe(NGHI_XA + " 23:59:59.999");
+    expect((await db.query("SELECT kind, created_at::date = now()::date hom_nay FROM public.job_deadline_changes")).rows).toEqual([{ kind: "HOLIDAY_SHIFT", hom_nay: true }]);
+  });
+
+  it("máy giao việc đang tắt, hoặc ngày nghỉ của công ty khác: xoá không đụng phiếu", async () => {
+    await giao(FULL_XA, HAN_XA, khaiSom(NGHI_XA));
+    await db.exec("SELECT set_config('test.may','tat',false)");
+    await xoaNghi();
+    await db.exec("SELECT set_config('test.may','',false)");
+    expect(await hanPhieu()).toBe(HAN_XA + " 23:59:59.999");
+    // Công ty khác: việc máy giao rơi Chủ nhật sắp tới vẫn chờ lượt quét như trước.
+    const nay = new Date().toISOString().slice(0, 10), cn = cong(nay, 7 - new Date(nay + "T00:00Z").getUTCDay());
+    await giao(FULL_XA, cn, khaiSom(NGHI_XA), { cty: CTY2, ai: KHAC });
+    await xoaNghi(CTY2);
+    expect(await hanPhieu()).toBe(cn + " 23:59:59.999");
+  });
+
+  it("dời phiếu bị lỗi thì vẫn xoá được ngày nghỉ, lỗi nằm trong nhật ký của máy", async () => {
+    await giao(FULL_XA, HAN_XA, khaiSom(NGHI_XA));
+    await db.exec(`BEGIN; CREATE OR REPLACE FUNCTION app_private.job_holiday_shift_v1(p_org uuid, p_now timestamptz) RETURNS integer LANGUAGE plpgsql
+      AS $$ BEGIN RAISE EXCEPTION 'hong thu'; END $$`);
+    await xoaNghi();
+    const con = await db.query(`SELECT 1 FROM public.salary_holidays WHERE organization_id='${CTY}'`);
+    const nhatKy = await db.query("SELECT organization_id, source, message FROM app_private.job_autogen_errors");
+    await db.exec("ROLLBACK");
+    expect(con.rows).toEqual([]);
+    expect(nhatKy.rows).toEqual([{ organization_id: CTY, source: "HOLIDAY_SHIFT", message: "hong thu" }]);
   });
 
   it("khai nghỉ đúng ngày hạn vẫn dời như trước, trùng hạn trên tuyến", async () => {
@@ -466,11 +512,12 @@ describe("số đếm cho chủ", () => {
     expect(await tre(["2027-01-04"], "2027-01-09", nghi)).toBe(1);
   });
 
-  it("nghỉ dài hơn một tháng: báo cáo riêng ngày ghi trễ và báo cáo cả kỳ cùng ra một lần", async () => {
-    const nghi = khaiSom(...Array.from({ length: 41 }, (_, i) => cong("2027-02-02", i)));
-    expect(hanDung("2027-02-01", nghi)).toBe("2027-03-15");
-    for (const tu of ["2027-02-01", "2027-03-16"]) expect(await tre(["2027-02-01"], "2027-03-16", nghi, tu), tu).toBe(1);
-  });
+  it.each([[41, "2027-03-15"], [130, "2027-06-12"], [365, "2028-02-02"]])(
+    "nghỉ liền %i ngày: báo cáo riêng ngày ghi trễ và báo cáo cả kỳ cùng ra một lần", async (dai, han) => {
+      const nghi = khaiSom(...Array.from({ length: dai }, (_, i) => cong("2027-02-02", i)));
+      expect(hanDung("2027-02-01", nghi)).toBe(han);
+      for (const tu of ["2027-02-01", cong(han, 1)]) expect(await tre(["2027-02-01"], cong(han, 1), nghi, tu), tu).toBe(1);
+    });
 
   it("ranh giới ngày bắt đầu: hạn cũ bị đẩy tới đúng ngày bắt đầu, kiểm hôm đó không bị ghi trễ", async () => {
     const full = cong(E, -7), nghi = khaiSom(cong(E, -1));
@@ -494,7 +541,8 @@ describe("tệp migration", () => {
     expect(banThu().soCap).toBe(4);
     const quyen = async (vai: string, fn: string) =>
       (await db.query<{ q: boolean }>("SELECT has_function_privilege($1,$2,'EXECUTE') q", [vai, fn])).rows[0].q;
-    for (const vai of ["anon", "authenticated", "service_role"]) expect(await quyen(vai, "app_private.full_cycle_due_v1(uuid,date)")).toBe(false);
+    for (const vai of ["anon", "authenticated", "service_role"])
+      for (const fn of ["app_private.full_cycle_due_v1(uuid,date)", "app_private.salary_holiday_removed_v1()"]) expect(await quyen(vai, fn), fn).toBe(false);
     for (const vai of ["anon", "authenticated"]) expect(await quyen(vai, "public.v5_route_candidates(uuid)")).toBe(false);
     expect(await quyen("service_role", "public.v5_route_candidates(uuid)")).toBe(true);
     expect(await quyen("anon", "public.staff_period_report_v1(date,date,uuid)")).toBe(false);

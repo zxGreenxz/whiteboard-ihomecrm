@@ -29,6 +29,7 @@ it("FULL đang dở và kiểm nhanh còn nợ nằm ở phần còn phải ghé
       item("Toà bắt buộc", 0, "mandatory_full", 4),
       item("Toà dở", 3, "full_later", 1, { full_open: true }),
       item("Toà nợ", 3, "full_upcoming", 2, { quick_due: true }),
+      item("Toà người khác FULL", 4, "checked_today", 0, { quick_due: true }),
       item("Toà xong", 4, "checked_today", 0),
       item("Toà để sau", 3, "full_later", 1, { visited_today: false }),
     ] }
@@ -39,11 +40,12 @@ it("FULL đang dở và kiểm nhanh còn nợ nằm ở phần còn phải ghé
   </QueryClientProvider>);
 
   const card = await screen.findByRole("region", { name: "Còn phải ghé hôm nay" });
-  expect(within(card).getByText(/3\/4/)).toBeTruthy();
+  expect(within(card).getByText(/4\/5/)).toBeTruthy();
   const label = (name: string) => within(card).getByText(name).parentElement!.textContent;
   expect(label("Toà bắt buộc")).toContain("FULL quá hạn 1 ngày");
   expect(label("Toà dở")).toBe("Toà dở1 ngày chưa FULLFULL đang làm dở");
   expect(label("Toà nợ")).toBe("Toà nợ2 ngày chưa FULLKiểm nhanh sau thu tiền");
+  expect(label("Toà người khác FULL")).toBe("Toà người khác FULLtoà đã FULL hôm nayKiểm nhanh sau thu tiền");
   expect(label("Toà xong")).toBe("Toà xongđã ghé");
   expect(within(card).queryByText("Toà để sau")).toBeNull();
 });

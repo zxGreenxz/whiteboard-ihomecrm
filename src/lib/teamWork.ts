@@ -24,9 +24,9 @@ export function journeyLink(userId: string, day: string, exchange = false) {
   return "/my-day/nguoi/" + userId + "/hanh-trinh?" + search.toString();
 }
 
-/** Việc người đó còn dở ở toà không nằm trong FULL bắt buộc hôm nay: hiện cả khi toà chưa đến hạn và trong ngày nghỉ. */
+/** Việc người đó còn dở ở toà không nằm trong FULL bắt buộc hôm nay: hiện cả khi toà chưa đến hạn, ngày nghỉ, hoặc người khác vừa FULL xong toà. */
 export function openVisit(item: StaffRouteItem): string | undefined {
-  if (item.priority_bucket === 4 || fullAction(item)) return;
+  if (fullAction(item)) return;
   return item.full_open ? "FULL đang làm dở" : item.quick_due ? "Kiểm nhanh sau thu tiền" : undefined;
 }
 
@@ -34,8 +34,8 @@ export function openVisit(item: StaffRouteItem): string | undefined {
 export function workVisits(items: readonly StaffRouteItem[], sunday: boolean) {
   return items.flatMap((item) => {
     const full = fullAction(item);
-    const done = item.priority_bucket === 4;
     const open = openVisit(item);
+    const done = item.priority_bucket === 4 && !open;
     if (
       !done &&
       !full &&

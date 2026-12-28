@@ -261,6 +261,8 @@ export const useCompleteJob = (options: { silent?: boolean } = {}) => {
   return useMutation({
     mutationFn: async (input: {
       id: string;
+      /** Toà của việc lúc mở máy ảnh. Có truyền (kể cả null) thì chỉ ghi khi việc vẫn ở đúng toà đó, không thì báo JOB_MOVED. */
+      building_id?: string | null;
       /** Mốc bấm nút chụp trên máy NV — chỉ để đối chiếu, KHÔNG tính lương. */
       completion_captured_at: string;
       completion_attachments: string[] | null;
@@ -275,7 +277,7 @@ export const useCompleteJob = (options: { silent?: boolean } = {}) => {
       // từ một ô datetime-local gõ tay → nhân viên tự chọn được kỳ lương.
       // Ảnh ghi CẢ HAI cột: `attachments` (lịch sử) và `completion_attachments`
       // (cột mà cổng requirePhoto của ledger đọc — xem job_photo_ok).
-      const { data, error } = await supabase
+      const write = supabase
         .from("jobs")
         .update({
           status: "COMPLETED",
@@ -290,11 +292,19 @@ export const useCompleteJob = (options: { silent?: boolean } = {}) => {
         })
         .eq("id", input.id)
         // Máy thứ hai không được ghi đè ảnh hoặc kích hoạt thưởng lần nữa.
-        .eq("status", "IN_PROGRESS")
+        .eq("status", "IN_PROGRESS");
+      const place = input.building_id;
+      const { data, error } = await (place === undefined ? write : place ? write.eq("building_id", place) : write.is("building_id", null))
         .select()
         .single();
 
       if (error) {
+        // Không khớp dòng nào mà việc vẫn đang làm ⇒ chủ vừa chuyển toà: ảnh ở toà cũ không đóng được việc.
+        if (place !== undefined && error.code === "PGRST116") {
+          const { data: now } = await supabase.from("jobs").select("status, building_id").eq("id", input.id).maybeSingle();
+          if (now?.status === "IN_PROGRESS" && now.building_id !== place)
+            throw Object.assign(new Error("Việc vừa chuyển sang tòa khác."), { code: "JOB_MOVED" });
+        }
         throw error;
       }
 
