@@ -77,11 +77,7 @@ function VisitLine({ v }: { v: Visit }) {
       className={
         card +
         "flex-wrap " +
-        (v.full?.required
-          ? "border-l-red-500"
-          : v.full
-            ? "border-l-blue-500"
-            : "border-l-emerald-500/70")
+        (v.full ? "border-l-red-500" : "border-l-emerald-500/70")
       }
     >
       <button
@@ -101,11 +97,7 @@ function VisitLine({ v }: { v: Visit }) {
           <span
             className={
               "flex items-center gap-1 text-[11px] " +
-              (v.full?.required
-                ? "font-semibold text-red-700"
-                : v.full
-                  ? "text-blue-700"
-                  : "text-slate-500")
+              (v.full ? "font-semibold text-red-700" : "text-slate-500")
             }
           >
             {v.detail}
@@ -154,7 +146,7 @@ function VisitLine({ v }: { v: Visit }) {
                 className="mt-1 min-h-10 rounded-lg bg-amber-50 px-3 font-semibold text-amber-900"
                 onClick={v.report}
               >
-                {v.full?.report}
+                Báo vướng
               </button>
             )
           )}

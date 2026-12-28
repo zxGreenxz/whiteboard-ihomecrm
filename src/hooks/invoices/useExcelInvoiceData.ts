@@ -1,6 +1,6 @@
 import type { ContractDebt, DebtByMonth } from '@/lib/contractCollection';
 import { readContractDebts } from '@/lib/contractCollectionRpc';
-import {financialReadRows} from '@/lib/financialReadValidation';
+import { financialReadNumber, financialReadRows } from '@/lib/financialReadValidation';
 import { classifyDbError } from '@/lib/contracts/errors';
 import { InvoicePartialError, invoiceFailureMessage } from '@/lib/invoiceFeedback';
 import { voucherOutcomeUnknown } from '@/lib/voucherFeedback';
@@ -14,6 +14,8 @@ import { FinancialWorkflowError } from '@/lib/financialWorkflowError';
 // của React Query có thể cho chỉ số điện/nợ cũ đã lỗi thời). Giữ ngữ nghĩa
 // fetch-tươi-mỗi-lần-bấm y như bản inline cũ.
 import { supabase } from "@/integrations/supabase/client";
+import type { Tables } from "@/integrations/supabase/types";
+import { fetchAllRows } from "@/lib/supabaseFetchAll";
 import { useRef } from 'react';
 import { getSessionUser } from "@/lib/authSession";
 import { useCreateInvoice } from "@/hooks/useInvoices";
@@ -84,31 +86,41 @@ export async function fetchExcelInvoiceSource(buildingId: string, period?: { mon
   // 2) Đồng hồ điện của toà.
   const { data: meters, error: e2 } = await supabase
     .from("meters")
-    .select("id, room_id, meter_type")
+    .select("id, room_id, meter_type, initial_reading")
     .eq("building_id", buildingId)
     .eq("meter_type", "ELECTRICITY")
     .is("deleted_at", null);
   if (e2) throw e2;
   const meterByRoom = new Map<string, string>();
-  financialReadRows(meters).forEach((m) => {
+  const buildingMeters = financialReadRows(meters);
+  buildingMeters.forEach((m) => {
     if (m.room_id) meterByRoom.set(m.room_id, m.id);
   });
 
   // 3) Chỉ số APPROVED mới nhất per meter — số đầu của đồng hồ ghi tay, kể cả khi có kỳ
   //    (resolver chỉ thay số đầu cho đồng hồ có chứng cứ ảnh/QR, xem isCaptureBackedSource).
-  const meterIds = financialReadRows(meters).map((m) => m.id);
+  const meterIds = buildingMeters.map((m) => m.id);
   let lastReading = new Map<string, number>();
   if (meterIds.length > 0) {
-    const { data: readings, error: e3 } = await supabase
+    // Đồng hồ ít ghi có thể chỉ xuất hiện ở trang sau. Phải đọc đủ trước khi dùng số lắp đặt.
+    type ApprovedReading = Pick<Tables<"meter_readings">, "id" | "meter_id" | "current_reading" | "reading_date" | "created_at">;
+    const readings = await fetchAllRows<ApprovedReading>((from, to) => supabase
       .from("meter_readings")
       .select("id, meter_id, current_reading, reading_date, created_at")
       .in("meter_id", meterIds)
       .eq("status", "APPROVED")
       .is("deleted_at", null)
       .order("reading_date", { ascending: false })
-      .order("created_at", { ascending: false });
-    if (e3) throw e3;
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, to), { label: "ExcelInvoice.meter_readings" });
     lastReading = buildLastReadingByMeter(financialReadRows(readings));
+    // Chỉ dùng số lắp đặt khi chưa có lượt ghi đã duyệt, kể cả khi số đã duyệt bằng 0.
+    for (const meter of buildingMeters) {
+      if (!lastReading.has(meter.id) && meter.initial_reading != null) {
+        lastReading.set(meter.id, financialReadNumber(meter.initial_reading));
+      }
+    }
   }
 
   const contractIds = buildingContracts.map((c) => c.id);

@@ -35,7 +35,7 @@ vi.mock('@/components/ui/storage-image',()=>({StorageImage:({value}: {value:stri
 vi.mock('@/lib/salaryBonusNotify',()=>({awardAndNotifyJobBonus:h.bonus}));
 vi.mock('@/hooks/useV5TickFromJob',()=>({v5TickFromJob:h.tick}));
 vi.mock('@/lib/authSession',()=>({getSessionUserId:async()=> 'user-demo'}));
-vi.mock('@/hooks/useMyDay',()=>({useStartInspection:()=>({mutateAsync:async()=>h.session}),useSubmitInspectionPhoto:()=>({mutateAsync:vi.fn()}),useCompleteInspection:()=>({mutateAsync:vi.fn()}),useReportDeviceIssue:()=>({mutateAsync:vi.fn()}),fetchGeoOkCount:async()=>0,sha256File:vi.fn()}));
+vi.mock('@/hooks/useMyDay',()=>({useStartInspection:()=>({mutateAsync:async()=>h.session}),useSubmitInspectionPhoto:()=>({mutateAsync:vi.fn()}),useCompleteInspection:()=>({mutateAsync:vi.fn()}),useReportDeviceIssue:()=>({mutateAsync:vi.fn()}),fetchGeoOkCount:async()=>0,sha256File:vi.fn(),useMyMissions:()=>({data:[]}),useMyOpenInspections:()=>({data:[]})}));
 vi.mock('@/components/materials/MaterialUsageSection',()=>({default:({jobId}:{jobId:string})=><span>Vật tư của {jobId}</span>}));
 import { useAcceptanceGeofenceConfig } from '../useAcceptanceGeofence';
 import TaskCompleteDialog from '@/components/tasks/TaskCompleteDialog';

@@ -20,6 +20,13 @@ export const SALARY_SETTINGS_RULES: readonly OperationErrorRule[] = [
  {message:/^CHẶN LOCK: .+ chưa qua đủ 3 ASSERT \(caps=.+, flags=.+, payment_join=.+\)$/,description:'Chưa đủ điều kiện ghi vào lương. Kiểm tra các nhân viên có cảnh báo trong bảng đối soát tháng.'},
 ];
 export function salarySettingsErrorMessage(error:unknown,operation:string){const f=friendlyError(error,`Chưa ${operation}.`,{operation,financial:true,rules:SALARY_SETTINGS_RULES});return `${f.title} ${f.description}`;}
+/**
+ * Xóa ngày lễ kéo theo dời phiếu kiểm tra nhà, nên có lúc phải đợi lượt quét của máy hay người đang bấm xong phiếu. Ba mã này nghĩa
+ * là máy chủ đã hủy lệnh, ngày lễ còn nguyên. Không phải giao dịch tiền nên không hướng người dùng sang sổ quỹ.
+ */
+const HOLIDAY_BUSY='Máy chủ đang bận. Ngày lễ vẫn còn trong lịch, đợi vài giây rồi xóa lại.';
+const HOLIDAY_DELETE_RULES:readonly OperationErrorRule[]=[...['55P03','57014','40P01'].map(code=>({code,message:/^/,description:HOLIDAY_BUSY})),...SALARY_SETTINGS_RULES];
+export function holidayDeleteErrorMessage(error:unknown){const f=friendlyError(error,'Chưa xóa ngày lễ.',{operation:'xóa ngày lễ',rules:HOLIDAY_DELETE_RULES});return `${f.title} ${f.description}`;}
 export const SALARY_JOB_LABELS:Record<string,string>={nightly:'Tổng hợp cuối ngày',digest:'Gửi bản tin',tier:'Cập nhật lịch kiểm tra',score:'Tính điểm',close_period:'Chuyển kỳ',push_drain:'Xử lý hàng đợi thông báo'};
 const record=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
 export function salaryJobFeedback(value:unknown):{kind:'info'|'warning'|'success';message:string;blocksRepeat:boolean}{

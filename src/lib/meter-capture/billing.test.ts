@@ -2,13 +2,23 @@ import { describe, expect, it, vi } from 'vitest';
 import { buildExcelRows, buildInvoiceItems, buildInvoiceFormData, reresolveRowPricing, type SubmitContext } from '../excelInvoiceRows';
 import type { MeterBillingSource } from './types';
 // Nguồn Mode Excel thật (fetchExcelInvoiceSource): bảng giả theo tên, resolver giả theo hợp đồng.
-const db = vi.hoisted(() => ({ tables: {} as Record<string, unknown[]>, resolve: vi.fn(),
+const db = vi.hoisted(() => ({ tables: {} as Record<string, unknown[]>, resolve: vi.fn(), meterSelect: vi.fn(), readingPage: vi.fn(),
   rpc: vi.fn().mockResolvedValue({ data: null, error: { code: 'PGRST202' } }),
 }));
 vi.mock('@/integrations/supabase/client', () => {
   const query = (table: string): unknown => {
-    const result = { data: db.tables[table] ?? [], error: null };
-    const chain: unknown = new Proxy({}, { get: (_target, key) => key === 'then' ? (done: (value: typeof result) => unknown) => done(result) : () => chain });
+    const rows = db.tables[table] ?? [];
+    const result = { data: rows.slice(0, 1000), error: null };
+    const order: string[] = [];
+    const chain: unknown = new Proxy({}, { get: (_target, key) => key === 'then' ? (done: (value: typeof result) => unknown) => done(result) : (columns: string | number, end: number) => {
+      if (table === 'meters' && key === 'select') db.meterSelect(columns);
+      if (table === 'meter_readings' && key === 'order') order.push(String(columns));
+      if (table === 'meter_readings' && key === 'range') {
+        const error = db.readingPage(columns, end, order);
+        return { data: error ? null : rows.slice(Number(columns), end + 1), error, count: rows.length };
+      }
+      return chain;
+    } });
     return chain;
   };
   return { supabase: { from: query, rpc: db.rpc } };
@@ -30,6 +40,16 @@ function row(sources = [source()]) {
   return buildExcelRows({ contracts: [{ id: id(6), room_id: id(7), rent_price: 1000000, room: { id: id(7), name: 'A', building_id: id(5) } }],
     meterByRoom: new Map([[id(7), id(1)]]), lastReading: new Map([[id(1), 999999]]), creditByContract: new Map(), invoiceCountByContract: new Map(),
     previousDebtByContract: new Map(), billingSourcesByContract: new Map([[id(6), sources]]), defaults, billingMonth: '2026-10' })[0];
+}
+function pagedReadings() {
+  return {
+    meters: [1, 2].map(n => ({ id: id(80 + n), room_id: id(70 + n), meter_type: 'ELECTRICITY', initial_reading: 500 })),
+    meter_readings: [
+      ...Array.from({ length: 1000 }, (_, i) => ({ id: id(2000 - i), meter_id: id(81), current_reading: 2500 - i,
+        reading_date: '2026-10-31', created_at: '2026-10-31T02:00:00Z' })),
+      { id: id(1000), meter_id: id(82), current_reading: 985, reading_date: '2026-09-30', created_at: '2026-09-30T02:00:00Z' },
+    ],
+  };
 }
 describe('nguồn chỉ số của hóa đơn nhanh', () => {
   it('số đã chụp tháng này điền số cuối, không lấy latest làm số đầu', () => {
@@ -56,6 +76,40 @@ describe('nguồn chỉ số của hóa đơn nhanh', () => {
   it('thiếu đầu hoặc thiếu một trong nhiều đồng hồ thì chặn lưu', () => {
     expect(() => buildInvoiceFormData(row([source({ start: null, issues: ['MISSING_START'] })]), ctx)).toThrow();
     expect(() => buildInvoiceFormData(row([source(), source({ meterId: id(10), end: null, issues: ['MISSING_END'] })]), ctx)).toThrow();
+  });
+  it('Mode Excel lấy chỉ số đã duyệt của công tơ chỉ có ở trang thứ hai thay vì số lắp đặt', async () => {
+    db.tables = pagedReadings();
+    const loaded = await fetchExcelInvoiceSource(id(5));
+    expect(db.readingPage).toHaveBeenLastCalledWith(1000, 1999, ['reading_date', 'created_at', 'id']);
+    expect(loaded.lastReading.get(id(81))).toBe(2500);
+    expect(loaded.lastReading.get(id(82))).toBe(985);
+  });
+  it('Mode Excel dừng tải nếu trang sau lỗi, không thay chỉ số còn thiếu bằng số lắp đặt', async () => {
+    db.tables = pagedReadings();
+    const error = { code: '42501', message: 'Thiếu quyền đọc.' };
+    db.readingPage.mockReturnValueOnce(null).mockReturnValueOnce(error);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(fetchExcelInvoiceSource(id(5))).rejects.toBe(error);
+    } finally {
+      log.mockRestore();
+    }
+  });
+  it('Mode Excel chỉ dùng số lắp đặt khi chưa có chỉ số đã duyệt hoặc chứng cứ ảnh', async () => {
+    db.tables = {
+      contracts: [1, 2, 3].map(n => ({ id: id(60 + n), organization_id: id(90), room_id: id(70 + n), rent_price: 1000000,
+        room: { id: id(70 + n), name: String(n), building_id: id(5) } })),
+      meters: [1, 2, 3].map(n => ({ id: id(80 + n), room_id: id(70 + n), meter_type: 'ELECTRICITY', initial_reading: 500.25 })),
+      meter_readings: [{ id: id(84), meter_id: id(82), current_reading: 0, reading_date: '2026-09-30', created_at: '2026-09-30T02:00:00Z' }],
+    };
+    db.resolve.mockImplementation(async (_org: string, input: { contractId: string }) =>
+      input.contractId === id(63) ? [source({ meterId: id(83) })] : []);
+    const loaded = await fetchExcelInvoiceSource(id(5), { month: '2026-10', readingDate: '2026-10-31' });
+    expect(db.meterSelect).toHaveBeenLastCalledWith(expect.stringContaining('initial_reading'));
+    const rows = buildExcelRows({ ...loaded, defaults, billingMonth: '2026-10' });
+    expect(rows.map(r => [r.meter_id, r.prev_reading, r.current_reading])).toEqual([
+      [id(81), 500.25, ''], [id(82), 0, ''], [id(83), 123.45, 145.5],
+    ]);
   });
   it('Mode Excel có kỳ: resolver lỗi ở một HĐ không chặn cả toà; đồng hồ ghi tay lấy chỉ số đã duyệt mới nhất', async () => {
     const contract = (n: number, room: string) => ({ id: id(60 + n), organization_id: id(90), rent_price: 1000000, room_id: id(70 + n), status: 'ACTIVE',

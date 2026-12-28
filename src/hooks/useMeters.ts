@@ -121,19 +121,21 @@ export function filterMeters(
  * is_default). `maybeSingle()` thay `single()` vì 0 hay nhiều dòng đều không
  * phải lỗi ở bước dò. Không tìm thấy thì toast chỉ đúng chỗ phải tạo dịch vụ.
  */
-async function resolveServiceId(meterType: string | null | undefined): Promise<string> {
+async function resolveServiceId(meterType: string | null | undefined, organizationId?: string | null): Promise<string> {
   const match = meterType ? METER_TYPE_TO_SERVICE_MATCH[meterType] : undefined;
   if (!match) {
     throw new MeterServiceError('Không tìm thấy dịch vụ tương ứng với loại công tơ. Kiểm tra loại công tơ đã chọn.');
   }
 
-  const activeServices = () =>
-    supabase
+  const activeServices = () => {
+    const query = supabase
       .from("services")
       .select("id")
       .is("deleted_at", null)
       .order("is_default", { ascending: false })
       .limit(1);
+    return organizationId ? query.eq("organization_id", organizationId) : query;
+  };
 
   const feeType = match.feeType;
   const attempts: Array<() => ReturnType<typeof activeServices>> = [];
@@ -355,13 +357,13 @@ export const useCreateMeter = () => {
 
   return useMutation({
     meta:{handlesFeedback:true},
-    mutationFn: async (meter: Omit<MeterInsert, "user_id">) => {
+    mutationFn: async (meter: Omit<MeterInsert, "user_id" | "service_id">) => {
       const user = await getSessionUser();
 
       if (!user) throw new Error("User not authenticated");
 
       // Auto-resolve service_id from meter_type (chỉ đọc, đứng trước lệnh ghi).
-      const serviceId = await resolveServiceId(meter.meter_type);
+      const serviceId = await resolveServiceId(meter.meter_type, selectedOrganizationId);
       const payload = withOrg({ ...meter, user_id: user.id, service_id: serviceId }, selectedOrganizationId);
       const created = await repeatableWrite('tạo công tơ', async () => {
         const { createRecordOnce } = await import('@/lib/clientRecordCreate');

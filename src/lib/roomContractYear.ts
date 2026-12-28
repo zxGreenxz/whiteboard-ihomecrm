@@ -733,6 +733,8 @@ export type EventKind =
 
 export interface DetailEvent {
   key: string;
+  /** Chỉ có trên dòng tiền phòng, lấy kỳ hoá đơn thay vì ngày lập hoặc ngày thu. */
+  billingMonth?: string;
   date: string;
   title: string;
   sub: string;
@@ -824,7 +826,7 @@ interface InvoiceLine {
  * cấn nợ hay tiền khách trả thêm, nên chỉ gọi "Trừ vào cọc" khi có phiếu cọc
  * (hoặc cấn khi bỏ cọc).
  */
-function invoiceRows(events: LifecycleEvent[], leave: string | null, hasMerged: boolean, hasCoc: boolean): Omit<DetailEvent, 'key'>[] {
+function invoiceRows(events: LifecycleEvent[], hasMerged: boolean, hasCoc: boolean): Omit<DetailEvent, 'key'>[] {
   const byId = new Map<string, InvoiceLine>();
   const lineOf = (e: LifecycleEvent, id: string): InvoiceLine => {
     const cu = byId.get(id);
@@ -878,12 +880,19 @@ function invoiceRows(events: LifecycleEvent[], leave: string | null, hasMerged: 
   const carrierOf = (id: string) => all.find((g) => g.sourceIds.includes(id))?.month ?? null;
   const carrierText = (carrier: string | null) => (carrier ? `hoá đơn kỳ ${kyLbl(carrier)}` : 'hoá đơn ở phòng khác');
 
+  const forfeitVouchers = events.filter((e) => e.type === 'DEPOSIT_FORFEIT_POSTED');
   const lines = all
     // Không còn gì để nói (hoá đơn chỉ có cọc: phần cọc nằm ở mục cọc).
     .filter((g) => !(Math.abs(g.amount) < 0.5 && g.cash < 0.5 && g.offset < 0.5 && g.outstanding <= 0.5))
-    // Thanh lý đã cấn hết: dòng gộp đã nói đúng khoản này một lần.
-    .filter((g) => !(hasMerged && g.kind === 'SETTLEMENT' && g.cash < 0.5 && g.offset > 0.5
-      && g.offset >= g.amount - 0.5 && g.outstanding <= 0.5))
+    // Hoá đơn phạt bỏ cọc đã cấn đủ có dòng "Cọc chuyển thành doanh thu".
+    // Vẫn hiện khoản thu riêng, còn nợ, phạt kèm phụ thu hoặc chưa có phiếu.
+    .filter((g) => {
+      const fullyOffset = g.kind === 'SETTLEMENT' && g.cash < 0.5 && g.offset > 0.5
+        && g.offset >= g.amount - 0.5 && g.outstanding <= 0.5;
+      const forfeitPenalty = g.forfeit && g.penalty > 0.5 && Math.abs(g.penalty - g.amount) < 0.5
+        && forfeitVouchers.some(e => Math.abs((num(e.amount) ?? 0) - g.offset) < 0.5);
+      return !fullyOffset || !(hasMerged || forfeitPenalty);
+    })
     .sort((a, b) => a.month.localeCompare(b.month) || a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const monthly = lines.filter((g) => g.kind === 'MONTHLY');
 
@@ -895,7 +904,6 @@ function invoiceRows(events: LifecycleEvent[], leave: string | null, hasMerged: 
         : g.penalty > 0.5 ? `Phạt + thu thêm khi thanh lý – ${lbl}`
         : `Thu thêm khi thanh lý – ${lbl}`
       : i === 0 ? `Tiền phòng tháng đầu tiên – ${lbl}`
-      : leave && i === monthly.length - 1 ? `Tiền phòng tháng cuối – ${lbl}`
       : `Tiền phòng – ${lbl}`;
     const sub = `Hoá đơn kỳ ${lbl}`
       + (g.status === 'CANCELLED' ? ' · huỷ khi bỏ cọc, giữ tiền đã thu' : '')
@@ -917,7 +925,8 @@ function invoiceRows(events: LifecycleEvent[], leave: string | null, hasMerged: 
       : g.carriedPaid > 0.5 ? { note: `Đã thu cùng ${carrierText(carrier)}`, noteTone: 'green', kind: 'inv' }
       : !g.issued ? { note: `Đã thu ${fmtMoney(g.cash)}`, noteTone: 'green', kind: 'inv' }
       : { note: 'Đã thu', noteTone: 'green', kind: 'inv' };
-    return { date: g.date, title, sub, amt: g.issued ? fmtMoney(g.amount) : '', amtTone: 'green', ...st };
+    return { date: g.date, billingMonth: g.kind === 'MONTHLY' ? g.month : undefined,
+      title, sub, amt: g.issued ? fmtMoney(g.amount) : '', amtTone: 'green', ...st };
   });
 }
 
@@ -988,7 +997,7 @@ export function buildContractDetail(input: Omit<RoomYearInput, 'year'>, contract
 
   // Hoá đơn: RPC mới ⇒ mỗi hoá đơn một hàng (F6); RPC cũ ⇒ gộp phát hành + đã thu theo KỲ.
   const coInvoiceId = events.some((e) => (e.type === 'INVOICE_ISSUED' || e.type === 'INVOICE_COLLECTION_POSTED') && metaStr(e, 'invoiceId'));
-  if (coInvoiceId) for (const row of invoiceRows(events, leave, hasMerged, coc > 0.5)) push(row);
+  if (coInvoiceId) for (const row of invoiceRows(events, hasMerged, coc > 0.5)) push(row);
   const byMonth = new Map<string, { issued: number; paid: number; n: number; date: string; paidDate: string | null }>();
   for (const e of coInvoiceId ? [] : events) {
     if (e.type !== 'INVOICE_ISSUED' && e.type !== 'INVOICE_COLLECTION_POSTED') continue;
@@ -1010,10 +1019,10 @@ export function buildContractDetail(input: Omit<RoomYearInput, 'year'>, contract
     const lbl = `${k.slice(5, 7)}/${k.slice(0, 4)}`;
     const full = g.issued > 0 && g.paid >= g.issued - 0.5;
     const title = i === 0 ? `Tiền phòng tháng đầu tiên – ${lbl}`
-      : leave && i === months.length - 1 ? `Tiền phòng tháng cuối – ${lbl}`
       : `Tiền phòng – ${lbl}`;
     push({
       date: g.date,
+      billingMonth: k,
       title,
       sub: `Hoá đơn kỳ ${lbl}${g.n > 1 ? ` · ${g.n} hoá đơn` : ''}${g.paidDate && g.paid > 0 ? ` · thu ngày ${fmtNgay(g.paidDate)}` : ''}`,
       amt: g.n > 0 ? fmtMoney(g.issued) : '',
@@ -1124,7 +1133,8 @@ export function buildContractDetail(input: Omit<RoomYearInput, 'year'>, contract
         const phat = events
           .filter((x) => x.type === 'INVOICE_TERMINATION_OFFSET' && viaForfeit(x))
           .reduce((s, x) => s + (num(x.meta?.penalty) ?? 0), 0);
-        const canHoaDon = offForfeit > 0.5
+        const allPenalty = amt !== null && Math.abs(amt - offForfeit) < 0.5 && Math.abs(phat - offForfeit) < 0.5;
+        const canHoaDon = offForfeit > 0.5 && !allPenalty
           ? ` · cấn hoá đơn ${fmtMoney(offForfeit)}${phat > 0.5 ? ` (gồm phạt ${fmtMoney(phat)})` : ''}` : '';
         push({ date, title: 'Cọc chuyển thành doanh thu', sub: `Phiếu ${metaStr(e, 'code') ?? '—'}${canHoaDon}`, amt: money(amt), amtTone: 'green', note: 'Doanh thu bỏ cọc', noteTone: 'red', kind: 'forfeit' });
         break;

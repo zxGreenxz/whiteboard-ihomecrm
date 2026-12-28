@@ -11,6 +11,9 @@ import { useProfitCashReport } from "@/hooks/useProfitCashReport";
 import { useAccrualMonthReport } from "@/hooks/useAccrualReport";
 import { useInvoice } from "@/hooks/useInvoices";
 import { useProfitReportInvoices } from "@/hooks/useProfitReportInvoices";
+import { useProfitPendingReturns } from "@/hooks/useProfitPendingReturns";
+import { profitRowInvoiceIds, withPendingReturns, type ReturnRow } from "@/lib/profitPendingReturns";
+import { PendingReturnLabel } from "@/components/reports/PendingReturnLabel";
 import { useUiPrefBool, useSetUiPreference } from "@/hooks/useUiPreferences";
 import { useHiddenInReportTypes, useIncomeExpenseTypes } from "@/hooks/useIncomeExpenseTypes";
 import { useVacantRoomNotes } from "@/hooks/useReports";
@@ -53,6 +56,7 @@ import {
   activeRoomNoteText,
   computeProfitReportChecks,
   endedUnsettledNoteText,
+  pendingRoomNoteText,
   fixedFeePrefillAmount,
   summarizeRoomNotes,
   type FixedFeeCell,
@@ -92,7 +96,7 @@ const fmtDayShort = (iso?: string | null): string => {
   return Number.isNaN(d.getTime()) ? "—" : format(d, "dd/MM");
 };
 
-interface MRow {
+interface MRow extends ReturnRow {
   key: string;
   desc: string;
   debtInvoiceMonth?: number;
@@ -397,6 +401,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
       if (note.kind === "ended_unsettled") {
         inc.push({
           key: `ended-${note.contractId ?? note.roomId}`,
+          returnNote: note,
           desc: `⚠️ ${endedUnsettledNoteText(note)}`,
           building: note.buildingName, room: note.roomName, roomId: note.roomId,
           type: "—", period: "", amount: 0, notKqkd: false, invoiceId: null,
@@ -415,6 +420,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
       if (note.kind === "active") {
         inc.push({
           key: `missing-${note.roomId}`,
+          returnNote: note,
           desc: `⚠️ ${activeRoomNoteText(note)} (còn HĐ)`,
           building: note.buildingName, room: note.roomName, roomId: note.roomId,
           type: "—", period: "", amount: 0, notKqkd: false, invoiceId: null,
@@ -464,7 +470,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
 
   // Tổng/đã thu hoá đơn + chi tiết HĐ tháng đầu + kỳ prorate — cho note thiếu/thừa.
   const invoiceIds = useMemo(
-    () => Array.from(new Set(incomeRows.filter((r) => r.invoiceId).map((r) => r.invoiceId!))),
+    () => profitRowInvoiceIds(incomeRows),
     [incomeRows],
   );
   const { data: reportInvoices } = useProfitReportInvoices(
@@ -473,6 +479,12 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   const invoiceTotals = reportInvoices?.totals;
   const firstInvoiceDetails = reportInvoices?.firstDetails;
   const rentPeriods = reportInvoices?.rentPeriods;
+  const returns = useProfitPendingReturns(scopeReady ? selectedOrganizationId : null, scopeIds);
+  const pending = returns.isError ? undefined : returns.data;
+  const incomeWithReturns = useMemo(
+    () => withPendingReturns(shownIncomeRows, ymStr, reportInvoices?.monthly, pending, r => !!r.isLiq),
+    [shownIncomeRows, ymStr, reportInvoices?.monthly, pending],
+  );
 
   // Tách tiền phòng / điện / nước / PDV của khoản thu theo hoá đơn (chủ chốt 25/10/2026 — như desktop và
   // Quyết toán vận hành; server chia và xét phiếu nào được tách). Không gửi dòng thanh lý / bỏ cọc, dòng gồm
@@ -589,7 +601,10 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
           }),
     [accrualMode, accrual, feeRates, buildings, expenseTypes, scopeIds, landlordRows, todayStr],
   );
-  const roomSummary = useMemo(() => (vacantNotes ? summarizeRoomNotes(vacantNotes) : null), [vacantNotes]);
+  const roomSummary = useMemo(
+    () => vacantNotes ? summarizeRoomNotes(vacantNotes, { month: ymStr, pending }) : null,
+    [vacantNotes, ymStr, pending],
+  );
   const checkWarnings = useMemo(() => {
     const out: string[] = [];
     const f = profitChecks?.fixedFees;
@@ -657,7 +672,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   // Tên dòng THU — như desktop: thanh lý → nhãn gộp; gắn HĐ → tên bên trang /invoices.
   // Luật ở src/lib/voucherDisplayName.ts (dùng chung với desktop, Thu chi, Quyết toán vận hành).
   const displayDescription = (r: MRow): string =>
-    profitReportRowDescription(
+    r.pendingReturn && r.returnNote ? pendingRoomNoteText(r.returnNote) : profitReportRowDescription(
       { isNote: !!r.isNote, side, typeName: r.type, description: r.desc, debtInvoiceMonth: r.debtInvoiceMonth },
       { invoice: r.invoiceId ? invoiceTotals?.get(r.invoiceId)?.titleParts : null, month: ym.m },
     );
@@ -667,21 +682,21 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   const view = useMemo(
     () =>
       filterProfitRows(
-        side === "income" ? shownIncomeRows : displayExpenseRows,
+        side === "income" ? incomeWithReturns : displayExpenseRows,
         (r): ProfitViewRow => ({
           key: r.key,
           name: r.type,
           amount: r.amount,
           isNote: r.isNote,
           room: r.room,
-          texts: [displayDescription(r), r.desc, r.voucherCode, r.type, r.room, r.building],
+          texts: [displayDescription(r), r.pendingReturn, r.pendingReturn && r.returnNote ? null : r.desc, r.voucherCode, r.type, r.room, r.building],
         }),
         { search: rowSearch[side], categories: catPick[side] },
         side === "income" ? incomeParts : undefined,
       ),
     // displayDescription chỉ đọc side + invoiceTotals + tháng
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [side, shownIncomeRows, displayExpenseRows, rowSearch, catPick, incomeParts, invoiceTotals, ym.m],
+    [side, incomeWithReturns, displayExpenseRows, rowSearch, catPick, incomeParts, invoiceTotals, ym.m],
   );
   const rows = view.rows;
   const nInc = shownIncomeRows.filter((r) => !r.isNote).length;
@@ -770,7 +785,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
       noteText = parts.join(" · ");
     }
     // Khi đã tách cột, vẫn cần phân biệt thu nợ cũ và hoá đơn tháng đầu.
-    const showDesc = !split || !!fd || !!r.debtInvoiceMonth;
+    const showDesc = !split || !!fd || !!r.debtInvoiceMonth || !!r.pendingReturn;
     const adjust = split ? invoiceAdjustmentsText(split) : "";
 
     // khoản thu có phòng: xem nhiều toà thì tên toà nằm ở ô phòng, lọc một toà thì đã biết toà ⇒ dòng phụ không
@@ -811,7 +826,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
             </span>
           )}
           {showDesc ? (
-            <span className={`flex-1 min-w-0 text-[12.5px] font-bold leading-6 ${r.debtInvoiceMonth || r.isMissingInvoice || r.isVacantNote ? "break-words" : "truncate"}`} style={{ color: descColor }}>
+            <span className={`flex-1 min-w-0 text-[12.5px] font-bold leading-6 ${r.debtInvoiceMonth || r.isMissingInvoice || r.isVacantNote || r.pendingReturn ? "break-words" : "truncate"}`} style={{ color: descColor }}>
               {displayDescription(r)}
               {r.isMissingExpense && <span className="ml-1 text-[11px]">(chưa có phiếu)</span>}
             </span>
@@ -833,6 +848,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
             )}
           </span>
         </div>
+        {r.pendingReturn && <div className="mt-1"><PendingReturnLabel text={r.pendingReturn} /></div>}
         {split && (
           <div className="mt-1.5" data-testid="profit-mobile-parts">
             <IncomePartsGrid parts={split} />
@@ -921,6 +937,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
 
       <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden [&::-webkit-scrollbar]:hidden">
         <div className="mx-auto w-full max-w-[480px] px-3.5 pt-3 pb-2 flex flex-col gap-2.5">
+          {side === "income" && returns.isError && <p role="alert">Chưa tải được trạng thái trả phòng chờ quyết toán.</p>}
           {reportError ? (
             <div role="alert" className="rounded-lg border border-destructive/30 p-4">
               <p>Chưa tải đủ chi tiết phiếu. Chưa thể hiển thị số liệu báo cáo.</p>

@@ -2104,6 +2104,11 @@
     "src/lib/invoiceReportRows.ts",
     "src/hooks/useProfitReportInvoices.ts",
     "src/hooks/__tests__/useProfitReportInvoices.test.ts",
+    "src/lib/contractExitLabels.ts",
+    "src/lib/profitPendingReturns.ts",
+    "src/hooks/useProfitPendingReturns.ts",
+    "src/hooks/__tests__/useProfitPendingReturns.test.ts",
+    "src/components/reports/PendingReturnLabel.tsx",
     "src/lib/__tests__/profitReportReadsMigration.test.ts",
     "src/components/reports/ProfitReportChecks.tsx",
     "src/components/reports/__tests__/ProfitReportChecks.test.tsx",
@@ -2385,7 +2390,10 @@
     "src/lib/workEvidenceLabels.ts",
     "src/components/tasks/JobAttachmentLink.tsx",
     "src/pages/settings/SignatureEditor.tsx",
-    "src/lib/uploadAbortError.ts"
+    "src/lib/uploadAbortError.ts",
+    "src/lib/fullInspection.ts",
+    "src/hooks/staff-day/useFullQuestion.ts",
+    "src/components/tasks/FullQuestionCard.tsx"
   ],
   "$comment3": "LÔ 100 — nở 1025 → 1145 file sau khi gỡ ba chỗ chặn cuối: khối \"Ghi chú\" ở Room/BuildingDetailPage đọc cột notes không tồn tại (ánh xạ sang description), fixture useOccupancyDashboard khoá payload ở null (đổi sang undefined), và OrganizationContext tự hết khi sinh lại types.ts. CÒN LẠI ngoài đảo: chỉ 40 file thuộc bao đóng-ngược của HAI file openclaw-zalo — cấm đụng theo yêu cầu user, nên đó là trần thật của đảo lúc này."
 }

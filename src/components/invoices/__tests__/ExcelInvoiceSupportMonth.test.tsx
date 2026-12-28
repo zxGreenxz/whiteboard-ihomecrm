@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, act } from '@testing-libra
 import { afterEach, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import ExcelInvoiceDialog from '../ExcelInvoiceDialog';
+vi.mock('@/components/meters/MeterForm', () => ({ QuickElectricMeter: () => null }));
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 const source = vi.hoisted(() => ({ load: vi.fn(), submit: vi.fn(), services: vi.fn().mockReturnValue([]), rents: vi.fn().mockResolvedValue({ data: {}, error: null }) }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: async (name: string) => name === 'contract_rents_for_month_v1' ? source.rents() : { data: {}, error: null } } }));

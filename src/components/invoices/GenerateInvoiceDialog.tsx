@@ -6,7 +6,8 @@ import {QueryRegion} from '@/components/errors/QueryRegion';
 import { InlineSkeleton } from '@/components/loading/LoadingState';
 import {InvoicePartialError,invoiceFailureMessage,invoiceLabel} from '@/lib/invoiceFeedback';
 import {voucherOutcomeUnknown} from '@/lib/voucherFeedback';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { QuickElectricMeter } from '@/components/meters/MeterForm';
 import { useForm, type Path, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
@@ -40,6 +41,7 @@ import { resolveInvoicePricing } from '@/lib/contractServicePricing';
 import { todayISO } from '@/lib/collect';
 import { closingDayIn, monthEndOf } from '@/lib/vnDate';
 import { pickLatestReading } from '@/lib/latestMeterReading';
+import { financialReadNumber, financialReadRows } from '@/lib/financialReadValidation';
 import { invoiceReloadingMessage, zeroElectricReason } from '@/lib/zeroElectricReason';
 import { ZeroElectricConfirmation } from './ZeroElectricConfirmation';
 import { buildingServiceFeeNotice } from '@/lib/buildingPriceDefaults';
@@ -102,7 +104,11 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
   const [filterRoomId, setFilterRoomId] = useState<string>(startRoom);
   // Phòng được mở sẵn, người dùng chưa đổi. Tháng thiếu hoá đơn có thể là của khách cũ: khách mới vào sau thì không tự chọn.
   const [roomGiven, setRoomGiven] = useState(!!startRoom);
-  const [meterId, setMeterId] = useState<string | null>(null);
+  const [meter, setMeter] = useState<{
+    id: string | null;
+    onCreated?: ComponentProps<typeof QuickElectricMeter>['onCreated'];
+  } | null>(null);
+  const [meterDialogOpen, setMeterDialogOpen] = useState(false);
   const [baseline, setBaseline] = useState<InvoiceEntryValues>(() => initialValues(startMonth));
   const [debtSources, setDebtSources] = useState<PreviousDebtSource[]>([]);
 
@@ -111,7 +117,6 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
   const [completedInvoiceId,setCompletedInvoiceId]=useState<string|null>(null);
   const [reconcileRequired,setReconcileRequired]=useState(false);
   const [meterError,setMeterError]=useState<string|null>(null);
-  const [meterLoading,setMeterLoading]=useState(false);
   const [submitting, setSubmitting] = useState(false);
   const submitInFlight = useRef(false);
   const [electricPrompt, setElectricPrompt] = useState<{
@@ -215,7 +220,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
   );
 
   const editedServiceFee = useRef(false);
-  // Chỉ thay hợp đồng mới khởi tạo lại các ô nhập và đọc công tơ.
+  // Chỉ thay hợp đồng mới khởi tạo lại các ô nhập.
   useEffect(() => {
     if (!selectedContract) return;
     editedServiceFee.current = false;
@@ -226,6 +231,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
       discount_notes: '',
       applied_credit: 0,
       current_reading: null,
+      prev_reading: 0,
       prev_reading_overridden: false,
       electric_amount: 0,
       electric_overridden: false,
@@ -233,52 +239,67 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
       water_overridden: false,
       pdv_amount: 0,
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedContract?.id, seed]);
 
-    // Load meter điện cho phòng + chỉ số đầu (latest APPROVED).
-    const roomId = selectedContract.room_id;
-    if (roomId) {
-      let active=true;
-      setMeterError(null);setMeterLoading(true);
-      (async () => {
-        try {
-        const { data: meters, error:metersError } = await supabase
+  const meterRoomId = selectedContract?.room_id;
+  const meterId = meter?.id ?? null;
+  const meterLoading = !!meterRoomId && !meter && !meterError;
+  useEffect(() => {
+    setMeter(null);
+    setMeterError(null);
+    setMeterDialogOpen(false);
+    if (!open || !meterRoomId) return;
+
+    let active = true;
+    const loadElectricMeter = async () => {
+      try {
+        const { data: meters, error } = await supabase
           .from('meters')
-          .select('id')
-          .eq('room_id', roomId)
+          .select('id, initial_reading')
+          .eq('room_id', meterRoomId)
           .eq('meter_type', 'ELECTRICITY')
           .is('deleted_at', null)
           .limit(1);
-        if(metersError) throw metersError;
-        if(!active) return;
-        const mid = (meters as Array<{ id: string }> | null)?.[0]?.id ?? null;
-        setMeterId(mid);
-        if (mid) {
-          const { data: readings, error:readingsError } = await supabase
-            .from('meter_readings')
-            .select('id, current_reading, reading_date, created_at')
-            .eq('meter_id', mid)
-            .eq('status', 'APPROVED')
-            .is('deleted_at', null)
-            .order('reading_date', { ascending: false })
-            .order('created_at', { ascending: false })
-            .order('id', { ascending: false })
-            .limit(50);
-          if(readingsError) throw readingsError;
-          if(!active) return;
-          seed({ prev_reading: Number(pickLatestReading(readings ?? [])?.current_reading) || 0 });
-        } else {
-          seed({ prev_reading: 0 });
+        if (error) throw error;
+        if (!active) return;
+
+        const [existing] = financialReadRows(meters);
+        if (existing === undefined) {
+          setMeter({
+            id: null,
+            onCreated: created => {
+              // Có thể đã đổi hợp đồng hoặc đóng form trong lúc lưu công tơ.
+              if (!active) return;
+              setMeter({ id: created.id });
+              seed({ prev_reading: created.initial_reading });
+            },
+          });
+          return;
         }
-        } catch { if(active) setMeterError('Chưa tải được công tơ hoặc chỉ số điện. Chọn lại hợp đồng để tải lại trước khi tạo hoá đơn.'); }
-        finally { if(active) setMeterLoading(false); }
-      })();
-      return ()=>{active=false;};
-    } else {
-      setMeterId(null);
-      seed({ prev_reading: 0 });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedContract?.id, seed]);
+        const { data: readings, error: readingsError } = await supabase
+          .from('meter_readings')
+          .select('id, current_reading, reading_date, created_at')
+          .eq('meter_id', existing.id)
+          .eq('status', 'APPROVED')
+          .is('deleted_at', null)
+          .order('reading_date', { ascending: false })
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .limit(50);
+        if (readingsError) throw readingsError;
+        if (!active) return;
+        const latest = pickLatestReading(financialReadRows(readings));
+        const previous = financialReadNumber(latest ? latest.current_reading : existing.initial_reading ?? 0);
+        setMeter({ id: existing.id });
+        seed({ prev_reading: previous });
+      } catch {
+        if (active) setMeterError('Chưa tải được công tơ hoặc chỉ số điện. Chọn lại hợp đồng để tải lại trước khi tạo hoá đơn.');
+      }
+    };
+    void loadElectricMeter();
+    return () => { active = false; };
+  }, [open, selectedOrganizationId, selectedContract?.id, meterRoomId, buildingIdOfContract, seed]);
 
   // useInvoiceEntry tự tính nước theo số người hiện tại và giữ ô đã sửa tay.
   // Khi bảng giá đến muộn chỉ đổi phí tự điền, kể cả khi người dùng vừa gõ 0.
@@ -479,7 +500,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
     setFilterBuildingId('');
     setFilterRoomId('');
     setRoomGiven(false);
-    setMeterId(null);
+    setMeter(null);
     setElectricPrompt(null);
     if(!reconcileRequired) {setSubmitError(null);setCompletedInvoiceId(null);}
     onOpenChange(false);
@@ -487,7 +508,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
   const requestClose = () => { if (!submitInFlight.current) handleClose(); };
 
   const onSubmit = async (data: CreateInvoiceValues, confirmedZeroElectric = false) => {
-    if (submitInFlight.current || (reconcileRequired && !support.hasPending)) return;
+    if (submitInFlight.current || meterDialogOpen || (reconcileRequired && !support.hasPending)) return;
     if (sourcesUnavailable && !support.hasPending) {
       if (confirmedZeroElectric && !sources.some(query => query.isError) && !rentError && !meterError) {
         toast({ title: invoiceReloadingMessage });
@@ -690,7 +711,11 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
       contract: (
         <Select
           value={watchedContractId || ''}
-          onValueChange={(value) => setValue('contract_id', value, { shouldValidate: true })}
+          onValueChange={(value) => {
+            // Khi mở sẵn phòng, select ẩn của Radix có thể phát chuỗi rỗng
+            // trước khi có các lựa chọn. Chỉ bộ lọc và đổi kỳ mới bỏ chọn.
+            if (value) setValue('contract_id', value, { shouldValidate: true });
+          }}
         >
           <SelectTrigger className={trigger} name="contract_id" data-field-name="contract_id" aria-invalid={!!errors.contract_id} aria-label="Hợp đồng">
             <SelectValue placeholder="Chọn hợp đồng..." />
@@ -719,14 +744,13 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
   const repCustomer =
     selectedContract?.contract_customers?.find((cc) => cc.is_representative) ||
     selectedContract?.contract_customers?.[0];
-  const buildingName: string =
-    (buildings as NamedRow[]).find((b) => b.id === selectedRoom?.building_id)?.name ||
-    '';
+  const selectedBuilding = buildings.find(b => b.id === buildingIdOfContract);
+  const buildingName: string = selectedBuilding?.name || '';
 
   return <>
     <InvoiceEntryShell
       open={open}
-      confirmationOpen={!!electricPrompt}
+      confirmationOpen={!!electricPrompt || meterDialogOpen}
       onOpenChange={requestClose}
       onSubmit={handleSubmit(data => onSubmit(data))}
       mode="create"
@@ -758,6 +782,18 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
       }
       pricing={pricing}
       meterId={meterId}
+      createMeter={meter?.onCreated && selectedOrganizationId && meterRoomId && selectedRoom?.id === meterRoomId && buildingIdOfContract ? (
+        <QuickElectricMeter
+          buildingId={buildingIdOfContract}
+          buildingName={buildingName}
+          buildingOrganizationId={selectedBuilding?.organization_id}
+          roomId={meterRoomId}
+          roomName={selectedRoom.name}
+          disabled={submitting || reconcileRequired || support.hasPending}
+          onOpenChange={setMeterDialogOpen}
+          onCreated={meter.onCreated}
+        />
+      ) : null}
       debt={{
         sources: debtSources,
         locked: !!previousDebtBreakdown?.priorRows,

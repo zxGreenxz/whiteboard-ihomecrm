@@ -793,7 +793,7 @@ describe("tuyến kiểm tra đọc người phụ trách (5.12)", () => {
     await cover(B.PHI, "2026-12-14");
     const mon = byId(await route(MGR_A), B.PHI)!;
     expect(mon).toMatchObject({ priority_bucket: 0, priority_label: "mandatory_full", full_interval_days: 7, days_since_full: 7 });
-    expect(fullAction(mon)).toMatchObject({ required: true, late: false, label: "FULL bắt buộc" });
+    expect(fullAction(mon)).toMatchObject({ late: false, label: "FULL bắt buộc" });
 
     await today("2026-12-22");
     await cover(B.PHI, "2026-12-14");

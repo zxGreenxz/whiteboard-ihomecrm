@@ -47,6 +47,22 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('RoomContractLifecycleDrawer', () => {
+  it('gắn chờ quyết toán theo tháng tiền phòng dù lập từ tháng trước, bỏ nhãn khi chốt', () => {
+    H.payload = { ...payload, events: [
+      { type: 'INVOICE_ISSUED', date: '2026-06-01', contractId: 'A', amount: 100, trusted: true, meta: { billingMonth: '2026-06' } },
+      { type: 'INVOICE_ISSUED', date: '2026-06-30', contractId: 'A', amount: 150, trusted: true, meta: { billingMonth: '2026-07' } },
+    ] };
+    const props = { roomId: 'r204', roomName: '204', initialYear: 2026, onClose: vi.fn() };
+    const pending = new Map([['A', { roomId: 'r204', month: '2026-07', kind: 'NATURAL_EXPIRY' as const }]]);
+    const view = render(<RoomContractLifecycleDrawer {...props} pendingReturns={pending} />);
+    fireEvent.click(screen.getByText('Hoàng Gia Linh'));
+    const label = screen.getByText('Trả Phòng - Hết hạn hợp đồng - Chờ Quyết Toán');
+    expect(label.parentElement?.textContent).toContain('Tiền phòng – 07/2026');
+    expect(screen.queryByText(/tháng cuối/)).toBeNull();
+    view.rerender(<RoomContractLifecycleDrawer {...props} pendingReturns={new Map()} />);
+    expect(screen.queryByText(/Chờ Quyết Toán/)).toBeNull();
+  });
+
   it('danh sách năm → bấm hợp đồng → chi tiết → quay lại', () => {
     render(<RoomContractLifecycleDrawer roomId="r204" roomName="204" initialYear={2026} onClose={vi.fn()} />);
     expect(screen.getByText('Phòng 204 · Vòng đời hợp đồng')).toBeTruthy();

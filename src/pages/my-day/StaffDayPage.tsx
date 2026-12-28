@@ -2,6 +2,7 @@
 // duyệt ngay tại đây (LeaveApprovalCard).
 import { Link, useParams } from "react-router-dom";
 import { fullAction } from "@/lib/v5Routing";
+import { openVisit } from "@/lib/teamWork";
 import { Building2, CheckCircle2, CircleDashed, ClipboardList, Clock, Flame, MapPin, Route } from "lucide-react";
 import { QueryRegion } from "@/components/errors/QueryRegion";
 import { Card, CardTitle, PersonAvatar, StaffHeader, StaffShell, StatusPill } from "@/components/staff-day/StaffShell";
@@ -73,26 +74,23 @@ function NowCard({ now }: { now: NonNullable<StaffSummary["now"]> }) {
 }
 
 function RouteCard({ items }: { items: readonly StaffRouteItem[] }) {
-  const remaining = items.filter((item) => {
-    const full = fullAction(item);
-    return full ? !full.tomorrow : !item.visited_today && item.priority_bucket <= 1;
-  });
+  const remaining = items.filter((item) => fullAction(item) || openVisit(item) || (!item.visited_today && item.priority_bucket <= 1));
   const visited = items.filter((item) => item.visited_today && !remaining.includes(item));
   if (visited.length + remaining.length === 0) return null;
   return (
     <Card label="Còn phải ghé hôm nay">
-      <CardTitle icon={<Route className="h-[18px] w-[18px] text-blue-500" aria-hidden="true" />} right="tuyến gợi ý">
+      <CardTitle icon={<Route className="h-[18px] w-[18px] text-blue-500" aria-hidden="true" />}>
         Còn phải ghé hôm nay · {remaining.length}/{visited.length + remaining.length}
       </CardTitle>
       {remaining.map((item) => (
         <div key={item.building_id} className="flex items-center gap-2.5 rounded-[10px] border px-2.5 py-2">
           <span className="min-w-0 flex-1 break-words font-semibold">{item.building_name}</span>
           <span className="text-xs text-muted-foreground">
-            {item.priority_bucket === 0 || fullAction(item)
-              ? (item.days_since_full == null ? "chưa FULL lần nào" : `${item.days_since_full} ngày chưa FULL`)
+            {item.priority_bucket === 0 || fullAction(item) || openVisit(item)
+              ? (item.days_since_full == null ? "chưa FULL lần nào" : item.days_since_full === 0 ? "toà đã FULL hôm nay" : `${item.days_since_full} ngày chưa FULL`)
               : (item.days_since_touch == null ? "chưa ghé lần nào" : `ghé ${item.days_since_touch} ngày trước`)}
           </span>
-          <StatusPill tone={item.priority_bucket === 0 ? "warning" : "info"}>{fullAction(item)?.label ?? (item.priority_bucket === 0 ? "đến nhịp" : "nên ghé")}</StatusPill>
+          <StatusPill tone={item.priority_bucket === 0 ? "warning" : "info"}>{fullAction(item)?.label ?? openVisit(item) ?? (item.priority_bucket === 0 ? "đến hạn FULL" : "nên ghé")}</StatusPill>
         </div>
       ))}
       {visited.length > 0 ? (

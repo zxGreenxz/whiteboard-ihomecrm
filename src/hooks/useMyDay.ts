@@ -113,9 +113,16 @@ export function useMyDaySummary() {
   });
 }
 
-export function useMyMissions() {
+/**
+ * `turn` là số lượt của câu hỏi FULL lúc bấm hoàn thành (useFullQuestion): mỗi lượt đọc riêng một khoá con để không nhận nhầm câu
+ * trả lời của lượt trước về muộn. Làm mới theo khoá gốc vẫn tới khoá con. Lượt đó đọc hỏng thì câu hỏi tự cho qua, khỏi báo.
+ * Quay lại tab thì đọc lại ngay, không đợi hết 60 giây: phiên FULL có thể vừa mở ở tab hoặc máy khác.
+ */
+export function useMyMissions(enabled = true, turn?: number) {
   return useQuery({
-    queryKey: ["v5-my-missions"],
+    queryKey: turn === undefined ? ["v5-my-missions"] : ["v5-my-missions", turn],
+    enabled,
+    meta: { silent: turn !== undefined },
     // Thao tác ở máy này đã làm mới khoá, mở màn và quay lại tab thì đọc ngay. Nhịp này chỉ là lưới an toàn cho thay đổi từ máy khác.
     refetchInterval: 5 * 60_000,
     refetchOnMount: "always",
@@ -126,7 +133,7 @@ export function useMyMissions() {
       if (!Array.isArray(data)) throw new TypeError("Chưa tải được danh sách tòa cần kiểm tra.");
       return data as Mission[];
     },
-    staleTime: 60_000,
+    staleTime: turn === undefined ? 60_000 : 0,
   });
 }
 
@@ -354,10 +361,13 @@ export interface OpenInspectionSession {
   photos_count: number;
   building_name: string | null;
 }
-export function useMyOpenInspections(today?: string, userId?: string) {
+/** `turn`: như useMyMissions. */
+export function useMyOpenInspections(today?: string, userId?: string, turn?: number) {
   return useQuery({
-    queryKey: ["v5-open-inspections", today, userId],
+    queryKey: turn === undefined ? ["v5-open-inspections", today, userId] : ["v5-open-inspections", today, userId, turn],
     enabled: !!today && !!userId,
+    meta: { silent: turn !== undefined },
+    staleTime: turn === undefined ? 60_000 : 0,
     refetchOnWindowFocus: true,
     queryFn: async (): Promise<OpenInspectionSession[]> => {
       // Bảng v5 chưa có trong types generated → cast (RLS vẫn chỉ trả phiên của mình)

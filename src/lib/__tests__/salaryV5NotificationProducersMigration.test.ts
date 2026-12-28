@@ -163,7 +163,7 @@ describe('v5_route_candidates — digest dưới service_role', () => {
   it('định nghĩa ĐANG SỐNG vẫn đọc bộ luật theo công ty của p_user (không quay lại 42501 dưới service_role)', () => {
     // Bản vá trên chỉ còn là lịch sử: thân sống được viết lại toàn bộ ở file dưới. Có file mới hơn định nghĩa lại
     // hàm thì phép kiểm này đỏ, buộc người viết đọc lại tính chất này trên thân mới.
-    const LIVE_ROUTE_FILE = 'supabase/migrations/20261223024715_tuyen_va_quyen_nhanh_hon.sql';
+    const LIVE_ROUTE_FILE = 'supabase/migrations/20261228051919_full_toi_da_3_ngay.sql';
     const dir = 'supabase/migrations';
     const later = readdirSync(dir)
       .filter((f) => f.endsWith('.sql') && `${dir}/${f}` > LIVE_ROUTE_FILE)
