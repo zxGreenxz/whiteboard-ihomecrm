@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { thanHamSong } from "../../../scripts/lib/than-ham-song.mjs";
 
 const doc = (ten: string) => readFileSync(`supabase/migrations/${ten}.sql`, "utf8").replace(/\r/g, "");
 const MOI = doc("20261228051919_full_toi_da_3_ngay");
@@ -449,9 +450,9 @@ describe("phiếu kiểm tra nhà khi chủ bỏ ngày nghỉ", () => {
     expect(await hanPhieu()).toBe(cn + " 23:59:59.999");
   });
 
-  /** Khoá một lượt quét của iHome, lấy đúng biểu thức trong thân job_autogen_run_v1 đang chạy. */
+  /** Khoá một lượt quét của iHome, lấy đúng biểu thức trong thân job_autogen_run_v1 đang sống: lượt quét đổi khoá thì ca dưới đỏ. */
   const KHOA_QUET = /pg_try_advisory_xact_lock\((pg_catalog\.hashtextextended\('job_autogen_v1:' \|\| p_org::text, 0\))\)/
-    .exec(readFileSync("supabase/migrations/20261218224742_hom_nay_gia_han_chuan_bi_phong_cham_ngay.sql", "utf8"))![1]!.replace("p_org::text", `'${CTY}'`);
+    .exec(thanHamSong("app_private.job_autogen_run_v1").than)![1]!.replace("p_org::text", `'${CTY}'`);
 
   /** Hàm dời phiếu hỏng với mã lỗi `ma`; cả ca nằm trong giao dịch huỷ. */
   const hongVoi = (ma: string) => db.exec(`BEGIN; CREATE OR REPLACE FUNCTION app_private.full_ticket_follow_due_v1(p_org uuid, p_now timestamptz)
