@@ -1,5 +1,5 @@
 // Các mảnh nhỏ dùng đi dùng lại trong Chat Zalo: thẻ phòng, tên kèm thẻ, ô tìm, nút lọc, công tắc, ô chọn, bớt thêm số.
-import type { CSSProperties, KeyboardEvent, ReactNode, Ref } from 'react';
+import { useState, type CSSProperties, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { Check, ChevronDown, Minus, Plus, Search, X } from 'lucide-react';
 import clsx from 'clsx';
 import type { ChatTag } from '../roomTag';
@@ -103,18 +103,41 @@ interface StepperProps {
   step?: number;
   /** Tên của con số, đọc kèm «bớt» và «thêm». */
   label: string;
-  /** Chữ hiện giữa hai nút, ví dụ «3 phút». */
-  text: string;
+  /** Chữ đứng sau con số, ví dụ «phút». */
+  unit: string;
   disabled?: boolean;
 }
 
-/** Bớt và thêm một con số. */
-export function Stepper({ value, onChange, min, max, step = 1, label, text, disabled }: StepperProps) {
+/** Bớt, thêm hoặc gõ thẳng một con số. Hai nút đi theo mốc chẵn: số lẻ đã lưu, ví dụ 47 phút, bấm thêm thành 50 và bấm bớt thành 45. */
+export function Stepper({ value, onChange, min, max, step = 1, label, unit, disabled }: StepperProps) {
+  /** Đang gõ: giữ nguyên chữ trong ô, và nhớ số cũ để quay về khi ô bị xoá trống hay gõ nhầm chữ. */
+  const [typing, setTyping] = useState<{ text: string; old: number } | null>(null);
+  const text = typing?.text ?? String(value);
+  const put = (next: number) => onChange(Math.min(max, Math.max(min, next)));
+  const type = (next: string) => {
+    const old = typing?.old ?? value;
+    setTyping({ text: next, old });
+    put(/^\d+$/.test(next.trim()) ? Number(next) : old);
+  };
+  const press = (next: number) => { setTyping(null); put(next); };
   return (
     <span className="buoc" role="group" aria-label={label}>
-      <button type="button" className="nb" aria-label={`Bớt ${label}`} disabled={disabled || value <= min} onClick={() => onChange(Math.max(min, value - step))}><Ic icon={Minus} size="sm" /></button>
-      <b aria-live="polite">{text}</b>
-      <button type="button" className="nb" aria-label={`Thêm ${label}`} disabled={disabled || value >= max} onClick={() => onChange(Math.min(max, value + step))}><Ic icon={Plus} size="sm" /></button>
+      <button type="button" className="nb" aria-label={`Bớt ${label}`} disabled={disabled || value <= min} onClick={() => press((Math.ceil(value / step) - 1) * step)}><Ic icon={Minus} size="sm" /></button>
+      <label>
+        <b aria-live={typing ? 'off' : 'polite'}>
+          <span>
+            {text}
+            <input
+              type="text" inputMode="numeric" enterKeyHint="done" autoComplete="off" aria-label={`${label}, ${unit}`} disabled={disabled} value={text}
+              // Chạm vào là chọn cả số để gõ đè. Đợi một nhịp vì iPhone đặt con trỏ sau lúc chạm, chọn ngay thì bị bỏ mất.
+              onFocus={({ currentTarget: box }) => requestAnimationFrame(() => box.select())}
+              onChange={event => type(event.target.value)} onBlur={() => setTyping(null)}
+              onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+            />
+          </span> {unit}
+        </b>
+      </label>
+      <button type="button" className="nb" aria-label={`Thêm ${label}`} disabled={disabled || value >= max} onClick={() => press((Math.floor(value / step) + 1) * step)}><Ic icon={Plus} size="sm" /></button>
     </span>
   );
 }

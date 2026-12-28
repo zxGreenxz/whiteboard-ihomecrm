@@ -29,15 +29,11 @@ interface StepRowProps {
   onChange: (value: number) => void;
 }
 
-/** Bớt thêm theo mốc chẵn: số lẻ đã lưu từ trước, ví dụ 47 phút, bấm thêm thành 50 và bấm bớt thành 45. */
-export function StepRow({ label, hint, value, unit, min, max, step = 1, onChange }: StepRowProps) {
-  const change = (next: number) => onChange(next > value
-    ? Math.min(max, (Math.floor(value / step) + 1) * step)
-    : Math.max(min, (Math.ceil(value / step) - 1) * step));
+export function StepRow({ label, hint, ...number }: StepRowProps) {
   return (
     <div className="dong" style={{ minHeight: 68, paddingRight: 12 }}>
       <span className="gi" style={{ textWrap: 'balance' }}>{label}{hint && <small>{hint}</small>}</span>
-      <Stepper label={label} text={`${value} ${unit}`} value={value} min={min} max={max} step={step} onChange={change} />
+      <Stepper label={label} {...number} />
     </div>
   );
 }

@@ -139,15 +139,18 @@ interface ScopeProps { name: string; buildings: Building[]; value: string; disab
 function BuildingScope({ name, buildings, value, disabled, onChange }: ScopeProps) {
   const chosen = buildings.find(building => building.id === value);
   return (
-    <label className="link chon-toa">
-      <Ic icon={Building2} size="sm" />
-      <span className="cat">{!value ? 'Gửi phòng của mọi toà' : chosen ? `Chỉ gửi phòng toà ${chosen.code || chosen.name || chosen.address}` : 'Chỉ gửi phòng của một toà'}</span>
-      <Ic icon={ChevronDown} size="xs" />
-      <select aria-label={`Phạm vi phòng của ${name}`} value={value} disabled={disabled} onChange={event => onChange(event.target.value)}>
-        <option value="">Mọi toà</option>
-        {value && !chosen && <option value={value}>Toà đã chọn trước đó</option>}
-        {buildings.map(({ id, code, name: title, address }) => <option key={id} value={id}>{[code, title || address].filter(Boolean).join(' · ')}</option>)}
-      </select>
-    </label>
+    <>
+      <label className="link chon-toa">
+        <Ic icon={Building2} size="sm" />
+        <span className="cat">{!value ? 'Gửi phòng của mọi toà' : chosen ? `Chỉ gửi phòng toà ${chosen.code || chosen.name || chosen.address}` : 'Chỉ gửi phòng của một toà'}</span>
+        <Ic icon={ChevronDown} size="xs" />
+        <select aria-label={`Phạm vi phòng của ${name}`} value={value} disabled={disabled} onChange={event => onChange(event.target.value)}>
+          <option value="">Mọi toà</option>
+          {value && !chosen && <option value={value}>Toà đã chọn trước đó</option>}
+          {buildings.map(({ id, code, name: title, address }) => <option key={id} value={id}>{[code, title || address].filter(Boolean).join(' · ')}</option>)}
+        </select>
+      </label>
+      {value && <small>Luôn gửi từng phòng kèm ảnh, rồi tới câu liên hệ.</small>}
+    </>
   );
 }

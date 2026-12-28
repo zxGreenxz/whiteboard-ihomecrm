@@ -42,6 +42,10 @@ export function dayLabel(date: string, today: string, short = false): string {
 /** Mọi giờ gửi trong ngày, sớm trước muộn sau. */
 export const sendTimes = ({ time, extraTimes }: LichGui) => [time, ...extraTimes].sort();
 
+/** Lịch có thêm một giờ gửi, giờ đã có sẵn thì để nguyên. Giờ chính mỗi ngày chỉ chạy một lần nên giờ mới không chiếm chỗ của nó. */
+export const withTime = (schedule: LichGui, time: string | null): LichGui =>
+  (!time || sendTimes(schedule).includes(time) ? schedule : { ...schedule, extraTimes: [...schedule.extraTimes, time].sort() });
+
 /** Sổ trạng thái do chương trình gửi ghi (`zalo_automations.stats`) và lúc trang này tải nó về. */
 export interface RunState { stats: Record<string, unknown> | null; loadedAt: number }
 

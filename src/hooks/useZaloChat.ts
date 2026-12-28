@@ -671,13 +671,13 @@ export function useZaloBroadcastBuildings(open: boolean) {
   });
 }
 
-/** Lưu cả trạng thái bật/tắt lẫn cấu hình. Bỏ trống `config` = chỉ bật/tắt. */
+/** Lưu phần cài đặt. Bật hay tắt thì để nguyên như máy chủ đang giữ. */
 export function useSaveAutomation() {
   const qc = useQueryClient();
   const orgId = useZaloOrgId();
   return useMutation({
     mutationFn: async (v:
-      | { kind: 'auto_reply'; enabled: boolean; config: unknown }
+      | { kind: 'auto_reply'; config: unknown }
       | { kind: 'broadcast_vacant'; accountId: string; add: string[]; remove: string[];
           expected: Record<string, unknown>; changes: Record<string, unknown> }
     ): Promise<{ enabled: boolean; config: Record<string, unknown> } | null> => {
@@ -694,8 +694,12 @@ export function useSaveAutomation() {
         }
         return { enabled: data.enabled, config: data.config };
       }
+      // Máy chủ ghi đè cả bật tắt mỗi lần lưu nên đọc lại công tắc ngay trước khi lưu: người khác có thể vừa tắt ở phần tổng.
+      const { data: row, error: unread } = await supabase.from('zalo_automations').select('enabled')
+        .eq('organization_id', orgId).eq('kind', v.kind).maybeSingle();
+      if (unread) throw unread;
       const { error } = await db.rpc('zalo_luu_tu_dong_hoa', {
-        p_kind: v.kind, p_enabled: v.enabled, p_config: v.config, p_organization_id: orgId,
+        p_kind: v.kind, p_enabled: row?.enabled ?? false, p_config: v.config, p_organization_id: orgId,
       });
       if (error) throw error;
       return null;

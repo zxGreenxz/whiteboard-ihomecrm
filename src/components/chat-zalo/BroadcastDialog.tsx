@@ -7,7 +7,9 @@ import { focusFirstError } from '@/lib/formErrors';
 import { contactMatches, conversationHasLabel, isTenantConversation } from './conversationState';
 import LabelFilter from './LabelFilter';
 import RecipientList, { Pager } from './RecipientList';
-import { buildingName, buildingOf, pageOf, sentTo, type SentBatch } from './recipients';
+import {
+  addPlaces, buildingName, buildingOf, countPlaces, dropPlaces, nickNames, pageOf, placeOf, reachable, sentTo, togglePlace, type Places, type SentBatch,
+} from './recipients';
 import SendResult from './SendResult';
 import type { ZaloAccount, ZaloConversation, ZaloLabel } from './types';
 import Ic from './ui/Ic';
@@ -32,11 +34,12 @@ interface Props {
 }
 
 type Filter = { by: 'all' | 'tenant' | 'sale' | 'chosen' } | { by: 'building'; building: string } | { by: 'label'; label: string };
-type Chosen = ReadonlyMap<string, ZaloConversation>;
 
 const TITLE = 'Gửi hàng loạt';
 /** Nhiều hơn số này thì «Xem» chỉ hiện bấy nhiêu người; xem đủ ở danh sách đã chọn, có ô tìm và lật trang. */
 const PREVIEW = 30;
+/** Số mẫu tin hiện sẵn, còn lại nằm sau nút «Xem thêm». */
+const FIRST_TEMPLATES = 5;
 
 // Đặt kết quả ngoài form để đóng/mở hộp hoặc đổi nick không làm mất cảnh báo gửi trùng.
 export default function BroadcastDialog(props: Props) {
@@ -97,28 +100,27 @@ function Composer({ conversations, accounts, labels, templates, onOpenChange, su
   const { plate } = useChatPlates();
   const field = useId();
   const listBox = useRef<HTMLDivElement>(null);
-  const [selected, setSelected] = useState<Chosen>(() => new Map());
+  const [selected, setSelected] = useState<Places>(() => new Map());
   const [filter, setFilter] = useState<Filter>({ by: 'all' });
   const [buildingAt, setBuildingAt] = useState<MenuAt | null>(null);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   const [writing, setWriting] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [allTemplates, setAllTemplates] = useState(false);
   const [message, setMessage] = useState('');
   const [checked, setChecked] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const total = selected.size;
   const close = () => onOpenChange(false);
 
-  const byId = useMemo(() => new Map(conversations.map(c => [c.id, c])), [conversations]);
-  const buildings = useMemo(() => new Map(conversations.map(c => [c.id, buildingOf(c, plate(c).tag)])), [conversations, plate]);
-  const nicks = useMemo(() => new Map([
-    ...labels.flatMap(label => (label.accountName ? [[label.accountId, label.accountName] as const] : [])),
-    ...(accounts ?? []).map(account => [account.id, account.name] as const),
-  ]), [accounts, labels]);
+  const { rows, lost } = useMemo(() => reachable(conversations, accounts), [conversations, accounts]);
+  const byId = useMemo(() => new Map(rows.map(c => [c.id, c])), [rows]);
+  const buildings = useMemo(() => new Map(rows.map(c => [c.id, buildingOf(c, plate(c).tag)])), [rows, plate]);
+  const nicks = useMemo(() => nickNames(labels, accounts), [accounts, labels]);
   const chosen = useMemo(() => [...selected.values()].map(c => byId.get(c.id) ?? c), [selected, byId]);
   const stale = [...selected.values()].filter(c => !byId.has(c.id) || c.accountId !== byId.get(c.id)?.accountId);
-  const source = filter.by === 'chosen' ? chosen : conversations;
+  const source = filter.by === 'chosen' ? chosen : rows;
   const filtered = useMemo(() => {
     const matches = contactMatches(search);
     return source.filter(c => {
@@ -132,41 +134,35 @@ function Composer({ conversations, accounts, labels, templates, onOpenChange, su
     });
   }, [source, filter, search, buildings, nicks, plate]);
   const { last, current, visible } = useMemo(() => pageOf(filtered, page), [filtered, page]);
-  const outside = total - visible.filter(c => selected.has(c.id)).length;
-  const allOn = filtered.length > 0 && filtered.every(c => selected.has(c.id));
+  const places = useMemo(() => countPlaces(filtered), [filtered]);
+  const outside = total - visible.filter(c => selected.get(placeOf(c))?.id === c.id).length;
+  const allOn = filtered.length > 0 && filtered.every(c => selected.has(placeOf(c)));
   // Đang tìm trong nơi đã chọn thì chỉ thấy một phần người nhận, nên chưa thể coi là đã xem lại hết.
   const partial = filter.by === 'chosen' && !!search.trim();
   const ready = checked && total > 0 && !!message.trim() && !stale.length && !partial;
 
   useLayoutEffect(() => { if (listBox.current) listBox.current.scrollTop = 0; }, [filter, search, current]);
 
-  const choose = useCallback((next: Chosen) => {
+  const choose = useCallback((next: Places) => {
     setSelected(next);
     setChecked(false);
     setErrors({});
     if (!next.size) setFilter(now => (now.by === 'chosen' ? { by: 'all' } : now));
   }, []);
-  const toggle = useCallback((c: ZaloConversation) => {
-    const next = new Map(selected);
-    if (!next.delete(c.id)) next.set(c.id, c);
-    choose(next);
-  }, [selected, choose]);
-  const add = (rows: ZaloConversation[]) => {
-    const next = new Map(selected);
-    rows.forEach(c => next.set(c.id, c));
-    choose(next);
-  };
-  const drop = (rows: ZaloConversation[]) => {
-    const next = new Map(selected);
-    rows.forEach(c => next.delete(c.id));
-    choose(next);
-  };
+  const toggle = useCallback((c: ZaloConversation) => choose(togglePlace(selected, c)), [selected, choose]);
+  const add = (some: ZaloConversation[]) => choose(addPlaces(selected, some));
+  const drop = (some: ZaloConversation[]) => choose(dropPlaces(selected, some));
   const show = (next: Filter) => { setFilter(next); setSearch(''); setPage(0); };
   const backToPick = () => { setWriting(false); setChecked(false); };
   const write = (value: string) => {
     setMessage(value);
     setChecked(false);
     setErrors({});
+  };
+  /** Ô còn trống hoặc đang là đúng một mẫu thì thay bằng mẫu mới. Đã viết thêm gì thì nối xuống dưới, không đè mất chữ. */
+  const fillIn = (body: string) => {
+    const now = message.trim();
+    write(!now || templates?.some(template => template.body.trim() === now) ? body : `${message.trimEnd()}\n${body}`);
   };
   const confirm = () => {
     if (checked) return setChecked(false);
@@ -186,8 +182,11 @@ function Composer({ conversations, accounts, labels, templates, onOpenChange, su
     });
   };
 
-  const byBuilding = new Map<string, number>();
-  for (const building of buildings.values()) if (building) byBuilding.set(building, (byBuilding.get(building) ?? 0) + 1);
+  const byBuilding = new Map<string, Set<string>>();
+  for (const c of rows) {
+    const building = buildings.get(c.id);
+    if (building) byBuilding.set(building, (byBuilding.get(building) ?? new Set<string>()).add(placeOf(c)));
+  }
   const byNick = new Map<string, number>();
   for (const { accountId } of chosen) byNick.set(accountId ?? '', (byNick.get(accountId ?? '') ?? 0) + 1);
 
@@ -213,25 +212,26 @@ function Composer({ conversations, accounts, labels, templates, onOpenChange, su
       />
       {total > 0 && <Chip on={filter.by === 'chosen'} onClick={() => show({ by: 'chosen' })}>Đã chọn {total}</Chip>}
       <ChatMenu open={!!buildingAt} at={buildingAt} onClose={() => setBuildingAt(null)} label="Chọn toà">
-        {[...byBuilding].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'vi', { numeric: true })).map(([building, count]) => (
+        <p className="phu loi-menu">{byBuilding.size ? 'Chỉ tính những người có thẻ ghi số phòng hoặc tên toà.' : 'Chưa có cuộc chat nào ghi số phòng hay toà.'}</p>
+        {[...byBuilding].sort((a, b) => b[1].size - a[1].size || a[0].localeCompare(b[0], 'vi', { numeric: true })).map(([building, { size }]) => (
           <MenuRow
             key={building} icon={filter.by === 'building' && filter.building === building ? Check : Building2}
-            label={buildingName(building)} hint={`${count} nơi`} onSelect={() => show({ by: 'building', building })}
+            label={buildingName(building)} hint={`${size} nơi`} onSelect={() => show({ by: 'building', building })}
           />
         ))}
-        {!byBuilding.size && <p className="phu" style={{ padding: 12 }}>Chưa có cuộc chat nào ghi số phòng hay toà.</p>}
       </ChatMenu>
     </div>
   );
   const list = (
     <>
       <div ref={listBox} className={clsx('gui-ds cuon', phone && 'ds')} role="group" aria-label="Nơi nhận" data-field-name="conversations" tabIndex={-1}>
+        {lost && filter.by !== 'chosen' && <p className="phu gui-mat">{lost}</p>}
         {(filtered.length > 0 || outside > 0) && (
           <div className="gui-dau">
             <span className="phu" aria-live="polite">{outside > 0 ? `${outside} nơi đã chọn ngoài danh sách này` : ''}</span>
-            {allOn && <button type="button" className="link" onClick={() => drop(filtered)}>Bỏ chọn cả {filtered.length}</button>}
-            {!allOn && last > 0 && <button type="button" className="link" onClick={() => add(visible)}>Chọn {visible.length} đang hiện</button>}
-            {!allOn && filtered.length > 0 && <button type="button" className="link" onClick={() => add(filtered)}>Chọn cả {filtered.length}</button>}
+            {allOn && <button type="button" className="link" onClick={() => drop(filtered)}>Bỏ chọn cả {places}</button>}
+            {!allOn && last > 0 && <button type="button" className="link" onClick={() => add(visible)}>Chọn {countPlaces(visible)} đang hiện</button>}
+            {!allOn && filtered.length > 0 && <button type="button" className="link" onClick={() => add(filtered)}>Chọn cả {places}</button>}
           </div>
         )}
         <RecipientList rows={visible} chosen={selected} labels={labels} onToggle={toggle} avatar={phone ? 40 : 36} />
@@ -292,12 +292,15 @@ function Composer({ conversations, accounts, labels, templates, onOpenChange, su
         <>
           <div className="nhan" style={{ marginTop: 16 }}>Dùng mẫu tin</div>
           <div className="bien" style={{ marginTop: 0 }}>
-            {templates.slice(0, 5).map(template => (
-              <button key={template.id} type="button" onClick={() => write(template.body)}>
+            {(allTemplates ? templates : templates.slice(0, FIRST_TEMPLATES)).map(template => (
+              <button key={template.id} type="button" onClick={() => fillIn(template.body)}>
                 <span style={{ borderStyle: 'solid', borderColor: 'var(--vien)' }}>{template.title}</span>
               </button>
             ))}
           </div>
+          {!allTemplates && templates.length > FIRST_TEMPLATES && (
+            <button type="button" className="link" onClick={() => setAllTemplates(true)}>Xem thêm {templates.length - FIRST_TEMPLATES} mẫu</button>
+          )}
         </>
       )}
     </>

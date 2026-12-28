@@ -28,6 +28,17 @@
 .cz .tdh .chon-toa > select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; cursor: pointer; }
 .cz .tdh .chon-toa:focus-within { outline: 2px solid var(--xanh2); outline-offset: -2px; border-radius: 11px; }
 .cz .tdh .chon-toa:has(select:disabled) { opacity: .45; }
+.cz .tdh .ng-viec > small { order: 1; flex: 1 0 100%; margin: -8px 0 8px; font-size: 13px; line-height: 18px; color: var(--nhat); }
+.cz.mt .tdh .ng-viec > small { margin-top: -3px; }
+
+/* Con số giữa hai nút bớt thêm: ô gõ nằm đúng trên con số. Cỡ chữ 16 px rồi thu lại còn 14 px, vì chạm vào ô chữ nhỏ hơn 16 px thì
+   iPhone phóng to cả trang. */
+.cz .buoc label { align-self: stretch; display: flex; align-items: center; cursor: text; }
+.cz .buoc b > span { position: relative; display: inline-block; color: transparent; }
+/* Xoá trống ô thì chỗ này vẫn cao một dòng, để còn thấy con trỏ. */
+.cz .buoc b > span::before { content: "\200b"; }
+.cz .buoc input { position: absolute; top: 0; left: 0; width: calc(100% / .875 + 4px); height: calc(100% / .875); font-size: 16px; color: var(--muc); transform: scale(.875); transform-origin: 0 0; }
+.cz .buoc:has(input:focus) { border-color: var(--xanh2); box-shadow: 0 0 0 1px var(--xanh2); }
 
 /* Lý do do chương trình gửi ghi, giữ nguyên văn cả chỗ xuống dòng. */
 .cz .tdh .ly-do { white-space: pre-wrap; overflow-wrap: anywhere; }

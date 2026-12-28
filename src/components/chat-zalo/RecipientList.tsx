@@ -2,6 +2,7 @@
 import { memo, useMemo } from 'react';
 import { zaloLabelKey } from './conversationState';
 import { labelColor } from './LabelFilter';
+import { placeOf, type Places } from './recipients';
 import type { ZaloConversation, ZaloLabel } from './types';
 import { PickRow } from './ui/bits';
 import { useChatPlates } from './ui/plates';
@@ -10,7 +11,7 @@ import './guiTin.css';
 
 interface Props {
   rows: ZaloConversation[];
-  chosen: { has: (id: string) => boolean };
+  chosen: Places;
   labels: ZaloLabel[];
   onToggle: (conversation: ZaloConversation) => void;
   avatar: number;
@@ -26,7 +27,8 @@ const RecipientList = memo(function RecipientList({ rows, chosen, labels, onTogg
   return (
     <>
       {rows.map(conversation => {
-        const { name, tag } = plate(conversation), on = chosen.has(conversation.id), about = describe(conversation);
+        const { name, tag } = plate(conversation), picked = chosen.get(placeOf(conversation)), on = picked?.id === conversation.id;
+        const about = picked && !on ? 'Đã chọn qua nick khác' : describe(conversation);
         const marks = (conversation.labelIds ?? []).slice(0, 3).flatMap(labelId =>
           labelByKey.get(zaloLabelKey({ accountId: conversation.accountId ?? '', labelId })) ?? []);
         return (
@@ -36,7 +38,7 @@ const RecipientList = memo(function RecipientList({ rows, chosen, labels, onTogg
             sub={about || marks.length ? <>{about}{marks.map(label => (
               <span key={zaloLabelKey(label)} className="gui-nhan" title={label.name} style={{ background: labelColor(label.color) }} />
             ))}</> : undefined}
-            disabled={disabled || (!on && !!full)} title={on ? undefined : full}
+            disabled={disabled || (!picked && !!full)} title={picked ? undefined : full}
           />
         );
       })}

@@ -175,11 +175,14 @@ it('chọn toà cho nhóm đang nhận tin; toà đã xoá vẫn hiện là đan
     />
   );
   const { rerender } = render(view({}));
+  const note = () => screen.queryByText('Luôn gửi từng phòng kèm ảnh, rồi tới câu liên hệ.');
   expect(screen.getByText('Gửi phòng của mọi toà')).toBeTruthy();
+  expect(note()).toBeNull();
   fireEvent.change(screen.getByLabelText('Phạm vi phòng của Hội thoại nhom-toa'), { target: { value: 'toa-1' } });
   expect(onBuildingChange).toHaveBeenCalledWith('thread-1', 'toa-1');
   rerender(view({ 'thread-1': 'toa-1' }));
   expect(screen.getByText('Chỉ gửi phòng toà ABC')).toBeTruthy();
+  expect(note()).not.toBeNull();
   rerender(view({ 'thread-1': 'toa-da-xoa' }));
   expect(screen.getByText('Chỉ gửi phòng của một toà')).toBeTruthy();
   rerender(view({ 'thread-1': 'toa-1' }, []));

@@ -55,7 +55,10 @@ export default function AutomationSettingsDialog({
   const configs = useZaloAutomationConfigs(open), { data, dataUpdatedAt } = configs;
   const runs = useZaloAutomationRuns(open);
   const buildings = useZaloBroadcastBuildings(open && accounts.length > 0);
-  const switches = useZaloAutomations().data;
+  const switches = useZaloAutomations();
+  // Công tắc có ở hai nơi đọc: bản nhẹ của màn tổng và bản kèm cài đặt. Tin bản mới hơn.
+  const running = switches.data && switches.dataUpdatedAt >= dataUpdatedAt ? switches.data
+    : { broadcastOn: !!data?.broadcast_vacant?.enabled, autoReplyOn: !!data?.auto_reply?.enabled };
   const save = useSaveAutomation(), saving = save.isPending;
 
   const [ownSection, setOwnSection] = useState<AutomationSection>('schedule');
@@ -109,7 +112,7 @@ export default function AutomationSettingsDialog({
     setRound(count => count + 1);
   };
   const discard = () => settle(now => (data && dataUpdatedAt > now.loadedAt ? loadDraft(data, dataUpdatedAt)
-    : { ...now, broadcast: chuanHoaBroadcast(now.raw), reply: now.savedReply }));
+    : { ...now, broadcast: chuanHoaBroadcast(now.raw), newTime: null, reply: now.savedReply }));
 
   const leave = (go: () => void) => {
     if (saving) return;
@@ -129,27 +132,25 @@ export default function AutomationSettingsDialog({
       void configs.refetch();
     };
     if (current === 'autoReply') {
-      // Công tắc nằm ở phần tổng, nhưng máy chủ ghi đè cả bật tắt mỗi lần lưu nên phải gửi đúng trạng thái đang chạy.
-      const enabled = switches?.autoReplyOn ?? data?.auto_reply?.enabled ?? false;
-      if (enabled && !canReply(draft.reply)) {
+      if (running.autoReplyOn && !canReply(draft.reply)) {
         setProblem('Đang bật trả lời tự động thì phải có ít nhất một từ ở «Thấy từ này thì trả lời».');
         return;
       }
       const reply = chuanHoaAutoReply(draft.reply);
-      save.mutate({ kind: 'auto_reply', enabled, config: reply }, {
+      save.mutate({ kind: 'auto_reply', config: reply }, {
         onError: onError('Chưa lưu được cài đặt trả lời tự động'),
         onSuccess: () => settle(now => ({ ...now, savedReply: reply, reply, loadedAt: Date.now() })),
       });
       return;
     }
     if (!account) return;
-    if (current === 'content' && switches?.broadcastOn && !draft.broadcast.template.blocks.length) {
+    if (current === 'content' && running.broadcastOn && !draft.broadcast.template.blocks.length) {
       setProblem('Đang bật gửi phòng trống thì phải chọn ít nhất một phần ở «Mỗi lượt gửi gì».');
       return;
     }
     save.mutate(broadcastPayload(draft, account.id, mine), {
       onError: onError('Chưa lưu được lịch gửi'),
-      onSuccess: saved => { if (saved) settle(now => ({ ...now, raw: saved.config, broadcast: chuanHoaBroadcast(saved.config), loadedAt: Date.now() })); },
+      onSuccess: saved => { if (saved) settle(now => ({ ...now, raw: saved.config, broadcast: chuanHoaBroadcast(saved.config), newTime: null, loadedAt: Date.now() })); },
     });
   };
 
@@ -172,7 +173,7 @@ export default function AutomationSettingsDialog({
             ))}
           </div>
         )}
-        {switches?.broadcastOn && !total && <Warning style={{ marginBottom: 12 }}>Đang bật mà chưa chọn ai nên không gửi cho nơi nào.</Warning>}
+        {running.broadcastOn && !total && <Warning style={{ marginBottom: 12 }}>Đang bật mà chưa chọn ai nên không gửi cho nơi nào.</Warning>}
         <LoadFailed what="danh sách toà" sources={buildings.isError ? [buildings] : []} loadedAt={buildings.dataUpdatedAt} style={{ marginBottom: 12 }} />
         <LoadFailed what="danh sách trò chuyện" sources={loading?.isError ? [loading] : []} loadedAt={loading?.dataUpdatedAt} style={{ marginBottom: 12 }} />
         {!conversations.length && loading?.isLoading && <LoadingState label="danh sách trò chuyện" variant="table" rows={5} />}
@@ -188,17 +189,19 @@ export default function AutomationSettingsDialog({
             })}
           />
         )}
-        <SyncGroupsButton account={account} />
+        {/* Mỗi nick một nút riêng, để lượt đồng bộ đang chạy của nick này không hiện sang nick kia. Khoá phải khác khoá của danh sách ở trên. */}
+        <SyncGroupsButton key={`dong-bo-${account.id}`} account={account} />
         {account.status !== 'connected' && <p className="phu" style={{ marginTop: 6, textAlign: 'center' }}>Nick này đang mất kết nối nên chưa đồng bộ được.</p>}
       </>
     );
   };
 
-  const form = ({ broadcast, reply }: Draft) => {
+  const form = ({ broadcast, newTime, reply }: Draft) => {
     switch (current) {
       case 'schedule': return (
         <SchedulePlanner
           key={round} value={broadcast.schedule} onChange={schedule => setBroadcast(() => ({ schedule }))}
+          newTime={newTime} onNewTime={time => edit(now => ({ ...now, newTime: time }))}
           eventDriven={broadcast.eventDriven} onEventDrivenChange={eventDriven => setBroadcast(() => ({ eventDriven }))}
         />
       );

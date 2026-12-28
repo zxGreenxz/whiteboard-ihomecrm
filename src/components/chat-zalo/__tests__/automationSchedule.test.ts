@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { ZaloAutomationRun } from '@/hooks/useZaloChat';
 import { chuanHoaAutoReply, chuanHoaBroadcast, phutTrongNgay } from '../automationConfig';
+import type { KhoiTin } from '../automationConfig';
 import { describeRun, runsHint } from '../automation/nhanCheDo';
-import { fillTemplate, introFields, ROOM_FIELDS } from '../automation/preview';
-import { dayLabel, nextRun, replyStatus, sendingStatus } from '../automation/schedule';
+import { fillTemplate, introFields, introPreview, ROOM_FIELDS } from '../automation/preview';
+import { dayLabel, nextRun, replyStatus, sendingStatus, withTime } from '../automation/schedule';
 
 interface Worker {
   toiLuotTheoLich: (input: { now: Date; config: unknown; stats: unknown }) => { chay: boolean; gioHen?: string };
@@ -58,6 +59,12 @@ describe('lượt gửi kế tiếp', () => {
     expect(nextRun(config({ time: '22:00', extraTimes: [] }), seen(null, night), night)).toBeNull();
     const overnight = config({ time: '22:00', extraTimes: [] }, { antiSpam: { allowedHours: { from: '20:00', to: '08:00' } } });
     expect(nextRun(overnight, seen(null, night), night)).toEqual({ time: '22:00', date: MONDAY, overdue: false });
+  });
+
+  it('thêm giờ thì xếp vào phần giờ thêm, giờ đã có hoặc chưa chọn thì lịch giữ nguyên', () => {
+    const { schedule } = config();
+    expect(withTime(schedule, '06:00')).toEqual({ ...schedule, time: '08:30', extraTimes: ['06:00', '16:30'] });
+    for (const time of ['08:30', '16:30', null]) expect(withTime(schedule, time)).toBe(schedule);
   });
 
   it('không chắc lượt vừa qua đã chạy hay chưa thì chỉ nói giờ còn lại, không đoán', () => {
@@ -124,6 +131,19 @@ describe('một lượt trong nhật ký', () => {
     expect(describeRun(run({ mode: 'stopped', messagesCount: 0 }))).toMatchObject({ label: 'Đã dừng', tone: 'bo', title: 'Không gửi tin nào' });
   });
 
+  it.each([
+    'Lượt gửi một lần (CRM): chỉ xếp hàng được 12 tin; còn 5 tin chưa xếp. Không tự chạy lại phần thiếu.',
+    'Lượt gửi một lần (Hermes): Không có nhóm sale nào của lượt này đang có tài khoản Zalo kết nối.',
+    'Lượt gửi một lần: quá hạn',
+  ])('lượt gửi một lần hỏng thì giữ nguyên câu chương trình gửi đã viết: %s', reason => {
+    expect(describeRun(run({ mode: 'failed', reason })).reason).toBe(reason);
+  });
+
+  it.each(['Không đọc được danh sách phòng', 'Chưa đọc được trạng thái tự dừng của đợt trước'])('lượt gửi một lần hỏng vì lỗi máy thì bỏ phần lỗi máy: %s', what => {
+    const { reason } = describeRun(run({ mode: 'failed', reason: `Lượt gửi một lần (CRM): ${what}: ECONNRESET 10.0.0.1` }));
+    expect(reason).toBe(`Lượt gửi một lần (CRM): ${what} nên chưa gửi.`);
+  });
+
   it('đếm lượt hôm nay', () => {
     const now = at(MONDAY, '20:00'), old = run({ createdAt: at('2026-03-01', '23:59').toISOString() });
     expect(runsHint([run({}), run({}), old], now)).toBe('2 lượt hôm nay');
@@ -145,6 +165,18 @@ describe('xem thử tin', () => {
     const fields = introFields('https://vi-du.test/phong', at(MONDAY, '00:30'));
     expect(fillTemplate('Phòng trống {ngay}: {link}\n\n\n\n{khong_co} Gọi {hotline}', fields)).toBe('Phòng trống 02/03: https://vi-du.test/phong\n\n Gọi 0900 000 000');
     expect(fillTemplate('{ngay}: {link}', introFields('', at(MONDAY, '00:30')))).toBe('02/03:');
+  });
+
+  it('dòng @all chỉ còn khi lời mở đầu gửi sau cùng và có ảnh bảng, như chương trình gửi', () => {
+    const intro = (...blocks: KhoiTin[]) => introPreview('Còn 10 phòng\n@all', blocks, []);
+    expect(intro('table_image', 'link')).toEqual({ callsAll: true, text: 'Còn 10 phòng\n@all' });
+    expect(intro('room_details', 'table_image', 'link').text).toBe('Còn 10 phòng\n@all');
+    // Ngày Gọn không gửi từng phòng, nên hôm đó lời mở đầu vẫn là phần sau cùng.
+    expect(intro('table_image', 'link', 'room_details').text).toBe('Còn 10 phòng\n@all');
+    expect(intro('link', 'table_image', 'room_details')).toEqual({ callsAll: true, text: 'Còn 10 phòng' });
+    expect(intro('room_details', 'link').text).toBe('Còn 10 phòng');
+    // Không đứng riêng một dòng ở cuối thì chỉ là chữ thường, chương trình gửi để nguyên.
+    expect(introPreview('Chào @all nhé', ['link'], [])).toEqual({ callsAll: false, text: 'Chào @all nhé' });
   });
 
   it('mọi chỗ tự điền trong mẫu có sẵn đều có chữ ví dụ', () => {
