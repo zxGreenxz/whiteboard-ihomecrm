@@ -240,7 +240,7 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
   const manageTemplates = canManageTemplates ? () => setTemplatesOpen(true) : undefined;
   const reconnect = (id: string) => { void nicks.connect(id); };
   const automationProps = {
-    automations, canManage: canManageAutomation, templateCount: templates?.length, onManageTemplates: manageTemplates,
+    automations, canManage: canManageAutomation, everyNick: !!isOwner,
     // Nơi nhận có thể thuộc nick đang không xem, nên đưa đủ mọi nick.
     conversations: searchable,
     onToggle: (key: 'broadcastOn' | 'autoReplyOn') => toggleAutomation({ kind: key === 'broadcastOn' ? 'broadcast_vacant' : 'auto_reply', enabled: !automations[key] }),
@@ -311,7 +311,7 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
           {(!phone || view === 'profile') && (
             <InfoPanel
               conv={active} accountName={ownAccount?.name} labels={labels} tab={tab} onTab={setTab} open={view === 'profile'} onBack={nav.back}
-              automation={<AutomationPanel {...automationProps} />}
+              automation={<AutomationPanel {...automationProps} templateCount={templates?.length} onManageTemplates={manageTemplates} />}
               onSearch={() => { setSearching(true); leaveProfile(); }} onHistory={active?.accountId ? () => setArchiveId(threadId) : undefined}
               onTogglePin={active && (() => actions.onTogglePin?.(active))} onToggleMute={active && (() => actions.onToggleMute?.(active))}
               saleAction={actions.saleAction} onLinkCrm={setLinkConv} onSendVacantRooms={canSend && active?.accountId && vacantLink ? writeVacantRooms : undefined}
@@ -362,8 +362,8 @@ function ChatZaloWorkspace({ orgId }: { orgId: string | null }) {
           open={settings.open && canManageAutomation} onOpenChange={open => setSettings(now => ({ ...now, open }))}
           section={settings.section} onSectionChange={section => setSettings({ open: true, section })}
           // Danh sách quá dài thì chỉ nick đang xem mới có đủ danh bạ và nhóm để chọn.
-          accounts={needsDirectory ? selectedAccounts : accounts} preferredId={ownAccount?.id ?? accountConversations[0]?.accountId}
-          conversations={searchable} labels={allLabels} saleAction={actions.saleAction}
+          accounts={nicks.query.data && (needsDirectory ? selectedAccounts : accounts)} preferredId={ownAccount?.id ?? accountConversations[0]?.accountId ?? undefined}
+          conversations={searchable} loading={convQuery} labels={allLabels} saleAction={actions.saleAction}
         />
         {canManageTemplates && <TemplateManagerDialog open={templatesOpen} onOpenChange={setTemplatesOpen} />}
       </PlatesProvider>

@@ -206,6 +206,22 @@ describe('lưu', () => {
     rerender(dialog({ accounts: [], section: 'autoReply' }));
     expect(screen.queryByText(/Chưa có nick Zalo nào nên chưa lưu được/)).toBeNull();
   });
+
+  it('chưa tải xong nick hay cuộc chat thì không nói là chưa có', () => {
+    const { rerender } = render(dialog({ accounts: undefined }));
+    expect(screen.getByText('Chưa tải xong danh sách nick Zalo nên chưa lưu được.')).toBeTruthy();
+    const none = { section: 'recipients', conversations: [] } as const;
+    rerender(dialog({ ...none, loading: query({ isLoading: true }) }));
+    expect(screen.getByText(/^Đang tải danh sách trò chuyện/)).toBeTruthy();
+    const failed = query({ isError: true, error: new Error('Failed to fetch') });
+    rerender(dialog({ ...none, loading: failed }));
+    expect(screen.getByRole('alert').textContent).toContain('Chưa tải được danh sách trò chuyện.');
+    expect(screen.queryByText('Chưa có nơi nào nhận được tin')).toBeNull();
+    press('Thử lại');
+    expect(failed.refetch).toHaveBeenCalled();
+    rerender(dialog({ ...none, loading: query({ dataUpdatedAt: 1 }) }));
+    expect(screen.getByText('Chưa có nơi nào nhận được tin')).toBeTruthy();
+  });
 });
 
 describe('dữ liệu máy chủ', () => {

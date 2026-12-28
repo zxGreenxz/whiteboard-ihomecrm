@@ -26,6 +26,8 @@ interface Props {
   conversations: ZaloConversation[];
   onOpenSection: (section: AutomationSection) => void;
   canManage?: boolean;
+  /** Đọc được mọi nick của công ty. Người chỉ được giao vài nick thì nơi nhận của nick khác trông như đã mất, nên không đếm. */
+  everyNick?: boolean;
   /** Số mẫu ở dòng «Mẫu tin». */
   templateCount?: number;
   /** Bỏ trống thì không có dòng «Mẫu tin». */
@@ -46,7 +48,7 @@ function useMinuteTick() {
 }
 
 /** Phần tổng của Tự động hoá: cột phải trên máy tính, nằm trong AutomationScreen trên điện thoại. */
-export default function AutomationPanel({ automations, onToggle, conversations, onOpenSection, canManage = false, templateCount, onManageTemplates }: Props) {
+export default function AutomationPanel({ automations, onToggle, conversations, onOpenSection, canManage = false, everyNick = false, templateCount, onManageTemplates }: Props) {
   useMinuteTick();
   const now = new Date(), today = vnTodayISO(now);
   const switches = useZaloAutomations(), configs = useZaloAutomationConfigs(), runs = useZaloAutomationRuns();
@@ -61,10 +63,10 @@ export default function AutomationPanel({ automations, onToggle, conversations, 
   // Nơi đã chọn nhưng nay không phải nhóm hay môi giới nữa: chương trình gửi bỏ qua trong im lặng nên phải nói ra ở đây.
   const lost = useMemo(() => {
     // Danh sách chạm trần thì chỉ có phần mới nhất: nơi vắng mặt chưa chắc đã mất, đừng báo nhầm.
-    if (!conversations.length || conversations.length >= CONV_LIMIT) return 0;
+    if (!everyNick || !conversations.length || conversations.length >= CONV_LIMIT) return 0;
     const reachable = new Set(conversations.filter(conv => conv.isGroup || conv.isSalePartner).map(conv => conv.id));
     return broadcast.recipients.filter(id => !reachable.has(id)).length;
-  }, [broadcast.recipients, conversations]);
+  }, [broadcast.recipients, conversations, everyNick]);
 
   const failing = [
     { name: 'trạng thái bật tắt', query: switches }, { name: 'cài đặt', query: configs }, { name: 'nhật ký', query: runs },

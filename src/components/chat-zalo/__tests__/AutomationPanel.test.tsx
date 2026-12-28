@@ -91,13 +91,16 @@ describe('đọc từ cài đặt và nhật ký thật', () => {
 
   it('nơi nhận không còn là nhóm hay môi giới thì đếm ra', () => {
     server.configs = loaded({ broadcast_vacant: broadcast({ recipients: ['nhom', 'khach', 'da-roi'] }), auto_reply: reply() });
-    const { rerender } = render(panel());
+    const { rerender } = render(panel({ everyNick: true }));
     expect(screen.getByRole('button', { name: /^Người nhận\s*2 nơi không còn nhận được tin\s*3 nơi$/ })).toBeTruthy();
     // Danh sách trò chuyện chưa về, hoặc dài quá nên chỉ có phần mới nhất, thì chưa đối chiếu được: đừng báo nhầm.
     for (const partial of [[], [...conversations, ...conversations]]) {
-      rerender(panel({ conversations: partial }));
+      rerender(panel({ everyNick: true, conversations: partial }));
       expect(screen.queryByText(/không còn nhận được tin/)).toBeNull();
     }
+    // Người chỉ được giao vài nick thì không thấy cuộc chat của nick khác, nên cũng không kết luận được.
+    rerender(panel());
+    expect(screen.queryByText(/không còn nhận được tin/)).toBeNull();
   });
 
   it('chưa cài lần nào thì nói chưa đặt, không khoe giá trị có sẵn', () => {

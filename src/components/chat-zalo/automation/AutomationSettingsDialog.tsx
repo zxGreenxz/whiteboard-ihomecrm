@@ -23,17 +23,19 @@ import { broadcastPayload, freshDraft, isDirty, loadDraft, recipientsByNick, typ
 import { runsHint } from './nhanCheDo';
 import { canReply } from './schedule';
 import { SECTION_ORDER, SECTIONS, sectionHints, type AutomationSection } from './sections';
-import { FieldError, LoadFailed, Warning } from './uiChung';
+import { FieldError, LoadFailed, Warning, type Source } from './uiChung';
 
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Các nick để chọn nơi nhận. Lịch và nội dung là của cả công ty, riêng nơi nhận chia theo nick. */
-  accounts: readonly ZaloAccount[];
+  /** Các nick để chọn nơi nhận, bỏ trống khi chưa tải được. Lịch và nội dung là của cả công ty, riêng nơi nhận chia theo nick. */
+  accounts: readonly ZaloAccount[] | undefined;
   /** Nick mở sẵn khi chưa nick nào có nơi nhận, ví dụ nick của cuộc chat đang xem. */
   preferredId?: string;
   /** Cuộc chat của mọi nick ở trên. */
   conversations: ZaloConversation[];
+  /** Lượt tải cuộc chat: chưa xong hay bị lỗi thì mục «Người nhận» nói rõ, không nói là chưa có nơi nào. */
+  loading?: Source & { isLoading: boolean; isError: boolean; dataUpdatedAt: number };
   /** Nhãn «Phân loại» đã gắn tên nick, để lọc nơi nhận. */
   labels?: ZaloLabel[];
   saleAction?: GroupSaleAction;
@@ -42,10 +44,13 @@ interface Props {
   onSectionChange?: (section: AutomationSection) => void;
 }
 
+const NO_NICKS: readonly ZaloAccount[] = [];
+
 /** Cài đặt tự động hoá: hộp lớn có cột mục trên máy tính, mỗi mục là một màn trọn trên điện thoại. */
 export default function AutomationSettingsDialog({
-  open, onOpenChange, accounts, preferredId, conversations, labels, saleAction, section, onSectionChange,
+  open, onOpenChange, accounts: known, preferredId, conversations, loading, labels, saleAction, section, onSectionChange,
 }: Props) {
+  const accounts = known ?? NO_NICKS;
   const phone = usePhoneViewport();
   const configs = useZaloAutomationConfigs(open), { data, dataUpdatedAt } = configs;
   const runs = useZaloAutomationRuns(open);
@@ -169,16 +174,20 @@ export default function AutomationSettingsDialog({
         )}
         {switches?.broadcastOn && !total && <Warning style={{ marginBottom: 12 }}>Đang bật mà chưa chọn ai nên không gửi cho nơi nào.</Warning>}
         <LoadFailed what="danh sách toà" sources={buildings.isError ? [buildings] : []} loadedAt={buildings.dataUpdatedAt} style={{ marginBottom: 12 }} />
-        <RecipientPicker
-          key={accountId} conversations={mine} labels={myLabels} saleAction={saleAction}
-          value={chosen} onChange={ids => setBroadcast(now => ({ recipients: [...now.recipients.filter(id => !myIds.has(id)), ...ids] }))}
-          buildings={buildings.data} buildingDisabled={!buildings.data} groupBuildings={broadcast.groupBuildings}
-          onBuildingChange={(thread, building) => setBroadcast(now => {
-            const groupBuildings = { ...now.groupBuildings, [thread]: building };
-            if (!building) delete groupBuildings[thread];
-            return { groupBuildings };
-          })}
-        />
+        <LoadFailed what="danh sách trò chuyện" sources={loading?.isError ? [loading] : []} loadedAt={loading?.dataUpdatedAt} style={{ marginBottom: 12 }} />
+        {!conversations.length && loading?.isLoading && <LoadingState label="danh sách trò chuyện" variant="table" rows={5} />}
+        {(conversations.length > 0 || !(loading?.isLoading || loading?.isError)) && (
+          <RecipientPicker
+            key={accountId} conversations={mine} labels={myLabels} saleAction={saleAction}
+            value={chosen} onChange={ids => setBroadcast(now => ({ recipients: [...now.recipients.filter(id => !myIds.has(id)), ...ids] }))}
+            buildings={buildings.data} buildingDisabled={!buildings.data} groupBuildings={broadcast.groupBuildings}
+            onBuildingChange={(thread, building) => setBroadcast(now => {
+              const groupBuildings = { ...now.groupBuildings, [thread]: building };
+              if (!building) delete groupBuildings[thread];
+              return { groupBuildings };
+            })}
+          />
+        )}
         <SyncGroupsButton account={account} />
         {account.status !== 'connected' && <p className="phu" style={{ marginTop: 6, textAlign: 'center' }}>Nick này đang mất kết nối nên chưa đồng bộ được.</p>}
       </>
@@ -214,7 +223,11 @@ export default function AutomationSettingsDialog({
   ) : draft ? (
     <>
       <LoadFailed what="cài đặt" sources={configs.isError ? [configs] : []} loadedAt={dataUpdatedAt} style={{ marginBottom: 14 }} />
-      {needsNick && <Warning style={{ marginBottom: 14 }}>Chưa có nick Zalo nào nên chưa lưu được. Nối nick trước rồi quay lại đây.</Warning>}
+      {needsNick && (
+        <Warning style={{ marginBottom: 14 }}>
+          {known ? 'Chưa có nick Zalo nào nên chưa lưu được. Nối nick trước rồi quay lại đây.' : 'Chưa tải xong danh sách nick Zalo nên chưa lưu được.'}
+        </Warning>
+      )}
       {form(draft)}
     </>
   ) : configs.isLoading ? <LoadingState label="cài đặt" variant="detail" rows={6} onRetry={() => void configs.refetch()} />
