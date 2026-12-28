@@ -1352,7 +1352,7 @@
       ]
     },
     "supabase/migrations/20261228223614_thoi_han_kiem_tra_tung_quan_ly.sql": {
-      "sha256": "81d144dfa1e972ec1c541ba934e3216ee627f50ae33d1a976b197d2b3d5e388c",
+      "sha256": "9d2719d729757652e2c8680aee2a0d41abe2d05703825f273ee06422094aa8cc",
       "missingObjects": [
         "table:app_private.full_cycle_days",
         "function:app_private.full_cycle_days_v1",
@@ -1380,7 +1380,7 @@
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.full_building_due_v1(p_org uuid, p_building uuid, p_last_full date, p_until date DEFAULT NULL)"
         },
         {
-          "duong_dan": "supabase/migrations/20261228223614_thoi_han_kiem_tra_tung_quan_ly.sql:216",
+          "duong_dan": "supabase/migrations/20261228223614_thoi_han_kiem_tra_tung_quan_ly.sql:218",
           "trich_doan": "CREATE OR REPLACE FUNCTION public.get_full_cycle_days_v1(p_org uuid)"
         },
         {

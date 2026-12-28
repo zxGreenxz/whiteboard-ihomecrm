@@ -343,6 +343,20 @@ describe("chủ đổi thời hạn", () => {
       }
     expect(veTruoc).toBeGreaterThan(3);
     expect(raSau).toBeGreaterThan(0);
+    // Toà vừa giao sang người khác: phiếu còn đứng tên người cũ chỉ sang ngày làm sau, không về hạn của người mới.
+    await db.exec("DELETE FROM public.job_deadline_changes; DELETE FROM public.job_sources; DELETE FROM public.jobs; DELETE FROM app_private.full_cycle_days");
+    await datNghi({});
+    await giaoPhieu(A, 7);
+    await datHan(A, cong(HOM_NAY, -10), 14);
+    const viec = viecCua(7, 5), han = hanThang(LUI[5], 14, {}), nghi = { [han]: HOM_NAY };
+    await db.exec(`UPDATE public.jobs SET deadline='${han} 23:59:59.999+07' WHERE id='${viec}'`);
+    await db.exec(`UPDATE public.building_duties SET manager_user_id='${B}' WHERE building_id='${id(7, 105)}';
+      INSERT INTO public.building_duty_events(building_id,version,before_state,created_at) VALUES ('${id(7, 105)}',2,'{"manager_user_id":"${A}"}',now())`);
+    await datNghi(nghi);
+    expect(await mot(`SELECT app_private.full_building_due_v1('${CTY}','${id(7, 105)}','${LUI[5]}')::text v`)).toBe(ngayLamTu(cong(HOM_NAY, 1), nghi));
+    await quet();
+    expect((await hanPhieu(7))[viec].slice(0, 10)).toBe(ngayLamTu(cong(han, 1), nghi));
+    await db.query("UPDATE public.building_duties SET manager_user_id=$1 WHERE building_id=$2", [A, id(7, 105)]);
     await datNghi({});
   }, 60_000);
 
