@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { roomAlias } from '../../../../worker/lib/work-zalo.js';
-import { describeConversation, namePlate, splitRoomAlias } from '../roomTag';
+import { filterConversations } from '../conversationState';
+import { describeConversation, namePlate, searchableRoom, splitRoomAlias } from '../roomTag';
 import type { ZaloConversation } from '../types';
 
 const conversation = (patch: Partial<ZaloConversation> = {}): ZaloConversation => ({
@@ -51,6 +52,15 @@ describe('namePlate', () => {
     expect(namePlate(conversation({ name: 'Nhóm - 302 - 32PVC', isGroup: true, isSalePartner: true })))
       .toEqual({ name: 'Nhóm - 302 - 32PVC', tag: { text: 'Sale', sale: true } });
   });
+});
+
+it('tìm được theo phòng của hồ sơ đã gắn; không đổi gì thì trả đúng vật cũ để dòng khỏi vẽ lại', () => {
+  const hoa = conversation({ name: 'Chị Hoa', roomId: 'p302' });
+  const found = searchableRoom(hoa, { room: '302', building: '32PVC' });
+  expect(filterConversations([found], 'all', '32pvc 302', null)).toEqual([found]);
+  expect(searchableRoom(hoa, { room: '302', building: '32PVC' })).toBe(found);
+  expect(searchableRoom(hoa, { room: '205', building: '32PVC' })).not.toBe(found);
+  expect(searchableRoom(hoa)).toBe(hoa); expect(searchableRoom(hoa, { room: null, building: null })).toBe(hoa);
 });
 
 describe('describeConversation', () => {

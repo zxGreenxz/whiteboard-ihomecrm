@@ -96,3 +96,11 @@ it('chưa có nick nào nối thì nói rõ, không có ô gõ số', () => {
   expect(screen.getByText(/Chưa có nick Zalo nào đang nối/)).toBeTruthy();
   expect(screen.queryByRole('textbox')).toBeNull();
 });
+
+it('mở từ một danh thiếp thì điền sẵn số của người đó, dạng 84 cũng đưa về đầu 0', () => {
+  const ui = render(view({ open: false }));
+  ui.rerender(view({ initialPhone: '84911111111' }));
+  expect(input().value).toBe('0911 111 111');
+  fireEvent.click(screen.getByRole('button', { name: 'Tìm trên Zalo' }));
+  expect(calls.onStart).toHaveBeenCalledWith('a', '0911111111');
+});

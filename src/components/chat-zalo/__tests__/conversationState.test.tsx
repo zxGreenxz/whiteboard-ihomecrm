@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { conversationHasLabel, countZaloLabels, filterConversations, hasCrmLink, isTenantConversation, selectedZaloAccounts, zaloLabelKey } from '../conversationState';
+import { conversationHasLabel, countZaloLabels, filterConversations, hasCrmLink, hasCustomerFile, isTenantConversation, selectedZaloAccounts, zaloLabelKey } from '../conversationState';
 import type { ZaloConversation, ZaloLabel } from '../types';
 import ThreadSearchBar from '../ThreadSearchBar';
 import BroadcastDialog from '../BroadcastDialog';
@@ -48,6 +48,8 @@ it('danh bạ có cả người đã nhắn và chưa nhắn, thẻ thêm cả n
   expect(ids(rows, 'all', '', key)).toEqual(['A', 'B', 'C']);
   expect(ids(rows, 'tenant', '', null)).toEqual(['A']);
   expect(hasCrmLink(tenant)).toBe(false);
+  expect(hasCustomerFile({ ...tenant, leadId: 'hoi-phong' })).toBe(false);
+  expect(hasCustomerFile({ ...tenant, roomId: 'p103' })).toBe(true);
   expect(ids(rows, 'all', 'toa mau 103 dong', key)).toEqual(['A']);
   expect(ids(rows, 'all', 'ten goc', null)).toEqual(['A']);
   expect(countZaloLabels([...labels, { ...labels[0]!, labelId: 9 }], rows).map(x => x.conversationCount)).toEqual([3, 1, 0]);
