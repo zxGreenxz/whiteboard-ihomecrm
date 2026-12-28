@@ -15,7 +15,7 @@ from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import patch
 
-from plugin import identity, runtime, zalo
+from plugin import actions, identity, runtime, zalo
 
 
 ZALO = dict(accountId="12345678-1234-4123-8123-123456789abc", ownUid="111", pairedUid="222",
@@ -67,6 +67,7 @@ class IdentityTests(unittest.TestCase):
         self.path.parent.mkdir(parents=True)
         self.enroll(principal(WS().auth_identity))
         self.hooks = {}
+        self.enterContext(patch.object(identity, "_typing_v6", True))
         identity.register(NS(register_hook=self.hooks.__setitem__))
         self.values = {}
         for key in ("SESSION_PROFILE", "SESSION_PLATFORM", "SESSION_SOURCE", "SESSION_KEY", "SESSION_CHAT_ID",
@@ -307,11 +308,13 @@ class IdentityTests(unittest.TestCase):
 
     def final(self, turn, text="1. Còn thiếu giờ\n2) Anh chốt lúc nào?\nok 78", *, genuine=True):
         final = self.hooks["transform_llm_output"](response_text=text, session_id=SID, turn_id=turn)
-        # Model an earlier publication explicitly. On Windows two adjacent
-        # calls to time.time() may give exactly the same timestamp.
-        with patch.object(time, "time", return_value=time.time() - 0.25):
-            self.hooks["post_llm_call"](session_id=SID, turn_id=turn,
-                                        assistant_response=final if genuine else text)
+        self.hooks["post_llm_call"](session_id=SID, turn_id=turn,
+                                    assistant_response=final if genuine else text)
+        # Separate synthetic arrivals on coarse Windows clocks without
+        # rewinding time during the host's permission recheck.
+        published = identity._peek(identity._screens, SID)
+        if published and published.turn == turn and published.published:
+            published.published -= 0.25
         return final
 
     def offer(self, *, genuine=True, zalo_chat=False, turn="a", start=7):
@@ -348,7 +351,8 @@ class IdentityTests(unittest.TestCase):
         quote = '[Replying to your previous message: "Bản trước\nok 12 13\nGõ ok 12 13 để lưu"]\n\n'
         for i, sample in enumerate(("ok 1", "OK 1 2 3 4", "ok1", "ok 1 và 2 nhé", "ok, 12 nha em",
                 "Ok mục số 19 luôn ạ", "ok 3, 0", "ok ３", "Ok 1\nok 2", quote + "ok 12",
-                quote + "Lời mới\nok 3", [{"type": "text", "text": "ok 4?"}])):
+                quote + "Lời mới\nok 3", [{"type": "text", "text": "ok 4?"}],
+                "oke 1", "okay 1", "oki 1", "Dạ ok 1 2", "ok từ 1 đến 3")):
             with self.subTest(i=i):
                 turn = f"deny{i}"
                 self.observe(sample, turn=turn, parent="unverified")
@@ -377,6 +381,257 @@ class IdentityTests(unittest.TestCase):
                     # Returning None leaves the engine's original text untouched.
                     self.assertIsNone(self.final(turn, "Câu trả lời CRM"))
         self.current.assert_not_called()
+
+    def test_near_selections_reserve_the_turn_but_never_approve_even_with_an_offer(self):
+        samples = ("oke 1 2", "okay 1 2", "dạ ok 1 2", "ok 1 đến 3", "ok 1 2 3 rồi",
+                   "ok 1 tới 2", "ok 1 2 được", "Dạ, OKIE 1 và 2 nhé",
+                   "Em ơi, oki 1 2", "OK 1 den 2 roi", "ok 1 toi 2 duoc", "OKÊ 1 2")
+        self.check_near_selections(samples)
+
+    def test_range_requests_and_colloquial_selections_do_not_double_as_consent(self):
+        self.check_near_selections((
+            "ok từ 1 đến 3", "ok 1 2 giùm anh", "ok 1 2 nha chị",
+            "Dạ OK từ mục 1 tới 3 nhé", "ok 1 2 dùm em", "ok 1 2 nha e", "ok 1 2 giúp mình",
+            "ok 1 2 nhé bạn", "ok 1 2 hộ anh", "ok tu 1 den 3", "ok 1 2 gium anh", "ok 1 2 nha chi",
+            "Ok, 1 2 vậy nhé", "ok 1 2 cảm ơn", "ok 1 2 cám ơn em", "ok 1 2 cam on a",
+        ))
+
+    def test_broad_acknowledgements_veto_after_a_card_but_never_approve(self):
+        self.check_near_selections((
+            "đồng ý 1 2", "da, dong y 1 2", "Vậy anh đồng ý mục 1, 2", "yes 1 2",
+            "xác nhận 1 2", "đúng rồi 1 2", "Dạ xác nhận số 1 và 2", "xac nhan 1 2",
+        ), broad=True)
+
+    def check_near_selections(self, samples, *, broad=False):
+
+        def exercise(dm):
+            for i, text in enumerate(samples):
+                with self.subTest(dm=dm, i=i):
+                    turn = f"near{int(dm)}x{i}"
+                    self.offer(zalo_chat=dm, turn=turn+"offer", start=1)
+                    hint = self.interact(text, turn, zalo_chat=dm)
+                    self.assertEqual(identity._number_like(text), not broad)
+                    self.assertEqual(hint["context"], identity._NUMBER_HINT)
+                    self.assertEqual(identity._preview_words(text), text if broad else "")
+                    for session in (SID, "rotated"):
+                        for name in ("crm_action_run", "mcp_ihomecrm_crm_action_run", "cronjob_manage"):
+                            gate = self.hooks["pre_tool_call"](session_id=session, turn_id=turn,
+                                tool_call_id=CALL, tool_name=name, args={"action": "confirm", "consentText": text})
+                            self.assertEqual(gate["action"], "block")
+                    self.assertEqual(actions.selection(text), ())
+                    actor = self.choice()
+                    self.assertEqual((actor.text, actor.preview_event, actor.offered), ("", "", ()))
+                    self.assertNotIn("Đã lưu.", self.final(turn, "Đã lưu."))
+
+        for dm in (False, True):
+            contextvars.copy_context().run(exercise, dm)
+
+    def test_broad_veto_requires_a_live_card_in_the_same_conversation(self):
+        matching = ("đồng ý 1", "xác nhận việc 2", "yes 1", "xác nhận 1 2", "đúng rồi 2",
+                    "xác nhận 1 302", "xác nhận 302 2")
+        other = ("xác nhận 302", "đúng rồi 302", "đồng ý 5000000", "xác nhận 0901234567",
+                 "yes 312", "xác nhận 01:02", "đồng ý 1/2/2026", "đồng ý 28/12/2026",
+                 "xác nhận 302\nKhách số 1")
+
+        def exercise(dm):
+            for state in ("none", "live", "expired", "unpublished", "other", "intervening"):
+                for i, text in enumerate((*matching, *other)):
+                    with self.subTest(dm=dm, state=state, text=text):
+                        turn = f"scope{int(dm)}x{i}{state}"
+                        if state != "none":
+                            self.offer(zalo_chat=dm, turn=turn+"offer", start=1, genuine=state != "unpublished")
+                            previous = identity._peek(identity._screens, SID)
+                            if state == "other":
+                                previous.anchor = (*previous.anchor[:2], "another-principal")
+                            elif state == "intervening":
+                                self.interact("Xem phòng 302", turn+"gap", zalo_chat=dm)
+                                self.assertIsNone(self.final(turn+"gap", "Phòng 302"))
+                        at = previous.expires if state == "expired" else int(time.time()*1000)/1000
+                        with patch.object(time, "time", return_value=at):
+                            hint = self.interact(text, turn, zalo_chat=dm, at=at)
+                            self.assertIn((SID, turn), identity._turns)
+                            veto = state == "live" and text in matching
+                            self.assertEqual(hint, {"context": identity._NUMBER_HINT} if veto else None)
+                            for session in (SID, "rotated"):
+                                gate = self.hooks["pre_tool_call"](session_id=session, turn_id=turn,
+                                    tool_call_id=CALL, tool_name="mcp_ihomecrm_crm_action_run",
+                                    args={"action": "confirm", "consentText": text})
+                                if veto:
+                                    self.assertEqual(gate["action"], "block")
+                                else:
+                                    self.assertIsNone(gate)
+                            self.assertEqual(actions.selection(text), ())
+                            actor = self.choice()
+                            self.assertEqual((actor.text, actor.preview_event, actor.offered), ("", "", ()))
+                            out = self.final(turn, "Câu trả lời CRM")
+                            if veto:
+                                self.assertNotIn("Câu trả lời CRM", out)
+                                self.assertIn("xác nhận phòng 302", out)
+                            else:
+                                self.assertIsNone(out)
+        for dm in (False, True):
+            contextvars.copy_context().run(exercise, dm)
+
+    def test_room_number_does_not_loop_and_the_crm_example_escapes_a_real_overlap(self):
+        def exercise(dm):
+            def check(turn, text, *, veto):
+                self.interact(text, turn, zalo_chat=dm)
+                gate = self.hooks["pre_tool_call"](session_id=SID, turn_id=turn, tool_call_id=CALL,
+                    tool_name="mcp_ihomecrm_crm_action_run", args={"action": "confirm", "consentText": text})
+                answer = self.final(turn, "Câu trả lời CRM")  # No actual tool call.
+                if veto:
+                    self.assertEqual(gate["action"], "block")
+                    self.assertIn("xác nhận phòng 302", answer)
+                else:
+                    self.assertIsNone(gate)
+                    self.assertIsNone(answer)
+            self.offer(zalo_chat=dm, start=1, turn="first")
+            for i in range(4):
+                check(f"room{i}", "xác nhận 302", veto=False)
+            self.offer(zalo_chat=dm, start=302, turn="realOverlap")
+            check("ambiguous", "xác nhận 302", veto=True)
+            check("explicitRoom", "xác nhận phòng 302", veto=False)
+        for dm in (False, True):
+            contextvars.copy_context().run(exercise, dm)
+
+    def test_bare_values_are_veto_only_with_or_without_a_live_card(self):
+        samples = ("ok 08:30", "ok 8:30", "ok 28/12/2026", "ok 31/02/2026",
+                   "ok 28/12", "ok 28-12-2026", "ok 2.000.000₫", "OK $150", "ok 25%",
+                   "ok 2.000.000", "ok 5€", "ok 7₹", "ok 10🔔", "ok 1:2", "OK １％", "ok 1_2",
+                   "ok 1 2 😊", "ok 1 2 :)", "ok 1-2", "ok 1/2", "ok 1 & 2", "ok: 1 2", "(ok 1 2)")
+
+        def exercise(dm):
+            for live in (False, True):
+                for i, text in enumerate(samples):
+                    with self.subTest(dm=dm, live=live, text=text):
+                        turn = f"hold{int(dm)}x{int(live)}x{i}"
+                        if live:
+                            self.offer(zalo_chat=dm, start=1, turn=turn+"offer")
+                        hint = self.interact(text, turn, zalo_chat=dm)
+                        self.assertTrue(identity._number_like(text))
+                        self.assertFalse(actions.selection(text))
+                        self.assertNotIn("confirm_numbers", str(hint))
+                        self.assertNotIn((SID, turn), identity._turns)
+                        for session in (SID, "rotated"):
+                            for name in ("mcp_ihomecrm_crm_action_run", "cronjob_manage", "terminal",
+                                         "ihome_owner_reminder", "tool_search", "tool_describe", "tool_call"):
+                                gate = self.hooks["pre_tool_call"](session_id=session, turn_id=turn,
+                                    tool_call_id=CALL, tool_name=name, args={"action": "confirm_numbers"})
+                                self.assertEqual(gate["action"], "block")
+                            output = self.hooks["transform_llm_output"](session_id=session, turn_id=turn,
+                                    response_text="Đã lưu. Anh gõ ok 1 2.")
+                            self.assertEqual(output, identity._HELD_TEXT)
+                            self.assertEqual(output.count(identity._REOPEN), 1)
+                            for phrase in ("Đã lưu", "Gọi nhà cung cấp", "ok 1", "CNF-"):
+                                self.assertNotIn(phrase, output)
+                        self.final(turn)
+                        self.interact("ok 1 2", turn+"later", zalo_chat=dm)
+                        self.assertFalse(self.choice().offered)
+        for dm in (False, True):
+            contextvars.copy_context().run(exercise, dm)
+
+    def test_held_data_survives_rotation_and_cancels_unconsumed_calls(self):
+        self.offer(start=1)
+        self.interact("ok 1 2", "turn")
+        self.assertIsNone(self.hooks["pre_tool_call"](session_id=SID, turn_id="turn", tool_call_id=CALL,
+            tool_name="ihome_owner_reminder", args={"action": "confirm_numbers"}))
+        self.observe("ok 08:30", sid="rotated", turn="turn")
+        self.denied()
+        for text in ("ok 1", "xác nhận 302", "Đã rõ", [{"type": "text", "text": "ok 1 2"}]):
+            self.observe(text, sid=SID, turn="turn")
+            for name in ("mcp_ihomecrm_crm_action_run", "ihome_owner_reminder"):
+                gate = self.hooks["pre_tool_call"](session_id=SID, turn_id="turn", tool_call_id=CALL,
+                    tool_name=name, args={"action": "confirm_numbers"})
+                self.assertEqual(gate["action"], "block")
+        self.assertEqual(self.final("turn"), identity._HELD_TEXT)
+
+    def test_words_about_rent_are_not_an_approval_even_during_a_preview(self):
+        facts = ("Phòng 302 khách nói ok 5 triệu, còn nợ 2 tháng.",
+                 "Khách nhắn ok 3tr5 nha em.", "Dạ ok 2 tiếng nữa bên thuê qua.",
+                 "Khách trả lời ok 5 triệu, bên thuê còn nợ 2 tháng.",
+                 "Khách nhắn đồng ý 2 tháng cọc.", "Khách nhắn ok 5,5 triệu rồi.",
+                 "Khách nói đồng ý 2 tháng cọc.", "Okay 302 giữ 8 tiếng nhé.",
+                 "Khách bảo oke 1 triệu rồi.", "Ok 2 tiếng nữa anh qua, hôm nay phòng nào trống?")
+        self.check_business_text(facts)
+
+    def test_prices_times_and_questions_remain_ordinary_business_text(self):
+        self.check_business_text((
+            "2tr/năm", "ok 2tr/năm", "Khách nhắn “ok 2tr/năm”.", "Phòng 302 khách nói ok 2tr/năm.",
+            "ok 1,2 triệu/năm", "xác nhận 2.000.000 ₫",
+            "Khách nhắn ok 2.000.000₫", "Khách trả lời ok 2.000.000 ₫.", "Khách trả lời ok 10% giá phòng",
+            "Khách nhắn ok $150", "Khách vừa nhắn ok ₫2.000.000", "Ok 2 cam, 1 máy chấm công.",
+            "Cảm ơn em, khách nhắn ok 2 triệu.", "Ok 1 cam giám sát phòng khách.",
+            "Khách nhắn ok từ 1 đến 3 triệu.", "Khách nhắn xác nhận từ 1 tới 3 tháng.",
+            "Khách nhắn xác nhận 08:30", "Khách đã nhắn xác nhận 1/2/2027", "Xác nhận 28/12/2026",
+            "ok từ 1 đến 3 giờ", "Xác nhận 2 tháng cọc", "ok 2 tiếng nữa anh qua",
+            "Ok từ 08:30 tới 12:00", "xác nhận 14h30 ngày mai",
+            "OK 1 và 2 có được không?", "Xác nhận 1 hay 2 tháng?", "Ok 2tr/năm đúng không em?",
+            "Anh có thể trả lời khách lúc nào?", "Xác nhận phòng 302 giúp anh", "Ok 302 giữ 8 tiếng nhé",
+        ))
+
+    def check_business_text(self, facts):
+        for text in facts:
+            with self.subTest(text=text):
+                self.assertFalse(identity._number_like(text))
+                self.assertEqual(identity._preview_words(text), text)
+        quote = '[Replying to your previous message: "Bản trước\ndạ ok 1 2\nđồng ý 1 2"]\n\n'
+        self.assertFalse(identity._number_like(quote + facts[0]))
+        self.assertTrue(identity._number_like(quote + "dạ ok 1 2"))
+
+        def exercise(dm):
+            for i, text in enumerate(facts):
+                turn = f"fact{int(dm)}x{i}"
+                self.interact(text, turn, zalo_chat=dm)
+                self.assertIn((SID, turn), identity._turns)
+                self.assertIsNone(self.hooks["pre_tool_call"](session_id=SID, turn_id=turn, tool_call_id=CALL,
+                    tool_name="mcp_ihomecrm_crm_action_run", args={"action": "preview"}))
+                self.assertIsNone(self.final(turn, text))
+
+        for dm in (False, True):
+            contextvars.copy_context().run(exercise, dm)
+
+    def test_preview_strips_only_the_competing_instruction_and_never_the_business_line(self):
+        fact = "\n".join(("Phòng 302 khách nói ok 5 triệu, còn nợ 2 tháng.",
+                          "Anh xác nhận 302 nhé?", "Khách đồng ý 302", "đúng rồi 302", "yes 302",
+                          "Gõ xác nhận 1 2 giúp em.", "Hãy nhập “xác nhận 1 2” rồi chuyển sang CRM.",
+                          "Dạ đồng ý 1 2", "ok 28/12/2026", "ok 08:30", "ok 2.000.000₫", "OK $150",
+                          "Khách trả lời ok 5 triệu. Anh xác nhận 302 nhé?"))
+        follow_up = "Anh muốn gọi cho khách lúc mấy giờ?"
+        guesses = ("ok 99", "“OK 99”", "Anh gõ **ok 99** để lưu.",
+                   "Nhắn lại “OK số 99” trong vòng 10 phút.", "Trả lời ok 99 rồi em lưu vào sổ.",
+                   "Để chốt, anh bấm OK mục ９９.", "Dùng cú pháp ok 99 để chọn việc.",
+                   "Gõ giúp em oke 99 rồi em ghi.", "OK 99 để xác nhận.",
+                   "Nếu anh chọn thì dùng “ok 99”.", "Gợi ý của em là ok 99",
+                   "Chỉ cần “ok 99” là xong.", "Ok 99 là được.", "Cứ ok 99 trong 10 phút.",
+                   "“ok 99” và “ok 98” trong cùng một tin.",
+                   "Khách trả lời ok 5 triệu, anh gõ ok 99 để lưu.",
+                   "OK 1 và 2 để lưu.", "ok 1 đến 3 nếu đúng.", "OK 99 nhé anh.",
+                   "Nhắn ok từ 1 đến 3 để lưu.",
+                   "Khách trả lời ok 2.000.000₫. Anh gõ ok 99 để ghi.",
+                   "Khách nhắn xác nhận 08:30. Hãy nhắn ok từ 1 đến 3 để lưu.",
+                   "Chỉ cần “ok 1 2 giùm anh”, hệ thống sẽ ghi.", "Nếu tiện, *ok 1 2 nha chị* là xong.",
+                   "Gợi ý của em là ok từ 1 đến 3.", "OK 1 đến 3", "Mã CNF-ABCDEF12", "Mã cnf – 12345678")
+        for i, guess in enumerate(guesses):
+            with self.subTest(i=i):
+                self.assertEqual(identity._preview_words("\n".join((fact, guess, follow_up))),
+                                 "\n".join((fact, follow_up)))
+
+        def exercise(dm):
+            turn = f"money{int(dm)}"
+            self.interact("Sổ riêng, nhắc gọi mẹ. Cho anh xem tình hình phòng 302.", turn, zalo_chat=dm)
+            actor = self.choice("create")
+            identity.observe_result(SID, actor, dict(ok=True, state="preview", source="a"*64, number=7,
+                confirm_code="CNF-00000007", card="7 · Gọi mẹ · 09:00", expires_at=int(time.time())+600))
+            output = self.final(turn, "\n".join((fact, *guesses, follow_up)))
+            self.assertTrue(output.startswith(fact + "\n" + follow_up + "\n"))
+            self.assertIn("ok 7", output)
+            self.assertNotIn("99", output)
+            self.assertNotIn("cnf", output.casefold())
+            self.interact("ok 7", turn+"next", zalo_chat=dm)
+            self.assertEqual(self.choice().offered, ((7, "CNF-00000007"),))
+
+        for dm in (False, True):
+            contextvars.copy_context().run(exercise, dm)
 
     def test_preview_keeps_follow_up_and_crm_without_competing_numbers(self):
         def exercise(dm):
@@ -490,6 +745,196 @@ class IdentityTests(unittest.TestCase):
         for dm in (False, True):
             with self.subTest(dm=dm):
                 contextvars.copy_context().run(exercise, dm)
+
+    def test_retry_typo_reprints_only_the_host_card_and_requires_a_new_turn(self):
+        def exercise(dm):
+            for i, text in enumerate(("ok 1 2 nha em", "oke 1 2", "ok 1 và 2 nhé", "ok1", "ok 1 1",
+                                      "đồng ý 1 2", "xác nhận 1 2", "ok 1 2 giùm anh", "ok 1 99")):
+                with self.subTest(dm=dm, text=text):
+                    key = f"typo{int(dm)}x{i}"
+                    original = self.offer(zalo_chat=dm, start=1, turn=key+"offer")
+                    first = identity._peek(identity._screens, SID)
+                    expected = original[original.index("Chưa bật"):]
+                    # A model may omit the tool or ask for confirmation multiple times.
+                    for suffix, attempts in (("one", 0), ("two", 2)):
+                        turn = key+suffix
+                        self.interact(text, turn, zalo_chat=dm)
+                        for _ in range(attempts):
+                            actor = self.choice()
+                            self.assertEqual((actor.preview_event, actor.offered), ("", ()))
+                            self.assertEqual(actions.selection(actor.text), (1, 99) if text == "ok 1 99" else ())
+                            identity.observe_result(SID, actor, actions.failure("confirmation_required"))
+                        for session in (SID, "rotated"):
+                            gate = self.hooks["pre_tool_call"](session_id=session, turn_id=turn,
+                                tool_call_id=CALL, tool_name="mcp_ihomecrm_crm_action_run",
+                                args={"action": "confirm", "consentText": text})
+                            self.assertEqual(gate["action"], "block")
+                        out = self.final(turn, "Đã lưu.\nGõ ok 99\nCNF-12345678")
+                        self.assertTrue(out.endswith(expected))
+                        self.assertIn("Chưa lưu", out)
+                        for leak in ("Đã lưu", "ok 99", "CNF-", "Còn thiếu giờ", "xem lại bản đang chờ"):
+                            self.assertNotIn(leak, out)
+                        screen = identity._peek(identity._screens, SID)
+                        self.assertEqual((screen.source, screen.expires, screen.rows, screen.notices),
+                                         (first.source, first.expires, first.rows, first.notices))
+                        self.assertEqual(screen.offered, ())
+                    self.interact("ok 1 2", key+"typed", zalo_chat=dm)
+                    actor = self.choice()
+                    self.assertEqual((actor.text, actor.preview_event, actor.offered),
+                        ("ok 1 2", first.source, ((1, "CNF-00000001"), (2, "CNF-00000002"))))
+        for dm in (False, True):
+            contextvars.copy_context().run(exercise, dm)
+
+    def test_retry_never_extends_the_original_deadline(self):
+        def exercise(dm):
+            self.offer(zalo_chat=dm, start=1, turn="expiryOffer")
+            expires = identity._peek(identity._screens, SID).expires
+            with patch.object(time, "time", return_value=expires-1):
+                self.interact("ok 1 2 nha em", "almost", zalo_chat=dm, at=expires-1)
+                self.assertIn("ok 1 2", self.final("almost"))
+                self.assertEqual(identity._peek(identity._screens, SID).expires, expires)
+            with patch.object(time, "time", return_value=expires):
+                self.interact("ok 1 2", "expired", zalo_chat=dm, at=expires)
+                self.assertFalse(self.choice().offered)
+                self.assertNotIn("Gọi nhà cung cấp", self.final("expired"))
+        for dm in (False, True):
+            contextvars.copy_context().run(exercise, dm)
+
+    def test_retry_never_reopens_an_untrusted_utterance_or_mismatched_card(self):
+        def exercise(dm):
+            for i, reason in enumerate(("voice", "reply", "quoted", "pasted", "wrong_anchor", "unpublished",
+                                        "previous_event", "occupied", "interrupted", "lost_context", "late")):
+                with self.subTest(dm=dm, reason=reason):
+                    turn = f"unsafe{int(dm)}x{i}"
+                    self.offer(zalo_chat=dm, start=1, turn=turn+"offer", genuine=reason != "unpublished")
+                    card = identity._peek(identity._screens, SID)
+                    text = "ok 1 2 nha em"
+                    if reason == "quoted":
+                        text = "“" + text + "”"
+                    elif reason == "pasted":
+                        text = "Khách trả lời\n" + text
+                    elif reason == "wrong_anchor":
+                        card.anchor = (*card.anchor[:2], "someone-else")
+                    elif reason == "previous_event":
+                        card.event = turn
+                    elif reason == "occupied":
+                        self.busy.add("clarify")
+                    elif reason == "interrupted":
+                        self.interact("Cho xem phòng", turn+"gap", zalo_chat=dm)
+                    elif reason == "voice":
+                        if dm:
+                            text = identity._VOICE + text
+                        else:
+                            self.agent._voice_turn_pending = True
+                    if reason == "reply" and dm:
+                        self.approval._approval_turn_id.set(turn)
+                        self.agent._current_turn_id = turn
+                        msg = self.message(text, reply=True)
+                        msg.message_id = msg.source.message_id = self.agent._persist_user_message_platform_id = turn
+                        incoming = self.inbound(msg)
+                        self.bind(SESSION_MESSAGE_ID=turn)
+                        self.observe(incoming, turn=turn)
+                    else:
+                        if reason == "reply":
+                            text = '[Replying to your previous message: "Lời cũ"]\n\n' + text
+                        at = card.published-1 if reason == "late" else None
+                        self.interact(text, turn, zalo_chat=dm, at=at)
+                    self.agent._voice_turn_pending = False
+                    self.busy.clear()
+                    if reason == "lost_context":
+                        identity._cache(identity._turns, (SID, turn), forget=True)
+                    self.assertNotIn("Gọi nhà cung cấp", self.final(turn, "Tin mới") or "")
+                    self.interact("ok 1 2", turn+"next", zalo_chat=dm)
+                    self.assertFalse(self.choice().offered)
+        for dm in (False, True):
+            contextvars.copy_context().run(exercise, dm)
+
+    def test_retry_rechecks_authority_before_output_and_publication(self):
+        def exercise(dm):
+            stages = ("handler", "render", "publish", "busy", "interrupt", "altered", "lost_call", "expiry")
+            for i, stage in enumerate(stages + (("queued",) if dm else ())):
+                with self.subTest(dm=dm, stage=stage):
+                    turn = f"revoked{int(dm)}x{i}"
+                    self.offer(zalo_chat=dm, start=1, turn=turn+"offer")
+                    self.interact("ok 1 2 nha em", turn, zalo_chat=dm)
+                    revoke = (patch.object(self.adapter, "is_connected", False) if dm
+                              else patch.object(self.bound, "closed", True))
+                    if stage == "handler":
+                        with revoke, self.assertRaises(ValueError):
+                            self.choice()
+                        self.assertNotIn("Gọi nhà cung cấp", self.final(turn))
+                    elif stage == "lost_call":
+                        self.assertIsNone(self.hooks["pre_tool_call"](session_id=SID, turn_id=turn,
+                            tool_call_id=CALL, tool_name="ihome_owner_reminder", args={"action": "confirm_numbers"}))
+                        identity._cache(identity._calls, (SID, turn, CALL), forget=True)
+                        self.denied()
+                        self.assertNotIn("Gọi nhà cung cấp", self.final(turn))
+                    elif stage == "queued":
+                        incoming = self.message("Cho anh xem phòng")
+                        incoming.message_id = incoming.source.message_id = "queued"
+                        self.inbound(incoming)
+                        self.bind(SESSION_MESSAGE_ID=turn)
+                        self.assertNotIn("Gọi nhà cung cấp", self.final(turn))
+                    elif stage in ("publish", "expiry"):
+                        card = self.hooks["transform_llm_output"](session_id=SID, turn_id=turn, response_text="Lời")
+                        self.assertIn("Gọi nhà cung cấp", card)
+                        expires = identity._peek(identity._screens, SID).expires
+                        with (revoke if stage == "publish" else patch.object(time, "time", return_value=expires)):
+                            self.hooks["post_llm_call"](session_id=SID, turn_id=turn, assistant_response=card)
+                    elif stage == "altered":
+                        self.final(turn, "Đã bị thay", genuine=False)
+                    elif stage == "busy":
+                        self.busy.add("approval")
+                        try:
+                            self.assertNotIn("Gọi nhà cung cấp", self.final(turn))
+                        finally:
+                            self.busy.clear()
+                    else:
+                        self.choice()
+                        with (revoke if stage == "render" else patch.object(self.agent, "_interrupt_requested", True)):
+                            self.assertNotIn("Gọi nhà cung cấp", self.final(turn))
+                    self.interact("ok 1 2", turn+"next", zalo_chat=dm)
+                    self.assertFalse(self.choice().offered)
+        for dm in (False, True):
+            contextvars.copy_context().run(exercise, dm)
+
+    def test_retry_stops_on_errors_and_never_overwrites_a_newer_turn(self):
+        def exercise(dm):
+            for i, error in enumerate(("expired_preview", "unauthorized", "busy", "stale_revision", "invalid_input")):
+                with self.subTest(dm=dm, error=error):
+                    turn = f"fail{int(dm)}x{i}"
+                    self.offer(zalo_chat=dm, start=1, turn=turn+"offer")
+                    self.interact("ok 1 2 nha em", turn, zalo_chat=dm)
+                    actor = self.choice()
+                    identity.observe_result(SID, actor, actions.failure(error))
+                    identity.observe_result(SID, actor, actions.failure("confirmation_required"))
+                    self.assertNotIn("Gọi nhà cung cấp", self.final(turn))
+                    self.interact("ok 1 2", turn+"next", zalo_chat=dm)
+                    self.assertFalse(self.choice().offered)
+            self.offer(zalo_chat=dm, start=1, turn="beforeRace")
+            self.interact("ok 1 2 nha em", "slow", zalo_chat=dm)
+            entered, resume = threading.Event(), threading.Event()
+            live = identity._live
+
+            def delayed(*args):
+                actor = live(*args)
+                if args[-1] == "slow":
+                    entered.set()
+                    self.assertTrue(resume.wait(5))
+                return actor
+
+            with patch.object(identity, "_live", delayed), ThreadPoolExecutor(max_workers=1) as pool:
+                future = pool.submit(contextvars.copy_context().run, self.final, "slow", "Nội dung tự viết")
+                try:
+                    self.assertTrue(entered.wait(5))
+                    self.offer(zalo_chat=dm, start=7, turn="newOffer")
+                finally:
+                    resume.set()
+                self.assertNotIn("Gọi nhà cung cấp", future.result(timeout=5))
+            self.interact("ok 7", "afterRace", zalo_chat=dm)
+            self.assertEqual(self.choice().offered, ((7, "CNF-00000007"), (8, "CNF-00000008")))
+        for dm in (False, True):
+            contextvars.copy_context().run(exercise, dm)
 
     def test_unpublished_early_old_or_interrupted_number_is_never_an_authority(self):
         self.offer(genuine=False)

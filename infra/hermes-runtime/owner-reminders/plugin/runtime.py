@@ -22,6 +22,25 @@ PERMITS = Path("/etc/ihome-owner-reminders")
 WATERMARK = "dispatch-watermark.json"
 
 
+def typing_v6(home):
+    """Separate, opt-in deployment marker. No authority to read health or dispatch."""
+    if os.name != "posix":
+        return False
+    try:
+        path = home.parents[2] / ".owner-typing-v6"
+        info = path.lstat()
+        if (not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o444
+                or info.st_nlink != 1 or info.st_uid != 0 or info.st_gid != 0 or info.st_size != 3):
+            return False
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            return os.path.samestat(info, os.fstat(fd)) and os.read(fd, 4) == b"v6\n"
+        finally:
+            os.close(fd)
+    except (AttributeError, IndexError, OSError):
+        return False
+
+
 def _unique_keys(pairs):
     data = dict(pairs)
     if len(data) != len(pairs):

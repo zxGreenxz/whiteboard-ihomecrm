@@ -176,7 +176,8 @@ class PackageIsolation(unittest.TestCase):
     def test_no_connector_in_chat_install_or_dispatcher(self):
         root = Path(__file__).resolve().parents[1]
         installed = {"plugin": {"__init__.py", "plugin.yaml", "actions.py", "identity.py", "receipts.py",
-                                "runtime.py", "store.py", "task_report.py", "times.py", "zalo.py"},
+                                "runtime.py", "store.py", "task_report.py", "times.py", "zalo.py",
+                                "health_intent.py", "health_question.py", "health_socket.py"},
                      "hook": {"handler.py", "HOOK.yaml"}}
         for name, expected in installed.items():
             actual = {f.name for f in (root/name).iterdir() if f.name != "__pycache__"}
@@ -185,9 +186,23 @@ class PackageIsolation(unittest.TestCase):
             for file in (root/name).rglob("*"):
                 if file.suffix in {".py", ".yaml"}:
                     text = file.read_text("utf-8")
-                    self.assertNotRegex(text, r"(?i)coros|healthkit|mi_fitness|asleep_minutes_on_wake_day|querySleepOverview|queryDailyHealthData|querySportRecords")
+                    self.assertNotRegex(text, r"(?i)healthkit|asleep_minutes_on_wake_day|querySleepOverview"
+                                              r"|queryDailyHealthData|querySportRecords|mcp(?:us|cn|eu)\.coros"
+                                              r"|/oauth2/|client_secret|refresh_token|/run/owner-admin")
+                    if file.name not in {"health_intent.py", "health_question.py"}:
+                        self.assertNotRegex(text, r"(?i)coros|mi_fitness")
                     if file.suffix == ".py":
-                        self.assertFalse(any(m == "health" or m.startswith("health.") for m in _imports(text)))
+                        self.assertFalse(any(m.split(".")[0] in {"health", "ownerhealth"}
+                                             for m in _imports(text)))
+        client = (root/"plugin"/"health_intent.py").read_bytes()
+        service = (root.parent/"owner-health"/"ownerhealth"/"intent.py").read_bytes()
+        self.assertEqual(client, service)
+        self.assertLessEqual(_imports(client.decode("utf-8")), {"datetime", "re", "unicodedata"})
+        self.assertLessEqual(_imports((root/"plugin"/"health_question.py").read_text("utf-8")),
+                             {"dataclasses", "datetime", "hashlib", "json", "re", "time"})
+        self.assertLessEqual(_imports((root/"plugin"/"health_socket.py").read_text("utf-8")),
+                             {"__future__", "contextlib", "json", "os", "pathlib", "re", "socket",
+                              "stat", "struct", "sys", "time", "typing"})
         self.assertLessEqual(_imports(Path(apple.__file__).read_text("utf-8")), {"datetime", "json", "zoneinfo"})
         modules = _imports(Path(coros.__file__).read_text("utf-8"))
         self.assertLessEqual(modules, {"dataclasses", "datetime", "re", "zoneinfo"})
