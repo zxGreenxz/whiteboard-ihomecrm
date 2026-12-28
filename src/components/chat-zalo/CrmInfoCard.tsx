@@ -1,86 +1,90 @@
-import { QueryRegion } from '@/components/errors/QueryRegion';
-import { Loader2, Link2, UserRound, FileSignature, DoorOpen } from 'lucide-react';
-import { EMERALD } from './zaloTheme';
-import { useZaloCrmSummary } from '@/hooks/chat-zalo/useZaloCrmProfile';
+import { Link } from 'react-router-dom';
+import { useZaloCrmSummary, type ZaloCrmSummary } from '@/hooks/chat-zalo/useZaloCrmProfile';
+import { formatISODateVN } from '@/lib/vnDate';
+import { localPhone, spacedPhone } from '@/lib/vnPhone';
+import { contractStay, STAY_TEXT } from './contractStay';
+import { hasCustomerFile } from './conversationState';
+import { ReadError, Waiting } from './infoCards';
 import type { ZaloConversation } from './types';
-import { hasCrmLink } from './conversationState';
 
 interface Props {
   conv: ZaloConversation;
   onLinkCrm?: (c: ZaloConversation) => void;
+  /** Không có quyền xem hợp đồng thì đường dẫn sẽ bị đẩy về trang chủ, nên không hiện nút. */
+  canOpenContract?: boolean;
 }
 
-const fmtMoney = (n?: number | null) => (n == null ? '—' : new Intl.NumberFormat('vi-VN').format(n) + ' đ');
-const fmtDate = (s?: string | null) => {
-  if (!s) return '—';
-  const d = new Date(s);
-  const p = (x: number) => String(x).padStart(2, '0');
-  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`;
-};
+const CUSTOMER_STATUS: Record<string, string> = { RENTING: STAY_TEXT.here, MOVED_OUT: STAY_TEXT.left, WALK_IN: STAY_TEXT.none };
+const money = new Intl.NumberFormat('vi-VN');
 
-function Row({ label, value }: { label: string; value: React.ReactNode }) {
-  return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '4px 0', fontSize: 12.5 }}>
-      <span style={{ color: 'hsl(210 10% 48%)' }}>{label}</span>
-      <span style={{ fontWeight: 600, color: 'hsl(160 30% 16%)', textAlign: 'right' }}>{value}</span>
-    </div>
-  );
+function roomText(room: NonNullable<ZaloCrmSummary['room']>): string {
+  const { name, code, floor, building_name: building } = room;
+  return [
+    name || code, floor != null && `tầng ${floor}`, building && (/^(toà|tòa|nhà)\s/i.test(building) ? building : `toà\u00a0${building}`),
+  ].filter(Boolean).join(', ');
 }
 
-function Card({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
-  return (
-    <div style={{ border: '1px solid hsl(210 20% 91%)', borderRadius: 12, padding: '10px 13px', marginBottom: 10 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 700, color: 'hsl(152 69% 28%)', marginBottom: 4 }}>
-        {icon}{title}
+/** Hồ sơ khách và hợp đồng đang gắn với cuộc chat, đọc thẳng từ CRM. Chưa gắn thì mời gắn. */
+export default function CrmInfoCard({ conv, onLinkCrm, canOpenContract = true }: Props) {
+  const linked = hasCustomerFile(conv);
+  const { data, isError, error, refetch } = useZaloCrmSummary(conv);
+  const retry = () => { void refetch(); };
+
+  if (!linked) {
+    return (
+      <div className="khoi hd" style={{ borderColor: 'var(--camvien)', background: 'var(--camnhat)', color: 'var(--camdam)' }}>
+        <b style={{ fontSize: 16 }}>Chưa có hồ sơ khách</b>
+        {onLinkCrm && <>
+          <p style={{ margin: '4px 0 14px' }}>Gắn hồ sơ để thấy phòng và hợp đồng ngay trong cuộc chat.</p>
+          <button type="button" className="nut day" onClick={() => onLinkCrm(conv)}>Gắn hồ sơ</button>
+        </>}
       </div>
-      {children}
-    </div>
-  );
-}
+    );
+  }
+  if (data === undefined) {
+    return isError ? <ReadError what="hồ sơ khách" error={error} onRetry={retry} style={{ marginBottom: 14 }} />
+      : <Waiting label="hồ sơ khách" onRetry={retry}><CardSkeleton /></Waiting>;
+  }
 
-/** Hồ sơ CRM LIVE của hội thoại (khách hàng/HĐ/phòng) — dữ liệu thật, không snapshot. */
-export default function CrmInfoCard({ conv, onLinkCrm }: Props) {
-  const linked = hasCrmLink(conv);
-  const crmQuery = useZaloCrmSummary(conv.id, linked);
-  const { data } = crmQuery;
-
+  const { customer, contract, room } = data;
+  const stay = contract && contractStay(contract);
+  const pill = stay ? stay.label : customer?.status && CUSTOMER_STATUS[customer.status];
+  const live = stay?.live ?? customer?.status === 'RENTING';
+  const place = room && roomText(room);
+  const otherPhone = customer?.phone && conv.phone && localPhone(customer.phone) !== conv.phone ? customer.phone : null;
   return (
-    <div style={{ padding: '14px 16px' }}>
-      <QueryRegion label="hồ sơ khách hàng của hội thoại" queries={linked ? [crmQuery] : []} skeleton="detail" rows={4}>
-      {linked && !data?.customer && !data?.contract && !data?.room && <p className="text-sm text-muted-foreground">Chưa có thông tin hồ sơ trong liên kết này.</p>}
-      {data?.customer && (
-        <Card icon={<UserRound size={14} />} title="Khách hàng">
-          <Row label="Họ tên" value={data.customer.full_name} />
-          <Row label="SĐT" value={data.customer.phone} />
-          {data.customer.customer_type && <Row label="Nhóm" value={data.customer.customer_type} />}
-        </Card>
-      )}
-      {data?.contract && (
-        <Card icon={<FileSignature size={14} />} title="Hợp đồng">
-          <Row label="Số HĐ" value={data.contract.contract_number || '—'} />
-          <Row label="Trạng thái" value={data.contract.status === 'ACTIVE' ? 'Đang hiệu lực' : (data.contract.status || '—')} />
-          <Row label="Thời hạn" value={`${fmtDate(data.contract.start_date)} → ${fmtDate(data.contract.end_date)}`} />
-          <Row label="Giá thuê" value={fmtMoney(data.contract.rent_price)} />
-        </Card>
-      )}
-      {data?.room && (
-        <Card icon={<DoorOpen size={14} />} title="Phòng">
-          <Row label="Phòng" value={data.room.name || data.room.code || '—'} />
-          {data.room.building_name && <Row label="Toà nhà" value={data.room.building_name} />}
-          {data.room.floor != null && <Row label="Tầng" value={String(data.room.floor)} />}
-        </Card>
-      )}
-
-      </QueryRegion>
-      {onLinkCrm && (
-        <button
-          onClick={() => onLinkCrm(conv)}
-          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, width: '100%', padding: '8px 0', borderRadius: 10, border: `1px solid hsl(152 40% 82%)`, background: 'hsl(152 40% 96%)', color: EMERALD, fontWeight: 600, fontSize: 12.5, cursor: 'pointer', fontFamily: 'inherit' }}
-        >
-          <Link2 size={14} />
-          {linked ? 'Đổi / tháo hồ sơ CRM' : 'Gắn hồ sơ CRM'}
-        </button>
-      )}
-    </div>
+    <>
+      {isError && <ReadError stale what="hồ sơ khách" error={error} onRetry={retry} style={{ marginBottom: 10 }} />}
+      <div className="khoi hd">
+        <div className="dau-hd"><b>{contract ? 'Hợp đồng' : 'Hồ sơ khách'}</b>{pill && <span className="nhan-tt" style={live ? undefined : { background: 'var(--ke2)', color: 'var(--vua)' }}>{pill}</span>}</div>
+        {contract?.start_date && contract.end_date && stay && <>
+          <div className="moc-hd">
+            <span className="so">{formatISODateVN(contract.start_date)}</span>
+            {stay.middle && <b style={stay.late ? { color: 'var(--do)' } : undefined}>{stay.middle}</b>}
+            <span className="so">{formatISODateVN(contract.end_date)}</span>
+          </div>
+          <div className="thanh-hd" aria-hidden="true"><i style={{ width: `${stay.percent}%` }} /></div>
+        </>}
+        <dl>
+          {customer && <><dt>{contract ? 'Người thuê' : 'Họ tên'}</dt><dd>{customer.full_name}</dd></>}
+          {customer?.customer_type === 'ORGANIZATION' && <><dt>Loại khách</dt><dd>Công ty</dd></>}
+          {otherPhone && <><dt>Số trong hồ sơ</dt><dd className="so">{spacedPhone(otherPhone)}</dd></>}
+          {place && <><dt>Phòng</dt><dd>{place}</dd></>}
+          {stay?.moveIn && <><dt>Nhận phòng</dt><dd className="so">{stay.moveIn}</dd></>}
+          {contract?.rent_price != null && <><dt>Giá thuê</dt><dd>{money.format(contract.rent_price)} đ/tháng</dd></>}
+          {contract?.contract_number && <><dt>Số hợp đồng</dt><dd className="so">{contract.contract_number}</dd></>}
+        </dl>
+        {contract ? canOpenContract && <Link className="nut v2 day" to={`/contracts/${contract.id}`}>Mở hợp đồng</Link>
+          : <p className="phu">{customer || room ? 'Chưa thấy hợp đồng đang ở, hoặc bạn chưa được xem toà đó.' : 'Hồ sơ đang gắn chưa có thông tin để xem.'}</p>}
+      </div>
+    </>
   );
 }
+
+const CardSkeleton = () => (
+  <div className="khoi hd">
+    <span className="xam" style={{ width: '40%' }} />
+    <span className="xam" style={{ width: '100%', height: 8, margin: '20px 0 22px' }} />
+    {[72, 58, 66, 80].map(width => <span key={width} className="xam" style={{ width: `${width}%`, marginTop: 12 }} />)}
+  </div>
+);

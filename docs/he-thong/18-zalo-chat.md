@@ -64,7 +64,8 @@ Cột chủ chốt:
 
 - `account_id` (FK `zalo_accounts`), `thread_id` (id thread phía Zalo), `thread_type` (`user`/`group`) — **UNIQUE (account_id, thread_id)** là khoá tìm/khởi tạo hội thoại của worker.
 - `peer_name`, `peer_avatar_url`, `peer_phone`, `peer_zalo_uid`, `initials`, `tone` — hiển thị danh sách.
-- `kind` (CHECK ∈ {`tenant`,`lead`,`broker`,`unknown`}) + FK chừa sẵn `customer_id→customers`, `lead_id→leads`, `contract_id→contracts`, `room_id→rooms`, `assigned_staff_id→auth.users` — **thiết kế để gắn hội thoại vào hồ sơ CRM, hiện KHÔNG có code nào ghi** (worker luôn tạo `kind='unknown'`), nên panel Khách trọ/Lead/Môi giới và bộ lọc tương ứng chưa có dữ liệu thật.
+- `kind` (CHECK ∈ {`tenant`,`lead`,`broker`,`unknown`}) + FK `customer_id→customers`, `lead_id→leads`, `contract_id→contracts`, `room_id→rooms`, `assigned_staff_id→auth.users`. `customer_id` và `lead_id` do [hàm dò theo số điện thoại](supabase/migrations/20260813130000_zalo_gan_hoi_thoai_crm.sql) và nút Gắn hồ sơ ghi. **`contract_id`, `room_id` luôn trống** (đo production 28/12/2026): hàm gắn tìm hợp đồng qua bảng `tenants` đã bỏ, nên web tự đọc hợp đồng còn hiệu lực từ `customer_id`. `kind` đổi theo lúc gắn và tháo (`tenant`, `lead`, `unknown`), danh sách trên web không đọc cột này.
+- `work_alias`, `work_building`: tên gợi nhớ và toà của người có **đúng một nhãn** Zalo trùng tên toà, chỉ có khi nick đã giao cho người quản lý toà đó; `work_ai_zalo_contacts_v1` ghi lại sau mỗi lượt đồng bộ, bỏ nhãn thì thành trống.
 - `label_ids` (jsonb mảng int, thêm ở [20260626000007](supabase/migrations/20260626000007_zalo_labels.sql)) — nhãn "Phân loại" Zalo gắn vào hội thoại.
 - Preview: `last_message_text/_at/_dir`, `unread_count`, `is_online`, `is_pinned`/`is_muted` (2 cờ sau chưa UI nào dùng).
 - `profile` (jsonb) — snapshot cho panel thông tin (`{kind, isGroup, members, desc, …}`); worker ghi `isGroup/members/desc` khi sync nhóm.
@@ -94,7 +95,7 @@ Mọi thao tác từ web đi Zalo đều thành 1 job ở đây (database gọi 
 
 ### 2.6. `zalo_message_templates` — thư viện mẫu tin
 
-`title`, `body`, `category`, `color`, `zns_template_id` (chừa cho ZNS), `variables`, `is_active`, `sort_order`. **Chưa có UI CRUD** — FE chỉ đọc `title/color` để chèn vào ô soạn ([useZaloTemplates](src/hooks/useZaloChat.ts)); lưu ý gotcha: picker chèn **`title`** làm nội dung tin, cột `body` chưa được dùng.
+`title`, `body`, `category`, `color`, `zns_template_id` (chừa cho ZNS), `variables`, `is_active`, `sort_order`. Sửa ở [TemplateManagerDialog](src/components/chat-zalo/TemplateManagerDialog.tsx) (quyền `manage_templates`). Lúc soạn chèn **`body`**, thiếu `body` mới dùng `title` ([useZaloTemplates](src/hooks/useZaloChat.ts)).
 
 ### 2.7. `zalo_automations` — cấu hình tự động hoá
 
@@ -118,7 +119,7 @@ Bảng này là bảng zalo_* **duy nhất KHÔNG** dùng `app_private.autofill_
 
 ### 2.7c. `zalo_conversations.is_sale_partner` — van an toàn
 
-Cờ bật **thủ công** trong tab Thông tin. Đây là điều kiện CẦN của cả hai luồng tự động: broadcast chỉ bắn vào hội thoại được chọn trong danh sách người nhận, auto-reply chỉ trả lời hội thoại có cờ này. Cố ý **không** suy tự động từ `kind`/nhãn — đoán sai nghĩa là bắn bảng giá vào mặt một khách đang khiếu nại.
+Cờ bật **thủ công** trong hồ sơ (công tắc «Sale, môi giới» hoặc «Nhóm sale»). Đây là điều kiện CẦN của cả hai luồng tự động: broadcast chỉ bắn vào hội thoại được chọn trong danh sách người nhận, auto-reply chỉ trả lời hội thoại có cờ này. Cố ý **không** suy tự động từ `kind`/nhãn — đoán sai nghĩa là bắn bảng giá vào mặt một khách đang khiếu nại.
 
 ### 2.8. RLS & Realtime — ORG-SCOPED (đổi 2026-08-13)
 
@@ -198,7 +199,7 @@ sequenceDiagram
 | `zalo_request_connect(account_id?, name?)` | tạo account mới `status='connecting'` hoặc reset account cũ về `connecting` | owner/admin |
 | `zalo_disconnect_account(account_id)` | `status='disconnected'`, xoá `qr_data` | owner/admin |
 
-Quyền UI: module **`chat_zalo`** trong catalog phân quyền ([permissions.ts](src/lib/permissions.ts), [permissionPages.ts](src/lib/permissionPages.ts)) — core `view` (gate route), extra `send`, `manage_automation`, `manage_templates` (`manage_templates` hiện chưa có UI nào tiêu thụ).
+Quyền UI: module **`chat_zalo`** trong catalog phân quyền ([permissions.ts](src/lib/permissions.ts), [permissionPages.ts](src/lib/permissionPages.ts)) — core `view` (gate route), extra `send`, `manage_automation`, `manage_templates`.
 
 ### 4.1b. Hai engine tự động hoá (2026-08-30)
 
@@ -283,40 +284,45 @@ Ba quy tắc bắt buộc (đã cài trong [useZaloChat.ts](src/hooks/useZaloCha
 2. **Chọn cột, cấm `select('*')`**: hằng `CONV_COLS` / `MSG_COLS` liệt kê đúng cột mapper dùng. Thêm cột hiển thị mới = thêm vào hằng, không quay về `*`.
 3. **LIMIT trần**: hội thoại `CONV_LIMIT=5000`; tin nhắn `MSG_LIMIT=1000` **mới nhất** (query `desc` rồi đảo lại phía client) — không kéo cả lịch sử mỗi refetch; tin cũ hơn nạp chủ động qua `zalo_load_history`.
 
-Cùng họ tối ưu: subscribe tin nhắn **chỉ cho hội thoại đang mở** (channel `zalo-msg-<id>`, filter `conversation_id=eq.`), danh sách chỉ render tối đa **300 dòng** ([ConversationList](src/components/chat-zalo/ConversationList.tsx) — quá thì nhắc gõ tìm kiếm), poll accounts dừng khi tab ẩn.
+Cùng họ tối ưu: subscribe tin nhắn **chỉ cho hội thoại đang mở** (channel `zalo-msg-<id>`, filter `conversation_id=eq.`), danh sách vẽ **100 dòng** một lượt ([ConversationList](src/components/chat-zalo/ConversationList.tsx), bấm «Xem thêm» để hiện tiếp), poll accounts dừng khi tab ẩn.
 
 ---
 
 ## 5. Quy trình theo từng trang (page)
 
-### 5.1. `/chat-zalo` — workspace 3 cột ([ChatZaloPage.tsx](src/pages/chat-zalo/ChatZaloPage.tsx))
+### 5.1. `/chat-zalo` ([ChatZaloPage.tsx](src/pages/chat-zalo/ChatZaloPage.tsx))
 
-Route khai báo trong [App.tsx](src/App.tsx) với `RequirePermission module="chat_zalo" action="view"`; entry trên [Sidebar](src/components/layout/Sidebar.tsx) nhóm "KÊNH CHAT". Layout `MainLayout fullBleed`: **danh sách hội thoại (322px) · khung chat · panel thông tin (330px)**; mobile chuyển đổi list↔thread + panel thông tin thành Sheet trượt phải. Toàn bộ data hook trong [useZaloChat.ts](src/hooks/useZaloChat.ts).
+Dựng lại ngày 28/12/2026 theo bản vẽ chủ công ty duyệt. Route khai báo trong [App.tsx](src/App.tsx) với `RequirePermission module="chat_zalo" action="view"`; vào từ menu trái (nhóm Kênh chat) hoặc ô Chat Zalo ở màn chính điện thoại. `MainLayout fullBleed`, điện thoại ẩn thanh đầu chung.
 
-**Cột 1 — Danh sách hội thoại** ([ConversationList](src/components/chat-zalo/ConversationList.tsx)):
-- Trên cùng: [AccountSwitcher](src/components/chat-zalo/AccountSwitcher.tsx) — xem **nhiều tài khoản cùng lúc** (toggle/only/all; account mới xuất hiện tự thêm vào tập xem), nút "Kết nối Zalo cá nhân" (→ RPC `zalo_request_connect` + [ConnectZaloDialog](src/components/chat-zalo/ConnectZaloDialog.tsx) hiện QR), kết nối lại / ngắt từng nick.
-- Tìm kiếm client-side theo tên / SĐT / sub / mã phòng; chip lọc `Tất cả · Chưa đọc · Khách trọ · Lead` (2 chip cuối lọc `profile.kind` — hiện không match gì vì kind luôn `unknown`, xem mục 2.2); [LabelFilter](src/components/chat-zalo/LabelFilter.tsx) lọc theo 1 nhãn phân loại.
-- Chọn hội thoại → mở thread + `markRead.mutate` (RPC `zalo_mark_read`).
-- Nút loa → mở [BroadcastDialog](src/components/chat-zalo/BroadcastDialog.tsx): lọc theo nhãn + tìm + "Chọn tất cả" (chỉ tập đang lọc) → RPC `zalo_broadcast` → toast "Đã gửi tới N hội thoại"; worker gửi tuần tự có rải nhịp.
-- Nút "Soạn tin mới" hiện là nút trang trí (chưa có handler).
+**Hai cách bày, một bộ thành phần.** `usePhoneViewport()` (≤767 px) quyết định: điện thoại là ba màn nối nhau (danh sách, cuộc chat, hồ sơ), máy tính là ba cột. Giao diện viết bằng CSS riêng trong [chatZalo.css](src/components/chat-zalo/chatZalo.css), mọi luật nằm dưới lớp gốc `.cz` (`dt` là điện thoại, `mt` là máy tính) nên không ảnh hưởng trang khác. Màn máy tính hẹp thì cột hồ sơ đè lên cuộc chat.
 
-**Cột 2 — Khung chat** ([ChatThread](src/components/chat-zalo/ChatThread.tsx) + [MessageList](src/components/chat-zalo/MessageList.tsx)):
-- Bong bóng text / [ảnh](src/components/chat-zalo/ImageMessage.tsx) / [video phát inline](src/components/chat-zalo/VideoMessage.tsx) (media từ CDN Zalo) / tin `sys`; tick `sent`/`seen`; reply quote; reaction emoji.
-- [MessageActions](src/components/chat-zalo/MessageActions.tsx): thả reaction (optimistic → RPC `zalo_react_message`), thu hồi (chỉ tin mình gửi → RPC `zalo_recall_message`), **Chia sẻ** (forward) — đổ nội dung tin vào BroadcastDialog.
-- "Tải thêm tin cũ" chỉ hiện với **NHÓM** (`profile.isGroup`) → RPC `zalo_load_history` (worker xử lý bất đồng bộ, hook chốt lại invalidate sau ~3s).
-- [Composer](src/components/chat-zalo/Composer.tsx): Enter để gửi (optimistic bubble + rollback nếu lỗi); [TemplatePicker](src/components/chat-zalo/TemplatePicker.tsx) chèn mẫu tin (chèn `title`). **4 nút emoji / gửi ảnh / đính kèm / ghi âm là trang trí — chưa có handler** (gửi media từ web chưa làm).
+**Nút quay lại của điện thoại.** [useChatView](src/hooks/chat-zalo/useChatView.ts) giữ màn đang mở trong `history.state`, không đưa mã cuộc chat lên thanh địa chỉ. [backLevels](src/hooks/chat-zalo/backLevels.ts) cho mỗi lớp nổi một nấc lịch sử, nên nút quay lại đóng lớp trên cùng trước rồi mới lùi màn. Lớp mới phải dựng qua [ui/Layer.tsx](src/components/chat-zalo/ui/Layer.tsx) (`ChatSheet`, `ChatScreen`, `ChatMenu`, `ConfirmSheet`) thì mới có phần này.
 
-**Cột 3 — Panel thông tin** ([InfoPanel](src/components/chat-zalo/InfoPanel.tsx)), 2 tab:
-- **Thông tin**: rẽ nhánh theo `profile.kind` — `TenantInfo` (phòng/HĐ/công nợ) / `LeadInfo` (cả hai là dead code — không được import, đã xóa khỏi repo 02/09/2026) / [BrokerInfo](src/components/chat-zalo/BrokerInfo.tsx) đọc từ **snapshot jsonb `profile`**, KHÔNG join live sang customers/contracts; dữ liệu thật hiện luôn rơi vào [ZaloContactInfo](src/components/chat-zalo/ZaloContactInfo.tsx) (danh bạ/nhóm: thành viên, mô tả).
-- **Tự động hoá** ([AutomationPanel](src/components/chat-zalo/AutomationPanel.tsx)): tóm tắt + 2 công tắc, mở màn cài đặt đầy đủ qua [AutomationSettingsDialog](src/components/chat-zalo/automation/AutomationSettingsDialog.tsx) (cột phải rộng ~330px, không dựng nổi bảng 7 ngày + danh sách người nhận + 5 ô chống spam).
+**Danh sách** ([ConversationList](src/components/chat-zalo/ConversationList.tsx), [ConversationRow](src/components/chat-zalo/ConversationRow.tsx)):
+- Thẻ phòng cuối tên do [roomTag.ts](src/components/chat-zalo/roomTag.ts) quyết định, theo thứ tự: phòng trong hợp đồng còn hiệu lực của khách đã gắn ([useLiveStays](src/hooks/chat-zalo/useLiveStays.ts)) → «Sale» → phòng ghi trong tên gợi nhớ khi toà ở đó trùng `work_building` → chỉ toà. Không có `work_building` thì **không đọc phòng từ tên**, vì tên đó do người kia tự đặt trên Zalo. Tên chỉ bớt phần «phòng - toà» khi thẻ ghi đúng phần đó; hai bên nói khác nhau thì hiện cả hai. Luật đọc tên gợi nhớ phải khớp `roomAlias` của worker, có test đối chiếu.
+- Cũng từ hợp đồng còn hiệu lực đó mà ra bộ lọc «Khách trọ», nhóm «Theo toà» và chữ để tìm (`withPlace`), nên người đã trả phòng không còn nằm trong đó, trừ khi vẫn mang nhãn toà. Trang tự đọc lại phần này mỗi 10 phút, tab ẩn lâu hơn thế thì đọc lại ngay lúc quay về, hồ sơ của cuộc chat đang mở cũng vậy; đọc lỗi thì giữ thẻ đang có và báo ở cả danh sách lẫn Gửi hàng loạt, vì lúc đó lọc theo toà có thể thiếu người. Khách có nhiều hợp đồng còn hiệu lực thì chỉ lấy hợp đồng đang ở, bắt đầu gần nhất.
+- Lọc bằng `filterConversations` trong [conversationState.ts](src/components/chat-zalo/conversationState.ts), vùng này Hermes chép nguyên nên sửa thì phải sửa cả bảng đối chiếu. Mỗi lúc một cách lọc. Vẽ 100 dòng, bấm «Xem thêm» để hiện tiếp.
+- Ghim, tắt thông báo, đánh dấu chưa đọc, gắn hồ sơ, nhóm sale nằm trong [ConversationMenu](src/components/chat-zalo/ConversationMenu.tsx), mở bằng giữ tay, chuột phải hoặc nút ba chấm.
+- Nick: [AccountSwitcher](src/components/chat-zalo/AccountSwitcher.tsx) + [useNicks](src/pages/chat-zalo/useNicks.ts). Lượt nối chưa rõ kết quả thì chỉ đọc lại, không xin mã lần nữa. Băng mất kết nối ([ZaloWorkerBanner](src/components/chat-zalo/ZaloWorkerBanner.tsx)) đọc nhịp tim của worker.
 
-  Bản trước của panel này là **UI giả**: "Mỗi giờ · 08–20h", "8 môi giới", "10:00 (52')", bốn từ khoá hằng số, "đã trả lời 24 tin" — không dòng nào đọc từ DB. Cái hại không phải là xấu mà là **nói dối đúng giọng thật**: người dùng bật công tắc, đọc "10:00 (52')" rồi đi làm việc khác, tin không bao giờ tới, và không ai nghi màn hình cả. Quy tắc của bản mới: **mỗi số trên màn phải có nguồn** — giờ gửi/người nhận/chế độ hôm nay/từ khoá/cooldown đọc từ `config`, "lần chạy cuối" đọc từ `zalo_automation_runs`; thiếu nguồn thì viết thẳng "Chưa cấu hình"/"Chưa chạy lần nào" chứ không lấp bằng mặc định cho đẹp.
+**Cuộc chat** ([ChatThread](src/components/chat-zalo/ChatThread.tsx), [MessageList](src/components/chat-zalo/MessageList.tsx), [Composer](src/components/chat-zalo/Composer.tsx)):
+- Chữ gõ dở, tệp đang chọn và tin đang trả lời giữ theo từng cuộc chat ([chatDrafts.ts](src/components/chat-zalo/chatDrafts.ts)), chỉ trong bộ nhớ của trang. Lượt gửi luôn mang mã cuộc chat của nó, đổi cuộc chat giữa chừng không gửi nhầm.
+- Tin của cùng một cuộc chat đi lần lượt. Mất phản hồi lúc gửi thì để riêng phần chưa rõ kết quả và khoá ô soạn cho tới khi người dùng nói đã xem lại; phần chưa gửi vẫn giữ, hiện lại sau đó. Tin máy chủ từ chối thì chữ về lại ô soạn, nhiều tin cùng về thì đứng theo thứ tự đã gửi.
+- Ảnh, tệp kèm chữ mà đang trả lời hoặc có nhắc tên thì tệp đi trước, chữ đi sau thành tin riêng: `zalo_send_media` không nhận tin được trích và người được nhắc. Chữ đi sau trả lời đúng tin đã chọn lúc bấm Gửi; tin chọn thêm trong lúc chờ để dành cho câu sau. Chữ chưa gửi được thì về ô soạn kèm đúng tin nó đang trả lời, trừ khi ô soạn đang có câu khác trả lời tin khác; ảnh không kèm chữ và tin thoại không trích được tin, nên tin chọn thêm trong lúc chờ vẫn là tin sẽ trả lời.
+- Tin còn chờ gửi không cho trả lời, thả cảm xúc, thu hồi hay xoá ([messageJobs.ts](src/components/chat-zalo/messageJobs.ts)): việc đã vào hàng đợi thì worker vẫn gửi, ẩn đi chỉ làm người dùng không thấy.
+- Gửi lại tin lỗi ([useResendZaloMessages](src/hooks/chat-zalo/useResendZaloMessages.ts)) dựng lại từ đúng việc đã xếp trong `zalo_send_queue`; lần trước chưa rõ kết quả thì hỏi trước. Mã chống trùng gắn với việc gửi cũ và tình trạng được đọc lại ngay trước khi gửi, nên mỗi việc hỏng chỉ gửi lại một lần dù bấm ở tin nào của nó; lượt gửi lại đó cũng hỏng thì gửi lại từ tin mới hơn. Ảnh chuyển tiếp có chú thích chỉ gửi lại được nguyên cả việc, vì `zalo_forward_media_v1` tự dựng lại chú thích từ tin gốc.
+- Mở cuộc chat gọi `zalo_mark_read` và `zalo_send_seen`, tức báo «đã xem» sang Zalo. Máy tính mở sẵn cuộc chat đầu danh sách nhưng không gọi hai lệnh này. **Đừng mở cuộc chat thật để kiểm thử.**
+- «Tải thêm tin cũ» chỉ có với nhóm; tin CRM đã lưu xem ở [SavedHistory](src/components/chat-zalo/SavedHistory.tsx).
 
-**Edge case đáng nhớ:**
-- Chưa chọn hội thoại → tự lấy hội thoại đầu danh sách (`effectiveId`).
-- Các hook query **nuốt lỗi trả `[]`** (console.error) — lỗi RLS/mạng hiển thị như danh sách rỗng, không vào error-state.
-- Danh bạ + nhóm đồng bộ **đổ chung** vào danh sách hội thoại (kể cả người chưa từng nhắn) — chưa tách tab "Danh bạ", chưa ảo hoá list (cap 300 + search là giải pháp tạm).
-- Tin optimistic chưa có `id` → chưa thao tác reaction/thu hồi được cho tới khi refetch.
+**Hồ sơ** ([InfoPanel](src/components/chat-zalo/InfoPanel.tsx), [CrmInfoCard](src/components/chat-zalo/CrmInfoCard.tsx)): khách đọc qua `zalo_get_crm_summary`, phòng và hợp đồng đọc từ hợp đồng còn hiệu lực của khách đó ([useZaloCrmSummary](src/hooks/chat-zalo/useZaloCrmProfile.ts)), không dùng bản sao trong `profile` và không hiện công nợ. Hợp đồng vừa đọc không phải của khách máy chủ đang ghi thì không hiện; người không được xem «Cư dân» thì máy chủ không trả tên khách, hợp đồng vẫn hiện nếu họ xem được toà đó. Gắn, tháo ở [LinkCustomerDialog](src/components/chat-zalo/LinkCustomerDialog.tsx), cần quyền `send`; dòng máy chủ trả về được đưa ngay vào danh sách và bỏ hết bản hồ sơ đã đọc của cuộc chat đó.
+
+**Gửi hàng loạt** ([BroadcastDialog](src/components/chat-zalo/BroadcastDialog.tsx)) và **Gửi cho người khác** ([ForwardMediaDialog](src/components/chat-zalo/ForwardMediaDialog.tsx)): chọn người, xem lại, gửi. Phần tính chung ở [recipients.ts](src/components/chat-zalo/recipients.ts): nhiều nick cùng có cuộc chat với một người hay một nhóm thì chỉ gửi qua một nick. Nhóm nhận ra bằng `thread_id`; người thì **mỗi nick thấy một `thread_id` khác nhau** nên `placeFinder` nhận ra bằng số điện thoại Zalo, rồi bằng tên tệp ảnh đại diện tự đặt (32 ký tự, nick nào cũng thấy như nhau; ảnh có sẵn của Zalo không tính). Đo ngày 29/12/2026: 251 ảnh có mặt ở nhiều nick, không ảnh nào thuộc hai người trong một nick, không cặp nào lệch số điện thoại. Gộp lại mà một nick có hai cuộc chat, hoặc ra hai số hay hai ảnh khác nhau (số vừa sang chủ mới), thì để riêng. Trùng tên hay chung hồ sơ khách thì chưa đủ chắc, vợ chồng ở chung phòng cũng vậy, nên vẫn coi là hai người. Nick không ở trạng thái `connected` thì cuộc chat của nó không vào danh sách chọn, đầu danh sách ghi còn thiếu mấy nơi; đang chọn mà nick mất kết nối thì chặn gửi cho tới khi người dùng tự bỏ các nơi đó. `zalo_broadcast` chỉ trả số đã xếp hàng, không nói nơi nào thiếu; thiếu hoặc mất phản hồi thì khoá đợt đó ở màn Kết quả gửi cho tới khi người dùng nói đã xem hết.
+
+**Tự động hoá** ([AutomationPanel](src/components/chat-zalo/AutomationPanel.tsx), [AutomationSettingsDialog](src/components/chat-zalo/automation/AutomationSettingsDialog.tsx)): mọi con số trên màn phải có nguồn, đọc từ `config` hoặc `zalo_automation_runs`; thiếu nguồn thì ghi «Chưa rõ» hay «Chưa đặt». Người nhận lưu theo từng nick (`zalo_save_account_recipients_v1`), máy chủ từ chối lượt lưu lẫn nơi của nick khác, nên đổi nick khi chưa lưu thì hỏi lại. Nơi nào nick khác đang gửi (`otherSender`, cùng cách nhận ra người và nhóm như trên) thì nick này không chọn thêm được; chỉ có màn hình chặn, máy chủ không chặn. `zalo_luu_tu_dong_hoa` ghi đè cả công tắc, nên lưu phần trả lời tự động thì `useSaveAutomation` đọc lại công tắc ngay trước đó và giữ nguyên. Đây là chỗ bản cũ từng ghi số giả («8 môi giới», «đã trả lời 24 tin») và người dùng tin là máy đang chạy.
+
+**Đang tải và tải lỗi**: lần đầu là khối xám; tải lỗi thì ghi rõ thứ chưa tải được kèm nút thử lại và giữ nội dung cũ nếu có, không hiện như «chưa có gì».
+
+**Kiểm thử**: [ChatZaloPage.test.tsx](src/pages/chat-zalo/__tests__/ChatZaloPage.test.tsx) dựng cả trang trên một cơ sở dữ liệu giả; từng phần có bài riêng trong `src/components/chat-zalo/__tests__` và `src/hooks/chat-zalo/__tests__`.
 
 ---
 
@@ -324,7 +330,7 @@ Route khai báo trong [App.tsx](src/App.tsx) với `RequirePermission module="ch
 
 **Đi RA:**
 - → **Thông báo / Web Push**: tin Zalo đến chưa báo ra điện thoại (mục 4.6). Ghi chú: enum `notification_channel` của domain Thông báo có giá trị `ZALO` — đó là **khung gửi thông báo hệ thống qua Zalo, chưa chạy**, không liên quan tới module chat này.
-- → **Khách hàng / Lead / HĐ / Phòng**: FK `customer_id`/`lead_id`/`contract_id`/`room_id`/`assigned_staff_id` trên `zalo_conversations` + nhánh UI Tenant/Lead/Broker đã dựng sẵn — **chưa có luồng nào ghi** các cột này (việc "gắn hội thoại vào hồ sơ CRM" là bước tiếp theo tự nhiên của module).
+- → **Khách hàng / Lead / HĐ / Phòng**: FK `customer_id`/`lead_id`/`contract_id`/`room_id`/`assigned_staff_id` trên `zalo_conversations` (mục 2.2). Khách gắn bằng tay ở màn Chat Zalo hoặc tự gắn theo số điện thoại; phòng và hợp đồng đọc qua `contract_customers` của khách đó.
 - → **Phân quyền nhân sự**: module `chat_zalo` (view/send/manage_automation/manage_templates) trong catalog quyền theo trang; RPC guard qua `zalo_can` (mục 4.1).
 
 **Đi VÀO:**
@@ -344,7 +350,7 @@ Route khai báo trong [App.tsx](src/App.tsx) với `RequirePermission module="ch
 | **ORG-SCOPED toàn tuyến**: mỗi công ty một khu Zalo, RLS v3, autofill org fail-closed — verify bằng role thật (org DEMO thấy 0 dòng org THẬT; Chủ công ty không-super-admin thấy đủ 1.832 hội thoại) | **Tự động hoá**: engine đã viết + có test, nhưng CHƯA chạy production (chờ apply migration + bật) |
 | Gửi **ảnh album/file/sticker/voice** từ web ✋: bucket private `zalo-media`, RPC `zalo_send_media`, worker tải bytes → zca; media tự host nên reload vẫn hiện | **OA / ZNS** (cột chừa sẵn) |
 | **Reply quote THẬT** ✋ (zalo_raw + payload target → SendMessageQuote; Zalo từ chối quote thì gửi thường), mentions plumbing BE sẵn | **@mention nhóm trên UI** — cần lưu sender_uid/tên thành viên nhóm (v1 chưa có cột); RPC đã nhận `p_mentions` |
-| **Gắn hội thoại ↔ CRM**: matcher SĐT (tenants+HĐ ACTIVE → customers → leads, CÙNG org), trigger + backfill sau sync, gắn/tháo tay, InfoPanel dữ liệu LIVE (`zalo_get_crm_summary`) | Ảo hoá danh sách dài (vẫn cap 300 + search) |
+| **Gắn hội thoại ↔ CRM**: matcher SĐT (tenants+HĐ ACTIVE → customers → leads, CÙNG org), trigger + backfill sau sync, gắn/tháo tay, InfoPanel dữ liệu LIVE (`zalo_get_crm_summary`) | Ảo hoá danh sách dài (vẽ 100 dòng một lượt + tìm) |
 | **Idempotency gửi** (client_dedup_key + randomUUID + busy-lock), unread gate theo msgId, tên 1-1 không nhiễm uid shop | `assigned_staff_id` (giao hội thoại cho nhân viên cụ thể) |
 | Pin/mute/đánh dấu chưa đọc (menu chuột phải), chip **Danh bạ**, tìm trong hội thoại (bỏ dấu), soạn tin theo SĐT ✋ (job find_user), xoá phía mình ✋, seen/typing outbound ✋ | |
 | **CRUD mẫu tin** (dialog + quyền manage_templates; picker chèn **body** — sửa bug chèn title) | |

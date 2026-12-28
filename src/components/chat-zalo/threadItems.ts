@@ -12,6 +12,10 @@ export type ThreadItem =
   | { kind: 'album'; key: string; items: ZaloMessage[]; grouped: boolean; lastOfGroup: boolean }
   | { kind: 'msg'; key: string; m: ZaloMessage; grouped: boolean; lastOfGroup: boolean };
 
+/** Một dòng trong cuộc chat: một tin, hoặc một chùm ảnh gửi liền nhau. */
+export type MessageItem = Extract<ThreadItem, { kind: 'msg' | 'album' }>;
+export const messagesOf = (item: MessageItem): ZaloMessage[] => item.kind === 'album' ? item.items : [item.m];
+
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
 const ALBUM_WINDOW_MS = 60 * 1000;
 
@@ -20,6 +24,8 @@ function dayKey(ts?: string): string {
   const d = new Date(ts);
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 }
+
+const WEEKDAYS = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
 
 export function dayLabel(ts?: string): string {
   if (!ts) return '';
@@ -30,7 +36,8 @@ export function dayLabel(ts?: string): string {
   if (diff <= 0) return 'Hôm nay';
   if (diff === 1) return 'Hôm qua';
   const p = (n: number) => String(n).padStart(2, '0');
-  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`;
+  const date = `${p(d.getDate())}/${p(d.getMonth() + 1)}`;
+  return diff < 7 ? `${WEEKDAYS[d.getDay()]}, ${date}` : `${date}/${d.getFullYear()}`;
 }
 
 function tsOf(m: ZaloMessage): number {

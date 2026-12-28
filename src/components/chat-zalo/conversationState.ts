@@ -57,3 +57,9 @@ export function filterConversations(rows: ZaloConversation[], filter: FilterKey,
   });
 }
 // hermes-parity:end zalo-conversations
+
+/** Đã gắn với khách, hợp đồng hoặc phòng. Mới là người hỏi phòng thì chưa có hồ sơ khách. */
+export const hasCustomerFile = (conversation: ZaloConversation) => hasCrmLink({ ...conversation, leadId: null });
+
+/** Còn tin chưa đọc, hoặc nhân viên tự đánh dấu chưa đọc để nhớ quay lại. */
+export const isUnread = (conversation: ZaloConversation) => conversation.unread > 0 || conversation.markedUnread;

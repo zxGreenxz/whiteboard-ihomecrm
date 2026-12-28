@@ -36,6 +36,7 @@ import {
   DollarSign,
   Fingerprint,
   FolderLock,
+  MessageCircle,
 } from 'lucide-react';
 import type { ActionKey } from '@/lib/permissions';
 import { launcherFieldsFor } from '@/app/capabilities/surfaceAdapters';
@@ -88,6 +89,7 @@ export const LAUNCHER_SECTIONS: LauncherSection[] = [
   {
     label: 'Khách hàng & Hợp đồng',
     items: [
+      ...launcherFieldsFor('chat-zalo').map((x) => ({ ...x, icon: MessageCircle, accent: '#1a6645' }) satisfies LauncherTile),
       ...launcherFieldsFor('customers').map((x) => ({ ...x, icon: User, accent: '#7c3aed' }) satisfies LauncherTile),
       // Cùng nhóm "Khách hàng" như Sidebar.tsx và cùng glyph DollarSign — đây là
       // đường vào DUY NHẤT của màn Sổ cọc trên điện thoại (DepositsPage rẽ sang

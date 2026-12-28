@@ -1,158 +1,187 @@
-import { Link } from 'react-router-dom';
 import { useState } from 'react';
-import { ChevronsUpDown, Plus, RefreshCw, Check } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { avatarStyle, EMERALD } from './zaloTheme';
+import { Link } from 'react-router-dom';
+import { ChevronDown, ChevronLeft, Ellipsis, Eye, Plus, Trash2, Unplug, UserRound } from 'lucide-react';
+import clsx from 'clsx';
+import { ReadError, Waiting } from './infoCards';
+import SyncGroupsButton from './SyncGroupsButton';
+import type { AccountStatus, ZaloAccount } from './types';
+import { Tick } from './ui/bits';
+import Ic from './ui/Ic';
+import { ChatSheet, ConfirmSheet, MenuRow } from './ui/Layer';
 import ZaloAvatar from './ZaloAvatar';
-import type { ZaloAccount, AccountStatus } from './types';
-
-const STATUS: Record<AccountStatus, { dot: string; label: string }> = {
-  connected: { dot: 'hsl(142 71% 45%)', label: 'Đang kết nối' },
-  connecting: { dot: 'hsl(38 92% 50%)', label: 'Đang đăng nhập…' },
-  waiting_scan: { dot: 'hsl(38 92% 50%)', label: 'Chờ quét QR…' },
-  disconnected: { dot: 'hsl(210 10% 60%)', label: 'Chưa kết nối' },
-  error: { dot: 'hsl(0 84% 60%)', label: 'Lỗi kết nối' },
-};
+import './hoSo.css';
 
 interface Props {
+  open: boolean;
+  onClose: () => void;
   accounts: ZaloAccount[];
-  /** Tập tài khoản đang được CHỌN để xem (nhiều cùng lúc). */
+  /** Những nick đang chọn để xem, nhiều cùng lúc. */
   selectedIds: string[];
-  onToggle: (id: string) => void;       // bật/tắt 1 tài khoản trong tập xem
-  onOnly: (id: string) => void;         // chỉ xem RIÊNG 1 tài khoản
-  onAll: () => void;                    // chọn tất cả
+  onToggle: (id: string) => void;
+  /** Chỉ xem riêng một nick. */
+  onOnly: (id: string) => void;
+  onAll: () => void;
   onConnectNew: () => void;
   onReconnect: (id: string) => void;
+  /** Trả false khi chưa đọc lại được trạng thái. Không có quyền thì bỏ trống. */
   onDisconnect?: (id: string) => Promise<boolean>;
   showAssignment?: boolean;
-  /** Worker không còn nhịp tim: tài khoản 'connected' thực ra không ai giữ phiên. */
+  /** Được đồng bộ nhóm và nhãn. */
+  canSync?: boolean;
+  /** Chương trình giữ phiên Zalo đang dừng: nick cá nhân ghi «đang nối» thật ra không nhận được tin. */
   workerOffline?: boolean;
+  /** Danh sách nick chưa đọc xong hoặc đọc lỗi, để bảng không ghi nhầm là chưa có nick nào. */
+  loading?: boolean;
+  error?: unknown;
+  onRetry?: () => void;
 }
 
-const MAT_KET_NOI = { dot: 'hsl(0 84% 60%)', label: 'Mất kết nối (worker dừng)' };
+/** Không có màu riêng thì chữ xám. */
+type Look = { text: string; tone?: 'xanh' | 'cam' | 'do' };
+const STATUS: Record<AccountStatus, Look> = {
+  connected: { text: 'Đang kết nối', tone: 'xanh' },
+  connecting: { text: 'Đang đăng nhập', tone: 'cam' },
+  waiting_scan: { text: 'Đang chờ quét QR', tone: 'cam' },
+  error: { text: 'Cần quét QR lại', tone: 'cam' },
+  disconnected: { text: 'Đã ngắt' },
+};
+const LOST: Look = { text: 'Mất kết nối', tone: 'do' };
+const UNSURE = 'Chưa xác nhận được kết quả gỡ nick. Tải lại trang để kiểm tra.';
 
-function Dot({ color }: { color: string }) {
-  return <span style={{ width: 9, height: 9, borderRadius: '50%', background: color, flex: 'none' }} />;
+/** Bảng «Nick Zalo»: chọn nick để xem, và việc của từng nick. Mỗi lần mở là một bảng mới. */
+export default function AccountSwitcher({ open, ...props }: Props) {
+  return open ? <NickSheet {...props} /> : null;
 }
 
-function Box({ on }: { on: boolean }) {
+function NickSheet({
+  onClose, accounts, selectedIds, onToggle, onOnly, onAll, onConnectNew, onReconnect, onDisconnect, showAssignment, canSync,
+  workerOffline = false, loading, error, onRetry,
+}: Omit<Props, 'open'>) {
+  const [oneId, setOneId] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [showDropped, setShowDropped] = useState(false);
+  const one = accounts.find(account => account.id === oneId);
+  const active = accounts.filter(account => account.status !== 'disconnected');
+  const dropped = accounts.filter(account => account.status === 'disconnected');
+
+  // Chỉ nick cá nhân đi qua chương trình giữ phiên; tài khoản OA không phụ thuộc nó.
+  const lookOf = (account: ZaloAccount) => workerOffline && account.kind === 'personal' && account.status === 'connected' ? LOST : STATUS[account.status];
+  /** Hai nick trùng tên thì thêm sáu ký tự cuối của mã để không bấm nhầm. */
+  const codeOf = (account: ZaloAccount) => accounts.some(other => other.id !== account.id && other.name === account.name) ? account.id.slice(-6) : '';
+  const nameOf = (account: ZaloAccount) => [account.name, codeOf(account)].filter(Boolean).join(' ');
+  const back = () => { setAsking(false); setOneId(null); };
+  const reconnect = (id: string) => { onClose(); onReconnect(id); };
+  const remove = async (account: ZaloAccount) => {
+    if (!onDisconnect || busy) return;
+    setBusy(true);
+    let done = false;
+    try { done = await onDisconnect(account.id); }
+    catch { /* Mất phản hồi cũng là chưa rõ kết quả, báo như dưới. */ }
+    setNotice(done ? `Đã gỡ nick ${nameOf(account)}. Tin cũ vẫn còn.` : UNSURE);
+    setBusy(false);
+    back();
+  };
+
+  const row = (account: ZaloAccount) => {
+    const code = codeOf(account);
+    return (
+      <div key={account.id} style={{ display: 'flex', alignItems: 'center', gap: 4, borderTop: '1px solid var(--ke2)' }}>
+        <button type="button" className="chon-dong" style={{ border: 0, minWidth: 0 }} role="checkbox" aria-checked={selectedIds.includes(account.id)} onClick={() => onToggle(account.id)}>
+          <Tick on={selectedIds.includes(account.id)} /><NickAvatar account={account} size={40} />
+          <span className="gi">
+            <span className="ten-the"><span className="cat">{account.name}</span>{code && <span className="phu" style={{ flex: 'none', fontSize: 12.5, fontWeight: 500 }}>{code}</span>}</span>
+            <NickStatus {...lookOf(account)} />
+          </span>
+        </button>
+        {account.status !== 'connected' && <button type="button" className="nut gon" aria-label={`Quét QR để nối lại ${nameOf(account)}`} onClick={() => reconnect(account.id)}>Quét QR</button>}
+        <button type="button" className="nb" aria-label={`Việc với nick ${nameOf(account)}`} onClick={() => { setNotice(''); setOneId(account.id); }}><Ic icon={Ellipsis} /></button>
+      </div>
+    );
+  };
+
+  if (one) {
+    return (
+      <ChatSheet
+        open onClose={onClose} title={nameOf(one)} width={420} locked={busy}
+        heading={<>
+          <button type="button" className="nb" style={{ marginLeft: -12 }} aria-label="Về danh sách nick" onClick={back}><Ic icon={ChevronLeft} /></button>
+          <b className="t gi cat" style={{ marginLeft: -8 }}>{nameOf(one)}</b>
+        </>}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 13, padding: '2px 0 14px' }}><NickAvatar account={one} size={48} /><NickStatus {...lookOf(one)} /></div>
+        {one.history && <OldMessages history={one.history} />}
+        {canSync && <SyncGroupsButton account={one} row />}
+        {showAssignment && <Link to="/my-day/ai?tab=settings" className="viec" onClick={onClose}><Ic icon={UserRound} /><span className="gi">Giao cho quản lý</span></Link>}
+        <MenuRow icon={Eye} label="Chỉ xem nick này" onSelect={() => { onClose(); onOnly(one.id); }} />
+        {one.status !== 'connected' && <MenuRow icon={Unplug} label="Quét QR để nối lại" onSelect={() => reconnect(one.id)} />}
+        {onDisconnect && one.status !== 'disconnected' && <MenuRow icon={Trash2} label="Gỡ nick này" danger onSelect={() => setAsking(true)} />}
+        <ConfirmSheet
+          open={asking} title={`Gỡ nick ${nameOf(one)}?`} body="Cả công ty sẽ không nhắn bằng nick này nữa. Tin cũ vẫn còn, lúc nào cũng nối lại được."
+          note="Người quản lý đã giao cho nick này vẫn giữ nguyên." confirm={busy ? 'Đang gỡ' : 'Gỡ nick'} busy={busy}
+          onConfirm={() => void remove(one)} onClose={() => setAsking(false)}
+        />
+      </ChatSheet>
+    );
+  }
+
   return (
-    <span style={{ width: 18, height: 18, borderRadius: 5, flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', border: on ? 'none' : '1.5px solid hsl(210 20% 80%)', background: on ? EMERALD : '#fff' }}>
-      {on && <Check size={13} color="#fff" strokeWidth={3} />}
-    </span>
+    <ChatSheet open onClose={onClose} title="Nick Zalo">
+      {notice && <div role="status" className="canh vang" style={{ marginBottom: 10, padding: '10px 14px' }}><span className="gi">{notice}</span></div>}
+      {accounts.length ? <p className="phu" style={{ margin: '0 0 8px' }}>Bỏ chọn nick nào thì tin của nick đó tạm ẩn khỏi danh sách.</p>
+        : error && onRetry ? <ReadError what="danh sách nick" error={error} onRetry={onRetry} style={{ marginBottom: 14 }} />
+        : loading && onRetry ? <Waiting label="danh sách nick" onRetry={onRetry}><NickSkeleton /></Waiting>
+        : <p className="phu" style={{ margin: '0 0 14px' }}>Chưa nối nick nào. Thêm nick Zalo để nhắn tin ngay trong CRM.</p>}
+      {active.map(row)}
+      {(dropped.length > 0 || active.some(account => !selectedIds.includes(account.id))) && (
+        <div style={{ display: 'flex', alignItems: 'center', borderTop: '1px solid var(--ke2)' }}>
+          {dropped.length > 0 && (
+            <button type="button" className="link" style={{ justifyContent: 'flex-start', fontWeight: 600, color: 'var(--vua)' }} aria-expanded={showDropped} onClick={() => setShowDropped(!showDropped)}>
+              {showDropped ? `Ẩn ${dropped.length} nick đã ngắt` : `${dropped.length} nick đã ngắt`}
+            </button>
+          )}
+          {active.some(account => !selectedIds.includes(account.id)) && <button type="button" className="link" style={{ marginLeft: 'auto' }} onClick={onAll}>Xem cả {active.length} nick</button>}
+        </div>
+      )}
+      {showDropped && dropped.map(row)}
+      <button type="button" className="nut v2 day" style={{ marginTop: 6 }} onClick={() => { onClose(); onConnectNew(); }}><Ic icon={Plus} size="sm" />Thêm nick Zalo</button>
+    </ChatSheet>
   );
 }
 
-/** Thanh chọn/kết nối tài khoản Zalo — CHỌN NHIỀU tài khoản cùng lúc. */
-export default function AccountSwitcher({ accounts, selectedIds, onToggle, onOnly, onAll, onConnectNew, onReconnect, onDisconnect, showAssignment, workerOffline = false }: Props) {
-  const [open, setOpen] = useState(false);
-  const [confirmId, setConfirmId] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
-  const [archived, setArchived] = useState(false);
-  const disconnected = accounts.filter(a => a.status === 'disconnected');
-  const visible = accounts.filter(a => a.status !== 'disconnected');
-  const changeOpen = (next: boolean) => {
-    setConfirmId(null);
-    setNotice('');
-    setOpen(next);
-  };
-  const remove = async (a: ZaloAccount) => {
-    if (!onDisconnect || busy || confirmId !== a.id || a.status === 'disconnected') return;
-    setBusy(true);
-    try {
-      const ok = await onDisconnect(a.id);
-      setNotice(ok ? 'Đã gỡ kết nối ' + a.name + ' · ' + a.id.slice(-6) + '. Lịch sử vẫn còn.' : 'Chưa xác nhận được kết quả. Tải lại danh sách để kiểm tra.');
-    } catch {
-      setNotice('Chưa xác nhận được kết quả. Tải lại danh sách để kiểm tra.');
-    } finally {
-      setConfirmId(null);
-      setBusy(false);
-    }
-  };
-  // Chỉ nick cá nhân đi qua worker; tài khoản OA không phụ thuộc nó.
-  const hienThi = (a: ZaloAccount) =>
-    workerOffline && a.kind === 'personal' && a.status === 'connected' ? MAT_KET_NOI : (STATUS[a.status] || STATUS.disconnected);
-  const connectedCount = accounts.filter((a) => a.status === 'connected' && !(workerOffline && a.kind === 'personal')).length;
-  const allSelected = accounts.length > 0 && selectedIds.length >= accounts.length;
-  const single = selectedIds.length === 1 ? accounts.find((a) => a.id === selectedIds[0]) : null;
+const NickAvatar = ({ account, size }: { account: ZaloAccount; size: number }) => (
+  <ZaloAvatar url={account.avatarUrl} initials={(account.name || 'Z').slice(0, 2)} tone="emerald" size={size} fontSize={Math.round(size * .34)} />
+);
 
-  const summaryTop = allSelected ? 'Tất cả tài khoản Zalo' : single ? single.name : `Đang xem ${selectedIds.length}/${accounts.length} tài khoản`;
-  const summarySub = allSelected
-    ? (workerOffline ? 'Zalo đang mất kết nối' : `${connectedCount} tài khoản kết nối`)
-    : single ? hienThi(single).label : 'đã chọn';
+const NickStatus = ({ text, tone }: Look) => <span className={clsx('tt', tone)} style={tone ? undefined : { color: 'var(--nhat)' }}>{text}</span>;
 
+const NickSkeleton = () => <>{[52, 40, 60].map(width => (
+  <div key={width} className="chon-dong"><span className="xam tron-xam" /><span className="gi"><span className="xam" style={{ width: `${width}%` }} /><span className="xam" style={{ width: '34%', marginTop: 8 }} /></span></div>
+))}</>;
+
+type History = NonNullable<ZaloAccount['history']>;
+const OLD_MESSAGES: Record<History['state'], string> = {
+  queued: 'Chờ kéo tin cũ về', running: 'Đang kéo tin cũ về', confirm: 'Cần xác nhận trên điện thoại',
+  retry: 'Bị gián đoạn, sẽ tự thử lại', paused: 'Tạm dừng kéo tin cũ', partial: 'Còn tin cũ chưa kéo về được', done: 'Đã kéo xong tin cũ',
+};
+const NEEDS_LOOK = new Set<History['state']>(['paused', 'partial', 'confirm', 'retry']);
+
+/** Tiến độ kéo tin cũ từ điện thoại về CRM, đếm theo số cuộc chat đã quét. */
+function OldMessages({ history }: { history: History }) {
+  const { state, done, total, messages, blocked, unresolved, excluded, skipped, at } = history;
+  const percent = total > 0 ? Math.min(100, Math.round(done / total * 100)) : null;
+  const warn = NEEDS_LOOK.has(state);
   return (
-    <div style={{ padding: '10px 12px', borderBottom: '1px solid hsl(210 20% 93%)', background: 'hsl(152 35% 98%)' }}>
-      <Popover open={open} onOpenChange={changeOpen}>
-        <PopoverTrigger asChild>
-          <button style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '6px 8px', border: '1px solid hsl(210 20% 88%)', background: '#fff', borderRadius: 10, cursor: 'pointer', textAlign: 'left' }}>
-            <div style={avatarStyle('emerald', 34, 13)}>{single ? (single.name || 'Z').slice(0, 2) : 'Za'}</div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, color: 'hsl(160 30% 14%)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{summaryTop}</div>
-              <div style={{ fontSize: 11, color: 'hsl(210 10% 45%)' }}>{summarySub}</div>
-            </div>
-            <ChevronsUpDown size={15} color="hsl(210 10% 50%)" />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent align="start" className="max-h-[min(85dvh,var(--radix-popover-content-available-height))] w-[min(360px,calc(100vw-20px))] overflow-y-auto p-2">
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 6px 8px' }}>
-            <span style={{ fontSize: 12, fontWeight: 700, color: 'hsl(210 10% 45%)' }}>Tài khoản hiển thị</span>
-            <button onClick={onAll} style={{ fontSize: 11.5, fontWeight: 600, color: EMERALD, background: 'none', border: 'none', cursor: 'pointer' }}>Chọn tất cả</button>
-          </div>
-
-          {showAssignment && <Link to="/my-day/ai?tab=settings" onClick={() => changeOpen(false)}
-            className="mb-1 flex min-h-10 items-center rounded-lg bg-emerald-50 px-3 text-xs font-semibold text-emerald-800">
-            Gán hoặc bỏ gán quản lý từng nick →
-          </Link>}
-          {notice && <p role="status" className="px-2 py-1 text-xs">{notice}</p>}
-          {disconnected.length > 0 && <button type="button" className="min-h-10 px-2 text-xs font-semibold text-slate-600" aria-expanded={archived}
-            onClick={() => setArchived(!archived)}>{archived ? 'Ẩn' : 'Xem'} nick đã ngắt ({disconnected.length})</button>}
-          <div className="wz-scroll">
-            {(archived ? [...visible, ...disconnected] : visible).map((a) => {
-              const s = hienThi(a);
-              const on = selectedIds.includes(a.id);
-              return (
-                <div key={a.id} className="border-b border-slate-100 last:border-0">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 8 }}>
-                  <button onClick={() => onToggle(a.id)} title={on ? 'Bỏ hiển thị' : 'Hiển thị'} style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, flex: 'none' }}>
-                    <Box on={on} />
-                  </button>
-                  <ZaloAvatar url={a.avatarUrl} initials={(a.name || 'Z').slice(0, 2)} tone="emerald" size={30} fontSize={12} />
-                  <button onClick={() => { onOnly(a.id); setOpen(false); }} title="Chỉ xem tài khoản này" style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left' }}>
-                    <span style={{ fontSize: 12.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.name} <span className="text-[10px] font-normal text-slate-500">· {a.id.slice(-6)}</span></span>
-                    <span style={{ fontSize: 11, color: 'hsl(210 10% 45%)', display: 'flex', alignItems: 'center', gap: 5 }}><Dot color={s.dot} />{s.label}</span>
-                  </button>
-                  {a.status !== 'connected' && <button type="button" title="Đăng nhập lại" aria-label={'Đăng nhập lại ' + a.name + ' ' + a.id.slice(-6)}
-                    disabled={busy} onClick={() => { changeOpen(false); onReconnect(a.id); }}
-                    className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-emerald-200 text-emerald-700">
-                    <RefreshCw size={15} />
-                  </button>}
-                  {onDisconnect && a.status !== 'disconnected' && <button type="button"
-                    aria-label={'Gỡ ' + a.name + ' ' + a.id.slice(-6)} disabled={busy}
-                    onClick={() => { setNotice(''); setConfirmId(a.id); }}
-                    className="min-h-9 shrink-0 rounded-lg border border-red-200 px-2 text-xs font-semibold text-red-700">Gỡ</button>}
-                </div>
-                {confirmId === a.id && a.status !== 'disconnected' &&
-                  <div role="group" aria-label="Xác nhận gỡ kết nối" className="mb-2 rounded-lg bg-red-50 p-3 text-xs text-slate-800">
-                    <p className="font-semibold">Gỡ kết nối {a.name} · {a.id.slice(-6)}?</p>
-                    <p className="my-1 leading-relaxed">Dừng kết nối nick này với CRM cho cả công ty. Giữ lịch sử và phân công. Có thể đăng nhập lại trong mục nick đã ngắt.</p>
-                    <div className="flex gap-2">
-                      <button type="button" className="min-h-10 flex-1 rounded-md border bg-white" disabled={busy} onClick={() => setConfirmId(null)}>Huỷ</button>
-                      <button type="button" className="min-h-10 flex-1 rounded-md bg-red-700 px-2 font-semibold text-white" disabled={busy} onClick={() => void remove(a)}>{busy ? 'Đang gỡ…' : 'Gỡ kết nối'}</button>
-                    </div>
-                  </div>}
-                </div>
-              );
-            })}
-          </div>
-
-          <div style={{ height: 1, background: 'hsl(210 20% 92%)', margin: '6px 0' }} />
-          <button onClick={() => { setOpen(false); onConnectNew(); }} className="w-full" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, padding: '9px', borderRadius: 8, border: 'none', background: EMERALD, color: '#fff', fontWeight: 600, fontSize: 13, fontFamily: 'inherit', cursor: 'pointer' }}>
-            <Plus size={16} /> Kết nối Zalo cá nhân
-          </button>
-        </PopoverContent>
-      </Popover>
+    <div className="khoi hd" style={{ marginBottom: 14, ...(warn ? { borderColor: 'var(--camvien)', background: 'var(--camnhat)', color: 'var(--camdam)' } : { background: 'var(--nen2)' }) }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 14, fontWeight: 600 }}><span>{OLD_MESSAGES[state]}</span>{percent !== null && <span className="so">{percent}%</span>}</div>
+      {percent !== null && state !== 'done' && <div className="thanh-hd" aria-hidden="true"><i style={{ width: `${percent}%` }} /></div>}
+      <details style={{ marginTop: 4, fontSize: 13.5 }}>
+        <summary style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 44, margin: '0 0 -12px', fontWeight: 600, cursor: 'pointer' }}>Xem chi tiết<Ic icon={ChevronDown} size="xs" /></summary>
+        <p style={{ marginTop: 6 }}>Đã quét {done}/{total} cuộc chat, đối chiếu {messages.toLocaleString('vi-VN')} tin từ 01/01/2021.</p>
+        <p style={{ marginTop: 4 }}>{blocked + unresolved} cuộc chat gặp lỗi, {excluded} riêng tư, {skipped} tin bỏ qua.</p>
+        <p style={{ marginTop: 4 }}>Cập nhật lúc {new Date(at).toLocaleString('vi-VN')}. Tin nào không còn trên điện thoại thì không kéo về được.</p>
+      </details>
     </div>
   );
 }

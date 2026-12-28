@@ -1,4 +1,4 @@
-// Ô "Đặt cọc" ở Home launcher — màn chính của web-app trên điện thoại.
+// Ô "Đặt cọc" và "Chat Zalo" ở Home launcher — màn chính của web-app trên điện thoại.
 //
 // VÌ SAO CẦN TEST RIÊNG, KHI capabilityContract.test.ts ĐÃ SO registry ↔ launcher
 //   Phép so ở đó là hai chiều theo CỜ: `Boolean(tile) === surfaces.mobileLauncher`.
@@ -10,25 +10,32 @@
 //   màn Sổ cọc trên điện thoại (DepositsPage rẽ sang DepositsMobilePage khi
 //   `usePhoneViewport`), nên nó phải có ô ở launcher — không có ô thì màn đó
 //   không đến được từ trang chủ.
+//
+//   /chat-zalo cũng vậy: từ 28/12/2026 trang này có giao diện riêng cho điện
+//   thoại và không có mục nào khác trên màn chính dẫn tới nó.
 import { describe, expect, it } from "vitest";
 import { LAUNCHER_SECTIONS } from "../launcherTiles";
 import { capabilityById } from "@/app/capabilities/registry";
 
 const tiles = LAUNCHER_SECTIONS.flatMap((s) => s.items);
-const tile = tiles.find((t) => t.href === "/deposits");
 
-describe("Home launcher · ô Đặt cọc", () => {
-  it("registry khai capability deposits có mặt ở launcher mobile", () => {
-    expect(capabilityById("deposits")?.surfaces.mobileLauncher).toBe(true);
+describe.each([
+  ["Đặt cọc", "deposits", "/deposits"],
+  ["Chat Zalo", "chat-zalo", "/chat-zalo"],
+])("Home launcher · ô %s", (_title, id, route) => {
+  const tile = tiles.find((t) => t.href === route);
+
+  it("registry khai có mặt ở launcher mobile", () => {
+    expect(capabilityById(id)?.surfaces.mobileLauncher).toBe(true);
   });
 
-  it("có đúng một ô trỏ /deposits, id khớp id capability", () => {
-    expect(tiles.filter((t) => t.href === "/deposits")).toHaveLength(1);
-    expect(tile?.id).toBe("deposits");
+  it("có đúng một ô, id khớp id capability", () => {
+    expect(tiles.filter((t) => t.href === route)).toHaveLength(1);
+    expect(tile?.id).toBe(id);
   });
 
-  it("ô gác đúng (module, action) như route guard /deposits", () => {
-    const cap = capabilityById("deposits")!;
+  it("ô gác đúng (module, action) như route guard", () => {
+    const cap = capabilityById(id)!;
     expect(tile?.module).toBe(cap.permission.module);
     expect(tile?.action ?? "view").toBe(cap.permission.action);
   });

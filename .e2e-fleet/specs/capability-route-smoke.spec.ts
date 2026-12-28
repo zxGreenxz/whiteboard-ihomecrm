@@ -55,7 +55,7 @@ const BE_MAT: ReadonlyArray<{ id: string; route: string; moc: string; ngoaiKhung
   { id: 'thu-tien', route: '/thu-tien', moc: 'Thu tiền', ngoaiKhung: true },
   // Danh sách phiếu nằm trong Hôm nay (/my-day?phieu=1); mốc là tiêu đề riêng của danh sách đó.
   { id: 'tasks', route: '/tasks', moc: 'Hôm nay · Tất cả phiếu', den: '/my-day' },
-  { id: 'chat-zalo', route: '/chat-zalo', moc: 'Hội thoại' },
+  { id: 'chat-zalo', route: '/chat-zalo', moc: 'Chat Zalo' },
   { id: 'building-map', route: '/building-map', moc: 'Sơ đồ Tòa nhà' },
   { id: 'notifications', route: '/notifications', moc: 'Thông báo' },
   { id: 'reports-real-estate', route: '/reports/real-estate', moc: 'Báo cáo' },

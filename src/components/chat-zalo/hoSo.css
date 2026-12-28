@@ -1,0 +1,11 @@
+/* Hồ sơ, lịch sử đã lưu, bảng nick và ô soạn tin mới của Chat Zalo. */
+/* «Gọi» là đường dẫn nên cần cùng hình với ba nút cạnh nó. */
+.cz .nhanh a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; height: 66px; border: 1px solid var(--ke); border-radius: 13px; background: #fff; font-size: 13px; font-weight: 600; color: var(--xanh); text-decoration: none; white-space: nowrap; }
+.cz.mt .nhanh a { height: 58px; font-size: 12.5px; }
+.cz.mt .nhanh a:hover { background: var(--nen2); }
+.cz .dong:disabled { cursor: default; }
+.cz .viec:disabled, .cz .viec:disabled .i { color: var(--nhat); cursor: default; }
+/* App ép mọi ô nhập trên điện thoại về 16 px để Safari khỏi phóng to màn; ô số này lớn hơn mức đó nên vẫn an toàn. */
+.cz .tam input.truong.so.lon { font-size: 18px !important; }
+/* Máy hẹp cỡ 360 px không đủ chỗ cho cả chữ này, ngày đang chọn và hai nút qua trang. */
+@media (max-width: 374px) { .cz.dt .den-ngay { display: none; } }

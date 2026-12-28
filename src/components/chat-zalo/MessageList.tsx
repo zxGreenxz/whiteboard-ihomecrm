@@ -1,147 +1,148 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, History } from 'lucide-react';
-import SystemMessage from './SystemMessage';
-import MessageBubble from './MessageBubble';
-import ImageMessage from './ImageMessage';
-import VideoMessage from './VideoMessage';
-import VoiceMessage from './VoiceMessage';
-import FileMessage from './FileMessage';
-import StickerMessage from './StickerMessage';
-import AlbumMessage from './AlbumMessage';
-import MessageSender from './MessageSender';
-import ZaloLightbox from './ZaloLightbox';
-import TypingIndicator from './TypingIndicator';
-import { buildThreadItems } from './threadItems';
-import { EMERALD } from './zaloTheme';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { ChevronsDown, History } from 'lucide-react';
+import { usePhoneViewport } from '@/hooks/use-mobile';
+import { MessageMenu } from './MessageActions';
+import { messageJobs, type MessageHandlers } from './messageJobs';
+import MessageRow from './MessageRow';
+import { buildThreadItems, messagesOf, type MessageItem, type ThreadItem } from './threadItems';
 import type { ZaloConversation, ZaloMessage } from './types';
-import type { MsgActionProps } from './MessageBubble';
+import Ic from './ui/Ic';
+import type { MenuAt } from './ui/menuAt';
+import { useChatPlates } from './ui/plates';
+import { useLongPress } from './ui/useLongPress';
+import ZaloLightbox from './ZaloLightbox';
 
-interface Props extends MsgActionProps {
+/** Mỗi lượt vẽ thêm bấy nhiêu dòng. Vẽ ngay cả nghìn tin thì điện thoại yếu khựng lại khi mở cuộc chat. */
+const BATCH = 120;
+const FAR_FROM_END = 160;
+const NEAR_TOP = 800;
+const NOTHING: MessageHandlers = {};
+
+interface Props {
   conv: ZaloConversation;
-  showTyping?: boolean;
-  canLoadHistory?: boolean;
-  loadingHistory?: boolean;
-  onLoadHistory?: () => void;
-  /** Số tin chưa đọc chốt lúc mở thread (vẽ divider "Tin nhắn chưa đọc") */
+  /** Bỏ trống khi chỉ xem: menu của tin khi đó chỉ còn chép chữ và lưu về máy. */
+  handlers?: MessageHandlers;
+  /** Số tin chưa đọc chốt lúc mở cuộc chat, để vẽ vạch «N tin chưa đọc». */
   unreadAtOpen?: number;
-  /** id tin đang được cuộn tới từ ThreadSearchBar */
-  scrollToId?: string | null;
+  /** Chữ đang tìm và tin đang đứng. */
+  term?: string;
+  currentId?: string | null;
+  /** Tên có thể được nhắc trong nhóm. */
+  names?: readonly string[];
+  /** Nút trên cùng: xem lịch sử đã lưu, hoặc tải thêm tin cũ của nhóm. */
+  top?: { label: string; busy?: boolean; onClick: () => void };
+  /** Đổi số này là nhảy xuống tin mới nhất, dùng khi vừa gửi. */
+  jump?: number;
 }
 
-/** Khu vực cuộn chứa luồng tin: divider ngày/chưa đọc, gom nhóm, album, lightbox. */
-export default function MessageList({
-  conv, showTyping, canLoadHistory, loadingHistory, onLoadHistory,
-  unreadAtOpen = 0, scrollToId,
-  onReact, onRecall, onShare, onReply, onDelete, highlightTerm,
-}: Props) {
-  const ref = useRef<HTMLDivElement>(null);
-  const prevConv = useRef(conv.id);
-  const atBottom = useRef(true);
-  const msgRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+const keyOf = (message: ZaloMessage) => message.id ?? message.cliId ?? '';
+const isMessage = (item: ThreadItem): item is MessageItem => item.kind === 'msg' || item.kind === 'album';
+const rowOf = (box: HTMLElement | null, key: string) =>
+  [...(box?.querySelectorAll<HTMLElement>('[data-tin]') ?? [])].find(row => row.dataset.tin === key);
+
+/** Dòng tin của một cuộc chat. Nơi gọi đặt `key` theo cuộc chat để mở cuộc khác là đứng lại từ tin mới nhất. */
+function MessageList({ conv, handlers = NOTHING, unreadAtOpen = 0, term, currentId, names, top, jump }: Props) {
+  const phone = usePhoneViewport();
+  const { name } = useChatPlates().plate(conv);
+  const scroller = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  const [count, setCount] = useState(BATCH);
+  const [away, setAway] = useState(false);
+  const [menu, setMenu] = useState<{ key: string; at: MenuAt } | null>(null);
+  const [photo, setPhoto] = useState<string | null>(null);
 
   const items = useMemo(() => buildThreadItems(conv.messages, unreadAtOpen), [conv.messages, unreadAtOpen]);
+  // Tin đang tìm nằm ngoài phần đã vẽ thì vẽ thêm tới đó, dư ra một ít để thấy các tin trước nó.
+  const place = currentId ? items.findIndex(item => isMessage(item) && messagesOf(item).some(message => message.id === currentId)) : -1;
+  const needed = place < 0 ? 0 : items.length - place + 20;
+  if (needed > count) setCount(needed);
+  const currentKey = items[place]?.key;
+  const shown = useMemo(() => items.length > count ? items.slice(-count) : items, [items, count]);
 
-  // Mọi ảnh trong thread — cho lightbox prev/next xuyên album lẫn ảnh lẻ.
-  const lightboxImages = useMemo(() =>
-    conv.messages
-      .filter((m): m is ZaloMessage & { id: string } => m.type === 'image' && !!m.id && !!(m.mediaUrl || m.localUrl))
-      .map((m) => ({ id: m.id, url: (m.localUrl || m.mediaUrl)!, label: m.label })),
-  [conv.messages]);
-  const openLightbox = (messageId: string) => {
-    const i = lightboxImages.findIndex((x) => x.id === messageId);
-    if (i >= 0) setLightboxIndex(i);
-  };
+  // Khung cuộn xếp ngược (đáy là 0, kéo lên là số âm) nên mở ra là đứng ở tin mới nhất và tin cũ thêm vào phía trên không
+  // làm xê dịch. Đang đọc phía trên mà có tin mới thì phải tự bù phần vừa dài thêm ở đáy, nếu không chỗ đang đọc bị đẩy đi.
+  const tail = useRef<{ key: string; gap: number } | null>(null);
+  useLayoutEffect(() => {
+    const view = scroller.current, box = inner.current, last = shown[shown.length - 1];
+    if (!view || !box) return;
+    const gapUnder = (key: string) => {
+      const row = rowOf(box, key);
+      return row ? box.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom : null;
+    };
+    const before = tail.current;
+    if (before && view.scrollTop < -FAR_FROM_END) {
+      const gap = gapUnder(before.key);
+      if (gap !== null) view.scrollTop -= gap - before.gap;
+    }
+    const gap = last ? gapUnder(last.key) : null;
+    tail.current = last && gap !== null ? { key: last.key, gap } : null;
+  }, [shown]);
+
+  useEffect(() => { if (currentKey) rowOf(inner.current, currentKey)?.scrollIntoView?.({ block: 'center' }); }, [currentKey]);
+  const toEnd = () => { if (scroller.current) scroller.current.scrollTop = 0; };
+  useLayoutEffect(() => { if (jump) toEnd(); }, [jump]);
 
   const onScroll = () => {
-    const el = ref.current;
-    if (el) atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 200;
+    const view = scroller.current;
+    if (!view) return;
+    const up = -view.scrollTop;
+    setAway(up > FAR_FROM_END);
+    if (items.length > count && view.scrollHeight - view.clientHeight - up < NEAR_TOP) setCount(now => now + BATCH);
   };
 
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    if (prevConv.current !== conv.id) {
-      prevConv.current = conv.id;
-      atBottom.current = true;
-      el.scrollTop = el.scrollHeight + 999;
-      return;
-    }
-    if (atBottom.current || showTyping) el.scrollTop = el.scrollHeight + 999;
-  }, [conv.id, conv.messages.length, showTyping]);
+  const openMenu = useCallback((item: MessageItem, at: MenuAt) => {
+    if (messageJobs(messagesOf(item), handlers)) setMenu({ key: item.key, at });
+  }, [handlers]);
+  const hold = useLongPress((at, pressed) => {
+    const key = pressed.closest<HTMLElement>('.tin')?.dataset.tin;
+    const item = shown.find(one => one.key === key);
+    if (item && isMessage(item)) openMenu(item, at);
+  }, (event: MouseEvent) => {
+    const pressed = event.target as Element;
+    // Máy tính: bôi đen chữ hoặc bấm phải vào link thì để menu của trình duyệt, có chép chữ và mở link ở trang mới.
+    return !pressed.closest('.tin') || (!phone && (!!pressed.closest('a, video') || window.getSelection()?.isCollapsed === false));
+  });
+  const opened = menu ? shown.find(item => item.key === menu.key) : undefined;
+  const chosen = opened && isMessage(opened) ? messagesOf(opened) : undefined;
+  const jobs = chosen && messageJobs(chosen, handlers);
 
-  // Điều hướng tìm kiếm: cuộn tới tin + nháy viền
-  useEffect(() => {
-    if (!scrollToId) return;
-    const el = msgRefs.current[scrollToId];
-    if (el) {
-      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      el.style.outline = `2px solid ${EMERALD}`;
-      el.style.outlineOffset = '2px';
-      el.style.borderRadius = '12px';
-      const t = setTimeout(() => { el.style.outline = 'none'; }, 1600);
-      return () => clearTimeout(t);
-    }
-  }, [scrollToId]);
-
-  const actionProps = { onReact, onRecall, onShare, onReply, onDelete };
+  const photos = useMemo(() => conv.messages.filter(message => message.type === 'image' && (message.mediaUrl || message.localUrl)), [conv.messages]);
+  const openPhoto = useCallback((message: ZaloMessage) => setPhoto(keyOf(message)), []);
+  const at = photo === null ? -1 : photos.findIndex(message => keyOf(message) === photo);
 
   return (
-    <div ref={ref} onScroll={onScroll} className="wz-scroll" style={{ flex: 1, overflowY: 'auto', padding: '18px 26px', display: 'flex', flexDirection: 'column', gap: 3, background: 'hsl(160 20% 98.5%)' }}>
-      {canLoadHistory && (
-        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 6 }}>
-          <button
-            onClick={onLoadHistory}
-            disabled={loadingHistory}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: EMERALD, background: '#fff', border: '1px solid hsl(152 40% 82%)', borderRadius: 10, padding: '6px 14px', cursor: loadingHistory ? 'default' : 'pointer', opacity: loadingHistory ? 0.7 : 1 }}
-          >
-            {loadingHistory ? <Loader2 size={13} className="animate-spin" /> : <History size={13} />} Tải thêm tin cũ
-          </button>
+    <div className="khung-tin">
+      <div ref={scroller} className="dong-tin cuon" role="log" aria-label={`Tin nhắn với ${name}`} tabIndex={0} onScroll={onScroll} {...hold}>
+        <div ref={inner}>
+          {top && shown.length === items.length && (
+            <button type="button" className="cu" onClick={top.onClick} disabled={top.busy}><Ic icon={History} size="sm" />{top.label}</button>
+          )}
+          {!items.length && <p className="chua-co">Chưa có tin nhắn nào</p>}
+          {shown.map(item => {
+            if (item.kind === 'day') return <div key={item.key} className="ngay">{item.label}</div>;
+            if (item.kind === 'unread') return <div key={item.key} className="moc"><i />{unreadAtOpen} tin chưa đọc<i /></div>;
+            return (
+              <MessageRow
+                key={item.key} item={item} isGroup={conv.isGroup} phone={phone} handlers={handlers} peerPhone={conv.isGroup ? undefined : conv.phone || undefined}
+                peerInitials={conv.isGroup ? undefined : conv.initials}
+                names={conv.isGroup ? names : undefined} term={term} current={item.key === currentKey} onMenu={openMenu} onOpenPhoto={openPhoto}
+              />
+            );
+          })}
         </div>
+      </div>
+      {away && <button type="button" className="xuong-cuoi" aria-label="Xuống tin mới nhất" onClick={toEnd}><Ic icon={ChevronsDown} /></button>}
+      {menu && chosen?.[0] && jobs && (
+        <MessageMenu
+          messages={chosen} jobs={jobs} at={menu.at} onClose={() => setMenu(null)}
+          who={[chosen[0].dir === 'out' ? 'Bạn' : conv.isGroup ? chosen[0].sender?.name ?? 'Người gửi' : name, chosen[0].time].filter(Boolean).join(', ')}
+        />
       )}
-      {items.map((it) => {
-        if (it.kind === 'day') {
-          return (
-            <div key={it.key} style={{ display: 'flex', justifyContent: 'center', margin: '10px 0 6px' }}>
-              <span style={{ background: 'hsl(210 20% 92%)', color: 'hsl(210 10% 40%)', fontSize: 11.5, fontWeight: 600, padding: '4px 12px', borderRadius: 10 }}>{it.label}</span>
-            </div>
-          );
-        }
-        if (it.kind === 'unread') {
-          return (
-            <div key={it.key} style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '10px 0 6px' }}>
-              <span style={{ flex: 1, height: 1, background: 'hsl(0 70% 84%)' }} />
-              <span style={{ color: 'hsl(0 60% 48%)', fontSize: 11.5, fontWeight: 700 }}>Tin nhắn chưa đọc</span>
-              <span style={{ flex: 1, height: 1, background: 'hsl(0 70% 84%)' }} />
-            </div>
-          );
-        }
-        if (it.kind === 'album') {
-          const head = it.items[0];
-          return (
-            <div key={it.key} ref={(el) => { if (head?.id) msgRefs.current[head.id] = el; }} style={it.grouped ? { marginTop: -5 } : undefined}>
-              {head && <MessageSender message={head} grouped={it.grouped} isGroup={conv.isGroup}>
-                <AlbumMessage items={it.items} onOpenLightbox={openLightbox} {...actionProps} />
-              </MessageSender>}
-            </div>
-          );
-        }
-        const m = it.m;
-        const wrap = (node: React.ReactNode) => (
-          <div key={it.key} ref={(el) => { if (m.id) msgRefs.current[m.id] = el; }} style={it.grouped ? { marginTop: -5 } : undefined}>
-            <MessageSender message={m} grouped={it.grouped} isGroup={conv.isGroup}>{node}</MessageSender>
-          </div>
-        );
-        if (m.type === 'sys') return wrap(<SystemMessage text={m.text || ''} />);
-        if (m.type === 'image') return wrap(<ImageMessage m={m} onOpenLightbox={openLightbox} {...actionProps} />);
-        if (m.type === 'video') return wrap(<VideoMessage m={m} {...actionProps} />);
-        if (m.type === 'voice') return wrap(<VoiceMessage m={m} {...actionProps} />);
-        if (m.type === 'file') return wrap(<FileMessage m={m} {...actionProps} />);
-        if (m.type === 'sticker') return wrap(<StickerMessage m={m} {...actionProps} />);
-        return wrap(<MessageBubble m={m} {...actionProps} highlightTerm={highlightTerm} />);
-      })}
-      {showTyping && <TypingIndicator />}
-      <ZaloLightbox images={lightboxImages} index={lightboxIndex} onIndexChange={setLightboxIndex} />
+      {at >= 0 && (
+        <ZaloLightbox photos={photos} index={at} name={name} handlers={handlers} onIndex={next => setPhoto(keyOf(photos[next]!))} onClose={() => setPhoto(null)} />
+      )}
     </div>
   );
 }
+
+export default memo(MessageList);

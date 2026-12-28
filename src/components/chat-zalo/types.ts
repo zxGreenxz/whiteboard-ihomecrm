@@ -82,6 +82,10 @@ export interface ZaloMessage {
   mediaMeta?: Record<string, unknown> | null;
   /** tin dạng thẻ (đọc từ `mediaMeta.card`); null = tin chữ thường */
   card?: ZaloCard | null;
+  /** Dòng báo cuộc gọi Zalo, không phải chữ ai gõ. */
+  call?: 'missed' | 'answered';
+  /** Tin đã được yêu cầu thu hồi; tin của mình thì Zalo chưa báo lại kết quả. */
+  recalled?: boolean;
   /** giờ HH:MM — tin hệ thống (type='sys') có thể bỏ trống */
   time?: string;
   /** ISO timestamp gốc — cho divider ngày + gom nhóm tin liên tiếp */
@@ -89,12 +93,15 @@ export interface ZaloMessage {
   tick?: MsgTick;
   /** emoji reaction */
   react?: string;
-  reply?: { name: string; text: string };
+  /** `image` là ảnh của tin được trả lời, chỉ có ở câu trả lời gửi từ CRM. */
+  reply?: ZaloReply;
   /** khoá idempotency client — khớp bubble lạc quan ↔ dòng thật */
   cliId?: string;
   /** URL objectURL cục bộ khi đang upload (bubble lạc quan media) */
   localUrl?: string;
 }
+
+export interface ZaloReply { name: string; text: string; image?: string }
 
 export type ZaloGroupMembers = Record<string, { name?: string; avatarUrl?: string }>;
 
@@ -108,6 +115,9 @@ export interface ZaloLabel {
   color?: string | null;
   emoji?: string | null;
 }
+
+/** Phòng khách đang thuê hoặc sắp vào, đọc theo hợp đồng còn hiệu lực. */
+export interface LiveStay { contractId: string; roomId: string | null; room: string | null; /** Chữ ngắn của toà. */ building: string | null }
 
 export interface ZaloConversation {
   /** Mốc gốc để xếp lại hội thoại khi có cập nhật realtime. */
@@ -129,6 +139,8 @@ export interface ZaloConversation {
   sub: string;
   subTone?: ToneKey | null;
   preview: string;
+  /** Tin cuối là do công ty gửi. */
+  lastFromMe?: boolean;
   unread: number;
   listTag?: ZaloTag | null;
   online: boolean;
@@ -153,6 +165,8 @@ export interface ZaloConversation {
   leadId?: string | null;
   contractId?: string | null;
   roomId?: string | null;
+  /** Của khách đã gắn. null là đã đọc mà không thấy hợp đồng nào còn hiệu lực, bỏ trống là chưa đọc. */
+  stay?: LiveStay | null;
 }
 
 export interface ZaloAutomations {
@@ -179,4 +193,10 @@ export interface ZaloAccount {
   /** data URL ảnh QR (worker ghi khi chờ quét) */
   qrData?: string | null;
   lastError?: string | null;
+}
+
+/** Đánh dấu hoặc bỏ dấu nhóm sale. */
+export interface GroupSaleAction {
+  toggle: (conversation: ZaloConversation) => void;
+  pending: boolean;
 }

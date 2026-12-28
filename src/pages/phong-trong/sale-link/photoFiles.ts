@@ -45,9 +45,9 @@ function mediaType(declared: string, src: string): string {
   return TYPES[/\.([a-z0-9]+)(?:[?#]|$)/i.exec(src)?.[1]?.toLowerCase() ?? ''] ?? '';
 }
 
-/** `name` chưa có đuôi: đuôi lấy theo loại tệp thật. */
-export async function fetchMedia(src: string, name: string, signal?: AbortSignal): Promise<File> {
-  const response = await fetch(corsFetchUrl(src), signal ? { signal } : undefined);
+/** `name` chưa có đuôi: đuôi lấy theo loại tệp thật. Máy chủ ảnh của Zalo từ chối lượt lấy có kèm địa chỉ trang. */
+export async function fetchMedia(src: string, name: string, signal?: AbortSignal, referrerPolicy?: ReferrerPolicy): Promise<File> {
+  const response = await fetch(corsFetchUrl(src), signal || referrerPolicy ? { signal, referrerPolicy } : undefined);
   if (!response.ok) throw new Error(`Không lấy được tệp (HTTP ${response.status})`);
   const blob = await response.blob();
   const type = mediaType(blob.type, src);

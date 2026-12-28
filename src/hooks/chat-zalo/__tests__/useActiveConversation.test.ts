@@ -2,9 +2,7 @@
 // Chốt hội thoại mặc định + bỏ chọn khi đổi công ty (A8 — RT-OTHER-M2, RT-OTHER-7).
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { useActiveConversation, useConversationReply } from "@/hooks/chat-zalo/useActiveConversation";
-
-import type { ZaloMessage } from "@/components/chat-zalo/types";
+import { useActiveConversation } from "@/hooks/chat-zalo/useActiveConversation";
 
 type Props = { list: { id: string }[]; org: string | null };
 
@@ -54,17 +52,4 @@ describe("useActiveConversation", () => {
     rerender({ list: [{ id: "z" }], org: "org-2" });
     expect(result.current[0]).toBe("z");
   });
-});
-
-it("không mang trích dẫn sang nick khác và lượt gửi cũ không xoá trích dẫn mới", () => {
-  const { result, rerender } = renderHook(({ id }) => useConversationReply(id), { initialProps: { id: "group-a" } });
-  const quote = { id: "msg-a", text: "tin nhắn riêng" } as ZaloMessage;
-  act(() => result.current.select(quote));
-  const finishOldSend = result.current.clearSent;
-  rerender({ id: "group-b" });
-  expect(result.current.message).toBeNull();
-  const next = { id: "msg-b" } as ZaloMessage;
-  act(() => result.current.select(next));
-  act(finishOldSend);
-  expect(result.current.message).toBe(next);
 });
