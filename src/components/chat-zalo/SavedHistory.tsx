@@ -3,7 +3,7 @@ import { CalendarDays } from 'lucide-react';
 import { usePhoneViewport } from '@/hooks/use-mobile';
 import { useSavedHistory, type HistoryCursor } from '@/hooks/useZaloChat';
 import { formatISODateVN, vnTodayISO } from '@/lib/vnDate';
-import { ReadError, Waiting } from './infoCards';
+import { ReadError, TalkSkeleton, Waiting } from './infoCards';
 import MessageList from './MessageList';
 import { withMessageSenders } from './messageSenders';
 import type { ZaloAccount, ZaloConversation, ZaloGroupMembers } from './types';
@@ -67,11 +67,3 @@ export function SavedHistory({ conv, account, members, contacts, close }: Props)
     </ChatScreen>
   );
 }
-
-const TalkSkeleton = () => (
-  <div style={{ display: 'grid', gap: 12, padding: '18px 16px' }}>
-    {[58, 42, 66, 36, 50].map((width, index) => (
-      <span key={width} className="xam" style={{ width: `${width}%`, height: 44, borderRadius: 18, marginLeft: index % 2 ? 'auto' : undefined }} />
-    ))}
-  </div>
-);

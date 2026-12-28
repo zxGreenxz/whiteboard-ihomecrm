@@ -47,7 +47,7 @@ it('shows the personal avatar without a group name, and falls back safely when t
   conv.messages = withMessageSenders([message({ sender: undefined })], conv, []);
   render(<MessageList conv={conv} />);
   const avatar = screen.getByRole('img', { name: 'Ảnh đại diện Khách thử' });
-  const photo = within(avatar).getByRole('img');
+  const photo = within(avatar).getByRole('presentation');
   expect(photo.getAttribute('src')).toBe(sender.avatarUrl);
   fireEvent.error(photo);
   expect(within(avatar).getByText('KT')).toBeTruthy();

@@ -26,6 +26,8 @@ interface Props {
   handlers: MessageHandlers;
   /** Số của khách trong cuộc chat riêng, để gọi lại hoặc mở đúng cuộc chat trong Zalo. */
   peerPhone?: string;
+  /** Chữ thay ảnh đại diện của khách trong cuộc chat riêng, để giống hệt ở danh sách. */
+  peerInitials?: string;
   names?: readonly string[];
   term?: string;
   /** Đang đứng ở tin này khi tìm trong cuộc chat. */
@@ -60,7 +62,7 @@ function Body({ messages, peerPhone, names, term, current, handlers, onOpenPhoto
 }
 
 /** Khung của một tin: ảnh đại diện và tên ở tin đầu lượt, cảm xúc, giờ và trạng thái ở tin cuối lượt. */
-function MessageRow({ item, isGroup, phone, handlers, peerPhone, names, term, current, onMenu, onOpenPhoto }: Props) {
+function MessageRow({ item, isGroup, phone, handlers, peerPhone, peerInitials, names, term, current, onMenu, onOpenPhoto }: Props) {
   const [over, setOver] = useState(false);
   const messages = messagesOf(item);
   const first = messages[0], last = messages[messages.length - 1];
@@ -82,7 +84,7 @@ function MessageRow({ item, isGroup, phone, handlers, peerPhone, names, term, cu
     >
       {column && !item.grouped && (
         <span className="mat" role="img" aria-label={`Ảnh đại diện ${name}`} title={name}>
-          <ZaloAvatar url={first.sender?.avatarUrl} initials={initials(name)} size={34} fontSize={12} />
+          <ZaloAvatar url={first.sender?.avatarUrl} initials={peerInitials || initials(name)} size={34} fontSize={12} />
         </span>
       )}
       {isGroup && !mine && !item.grouped && <span className="ai">{name}</span>}

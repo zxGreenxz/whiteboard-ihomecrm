@@ -1,4 +1,4 @@
-// Mảnh dùng chung của hồ sơ, bảng gắn hồ sơ và lịch sử đã lưu.
+// Mảnh dùng chung của hồ sơ, bảng gắn hồ sơ, lịch sử đã lưu và khung chat: dòng tên và giá trị, lúc chờ, lúc tải hỏng.
 import type { CSSProperties, ReactNode } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import { useSlowFlag } from '@/components/loading/LoadingState';
@@ -26,6 +26,15 @@ export function Waiting({ label, onRetry, children }: { label: string; onRetry: 
     </div>
   );
 }
+
+/** Khối xám hình bong bóng tin, dùng lúc chờ tin nhắn. */
+export const TalkSkeleton = () => (
+  <div style={{ display: 'grid', gap: 12, padding: '18px 16px' }}>
+    {[58, 42, 66, 36, 50].map((width, index) => (
+      <span key={width} className="xam" style={{ width: `${width}%`, height: 44, borderRadius: 18, marginLeft: index % 2 ? 'auto' : undefined }} />
+    ))}
+  </div>
+);
 
 interface ReadErrorProps {
   /** Thứ không tải được, ví dụ «hồ sơ khách». */

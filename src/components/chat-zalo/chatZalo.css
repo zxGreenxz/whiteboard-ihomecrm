@@ -606,7 +606,8 @@
 .cz .trong-ds .nut { margin: 14px auto 0; }
 .cz.mt .trong-ds { padding: 44px 28px; }
 .cz.mt .trong-ds b { font-size: 15px; }
-.cz .xam { display: block; height: 13px; border-radius: 7px; background: var(--ke2); animation: cz-xam 1.4s ease-in-out infinite; }
+/* «xam» còn là màu chữ của nút, dòng tình trạng và nhãn: ba chỗ đó không phải khối đang tải. */
+.cz .xam:where(:not(.nut, .tt, .nhan-tt)) { display: block; height: 13px; border-radius: 7px; background: var(--ke2); animation: cz-xam 1.4s ease-in-out infinite; }
 .cz .xam.tron-xam { width: 48px; height: 48px; border-radius: 50%; }
 .cz.mt .xam.tron-xam { width: 44px; height: 44px; }
 .cz .xoay { animation: cz-xoay 1s linear infinite; }
@@ -678,3 +679,42 @@
 .cz .xem-anh .dem-anh { min-width: 44px; text-align: center; }
 .cz .xem-anh .anh-mat { flex: 1; display: grid; justify-items: center; gap: 14px; }
 .cz .xem-anh .nb:disabled { opacity: .35; }
+
+/* Khung chat */
+.cz .than-chat { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.cz .than-chat > .canh { flex: none; margin: 10px 14px 0; }
+.cz .dau-nay { min-height: 60px; }
+.cz .dau-nay .ai { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 52px; }
+.cz .dau-nay .ai .gi { flex: 1; min-width: 0; }
+.cz .dau-nay .ten-the { font-size: 16.5px; font-weight: 700; line-height: 23px; }
+.cz .dau-nay .phu { display: block; font-size: 13px; line-height: 18px; }
+.cz .dau-chat .ai .gi { min-width: 0; }
+.cz .dau-man > .dai-hs { min-height: 44px; padding: 0 12px 0 18px; border-top: 1px solid var(--ke2); font-size: 14px; color: var(--vua); }
+.cz .dai-hs .gi { font-weight: 400; }
+.cz .dai-hs .gi b { color: var(--muc); }
+.cz .dai-hs .xem-hs { color: var(--xanh); }
+.cz .dau-man > button.canh { width: 100%; min-height: 44px; font-size: 14px; }
+
+/* Ô soạn */
+.cz .soan > .canh { margin: 0 6px 10px; }
+.cz .soan > .canh.vang { padding-bottom: 2px; }
+.cz .soan > .canh .link { padding: 0; }
+.cz.mt .soan > .phu { margin-top: 6px; font-size: 12.5px; }
+.cz .soan.chi-xem { padding-top: 14px; padding-bottom: max(14px, var(--day)); color: var(--vua); text-align: center; text-wrap: balance; }
+.cz .congcu button:disabled, .cz.mt .cc button:disabled { opacity: .4; cursor: default; }
+.cz .o-nhap textarea:read-only { color: var(--nhat); }
+.cz.mt .o-nhap .nut { min-height: 44px; }
+.cz .nhac-ten .chon { border-color: var(--xanh2); background: var(--xnhat); }
+.cz .mau-chon.chon { background: var(--xnhat); }
+.cz .bang > .phu { padding: 14px 2px; }
+.cz .cho-mau { display: grid; gap: 10px; margin-top: 10px; }
+.cz .cho-mau .xam { height: 58px; border-radius: 13px; }
+.cz .dan-goi-y { display: flex; flex-wrap: wrap; gap: 0 8px; margin-top: 6px; }
+.cz .dans .xam { height: 72px; margin: 8px 4px; border-radius: 16px; }
+.cz .dans button { font-size: 12.5px; text-align: center; }
+.cz .ghi .link { padding: 0 12px; }
+.cz .ghi .nb.do { color: var(--do); }
+.cz .ghi .link:disabled { color: var(--nhat); cursor: default; }
+/* Bàn phím điện thoại đang mở: nhường chỗ cho dòng tin. */
+.cz.dt.go-phim .bang { height: 176px; }
+.cz.dt.go-phim .dau-man > :is(.dong, button.canh) { display: none; }

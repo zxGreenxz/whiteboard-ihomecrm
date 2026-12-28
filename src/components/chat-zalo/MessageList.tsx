@@ -124,6 +124,7 @@ function MessageList({ conv, handlers = NOTHING, unreadAtOpen = 0, term, current
             return (
               <MessageRow
                 key={item.key} item={item} isGroup={conv.isGroup} phone={phone} handlers={handlers} peerPhone={conv.isGroup ? undefined : conv.phone || undefined}
+                peerInitials={conv.isGroup ? undefined : conv.initials}
                 names={conv.isGroup ? names : undefined} term={term} current={item.key === currentKey} onMenu={openMenu} onOpenPhoto={openPhoto}
               />
             );

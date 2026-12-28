@@ -1,153 +1,336 @@
 // @vitest-environment jsdom
-import React from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { ZaloConversation } from '../types';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ZaloConversation, ZaloMessage } from '../types';
 
-// Isolate only the attachment drafting/send path. Real ChatThread, Composer and
-// AttachmentTray are rendered. No Supabase, storage, worker or external send runs.
-vi.mock("@/hooks/chat-zalo/useZaloMedia", () => ({
-  ZaloMediaSendError: class extends Error {}, MAX_ALBUM: 12, MAX_MEDIA_BYTES: 25 * 1024 * 1024,
+// Dựng thật khung chat, ô soạn, khay ảnh, bảng mẫu tin, thanh nhắc tên. Không gọi Supabase, kho ảnh hay Zalo.
+const { ZaloMediaSendError } = vi.hoisted(() => ({
+  ZaloMediaSendError: class extends Error { constructor(message: string, public outcomeUnknown = false) { super(message); } },
 }));
-vi.mock("@/components/chat-zalo/ThreadHeader", () => ({ default: ({ conv }: { conv: ZaloConversation }) => <div data-testid="recipient">{conv.name}</div> }));
-vi.mock("@/components/chat-zalo/MessageList", () => ({ default: () => null }));
-vi.mock("@/components/chat-zalo/ThreadSearchBar", () => ({ default: () => null }));
-vi.mock("@/components/chat-zalo/TemplatePicker", () => ({ default: () => null }));
-vi.mock("@/components/chat-zalo/composer/EmojiPicker", () => ({ default: () => null }));
-vi.mock("@/components/chat-zalo/composer/StickerPicker", () => ({ default: () => null }));
-import ChatThread from "@/components/chat-zalo/ChatThread";
+vi.mock('@/hooks/chat-zalo/useZaloMedia', () => ({
+  ZaloMediaSendError, MAX_ALBUM: 12, MAX_MEDIA_BYTES: 25 * 1024 * 1024, useStickerSearch: () => ({ mutate: vi.fn(), isPending: false }),
+}));
+vi.mock('@/hooks/chat-zalo/useZaloCrmProfile', () => ({ useZaloCrmSummary: () => ({ data: undefined }) }));
+const { list } = vi.hoisted(() => ({ list: { handlers: undefined as undefined | { onReply?: (messages: ZaloMessage[]) => void } } }));
+vi.mock('../MessageList', () => ({ default: ({ handlers }: { handlers?: typeof list.handlers }) => { list.handlers = handlers; return null; } }));
+vi.mock('../ThreadHeader', () => ({ default: ({ conv }: { conv: ZaloConversation }) => <div data-testid="recipient">{conv.name}</div> }));
+
+import ChatThread, { type ChatSender } from '../ChatThread';
+import { createChatDrafts } from '../chatDrafts';
+
+const conversation = (id: string, more: Partial<ZaloConversation> = {}) =>
+  ({ id, name: `Khách ${id}`, accountId: 'nick-1', messages: [], profile: { kind: 'unknown' }, ...more }) as unknown as ZaloConversation;
+const loaded = { data: [], status: 'success', fetchStatus: 'idle', isLoading: false, isError: false, error: null, refetch: vi.fn() } as const;
+const templates = [
+  { id: 't1', title: 'Nhắc tiền phòng', body: 'Em chào anh chị, tháng này đã có hoá đơn.', color: '#1f7a52' },
+  { id: 't2', title: 'Báo cúp nước', body: 'Ngày mai toà nhà cúp nước.', color: '#2f5f86' },
+];
+
+/** Khung chat đổi được cuộc chat như ở trang thật: cùng chỗ trong cây giao diện, cùng kho bản nháp. */
+function open(sender: Partial<ChatSender> | null, first = conversation('A'), more: Partial<Parameters<typeof ChatThread>[0]> = {}) {
+  const drafts = createChatDrafts();
+  const actor = sender && ({ text: vi.fn(async () => undefined), files: vi.fn(async () => undefined), voice: vi.fn(async () => undefined), sticker: vi.fn(), typing: vi.fn(), ...sender });
+  const thread = (conv: ZaloConversation) => (
+    <ChatThread
+      conv={conv} messagesQuery={loaded} unreadAtOpen={0} drafts={drafts} templates={templates} sender={actor ?? undefined} actions={{}} covered={false}
+      onBack={vi.fn()} onProfile={vi.fn()} searching={false} onSearching={vi.fn()} {...more}
+    />
+  );
+  const ui = render(thread(first));
+  return { ...ui, drafts, go: (conv: ZaloConversation) => ui.rerender(thread(conv)) };
+}
+const input = () => screen.getByLabelText<HTMLTextAreaElement>('Nội dung tin nhắn');
+const type = (value: string) => fireEvent.change(input(), { target: { value } });
+const enter = () => fireEvent.keyDown(input(), { key: 'Enter' });
+const photo = (name: string) => new File(['x'], name, { type: 'image/png' });
+const choose = (container: HTMLElement, ...files: File[]) => fireEvent.change(container.querySelector('input[type=file][multiple]')!, { target: { files } });
+const chooseFile = (container: HTMLElement, file: File) => fireEvent.change(container.querySelector('input[type=file]:not([accept])')!, { target: { files: [file] } });
 
 beforeEach(() => {
   let number = 0;
-  URL.createObjectURL = vi.fn(() => `blob:repro-${++number}`);
+  URL.createObjectURL = vi.fn(() => `blob:anh-${++number}`);
   URL.revokeObjectURL = vi.fn();
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
-const common = { draft: '', templates: [], onDraft: vi.fn(), onSend: vi.fn(), onPickTemplate: vi.fn() };
-const conversation = (id: string) => ({ id, name: `Customer ${id}`, accountId: 'account-1', messages: [] }) as ZaloConversation;
-function choosePhoto(container: HTMLElement, name: string) {
-  const file = new File(['image-content'], name, { type: 'image/png' });
-  fireEvent.change(container.querySelector('input[type=file][accept]')!, { target: { files: [file] } });
-  return file;
-}
 
-it("không thay ảnh và chú thích khi chọn thêm tệp hoặc thả một lô lẫn ảnh và PDF", async () => {
-  const send = vi.fn().mockResolvedValue(undefined);
-  const { container } = render(<ChatThread {...common} conv={conversation("A")} onSendMedia={send} />);
-  const first = choosePhoto(container, "anh.png");
-  const caption = screen.getByPlaceholderText("Thêm chú thích…");
-  fireEvent.change(caption, { target: { value: "Ảnh phòng" } });
-  const pdf = new File(["PDF"], "hoso.pdf", { type: "application/pdf" });
-  fireEvent.change(container.querySelector('input[type=file]:not([accept])')!, { target: { files: [pdf] } });
-  expect(screen.getByRole("alert").textContent).toContain("Chưa thêm tệp mới");
-  fireEvent.drop(container.querySelector("section")!, { dataTransfer: { files: [first, pdf] } });
-  expect(screen.getByRole("alert").textContent).toContain("một nhóm ảnh");
-  expect(screen.getByAltText(first.name)).toBeTruthy();
-  expect(URL.revokeObjectURL).not.toHaveBeenCalled();
-  fireEvent.keyDown(caption, { key: "Enter" });
-  await waitFor(() => expect(send).toHaveBeenCalledWith("image", [first], "Ảnh phòng"));
-  await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:repro-1"));
+describe('gửi chữ', () => {
+  it('chữ rời ô soạn ngay, bấm Enter hai lần chỉ gửi một tin', async () => {
+    const text = vi.fn(async () => undefined);
+    open({ text });
+    type('  Dạ em nhận được rồi ạ  ');
+    enter(); enter();
+    expect(input().value).toBe('');
+    expect(text).toHaveBeenCalledTimes(1);
+    expect(text).toHaveBeenCalledWith(expect.objectContaining({ id: 'A' }), { body: 'Dạ em nhận được rồi ạ', mentions: [], reply: null });
+  });
+
+  it('đang ghép chữ bằng bộ gõ, hoặc giữ Shift, thì Enter không gửi', () => {
+    const text = vi.fn(async () => undefined);
+    open({ text });
+    type('Dạ');
+    fireEvent.keyDown(input(), { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(input(), { key: 'Enter', shiftKey: true });
+    expect(text).not.toHaveBeenCalled();
+  });
+
+  it('điện thoại: Enter là xuống dòng, bấm nút mới gửi', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    const text = vi.fn(async () => undefined);
+    open({ text });
+    type('Dạ');
+    enter();
+    expect(text).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }));
+    expect(text).toHaveBeenCalledTimes(1);
+  });
+
+  it('máy chủ từ chối thì trả chữ lại, đứng trước phần gõ thêm, và gửi lại được', async () => {
+    const text = vi.fn().mockRejectedValueOnce({ code: 'P0001', message: 'Nick này đã ngắt' }).mockResolvedValue(undefined);
+    open({ text });
+    type('Tin thứ nhất');
+    enter();
+    type('gõ thêm');
+    await screen.findByRole('alert');
+    expect(input().value).toBe('Tin thứ nhất\ngõ thêm');
+    enter();
+    expect(text).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ body: 'Tin thứ nhất\ngõ thêm' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('mất mạng giữa chừng thì khoá ô soạn, bỏ bản nháp chỉ bỏ đúng tin chưa rõ', async () => {
+    const text = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    open({ text });
+    type('Tin chưa rõ');
+    enter();
+    type('phần gõ sau');
+    expect((await screen.findByRole('alert')).textContent).toContain('Chưa rõ tin này đã gửi chưa');
+    expect(input().value).toBe('Tin chưa rõ');
+    expect(input().readOnly).toBe(true);
+    enter();
+    expect(text).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Đã xem, bỏ bản nháp' }));
+    expect(input().value).toBe('phần gõ sau');
+    expect(input().readOnly).toBe(false);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('lượt gửi hỏng muộn trả chữ về đúng cuộc chat của nó', async () => {
+    let fail!: (error: unknown) => void;
+    const text = vi.fn(() => new Promise((_, reject) => { fail = reject; }));
+    const { go } = open({ text });
+    type('Tin cho A');
+    enter();
+    go(conversation('B'));
+    type('Tin cho B');
+    await act(async () => { fail({ code: '42501', message: 'x' }); });
+    expect(input().value).toBe('Tin cho B');
+    expect(screen.queryByRole('alert')).toBeNull();
+    go(conversation('A'));
+    expect(input().value).toBe('Tin cho A');
+    expect(screen.getByRole('alert')).toBeTruthy();
+  });
 });
 
-it("không cắt ngầm lô ảnh vượt giới hạn, nhận đủ 12 ảnh khi người dùng chọn lại", () => {
-  const send = vi.fn();
-  const { container } = render(<ChatThread {...common} conv={conversation("A")} onSendMedia={send} />);
-  const input = container.querySelector('input[type=file][accept]')!;
-  const files = Array.from({ length: 13 }, (_, i) => new File(["a"], i + ".jpg", { type: "image/jpeg" }));
-  fireEvent.change(input, { target: { files } });
-  expect(screen.getByRole("alert").textContent).toContain("Tối đa 12 ảnh");
-  expect(screen.queryByPlaceholderText("Thêm chú thích…")).toBeNull();
-  fireEvent.change(input, { target: { files: files.slice(0, 12) } });
-  expect(screen.queryByRole("alert")).toBeNull();
-  expect(screen.getAllByAltText(/\.jpg$/)).toHaveLength(12);
-  fireEvent.change(input, { target: { files: files.slice(12) } });
-  expect(screen.getByRole("alert").textContent).toContain("Chưa thêm 1 ảnh");
-  expect(send).not.toHaveBeenCalled();
+describe('mẫu tin và nhắc tên', () => {
+  it('gõ «/» không dấu để lọc mẫu, mũi tên và Enter để chèn, chưa gửi đi', () => {
+    const text = vi.fn(async () => undefined);
+    open({ text });
+    type('/');
+    expect(screen.getAllByRole('button', { name: /tiền phòng|cúp nước/ })).toHaveLength(2);
+    fireEvent.keyDown(input(), { key: 'ArrowDown' });
+    enter();
+    expect(input().value).toBe(templates[1]!.body);
+    type('/tien phong');
+    expect(screen.queryByText('Báo cúp nước')).toBeNull();
+    enter();
+    expect(input().value).toBe(templates[0]!.body);
+    expect(text).not.toHaveBeenCalled();
+  });
+
+  it('không mẫu nào khớp thì Enter gửi đúng chữ đã gõ', () => {
+    const text = vi.fn(async () => undefined);
+    open({ text });
+    type('/xyz');
+    expect(screen.getByText('Không có mẫu nào khớp.')).toBeTruthy();
+    enter();
+    expect(text).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ body: '/xyz' }));
+  });
+
+  it('nhắc tên trong nhóm: hai người trùng tên thì nhắc đúng người đã chọn', () => {
+    const text = vi.fn(async () => undefined);
+    const members = { 7: { name: 'Anh Nam' }, 8: { name: 'Anh Nam' }, 9: { name: 'Chị Hoa' } };
+    open({ text }, conversation('N', { isGroup: true }), { members });
+    type('Nhờ @na');
+    const same = screen.getAllByRole('button', { name: 'Anh Nam' });
+    expect(same).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Chị Hoa' })).toBeNull();
+    fireEvent.click(same[1]!);
+    expect(input().value).toBe('Nhờ @Anh Nam ');
+    enter();
+    expect(text).toHaveBeenCalledWith(expect.anything(), { body: 'Nhờ @Anh Nam', mentions: [{ uid: '8', pos: 4, len: 8 }], reply: null });
+  });
+
+  it('mới gõ mỗi dấu @ mà bấm Enter thì không vô tình nhắc cả nhóm', () => {
+    const text = vi.fn(async () => undefined);
+    open({ text }, conversation('N', { isGroup: true }), { members: { 9: { name: 'Chị Hoa' } } });
+    type('gửi về @');
+    expect(screen.getByRole('button', { name: 'Tất cả' })).toBeTruthy();
+    enter();
+    expect(text).toHaveBeenCalledWith(expect.anything(), { body: 'gửi về @', mentions: [], reply: null });
+  });
 });
 
-it("bỏ ảnh cuối cùng thì ảnh chọn sau không bị kèm chú thích cũ", () => {
-  const send = vi.fn();
-  const { container } = render(<ChatThread {...common} conv={conversation("A")} onSendMedia={send} />);
-  choosePhoto(container, "a.png");
-  fireEvent.change(screen.getByPlaceholderText("Thêm chú thích…"), { target: { value: "Bản cũ" } });
-  fireEvent.click(screen.getByTitle("Bỏ tệp này"));
-  choosePhoto(container, "b.png");
-  expect((screen.getByPlaceholderText("Thêm chú thích…") as HTMLInputElement).value).toBe("");
-  expect(send).not.toHaveBeenCalled();
+describe('ảnh và tệp', () => {
+  it('không thay ảnh đã chọn khi chọn thêm tệp hoặc thả một lô lẫn ảnh và PDF', async () => {
+    const files = vi.fn(async () => undefined);
+    const { container } = open({ files });
+    const first = photo('anh.png');
+    choose(container, first);
+    type('Ảnh phòng');
+    const pdf = new File(['PDF'], 'hoso.pdf', { type: 'application/pdf' });
+    chooseFile(container, pdf);
+    expect(screen.getByRole('alert').textContent).toContain('Chưa thêm tệp mới');
+    fireEvent.drop(container.querySelector('section')!, { dataTransfer: { files: [first, pdf] } });
+    expect(screen.getByRole('alert').textContent).toContain('một nhóm ảnh');
+    expect(screen.getByAltText(first.name)).toBeTruthy();
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    enter();
+    await waitFor(() => expect(files).toHaveBeenCalledWith(expect.objectContaining({ id: 'A' }), 'image', [first], 'Ảnh phòng'));
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:anh-1'));
+    expect(input().value).toBe('');
+  });
+
+  it('không cắt ngầm lô ảnh vượt giới hạn, nhận đủ 12 ảnh khi chọn lại', () => {
+    const files = vi.fn(async () => undefined);
+    const { container } = open({ files });
+    const many = Array.from({ length: 13 }, (_, index) => new File(['a'], `${index}.jpg`, { type: 'image/jpeg' }));
+    choose(container, ...many);
+    expect(screen.getByRole('alert').textContent).toContain('Tối đa 12 ảnh');
+    expect(screen.queryByAltText('0.jpg')).toBeNull();
+    choose(container, ...many.slice(0, 12));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getAllByAltText(/\.jpg$/)).toHaveLength(12);
+    choose(container, ...many.slice(12));
+    expect(screen.getByRole('alert').textContent).toContain('Chưa thêm 1 ảnh');
+    expect(files).not.toHaveBeenCalled();
+  });
+
+  it('đang trả lời mà kèm ảnh thì ảnh đi trước không chú thích, chữ đi sau là câu trả lời', async () => {
+    const order: string[] = [];
+    const files = vi.fn(async () => { order.push('ảnh'); });
+    const text = vi.fn(async () => { order.push('chữ'); });
+    const { container } = open({ files, text });
+    act(() => list.handlers?.onReply?.([{ id: 'm9', dir: 'in', text: 'Vòi nước bị rò em ơi' }]));
+    expect(screen.getByText('Trả lời Khách A')).toBeTruthy();
+    choose(container, photo('a.png'));
+    type('Em sửa xong rồi ạ');
+    enter();
+    await waitFor(() => expect(order).toEqual(['ảnh', 'chữ']));
+    expect(files).toHaveBeenCalledWith(expect.anything(), 'image', [expect.any(File)], '');
+    expect(text).toHaveBeenCalledWith(expect.anything(), {
+      body: 'Em sửa xong rồi ạ', mentions: [], reply: { messageId: 'm9', quote: { name: 'Khách A', text: 'Vòi nước bị rò em ơi' } },
+    });
+    expect(screen.queryByText('Trả lời Khách A')).toBeNull();
+  });
+
+  it('ảnh không rõ đã gửi chưa: khoá lại, bỏ bản nháp thì bỏ cả ảnh lẫn chú thích', async () => {
+    const files = vi.fn().mockRejectedValue(new ZaloMediaSendError('x', true));
+    const { container } = open({ files });
+    choose(container, photo('a.png'));
+    type('Chú thích');
+    enter();
+    expect((await screen.findByRole('alert')).textContent).toContain('Chưa rõ tin này đã gửi chưa');
+    expect(screen.queryByRole('button', { name: 'Bỏ ảnh này' })).toBeNull();
+    enter();
+    expect(files).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Đã xem, bỏ bản nháp' }));
+    expect(screen.queryByAltText('a.png')).toBeNull();
+    expect(input().value).toBe('');
+  });
+
+  it('ảnh tải lên hỏng thì giữ nguyên ảnh và chú thích để gửi lại', async () => {
+    const files = vi.fn().mockRejectedValue(new ZaloMediaSendError('Mới tải được 0 trong 1 tệp'));
+    const { container } = open({ files });
+    choose(container, photo('a.png'));
+    type('Chú thích');
+    enter();
+    expect((await screen.findByRole('alert')).textContent).toContain('Mới tải được 0');
+    expect(screen.getByAltText('a.png')).toBeTruthy();
+    expect(input().value).toBe('Chú thích');
+    enter();
+    await waitFor(() => expect(files).toHaveBeenCalledTimes(2));
+  });
+
+  it('ảnh và chữ đang soạn ở lại đúng cuộc chat của nó', async () => {
+    const files = vi.fn(async () => undefined);
+    const { container, go } = open({ files });
+    const file = photo('chi-cua-a.png');
+    choose(container, file);
+    type('Nháp riêng cho A');
+    go(conversation('B'));
+    expect(screen.getByTestId('recipient').textContent).toBe('Khách B');
+    expect(screen.queryByAltText(file.name)).toBeNull();
+    expect(input().value).toBe('');
+    expect(files).not.toHaveBeenCalled();
+    go(conversation('A'));
+    expect(screen.getByAltText(file.name)).toBeTruthy();
+    enter();
+    await waitFor(() => expect(files).toHaveBeenCalledWith(expect.objectContaining({ id: 'A' }), 'image', [file], 'Nháp riêng cho A'));
+  });
+
+  it('gửi xong ở A không xoá ảnh và chữ đang soạn ở B', async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const files = vi.fn((conv: ZaloConversation) => conv.id === 'A' ? pending : Promise.resolve());
+    const { container, go } = open({ files });
+    choose(container, photo('a.png'));
+    enter();
+    go(conversation('B'));
+    choose(container, photo('b.png'));
+    type('Chỉ cho B');
+    await act(async () => { finish(); await pending; });
+    expect(screen.getByAltText('b.png')).toBeTruthy();
+    expect(input().value).toBe('Chỉ cho B');
+    go(conversation('A'));
+    expect(screen.queryByAltText('a.png')).toBeNull();
+  });
 });
 
-it("keeps attachments bound to their original conversation", async () => {
-  URL.createObjectURL = vi.fn(() => "blob:repro");
-  URL.revokeObjectURL = vi.fn();
-  const send = vi.fn().mockResolvedValue(undefined);
-  const file = new File(["image-content"], "only-for-customer-a.png", { type: "image/png" });
-  const common = { draft: "", templates: [], onDraft: vi.fn(), onSend: vi.fn(), onPickTemplate: vi.fn() };
-  const thread = (id: string) => <ChatThread
-    {...common}
-    conv={conversation(id)}
-    onSendMedia={(kind, files, caption) => send({ conversationId: id, kind, files, caption })}
-  />;
-  // Same component position and no key, matching ChatZaloPage.tsx:295-298.
-  const ui = render(thread("A"));
-  const input = ui.container.querySelector("input[type=file][accept]") as HTMLInputElement;
-  fireEvent.change(input, { target: { files: [file] } });
-  fireEvent.change(screen.getByPlaceholderText("Thêm chú thích…"), { target: { value: "Private draft for A" } });
-  expect(screen.getByAltText(file.name)).toBeTruthy();
-  ui.rerender(thread("B"));
-  expect(screen.getByTestId("recipient").textContent).toBe("Customer B");
-  expect(screen.queryByAltText(file.name)).toBeNull();
-  expect(screen.queryByPlaceholderText("Thêm chú thích…")).toBeNull();
-  expect(send).not.toHaveBeenCalled();
-  ui.rerender(thread("A"));
-  expect(screen.getByAltText(file.name)).toBeTruthy();
-  fireEvent.keyDown(screen.getByPlaceholderText("Thêm chú thích…"), { key: "Enter" });
-  await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
-  expect(send).toHaveBeenCalledWith({ conversationId: "A", kind: "image", files: [file], caption: "Private draft for A" });
-});
-
-it('completion of A cannot clear the attachment/caption currently drafted in B', async () => {
-  let finishA!: () => void;
-  const resultA = new Promise<void>(resolve => { finishA = resolve; });
-  const send = vi.fn((id: string) => id === 'A' ? resultA : Promise.resolve());
-  const thread = (id: string) => <ChatThread {...common} conv={conversation(id)} onSendMedia={() => send(id)} />;
-  const ui = render(thread('A'));
-  choosePhoto(ui.container, 'a.png');
-  fireEvent.keyDown(screen.getByPlaceholderText('Thêm chú thích…'), { key: 'Enter' });
-  expect(send).toHaveBeenCalledWith('A');
-  ui.rerender(thread('B'));
-  choosePhoto(ui.container, 'b.png');
-  fireEvent.change(screen.getByPlaceholderText('Thêm chú thích…'), { target: { value: 'For B only' } });
-  await act(async () => { finishA(); await resultA; });
-  expect(screen.getByAltText('b.png')).toBeTruthy();
-  expect((screen.getByPlaceholderText('Thêm chú thích…') as HTMLInputElement).value).toBe('For B only');
-  ui.rerender(thread('A'));
-  expect(screen.queryByAltText('a.png')).toBeNull();
-});
-
-it('cancels voice capture if microphone permission arrives after switching conversations', async () => {
+it('đổi cuộc chat khi chưa kịp cho phép micro thì không ghi âm', async () => {
   let grant!: (stream: MediaStream) => void;
-  const streamPromise = new Promise<MediaStream>(resolve => { grant = resolve; });
+  const permission = new Promise<MediaStream>(resolve => { grant = resolve; });
   const stop = vi.fn();
   const recorder = vi.fn();
   vi.stubGlobal('MediaRecorder', recorder);
-  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: vi.fn(() => streamPromise) } });
-  const send = vi.fn();
-  const thread = (id: string) => <ChatThread {...common} conv={conversation(id)} onSendVoice={send} />;
-  const ui = render(thread('A'));
-  fireEvent.click(screen.getByTitle('Ghi âm'));
-  ui.rerender(thread('B'));
-  await act(async () => { grant({ getTracks: () => [{ stop }] } as unknown as MediaStream); await streamPromise; });
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: vi.fn(() => permission) } });
+  const voice = vi.fn(async () => undefined);
+  const { go } = open({ voice });
+  fireEvent.click(screen.getByRole('button', { name: 'Ghi âm' }));
+  go(conversation('B'));
+  await act(async () => { grant({ getTracks: () => [{ stop }] } as unknown as MediaStream); await permission; });
   expect(stop).toHaveBeenCalledOnce();
   expect(recorder).not.toHaveBeenCalled();
-  expect(screen.queryByTitle('Gửi tin thoại')).toBeNull();
-  expect(send).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Gửi tin thoại' })).toBeNull();
+  expect(voice).not.toHaveBeenCalled();
 });
 
-it('shows query errors and retry inside the thread without discarding its text draft', () => {
-  const retry = vi.fn();
-  render(<ChatThread {...common} draft="Keep this draft" conv={conversation('A')} messagesQuery={{ data: undefined, status: 'error', fetchStatus: 'idle', isLoading: false, isError: true, error: new Error('Offline'), refetch: retry }} />);
-  expect(screen.getByRole('alert').textContent).toContain('Chưa tải được tin nhắn Zalo');
-  expect(screen.getByDisplayValue('Keep this draft')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Tải lại' }));
-  return waitFor(() => expect(retry).toHaveBeenCalledOnce());
+it('tin nhắn tải hỏng thì cho thử lại ngay trong khung, chữ đang soạn còn nguyên', () => {
+  const refetch = vi.fn();
+  const { drafts } = open({}, conversation('A'), {
+    messagesQuery: { data: undefined, status: 'error', fetchStatus: 'idle', isLoading: false, isError: true, error: new Error('Offline'), refetch },
+  });
+  act(() => drafts.update('A', { text: 'Giữ bản này' }));
+  expect(screen.getByRole('alert').textContent).toContain('Chưa tải được tin nhắn');
+  expect(input().value).toBe('Giữ bản này');
+  fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+  expect(refetch).toHaveBeenCalledOnce();
+});
+
+it('chỉ được xem thì không có ô soạn, không việc nào với tin, thả tệp vào cũng không nhận', () => {
+  const { container } = open(null);
+  expect(screen.queryByLabelText('Nội dung tin nhắn')).toBeNull();
+  expect(screen.getByText(/chỉ được xem/)).toBeTruthy();
+  expect(list.handlers).toBeUndefined();
+  fireEvent.drop(container.querySelector('section')!, { dataTransfer: { files: [photo('a.png')] } });
+  expect(screen.queryByAltText('a.png')).toBeNull();
 });
