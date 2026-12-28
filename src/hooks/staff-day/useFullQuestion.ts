@@ -90,8 +90,8 @@ export function useFullQuestion(
   // Đọc được hay hỏng đều tính là xong lượt đọc.
   const placed = !facts.on || (!!current && Math.max(facts.dataUpdatedAt, facts.errorUpdatedAt) >= current.at);
   const read = placed && (!check || !route.isPending) && (!reason || !user || !openSessions.isPending);
-  // Chỉ đợi lần đọc đầu của mỗi lượt, tối đa WAIT_MS: từ đó về sau đọc lại không khoá nút, ảnh đang tải không bị bỏ oan. Việc vừa
-  // đổi từ làm từ xa sang làm tại toà thì mới bắt đầu cần hạn, nên đợi lại từ đầu.
+  // Đã chọn hoặc đã cho qua thì hết lượt không đợi nữa. Còn lại chỉ đợi lần đọc đầu của lượt, tối đa WAIT_MS: từ đó về sau đọc lại
+  // không khoá nút, ảnh đang tải không bị bỏ oan. Việc vừa đổi từ làm từ xa sang làm tại toà thì mới bắt đầu cần hạn, nên đợi lại từ đầu.
   const wait = turn && `${turn.id}:${check}`;
   const [settled, setSettled] = useState<string | null>(null);
   useEffect(() => {
@@ -100,7 +100,7 @@ export function useFullQuestion(
     const timer = setTimeout(() => setSettled(wait), WAIT_MS);
     return () => clearTimeout(timer);
   }, [wait, read]);
-  const waiting = open && !!jobId && !(turn && (turn.free || read || settled === wait));
+  const waiting = open && !!jobId && !(turn && (turn.free || turn.now !== null || read || settled === wait));
   // Đang đọc lại thì theo bản gần nhất, khỏi chớp câu hỏi với người đang FULL chính toà này.
   const running = openSessions.data?.some((s) => s.building_id === building && s.type === "FULL" && !s.paused);
   const ask = turn && !turn.free && !waiting && mission && reason && !running ? { mission, reason } : null;
