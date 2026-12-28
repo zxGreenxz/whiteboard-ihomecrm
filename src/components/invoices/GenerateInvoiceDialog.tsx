@@ -163,7 +163,6 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
 
   const watchedContractId = watch('contract_id');
   const watchedBillingMonth = watch('billing_month') || '';
-  const watchedDiscount = watch('discount_amount') || 0;
 
   const selectedContract = contracts?.find((c) => c.id === watchedContractId);
   const buildingIdOfContract = selectedContract?.room?.building_id || '';
@@ -223,6 +222,9 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
     const occ = selectedContract.contract_customers?.length || 1;
     seed({
       occupants: occ,
+      discount_amount: 0,
+      discount_notes: '',
+      applied_credit: 0,
       current_reading: null,
       prev_reading_overridden: false,
       electric_amount: 0,
@@ -435,10 +437,11 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
   const sourcesUnavailable=sources.some(query=>query.isError||query.isLoading||query.data===undefined)||monthRents.isError||monthRents.data===undefined||monthRents.isFetching||transferRents.isFetching||oldElectric.isFetching||vehiclesQuery.isFetching||!!rentError||meterLoading||!!meterError;
 
   useEffect(() => {
-    if (!watchedContractId) return;
+    if (!selectedId) return;
     if (contractDiscountFields(selectedContract?.discounts).version === 2) return;
     if (creditQuery.data === undefined || discountSlot === undefined) return;
-    if (watchedDiscount > 0 && !discountSlot?.supportRevision) return;
+    // Hợp đồng mới có thể đã có sẵn dữ liệu. Đọc sau khi seed ở trên đã xoá giảm trừ của khách cũ.
+    if ((form.getValues('discount_amount') ?? 0) > 0 && !discountSlot?.supportRevision) return;
     const promoAmount = discountSlot?.applicable ? discountSlot.amountPerMonth : 0;
     const promoNote = discountSlot?.applicable ? discountSlot.label : '';
     const creditAmount = creditBalance > 0 ? creditBalance : 0;
@@ -451,7 +454,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
     const notes = [promoNote, creditNote].filter(Boolean).join(' — ');
     seed({ discount_amount: total, discount_notes: notes, applied_credit: creditAmount });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [watchedContractId, watchedBillingMonth, creditQuery.data, discountSlot?.applicable, discountSlot?.amountPerMonth, discountSlot?.supportRevision, contractDiscountFields(selectedContract?.discounts).version]);
+  }, [selectedId, watchedBillingMonth, creditQuery.data, discountSlot?.applicable, discountSlot?.amountPerMonth, discountSlot?.supportRevision, contractDiscountFields(selectedContract?.discounts).version]);
 
   const entry = useInvoiceEntry(form, { baseline, pricing, active: !!selectedContract, transferPeriodRent: transferPrice });
   const ctl = { ...entry, set: { ...entry.set, pdv: (amount: number) => {
@@ -555,9 +558,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
       return;
     }
 
-    // 1) Ghi chỉ số mới (nếu user nhập) — APPROVED ngay.
-    //    Skip nếu đã có chỉ số APPROVED cho meter này trong cùng kỳ
-    //    (tránh 409 do unique reading_code / chỉ số trùng).
+    // Lập lại cùng kỳ chỉ bỏ qua khi số cuối mới nhất đã khớp. Số đầu do trigger đặt lại.
     const consumption =
       (Number(data.current_reading) || 0) - (Number(data.prev_reading) || 0);
     // [A5] Lý do KHÔNG chốt được chỉ số. Cố ý KHÔNG toast ở đây: hoá đơn mãi
@@ -567,14 +568,17 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
     if (meterId && data.current_reading != null && consumption >= 0) {
       const { data: existing, error:readingLookupError } = await supabase
         .from('meter_readings')
-        .select('id')
+        .select('id, current_reading')
         .eq('meter_id', meterId)
         .eq('settlement_month', data.billing_month)
         .or('reading_code.is.null,and(reading_code.not.like.CPH*,reading_code.not.like.TLY*)')
         .is('deleted_at', null)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
         .limit(1);
       if(readingLookupError) throw readingLookupError;
-      if (!existing || existing.length === 0) {
+      const lastReading = existing?.[0]?.current_reading;
+      if (lastReading == null || Number(lastReading) !== data.current_reading) {
         const user = await getSessionUser();
         if (!user) {
           // Trước đây im lặng tuyệt đối. Nhánh này hoá đơn cũng sẽ fail
@@ -600,7 +604,10 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
             } as any, selectedOrganizationId));
           if (readingErr) {
             console.error('Ghi chỉ số điện thất bại:', readingErr);
-            readingWarn = invoiceFailureMessage(readingErr,"lưu chỉ số điện");
+            readingWarn = readingErr.code === '23514' && readingErr.message?.includes('meter_readings_current_gte_previous') &&
+              lastReading != null && data.current_reading < Number(lastReading)
+              ? `Số cuối ${data.current_reading} nhỏ hơn chỉ số ${lastReading} đã ghi trong kỳ.`
+              : invoiceFailureMessage(readingErr, 'lưu chỉ số điện');
           } else { readingSaved=true; }
         }
       }

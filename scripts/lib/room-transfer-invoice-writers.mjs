@@ -39,6 +39,13 @@ export async function installInvoiceWriters(db) {
     CREATE CONSTRAINT TRIGGER meter_capture_invoice_items_consistent AFTER INSERT OR DELETE ON invoice_items
       DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.fixture_meter();
   `);
+  await installUpdateInvoice(db);
+  for (const name of ['app_private.normalize_invoice_adjustment_items_v2','public.adjust_invoice_v2','app_private.settle_room_transfer_invoice_v1']) {
+    await db.exec(thanHamSong(name).sql);
+  }
+}
+
+export async function installUpdateInvoice(db) {
   // Chữ ký update_invoice_v1 được thêm tham số bằng SQL động. Chạy đúng ba đoạn đó
   // trước khi vá, kiểm cả hai dấu của thân hàm bằng cùng cách với migration A.
   await installStatements(db,'20260915074716_hoa_don_guard_huy_no_keo_subtotal_ngay',[
@@ -63,7 +70,4 @@ export async function installInvoiceWriters(db) {
   }
   await db.exec(next);
   assert.equal((await db.query("SELECT md5(prosrc) m FROM pg_proc WHERE oid='public.update_invoice_v1'::regproc")).rows[0].m,patch.md5Moi);
-  for (const name of ['app_private.normalize_invoice_adjustment_items_v2','public.adjust_invoice_v2','app_private.settle_room_transfer_invoice_v1']) {
-    await db.exec(thanHamSong(name).sql);
-  }
 }

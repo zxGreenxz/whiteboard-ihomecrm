@@ -12,6 +12,10 @@ const quoteSchema = z.object({
   scheduled_rent: amount.optional(), rent_override: z.number().finite().optional(),
   invoice_id: z.string().guid().nullable(), invoice_status: z.string().min(1).nullable(),
   remaining_after: amount.optional(), refund_pending: amount.optional(),
+  future_invoices: z.array(z.object({
+    billing_month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+    rent_amount: amount,
+  })).optional(),
   quote_key: z.string().regex(/^[0-9a-f]{32}$/),
 });
 

@@ -37,6 +37,7 @@ vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: null }) }));
 vi.mock('@/hooks/useContracts', () => ({ useUnpaidInvoices: () => ({ data: [], isError: false, isPending: false }) }));
 vi.mock('@/hooks/useInvoices', () => ({ useExcessAmount: () => ({ data: 0, isError: false, isPending: false }) }));
 vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: [], isSuccess: true }) }));
+vi.mock('@/hooks/useReceivingCashbooks', () => ({ useReceivingCashbooks: () => ({ data: { personalCashBook: null } }) }));
 vi.mock('@/hooks/useBuildingServices', () => ({ useBuildingServices: spies.rates }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'e1111111-1111-4111-8111-111111111111' }) }));
 vi.mock('@/lib/meter-capture/service', () => ({ resolveMeterBilling: spies.resolve, readLatestApprovedReading: vi.fn(), readActiveElectricMeter: vi.fn() }));

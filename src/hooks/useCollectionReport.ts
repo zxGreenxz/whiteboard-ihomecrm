@@ -28,9 +28,10 @@ import { useThuTienBuildings } from '@/hooks/useThuTienBuildings';
 // Cột/embeds ĐÚNG những gì /thu-tien dùng. name_sort giữ lại vì sort client
 // của trang so theo name. organization_id: sổ nhận tiền (get_receiving_cashbooks_v1)
 // đọc theo ĐÚNG tổ chức của hoá đơn — máy chủ từ chối toà của tổ chức khác.
+// hermes-parity:begin thu-tien-collection
 const THU_TIEN_SELECT = `
   id, organization_id, invoice_number, billing_month, kind, status, deleted_at, total_amount, paid_amount,
-  remaining_amount, notes, building_id, room_id, contract_id,
+  remaining_amount, previous_debt, discount_amount, notes, building_id, room_id, contract_id,
   contract:contracts!invoices_contract_id_fkey (
     id, contract_number, status,
     contract_customers!contract_customers_contract_id_fkey (
@@ -42,6 +43,7 @@ const THU_TIEN_SELECT = `
   room:rooms!invoices_room_id_fkey (id, name, name_sort),
   payments (id, amount, payment_date, payment_method, created_at, collection_id, reversed_at)
 `;
+// hermes-parity:end thu-tien-collection
 
 /**
  * Phạm vi đọc của trang Thu tiền: công ty đang chọn + các toà được xem, xếp sẵn để làm khoá.

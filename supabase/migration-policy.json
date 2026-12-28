@@ -983,18 +983,35 @@
       "file": "20261226144408_huy_hop_dong_khong_cho_khoa_phong.sql",
       "sha256": "642f41b39a7756c1a49ecc9685e44e926dcd8896a6b15b0f8038de45d6c64528",
       "expectedSqlState": "55000",
-      "expectedMessage": "Thân public.cancel_mistaken_contract_v1(uuid,timestamp with time zone,text,text,boolean) không phải bản đã rà (đang có 32b3e9b4ba1ff472016fa3cd80653a25, chờ ff8e50e299cc4b18b5a69ef39eaddbeb) — lấy lại định nghĩa rồi rà lại, không đè",
+      "expectedMessage": "Thân public.cancel_mistaken_contract_v1(uuid,timestamp with time zone,text,text,boolean) không phải bản đã rà (đang có 75751226a544ccb25d2857d2f79787bb, chờ ff8e50e299cc4b18b5a69ef39eaddbeb) — lấy lại định nghĩa rồi rà lại, không đè",
       "appliedEvidencePath": "docs/generated/schema-change-evidence/20261226144408_huy_hop_dong_khong_cho_khoa_phong.json",
       "supersededBy": {
-        "file": "20261226144409_chan_khoi_phuc_hop_dong_huy_nham.sql",
-        "sha256": "60b5ebc2c3fc4eea2d0a6ab8631837ecad9e79eb1fe3b3b62b8ae843f62ed88d",
-        "appliedEvidencePath": "docs/generated/schema-change-evidence/20261226144409_chan_khoi_phuc_hop_dong_huy_nham.json"
+        "file": "20261227060011_khoi_phuc_viec_khi_lui_bo_coc_va_huy_hop_dong_nham.sql",
+        "sha256": "506e19fc5bb0b69e802f171a0d41606c0290f47f0d73b5995e217240c13b93cc",
+        "appliedEvidencePath": "docs/generated/schema-change-evidence/20261227060011_khoi_phuc_viec_khi_lui_bo_coc_va_huy_hop_dong_nham.json"
       },
-      "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/pull/798",
+      "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/pull/804",
       "lop": "Chốt phiên bản từ chối ghi đè hàm hủy hợp đồng đã được sửa ở bước sau.",
-      "why": "Sau khi áp 144408 và 144409, chạy lại nguyên tệp 144408 trên PostgreSQL 17 riêng ngày 27/12/2026 dừng ở chốt của cancel_mistaken_contract_v1. Bản 144409 sửa cách nhận diện hóa đơn đầu và ẩn thông tin phiếu ngoài quyền xem trong hàm này. Một trigger riêng chặn khôi phục hợp đồng đã hủy nhầm. Dấu 32b3e9b4ba1ff472016fa3cd80653a25 khớp bản đang dùng. Cả hai tệp đã có biên nhận áp.",
+      "why": "Sau 144409, tệp 060011 cập nhật bước khôi phục việc khi hủy hợp đồng lập nhầm. Thân public.cancel_mistaken_contract_v1 hiện có dấu 75751226a544ccb25d2857d2f79787bb. Khi chạy lại 144408, chốt phiên bản từ chối ghi đè thân mới. Hai tệp 144408 và 060011 đều đã có biên nhận áp.",
       "heQua": "CI phải đo lại và báo EXEMPT riêng cho lỗi 55000 đúng thông báo, hai tệp và hai biên nhận này. Mọi sai khác phải dừng. Không áp lại tệp đã ghi sổ.",
       "exitCondition": "Gỡ khi chuyển sang kiểm theo thứ tự trên cơ sở dữ liệu dùng một lần. Nếu thân hàm đổi tiếp, phải đo và duyệt lại."
+    },
+    {
+      "file": "20261227060005_giu_no_hoa_don_khi_hoan_thu_huy_phuc_hoi.sql",
+      "sha256": "3684cfb0a2704b0de2dbfa369b427cc08fb49cd04084f5f990d8125178685edc",
+      "expectedSqlState": "55000",
+      "expectedMessage": "Thiếu hàm mở nợ nguồn hoặc thân hàm đã đổi",
+      "appliedEvidencePath": "docs/generated/schema-change-evidence/20261227060005_giu_no_hoa_don_khi_hoan_thu_huy_phuc_hoi.json",
+      "supersededBy": {
+        "file": "20261227060028_mo_lai_no_khi_hoan_sau_tang.sql",
+        "sha256": "791b584af52d2fb49b34bba3667ea3670b7e6f396e7cc87feb499fb776757b50",
+        "appliedEvidencePath": "docs/generated/schema-change-evidence/20261227060028_mo_lai_no_khi_hoan_sau_tang.json"
+      },
+      "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/pull/804",
+      "lop": "Chốt phiên bản của tệp 060005 giữ nguyên hàm mở nợ đã đổi ở 060028.",
+      "why": "Trên cụm riêng, chạy lại 060005 ngay sau 060027 thì đạt, ngay sau 060028 thì dừng đúng lỗi 55000. Cả hai lần đều hoàn tác. Sau khi áp 060028 trên production, md5(prosrc) của app_private.reopen_invoice_sources_v1() là 4766ca0eae134e7ba7648ab706e3bdd0. Đã đối chiếu biên nhận áp của 060005 và 060028.",
+      "heQua": "Gate không phân biệt được «thiếu hàm» với «thân đã đổi» vì câu lỗi giống nhau. Phải đối chiếu riêng sự tồn tại và dấu thân hàm. Chỉ chấp nhận EXEMPT khi khớp đúng mã lỗi, thông báo, hai SHA-256 và hai biên nhận.",
+      "exitCondition": "Gỡ khi kiểm theo thứ tự trên cơ sở dữ liệu dùng một lần. Nếu thân hàm thay đổi, phải đo và rà lại."
     }
   ],
   "idempotencyRetirementRule": "Chỉ ngừng replay migration lịch sử đã được compensation áp thật thay thế: pin SQL và biên nhận của cả hai phía, kiểm catalog sống đầy đủ mỗi lượt. Chưa có receipt compensation chỉ giữ ACTIVE khi catalog cũ khớp. Receipt thiếu/sai hoặc catalog partial/drift phải đỏ, không replay feature để tự sửa. RETIRED không phải idempotent PASS, không ghi/giữ chứng nhận cache cho các file đó; lane apply không dùng retirement để bỏ kiểm hai lượt của migration mới.",
