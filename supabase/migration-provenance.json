@@ -1,6 +1,6 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-28T02:12:56.590Z",
+  "generatedAt": "2026-12-28T02:52:33.213Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
@@ -16841,7 +16841,7 @@
       "version": "20261227032038",
       "name": "phong_trong_cong_khai_rut_gon",
       "scheme": "timestamp14",
-      "sha256": "d3b9afd7345a7cf2bb44949a1b1560492a11e254bdd5cbc11b45d133c5a596e1",
+      "sha256": "47873a1e137abce2a4d2b76b45fa06941c3d27248656942f232aa54542d4d8b1",
       "state": "catalog-proven",
       "evidence": [
         "catalog:function:public.get_public_available_rooms"

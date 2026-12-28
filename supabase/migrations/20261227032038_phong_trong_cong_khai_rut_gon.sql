@@ -33,7 +33,7 @@
 --   - public.zalo_sale_advice_delivery_v1 (tư vấn Sale qua Zalo): chỉ phòng free/soon/pass; areas lọc theo công ty ⇒ [].
 --     Chữ ký trang (md5) đổi một lần lúc áp ⇒ lượt tư vấn đang chạy đúng lúc đó có thể nhận PT409 «listing_changed» rồi chạy lại.
 --   - Worker (worker/lib/vacant-rooms.js, sale-advice-channel.js) lấy tên cụm làm quận dự phòng ⇒ toà thiếu quận nay rơi
---     về phường như trang web.
+--     về phường trên ảnh Zalo; trang web từ #805 (28/12/2026) chỉ lấy quận, toà thiếu quận hiện «Khác».
 --
 -- AN TOÀN CHẠY LẠI
 --   Tiền kiểm phụ thuộc và md5(prosrc bỏ CR) của hàm bị thay: thân production đo 27/12/2026 (= thân của

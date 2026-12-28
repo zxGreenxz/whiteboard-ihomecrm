@@ -857,12 +857,13 @@ describe('định nghĩa sống của link công khai («Phòng trống» đợt
     expect(JSON.stringify(z)).not.toContain('Thưởng sale bí mật');
   });
 
-  it('bộ đọc hiện tại của trang công khai (zod + lớp chính sách theo giờ) nhận payload mới; toà thiếu quận lấy phường, không lấy tên cụm', () => {
+  it('bộ đọc hiện tại của trang công khai (zod + lớp chính sách theo giờ) nhận payload mới; toà thiếu quận hiện «Khác», không lấy tên cụm hay phường', () => {
     const map = (value: unknown) => projectTimedRoomSaleRead(parseTimedRoomSaleRead(value, false, 0, 0), 0);
     const cu = map(before), moi = map(after);
-    expect(cu.find(b => b.id === TOA_A1)?.district).toBe('Tân Bình');
+    // Từ #805 web chỉ lấy quận (`district`), trống là «Khác»: payload cũ còn cụm «Tân Bình» cũng không hiện ra nữa.
+    expect(cu.find(b => b.id === TOA_A1)?.district).toBe('Khác');
     const a1 = moi.find(b => b.id === TOA_A1)!;
-    expect(a1.district).toBe('Phường 1');
+    expect(a1.district).toBe('Khác');
     expect(moi.find(b => b.id === TOA_45)?.district).toBe('Quận 1');
     // Sơ đồ tầng vẫn vẽ phòng đã thuê; số phòng / số phòng trống như cũ; giá, khuyến mãi của phòng còn chào như cũ.
     expect(a1.rooms.find(r => r.id === P_THUE)).toMatchObject({ status: 'rented', area: 25, type: '1PN', price: 0, images: [], amenities: [] });
