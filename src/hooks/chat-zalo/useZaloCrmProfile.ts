@@ -7,6 +7,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { QK } from '@/hooks/useZaloChat';
+import { BUILDING_CODE, shortBuilding } from '@/components/chat-zalo/roomTag';
 import { vnTodayISO } from '@/lib/vnDate';
 
 export interface ZaloCrmSummary {
@@ -97,15 +98,19 @@ function phoneDigits(term: string): string {
   return digits.length > 9 ? digits.slice(-9) : digits;
 }
 
-const ROOM_CODE = /^(?:[a-z]{0,3}\d{1,4}|mb)$/i;
-const BUILDING_CODE = /^\d{1,5}[a-z]{1,6}\d{0,2}$/i;
-/** «302», «32PVC», «302 - 32PVC» theo thứ tự nào cũng được. Có chữ khác lẫn vào thì không phải đang tìm phòng. */
+/**
+ * «302», «32PVC», «302 - 32PVC», «MADRID 5 - 950NK», «P204 - 45/3 Trần Thái Tông»: tên phòng và tên toà đặt tự do, nên có số
+ * mà không phải số máy thì coi là đang tìm phòng.
+ */
 function roomCodes(term: string): { room?: string; building?: string } | null {
+  if (phoneDigits(term).length > 4 || !/\d|^mb$/i.test(term)) return null;
   const words = term.split(/[\s–—-]+/).filter(Boolean);
-  const building = words.find(word => BUILDING_CODE.test(word));
-  const [room, ...rest] = words.filter(word => word !== building);
-  if (rest.length || (room !== undefined && !ROOM_CODE.test(room)) || !(room || building)) return null;
-  return { room, building };
+  const at = words.map(word => word.includes('/') || BUILDING_CODE.test(word)).lastIndexOf(true);
+  const building = words[at];
+  if (!building?.includes('/')) return { room: words.filter((_, i) => i !== at).join(' '), building };
+  // Toà ghi bằng địa chỉ thì chỉ so số nhà, vì tên đường hay gõ thiếu dấu. Phòng đứng trước số nhà, hoặc là chữ cuối có số.
+  const last = words.slice(at + 1).at(-1) ?? '';
+  return { room: words.slice(0, at).join(' ') || (/\d/.test(last) ? last : ''), building };
 }
 
 async function searchByNameOrPhone(term: string, orgId: string): Promise<CustomerHit[]> {
@@ -113,7 +118,7 @@ async function searchByNameOrPhone(term: string, orgId: string): Promise<Custome
     .select(`id, full_name, phone, status_v2,
       contract_customers!contract_customers_customer_id_fkey(
         contracts!contract_customers_contract_id_fkey!inner(start_date,
-          rooms!contracts_room_id_fkey(name, buildings!rooms_building_id_fkey(name))))`)
+          rooms!contracts_room_id_fkey(name, buildings!rooms_building_id_fkey(name, code))))`)
     .eq('organization_id', orgId).is('deleted_at', null)
     .in('contract_customers.contracts.status', LIVE).is('contract_customers.contracts.deleted_at', null)
     .or(`full_name.ilike.%${term}%,phone.ilike.%${phoneDigits(term) || term}%`)
@@ -125,7 +130,7 @@ async function searchByNameOrPhone(term: string, orgId: string): Promise<Custome
     // Đang ở phòng này, sắp dời sang phòng khác: phòng đang ở mới giúp nhận ra người.
     const contract = contracts.find(row => stayFrom(row.start_date) === 'here') ?? contracts.at(-1);
     return {
-      id, full_name, phone, room: contract?.rooms?.name, building: contract?.rooms?.buildings?.name,
+      id, full_name, phone, room: contract?.rooms?.name, building: shortBuilding(contract?.rooms?.buildings),
       stay: contract ? stayFrom(contract.start_date) : status_v2 ? STAY[status_v2] : null,
     };
   });
@@ -133,17 +138,18 @@ async function searchByNameOrPhone(term: string, orgId: string): Promise<Custome
 
 async function searchByRoom({ room, building }: { room?: string; building?: string }, orgId: string): Promise<CustomerHit[]> {
   let read = supabase.from('contracts')
-    .select(`start_date, rooms!contracts_room_id_fkey!inner(name, buildings!rooms_building_id_fkey!inner(name)),
+    .select(`start_date, rooms!contracts_room_id_fkey!inner(name, buildings!rooms_building_id_fkey!inner(name, code)),
       contract_customers!contract_customers_contract_id_fkey(customers!contract_customers_customer_id_fkey(id, full_name, phone, deleted_at))`)
     .eq('organization_id', orgId).is('deleted_at', null).in('status', LIVE);
   if (room) read = read.ilike('rooms.name', `%${room}%`);
-  if (building) read = read.ilike('rooms.buildings.name', `%${building}%`);
+  // Toà «45/3 Trần Thái Tông» hiện trên thẻ là «45TTT», nên gõ tên hay gõ mã đều phải ra.
+  if (building) read = read.or(`name.ilike.%${building}%,code.ilike.%${building}%`, { referencedTable: 'rooms.buildings' });
   const { data, error } = await read.order('start_date', { ascending: false }).order('id').limit(HITS);
   if (error) throw error;
   if (!data) throw new Error('Chưa tải đủ danh sách khách hàng.');
   return data.flatMap(({ start_date, rooms, contract_customers }) => contract_customers.flatMap(({ customers: person }) =>
     person && !person.deleted_at
-      ? [{ id: person.id, full_name: person.full_name, phone: person.phone, room: rooms.name, building: rooms.buildings.name, stay: stayFrom(start_date) }]
+      ? [{ id: person.id, full_name: person.full_name, phone: person.phone, room: rooms.name, building: shortBuilding(rooms.buildings), stay: stayFrom(start_date) }]
       : []));
 }
 

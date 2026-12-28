@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { roomAlias } from '../../../../worker/lib/work-zalo.js';
 import { filterConversations } from '../conversationState';
-import { describeConversation, namePlate, searchableRoom, splitRoomAlias } from '../roomTag';
+import { describeConversation, namePlate, searchableRoom, shortBuilding, splitRoomAlias } from '../roomTag';
 import type { ZaloConversation } from '../types';
 
 const conversation = (patch: Partial<ZaloConversation> = {}): ZaloConversation => ({
@@ -31,6 +31,10 @@ describe('splitRoomAlias', () => {
     }
   });
 });
+
+it.each([
+  ['32PVC', '32', '32PVC'], ['45/3 Trần Thái Tông', '45, 45TTT', '45TTT'], ['Kho Văn Phòng', 'Kho, VP', 'Kho Văn Phòng'], ['Nhà phụ', null, 'Nhà phụ'], [null, null, null],
+])('chữ ghi toà trên thẻ: tên «%s», mã «%s» thành «%s»', (name, code, expected) => { expect(shortBuilding({ name, code })).toBe(expected); });
 
 describe('namePlate', () => {
   it('hồ sơ đã gắn thắng tên gợi nhớ', () => {

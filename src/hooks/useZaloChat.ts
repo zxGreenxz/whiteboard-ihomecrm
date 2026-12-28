@@ -441,16 +441,17 @@ export function useZaloGroupMembers(conversation?: ZaloConversation) {
 const SEND_TEXT = ['zalo', 'send-text'] as const;
 /** Tin trước bị treo thì tin sau chỉ chờ tới đây rồi đi, để một lượt mạng hỏng không giữ cả cuộc chat. */
 const MAX_WAIT_FOR_TURN = 8_000;
-const lastSend = new Map<string, Promise<unknown>>();
+/** Lượt gửi gần nhất của mỗi cuộc chat. Hỏng hay xong đều tính là hết lượt; lỗi thì chính lượt đó tự báo. */
+const lastSend = new Map<string, Promise<void>>();
 /** Tin của cùng một cuộc chat đi lần lượt: gõ nhanh hai tin thì khách vẫn nhận đúng thứ tự. */
 function inTurn<T>(conversationId: string, send: () => Promise<T>): Promise<T> {
   const before = lastSend.get(conversationId);
-  const turn = (before
-    ? Promise.race([before.catch(() => undefined), new Promise(resolve => setTimeout(resolve, MAX_WAIT_FOR_TURN))])
-    : Promise.resolve()).then(send);
-  lastSend.set(conversationId, turn);
-  const leave = () => { if (lastSend.get(conversationId) === turn) lastSend.delete(conversationId); };
-  turn.then(leave, leave);
+  const turn = before
+    ? Promise.race([before, new Promise(resolve => setTimeout(resolve, MAX_WAIT_FOR_TURN))]).then(send)
+    : send();
+  const leave = () => { if (lastSend.get(conversationId) === over) lastSend.delete(conversationId); };
+  const over: Promise<void> = turn.then(leave, leave);
+  lastSend.set(conversationId, over);
   return turn;
 }
 

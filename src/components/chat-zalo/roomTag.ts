@@ -5,6 +5,18 @@ import type { ZaloConversation } from './types';
 export interface ChatTag { text: string; sale: boolean }
 export interface RoomPlace { room?: string | null; building?: string | null }
 
+/** Mã toà kiểu «32PVC», «80DS3». */
+export const BUILDING_CODE = /^\d{1,5}[a-z]{1,6}\d{0,2}$/i;
+/**
+ * Chữ ghi toà trên thẻ. Toà đặt tên bằng địa chỉ («45/3 Trần Thái Tông») thì lấy mã ngắn trong ô mã của toà («45TTT»), giống
+ * cách ghi trong tên gợi nhớ; ghi cả địa chỉ thì thẻ chen mất tên người.
+ */
+export function shortBuilding(building?: { name: string | null; code?: string | null } | null): string | null {
+  const name = building?.name ?? null;
+  if (!name || BUILDING_CODE.test(name)) return name;
+  return building?.code?.split(',').map(code => code.trim()).find(code => BUILDING_CODE.test(code)) ?? name;
+}
+
 // Cùng luật đọc tên gợi nhớ với chương trình đồng bộ danh bạ (worker/lib/work-zalo.js, hàm roomAlias): mã phòng rồi mã toà,
 // phải có đúng một cặp, sau mã toà chỉ được là hết chữ, khoảng trắng hoặc ngoặc.
 const ROOM_IN_ALIAS = /(^|[\s–—-])([A-Z]{0,3}\d{1,4}|MB)\s*[-–—]\s*(\d{1,5}[A-Z]{1,6}\d{0,2})(?=$|[\s(])/giu;

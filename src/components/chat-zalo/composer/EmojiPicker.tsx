@@ -12,13 +12,13 @@ const RECENT_KEY = 'zalo-recent-emoji';
 const RECENT_KEPT = 16;
 
 function readRecent(): string[] {
+  let saved: unknown;
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
-    return Array.isArray(saved) ? saved.filter((emoji): emoji is string => typeof emoji === 'string').slice(0, RECENT_KEPT) : [];
+    saved = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
   } catch {
     // Máy chặn lưu tạm hoặc dữ liệu hỏng: chỉ mất hàng «Gần đây», không ảnh hưởng việc nhắn tin.
-    return [];
   }
+  return Array.isArray(saved) ? saved.filter((emoji): emoji is string => typeof emoji === 'string').slice(0, RECENT_KEPT) : [];
 }
 function remember(emoji: string) {
   try {

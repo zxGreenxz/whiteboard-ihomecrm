@@ -27,7 +27,7 @@ const search = (term: string) => {
   const { result } = renderHook(() => useSearchCustomers(term, 'org-a') as unknown as { queryFn: () => Promise<CustomerHit[]> });
   return result.current.queryFn();
 };
-const rent = (start_date: string, name: string, building = '32PVC') => ({ contracts: { start_date, rooms: { name, buildings: { name: building } } } });
+const rent = (start_date: string, name: string, building = '32PVC', code: string | null = null) => ({ contracts: { start_date, rooms: { name, buildings: { name: building, code } } } });
 const person = (id: string, more = {}) => ({ id, full_name: `Khách ${id}`, phone: null, status_v2: 'RENTING', contract_customers: [], ...more });
 
 beforeEach(() => {
@@ -40,15 +40,15 @@ afterEach(() => { vi.useRealTimers(); });
 it('mỗi khách kèm phòng và tình trạng thuê; sắp dời phòng thì vẫn ghi phòng đang ở', async () => {
   m.rows.customers = { error: null, data: [
     person('dang-o', { contract_customers: [rent('2027-01-10', '405'), rent('2026-03-01', '302')] }),
-    person('sap-vao', { contract_customers: [rent('2027-01-10', '104')] }),
+    person('sap-vao', { contract_customers: [rent('2027-01-10', '104', '45/3 Trần Thái Tông', '45, 45TTT')] }),
     person('da-di', { status_v2: 'MOVED_OUT' }),
     person('chua-thue', { status_v2: 'WALK_IN' }),
     person('ngoai-quyen', { contract_customers: [{ contracts: { start_date: '2026-03-01', rooms: null } }] }),
   ] };
   const hits = await search('Khách');
   expect(hits.map(({ id, room, building, stay }) => [id, room, building, stay])).toEqual([
-    ['dang-o', '302', '32PVC', 'here'], ['sap-vao', '104', '32PVC', 'soon'],
-    ['da-di', undefined, undefined, 'left'], ['chua-thue', undefined, undefined, 'none'], ['ngoai-quyen', undefined, undefined, 'here'],
+    ['dang-o', '302', '32PVC', 'here'], ['sap-vao', '104', '45TTT', 'soon'],
+    ['da-di', undefined, null, 'left'], ['chua-thue', undefined, null, 'none'], ['ngoai-quyen', undefined, null, 'here'],
   ]);
 });
 
@@ -70,7 +70,7 @@ it('số gõ đủ thì so chín số cuối, khớp cả số lưu kiểu 09 l�
 
 it('gõ mã phòng và toà thì hỏi thêm theo phòng, người ở phòng đó đứng đầu và không lặp lại', async () => {
   m.rows.contracts = { error: null, data: [{
-    start_date: '2026-03-01', rooms: { name: '302', buildings: { name: '32PVC' } },
+    start_date: '2026-03-01', rooms: { name: '302', buildings: { name: '32PVC', code: '32' } },
     contract_customers: [
       { customers: { id: 'a', full_name: 'Khách a', phone: null, deleted_at: null } },
       { customers: { id: 'xoa', full_name: 'Khách xoá', phone: null, deleted_at: '2026-04-01' } },
@@ -84,8 +84,25 @@ it('gõ mã phòng và toà thì hỏi thêm theo phòng, người ở phòng đ
   const steps = m.reads.find(read => read.table === 'contracts')!.steps;
   expect(steps).toContainEqual(['eq', 'organization_id', 'org-a']);
   expect(steps).toContainEqual(['ilike', 'rooms.name', '%302%']);
-  expect(steps).toContainEqual(['ilike', 'rooms.buildings.name', '%32PVC%']);
+  expect(steps).toContainEqual(['or', 'name.ilike.%32PVC%,code.ilike.%32PVC%', { referencedTable: 'rooms.buildings' }]);
   expect(steps).toContainEqual(['limit', 20]);
+});
+
+it.each([
+  ['madrid 5 950nk', '%madrid 5%', '950nk'], ['MB 80DS3', '%MB%', '80DS3'], ['P204 - 45/3 Trần Thái Tông', '%P204%', '45/3'],
+  ['45/3 Trần Thái Tông P204', '%P204%', '45/3'], ['45/3 tran thai tong', null, '45/3'], ['P204 45TTT', '%P204%', '45TTT'],
+])('phòng, toà đặt tên tự do vẫn tìm ra: «%s»', async (term, room, building) => {
+  await search(term);
+  const asked = m.reads.find(read => read.table === 'contracts')?.steps.filter(([step]) => step === 'ilike' || step === 'or');
+  expect(asked).toEqual([
+    ...(room ? [['ilike', 'rooms.name', room]] : []),
+    ['or', `name.ilike.%${building}%,code.ilike.%${building}%`, { referencedTable: 'rooms.buildings' }],
+  ]);
+});
+
+it.each(['Nguyễn An', '0900000000', '090 000 0000'])('tên người hay số máy thì không hỏi theo phòng: «%s»', async term => {
+  await search(term);
+  expect(m.reads.map(read => read.table)).toEqual(['customers']);
 });
 
 it('đọc lỗi ở lượt nào cũng báo lỗi, không trả về danh sách thiếu', async () => {
