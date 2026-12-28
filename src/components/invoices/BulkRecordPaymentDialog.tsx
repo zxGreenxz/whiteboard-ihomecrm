@@ -175,6 +175,9 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
   const [failures, setFailures] = useState<BulkPaymentFailure[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const unknownInvoicesRef = useRef(new Set<string>());
+  // Chỉ khoá lần thu thành công trong bảng đang mở. Dòng mất phản hồi phải tiếp tục đối chiếu.
+  const recordedInvoicesRef = useRef(new Set<string>());
+  const isLocked = (id: string) => recordedInvoicesRef.current.has(id) || unknownInvoicesRef.current.has(id);
   const [confirmedVoucherIds,setConfirmedVoucherIds] = useState<string[]>([]);
   const [editInvoiceId, setEditInvoiceId] = useState<string | null>(null);
   const [viewPaymentsInvoiceId, setViewPaymentsInvoiceId] = useState<string | null>(null);
@@ -351,7 +354,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
             contractDebts,
             status: (inv.status ?? 'APPROVED') as InvoiceStatus,
             has_contract: !!(inv.contract_id ?? inv.contract?.id),
-            selected: remaining > 0,
+            selected: remaining > 0 && !unknownInvoicesRef.current.has(inv.id),
             amount_tm: 0,
             amount_tk: 0,
             amount_tt: 0,
@@ -377,6 +380,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
         .sort((a: RowData, b: RowData) =>
           a.room_name.localeCompare(b.room_name, 'vi', { numeric: true }),
         );
+      recordedInvoicesRef.current.clear();
       setRows(next);
       setLoadedBuildingId(buildingId);
       setLoaded(true);
@@ -474,15 +478,17 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
     return { count, tm, tk, tt, change, net: tm + tk + tt - change };
   }, [rows]);
 
-  const allSelected = rows.length > 0 && rows.every((r) => r.selected);
+  const selectable = rows.filter(r => !isLocked(r.invoice_id));
+  const allSelected = selectable.length > 0 && selectable.every(r => r.selected);
   const toggleAll = () =>
-    setRows((prev) => prev.map((r) => ({ ...r, selected: !unknownInvoicesRef.current.has(r.invoice_id) && !allSelected })));
+    setRows((prev) => prev.map((r) => ({ ...r, selected: !isLocked(r.invoice_id) && !allSelected })));
 
   const handleClose = () => {
     if (submitting) return;
     rows.forEach((r) => {
       if (r.receipt_preview_url) URL.revokeObjectURL(r.receipt_preview_url);
     });
+    recordedInvoicesRef.current.clear();
     setRows([]);
     setLoaded(false);
     setLoadedBuildingId(null);
@@ -663,7 +669,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
     );
     if (selected.length === 0) return;
 
-    if (selected.some(row=>unknownInvoicesRef.current.has(row.invoice_id))) {
+    if (selected.some(row=>isLocked(row.invoice_id))) {
       setSubmitError('Có hoá đơn chưa xác nhận được lần thu trước. Tải lại hoá đơn và đối chiếu các khoản thu trước khi gửi tiếp.');
       return;
     }
@@ -768,7 +774,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
 
       setConfirmedVoucherIds(previous=>[...new Set([...previous,...(result.voucherIds ?? [])])]);
       reconcileAfterPayment(() => reconcile?.afterSave(receivingOrgId, result.transfers));
-      result.ok.forEach(id=>unknownInvoicesRef.current.add(id));
+      result.ok.forEach(id => recordedInvoicesRef.current.add(id));
       result.failures.filter(f=>f.outcomeUnknown).forEach(f=>unknownInvoicesRef.current.add(f.invoice_id));
       if (result.failures.length === 0) {
         handleClose();
@@ -1039,7 +1045,8 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
                     <td className="p-1 border text-center">
                       <Checkbox
                         checked={r.selected}
-                        disabled={unknownInvoicesRef.current.has(r.invoice_id)}
+                        aria-label={`Chọn phòng ${r.room_name}`}
+                        disabled={isLocked(r.invoice_id)}
                         onCheckedChange={(v) => updateRow(i, { selected: !!v })}
                       />
                     </td>
@@ -1268,7 +1275,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
                       )}
                     </td>
                   </tr>
-                  {open && r.selected && !unknownInvoicesRef.current.has(r.invoice_id) &&
+                  {open && r.selected && !isLocked(r.invoice_id) &&
                     (['TK', 'TT'] as const).map(method => {
                       const amount = method === 'TK' ? r.amount_tk : r.amount_tt;
                       if (!amount) return null;

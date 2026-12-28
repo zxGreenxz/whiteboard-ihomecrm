@@ -35,9 +35,16 @@ vi.mock('@/hooks/useContractExitSettlementDrafts', () => ({
 }));
 vi.mock('@/hooks/useAssetHandovers', async () => (await import('./assetHandoversFixture')).assetHandoverHooks);
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: null }) }));
-vi.mock('@/hooks/useContracts', () => ({ useUnpaidInvoices: () => ({ data: [], isError: false, isPending: false }) }));
+const debts = vi.hoisted(() => ({ data: [] as { id: string; amount_due: number; total_amount: number }[] }));
+vi.mock('@/hooks/useContracts', () => ({ useUnpaidInvoices: () => ({ ...debts, isError: false, isPending: false }) }));
 vi.mock('@/hooks/useInvoices', () => ({ useExcessAmount: () => ({ data: 0, isError: false, isPending: false }) }));
-const accounts = vi.hoisted(() => ({ data: [] as { id: string; name: string; is_virtual: boolean }[], isSuccess: false }));
+const accounts = vi.hoisted(() => ({
+  data: [] as { id: string; name: string; is_virtual: boolean; stopped_at?: string }[] | undefined,
+  isSuccess: false, isError: false,
+}));
+const receiving = vi.hoisted(() => ({ data: { personalCashBook: null as { id: string; name: string } | null } }));
+vi.mock('@/hooks/useReceivingCashbooks', () => ({ useReceivingCashbooks: () => receiving }));
+vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org' }) }));
 vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => accounts }));
 const extra: ExtraChargesDraft = { fromDate: '2026-10-01', toDate: '2026-10-03', proratedAmount: 300_000, proratedTouched: true, cleaningAmount: 150_000,
   customRows: [{ name: 'Sửa khoá', amount: 80_000 }], meter: { meterId: '11111111-1111-4111-8111-000000000004', currentReading: 3950 } };
@@ -67,11 +74,98 @@ const saved = (payload: ExitSettlementDraft['payload'], version = 3): ExitSettle
 const lastExtra = () => spies.extraProps[spies.extraProps.length - 1];
 const lastRefund = () => spies.refundProps[spies.refundProps.length - 1];
 beforeEach(() => {
+  debts.data = [];
+  accounts.isError = false;
+  receiving.data.personalCashBook = null;
   transfers.data = [];
   vi.clearAllMocks(); spies.extraProps.length = 0; spies.refundProps.length = 0; drafts.data = null; drafts.isPending = false; drafts.isError = false; accounts.data = []; accounts.isSuccess = false;
   spies.save.mockImplementation(async (input: { payload: unknown }) => saved(input.payload as ExitSettlementDraft['payload']));
 });
 afterEach(cleanup);
+
+describe('sổ nhận tiền khách trả thêm', () => {
+  beforeEach(() => { vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const tm = { id: '31111111-1111-4111-8111-111111111111', name: 'Két riêng người thu', is_virtual: false };
+  const khac = { id: '41111111-1111-4111-8111-111111111111', name: 'Két khác', is_virtual: false };
+  const dialog = () => <TerminateDialog open onOpenChange={vi.fn()} contract={contract} exitCase={exitCase} resumeDraft />;
+  const tiep = () => screen.getByRole('button', { name: /Lập hoá đơn & thanh lý/i });
+  const mo = (chon = '', mode: 'PAID' | 'DEBT' = 'PAID') => {
+    debts.data = [{ id: 'mau', total_amount: 4_520_000, amount_due: 4_520_000 }];
+    accounts.isSuccess = !accounts.isError;
+    drafts.data = saved({ schema: 1, kind: 'EARLY_RETURN', changeReason: '', extra: null, refund: null,
+      moveOut: { depositRefund: 4_000_000, excessRent: 0, notes: '', shortfallMode: mode, receiptAccountId: chon } });
+    spies.finalize.mockResolvedValue({ state: 'FINALIZED' });
+    return render(dialog());
+  };
+  it.each([['riêng', '', tm], ['đã chọn', khac.id, khac]] as const)('hiện và gửi đúng sổ %s', async (_, chon, so) => {
+    accounts.data = [khac, tm];
+    receiving.data.personalCashBook = tm;
+    mo(chon);
+    expect((await screen.findByRole('combobox', { name: 'Sổ nhận tiền' })).textContent).toContain(so.name);
+    fireEvent.click(tiep());
+    expect((await screen.findByRole('alertdialog')).textContent).toContain(so.name);
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận thanh lý' }));
+    await waitFor(() => expect(spies.finalize).toHaveBeenCalledOnce());
+    expect(spies.finalize.mock.calls[0][0].settlement).toMatchObject({ shortfallMode: 'PAID', receiptAccountId: so.id });
+  });
+  it('không tự đoán sổ theo tên và không dùng sổ đã ngưng, vẫn cho ghi nợ', async () => {
+    accounts.data = [{ ...khac, name: 'Toà nhà Thu' }, { ...tm, stopped_at: '2026-10-01' }];
+    receiving.data.personalCashBook = tm;
+    mo();
+    expect(await screen.findByText('Chọn sổ nhận tiền trước khi thanh lý.')).toBeTruthy();
+    expect(tiep()).toHaveProperty('disabled', true);
+    fireEvent.click(screen.getByRole('radio', { name: /Ghi nợ/ }));
+    fireEvent.click(tiep());
+    fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận thanh lý' }));
+    await waitFor(() => expect(spies.finalize).toHaveBeenCalledOnce());
+    expect(spies.finalize.mock.calls[0][0].settlement).toMatchObject({ shortfallMode: 'DEBT', receiptAccountId: null });
+  });
+  it.each([
+    ['không có sổ', false, 'Chưa có sổ nhận tiền nào để chọn. Chọn «Ghi nợ», hoặc nhờ chủ công ty cài sổ nhận tiền.'],
+    ['lỗi tải sổ lần đầu', true, 'Chưa tải được danh sách sổ. Đóng hộp này rồi mở lại, hoặc chọn «Ghi nợ».'],
+  ] as const)('%s thì chỉ cách xử lý và vẫn cho ghi nợ', async (_, isError, message) => {
+    accounts.data = isError ? undefined : [];
+    accounts.isError = isError;
+    mo();
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(tiep()).toHaveProperty('disabled', true);
+    fireEvent.click(screen.getByRole('radio', { name: /^Ghi nợ/ }));
+    expect(screen.queryByText(message)).toBeNull();
+    expect(tiep()).toHaveProperty('disabled', false);
+    expect(spies.finalize).not.toHaveBeenCalled();
+  });
+  it('lỗi tải lại vẫn cho thanh lý vào đúng sổ còn trong danh sách', async () => {
+    accounts.data = [tm, khac];
+    receiving.data.personalCashBook = tm;
+    const view = mo(khac.id);
+    expect((await screen.findByRole('combobox', { name: 'Sổ nhận tiền' })).textContent).toContain(khac.name);
+    accounts.isSuccess = false;
+    accounts.isError = true;
+    view.rerender(dialog());
+    expect(screen.queryByText(/Chưa tải được danh sách sổ/)).toBeNull();
+    expect(tiep()).toHaveProperty('disabled', false);
+    fireEvent.click(tiep());
+    expect((await screen.findByRole('alertdialog')).textContent).toContain(khac.name);
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận thanh lý' }));
+    await waitFor(() => expect(spies.finalize).toHaveBeenCalledOnce());
+    expect(spies.finalize.mock.calls[0][0].settlement).toMatchObject({ shortfallMode: 'PAID', receiptAccountId: khac.id });
+  });
+  it('sổ mặc định đổi lúc đang xác nhận thì không ghi tiền vào sổ khác', async () => {
+    accounts.data = [tm, khac];
+    receiving.data.personalCashBook = tm;
+    const view = mo();
+    await screen.findByRole('combobox', { name: 'Sổ nhận tiền' });
+    fireEvent.click(tiep());
+    await screen.findByRole('alertdialog');
+    receiving.data.personalCashBook = khac;
+    view.rerender(dialog());
+    expect(await screen.findByText('Sổ đã đổi. Quay lại chọn lại sổ.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Xác nhận thanh lý' })).toHaveProperty('disabled', true);
+    expect(spies.finalize).not.toHaveBeenCalled();
+  });
+});
+
 
 describe('lưu nháp ở bước quyết toán', () => {
   it.each([
@@ -172,7 +266,7 @@ describe('lưu nháp ở bước quyết toán', () => {
     expect(lastRefund()).toMatchObject({ initialDraft: refund });
   });
 
-  it('sổ nhận tiền trong nháp không có trong danh sách sổ của người mở thì về "Tự chọn"; có thì giữ', async () => {
+  it('bỏ sổ trong nháp khi người mở không thấy, giữ sổ họ còn được chọn', async () => {
     const book = 'a2222222-2222-4222-8222-222222222222';
     const moveOut = { depositRefund: 0, excessRent: 0, notes: '', shortfallMode: 'PAID' as const, receiptAccountId: book };
     drafts.data = saved({ schema: 1, kind: 'EARLY_RETURN', changeReason: '', extra: null, refund: null, moveOut });

@@ -15,6 +15,7 @@ import { createDemoCameraRecorder, demoCameraRepository } from "@/lib/network-ce
 import { DemoNetworkCenterRepository } from "@/lib/network-center/demoRepository";
 import { NetworkCenterRepositoryError } from "@/lib/network-center/supabaseRepository";
 import { NETWORK_CENTER_REFRESH_MS, networkCenterRefreshDelay } from "@/lib/network-center/refreshPolicy";
+import { createCameraBellRelay } from "@/lib/notifications/cameraBell";
 
 const mocks = vi.hoisted(() => ({
   liveStart: vi.fn(async () => {}), liveStop: vi.fn(async () => {}),
@@ -42,6 +43,13 @@ const scope: BuildingCameraScope = {
   actorId: "user-a", canView: true, mode: "production",
 };
 const site = new DemoNetworkCenterRepository([{ id: scope.buildingId, name: "Tòa kiểm thử", organizationId: scope.organizationId }]).getBuilding(scope.buildingId)!;
+const cameraBell = {
+  eventType: "INSERT",
+  new: {
+    user_id: scope.actorId, organization_id: scope.organizationId, type: "CUSTOM", channel: "IN_APP", status: "PENDING",
+    metadata: { v5: "network_link", kind: "OPENED", buildingId: scope.buildingId, url: `/network-center/buildings/${scope.buildingId}?tab=cameras` },
+  },
+};
 const controller = {
   actor: { id: scope.actorId, label: "Người kiểm thử" },
   canView: true, mode: "production" as const, isDemo: false,
@@ -693,6 +701,50 @@ describe("camera query isolation", () => {
     expect(mocks.getBuilding).toHaveBeenCalledTimes(4);
   });
 
+  it("chuông chỉ làm mới tab đang mở của đúng người, công ty và tòa, không đọc lại cài đặt", async () => {
+    const view = renderHook(() => useBuildingCameras(scope), { wrapper: Wrapper });
+    await waitFor(() => expect(view.result.current.incidentsQuery.isSuccess).toBe(true));
+    const relay = createCameraBellRelay(client, scope.actorId);
+    const { metadata } = cameraBell.new;
+    for (const change of [
+      { user_id: "other" }, { organization_id: "other" }, { status: "READ" }, { channel: "EMAIL" },
+      { metadata: { ...metadata, buildingId: "other" } }, { metadata: { ...metadata, url: "/network-center" } },
+      { metadata: { ...metadata, v5: "camera_alert", kind: "TEST", deliveryId: "test" } },
+    ]) relay.record({ eventType: "INSERT", new: { ...cameraBell.new, ...change } });
+    relay.record({ ...cameraBell, eventType: "UPDATE" });
+    relay.flush();
+    relay.record(cameraBell);
+    relay.clear();
+    relay.flush();
+    expect(mocks.getBuilding).toHaveBeenCalledTimes(1);
+    relay.record(cameraBell);
+    relay.record(cameraBell);
+    act(() => relay.flush());
+    await waitFor(() => expect(mocks.getBuilding).toHaveBeenCalledTimes(2));
+    expect(mocks.listEvents).toHaveBeenCalledTimes(2);
+    expect(alertMocks.listIncidents).toHaveBeenCalledTimes(2);
+    expect(alertMocks.listBuildingMutes).toHaveBeenCalledTimes(1);
+    relay.record({ eventType: "INSERT", new: { ...cameraBell.new,
+      metadata: { v5: "camera_alert", kind: "DIGEST", url: metadata.url, deliveryId: "batch" } } });
+    act(() => relay.flush());
+    await waitFor(() => expect(mocks.getBuilding).toHaveBeenCalledTimes(3));
+    relay.record(cameraBell);
+    view.unmount();
+    relay.flush();
+    expect(mocks.getBuilding).toHaveBeenCalledTimes(3);
+  });
+
+  it("chuông đến giữa lượt đọc chỉ bù một lần sau khi có kết quả", async () => {
+    let resolve!: (value: { recorders: CameraRecorder[] }) => void;
+    mocks.getBuilding.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+    renderHook(() => useBuildingCameras(scope), { wrapper: Wrapper });
+    const relay = createCameraBellRelay(client, scope.actorId);
+    for (let i = 0; i < 2; i++) { relay.record(cameraBell); relay.flush(); }
+    expect(mocks.getBuilding).toHaveBeenCalledTimes(1);
+    await act(async () => resolve({ recorders: [] }));
+    await waitFor(() => expect(mocks.getBuilding).toHaveBeenCalledTimes(2));
+  });
+
   it("gom các lần đọc camera mỗi 30 phút, không phát bù hàng loạt sau khi tab ẩn", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-22T03:01:00Z"));
@@ -738,6 +790,10 @@ describe("camera query isolation", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(20); });
     await act(async () => { await vi.advanceTimersByTimeAsync(20); });
     expect(view.result.current.blockingError?.message).toBe("Không còn quyền");
+    const relay = createCameraBellRelay(client, scope.actorId);
+    relay.record(cameraBell);
+    relay.flush();
+    relay.flush(true);
     act(() => client.getQueryCache().onOnline());
     await act(async () => { await vi.advanceTimersByTimeAsync(2 * NETWORK_CENTER_REFRESH_MS); });
     for (const read of [mocks.getBuilding, mocks.listEvents, alertMocks.listIncidents, alertMocks.listBuildingMutes]) {

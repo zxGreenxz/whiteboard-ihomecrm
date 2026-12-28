@@ -54,7 +54,7 @@ export class BankError extends Error {
 // Giới hạn phần chưa có trong generated types vào một chỗ. Không đưa lỗi PostgREST hay dữ liệu thô vào toast/log.
 type Name = 'ai' | 'vouchers' | 'incoming' | 'duplicates' | 'link_action' | 'settings' | 'preview' | 'detail' | 'confirm' | 'map' | 'sources';
 type Transport = (name: string, args: object) => {
-  abortSignal(signal: AbortSignal): PromiseLike<{ data: unknown; error: { code?: string } | null }>;
+  abortSignal(signal: AbortSignal): PromiseLike<{ data: unknown; error: { code?: string } | null; status?: number }>;
 };
 export async function readBank<T>(name: Name, args: object, schema: z.ZodType<T>, signal?: AbortSignal): Promise<T> {
   const controller = new AbortController();
@@ -64,7 +64,9 @@ export async function readBank<T>(name: Name, args: object, schema: z.ZodType<T>
   const timer = setTimeout(cancel, 30000);
   try {
     const rpc = (supabase.rpc as unknown as Transport).bind(supabase);
-    const { data, error } = await rpc('bank_rec_' + name + '_v1', args).abortSignal(controller.signal);
+    const { data, error, status } = await rpc('bank_rec_' + name + '_v1', args).abortSignal(controller.signal);
+    // Một phản hồi 401/403 không có mã PostgREST vẫn là lỗi quyền, không phải lỗi mạng.
+    if ((name === 'vouchers' || name === 'incoming') && (status === 401 || status === 403)) throw new BankError('42501');
     if (controller.signal.aborted) throw new BankError('timeout');
     if (error) throw new BankError(error.code || 'network');
     const response = z.object({ ok: z.literal(true), data: schema }).safeParse(data);

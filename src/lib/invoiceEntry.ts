@@ -439,7 +439,7 @@ export function decomposeInvoice(invoice: InvoiceWithRelations): DecomposedInvoi
       }
       continue;
     }
-    if (isRevenue && it.type === 'SERVICE') {
+    if (isRevenue && it.type === 'SERVICE' && !it.room_transfer_electric_charge_id) {
       if (desc.includes('điện') && !sources.electric) {
         sources.electric = it;
         electric = itemAmount(it);
@@ -464,6 +464,7 @@ export function decomposeInvoice(invoice: InvoiceWithRelations): DecomposedInvoi
     const coef = it.coefficient == null ? 1 : Number(it.coefficient);
     custom.push({
       id: it.id ?? null,
+      ...(it.room_transfer_electric_charge_id ? { room_transfer_electric_charge_id: it.room_transfer_electric_charge_id } : {}),
       type: (['RENT', 'SERVICE', 'PENALTY', 'DISCOUNT'] as string[]).includes(it.type) ? it.type : 'OTHER',
       accounting_class: it.accounting_class,
       description: it.description,

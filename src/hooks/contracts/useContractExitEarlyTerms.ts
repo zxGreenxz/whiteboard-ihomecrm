@@ -41,6 +41,8 @@ export function useContractExitEarlyTerms(filter: EarlyTermsFilter | null, enabl
   return useQuery({
     queryKey: [EXIT_EARLY_TERMS_KEY, selectedOrganizationId, filterKey(filter)],
     enabled: enabled && !!filter && !!selectedOrganizationId,
+    // Khung hồ sơ và băng giữ phòng tự báo lỗi. Khi vừa lùi bỏ cọc, hồ sơ cũ đã biến mất.
+    meta: { errorDisplay: 'inline' },
     retry: false,
     queryFn: () => {
       if (!selectedOrganizationId || !filter) throw { code: '42501', message: 'Chưa chọn tổ chức' };

@@ -323,6 +323,7 @@
     "src/hooks/useMyDay.ts",
     "src/hooks/useMyPermissions.ts",
     "src/hooks/useNotificationSettings.ts",
+    "src/hooks/useNotificationActions.ts",
     "src/hooks/useNotifications.ts",
     "src/hooks/useOrganizationAuthorization.ts",
     "src/hooks/usePagination.ts",

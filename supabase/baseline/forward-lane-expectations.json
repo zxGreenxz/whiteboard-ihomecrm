@@ -473,6 +473,54 @@
       "tu": "20261226144407_huy_hop_dong_lap_nham.sql",
       "thongDiep": "Thiếu hàm public.cancel_mistaken_contract_v1(uuid,timestamp with time zone,text,text,boolean)",
       "why": "Diễn tập PostgreSQL 17.10 ngày 27/12/2026. Tệp 144407 dừng trước khi tạo hàm huỷ hợp đồng. Tệp 144409 thiếu hàm này để kiểm tra hoá đơn đầu tiên nên toàn bộ giao dịch được lùi."
+    },
+    "20261227060005_giu_no_hoa_don_khi_hoan_thu_huy_phuc_hoi.sql": {
+      "kyVong": "cascade",
+      "tu": "20261226140605_contract_receipt_foundation.sql",
+      "thongDiep": "Thiếu hàm mở nợ nguồn hoặc thân hàm đã đổi",
+      "why": "Diễn tập PostgreSQL 17.10 ngày 27/12/2026. Tệp cha dừng ở bước sửa record_invoice_collection_v5 nên hàm mở nợ tạo tại dòng 179 với dấu 58b151f5… đã lùi. Dòng 8–10 của tệp này dừng trước khi sửa. Giao dịch của tệp này đã lùi."
+    },
+    "20261227060008_ky_loi_nhuan_tru_luong_va_hoan_tien.sql": {
+      "kyVong": "cascade",
+      "tu": "20261226132617_invoice_collection_profit_month.sql",
+      "thongDiep": "Thiếu hàm hoặc thân hàm đã đổi: app_private.stamp_invoice_month_v1()",
+      "why": "Diễn tập PostgreSQL 17.10 ngày 27/12/2026. Tệp cha dừng vì thân hermes_pnl_pending_v1 không khớp, đã lùi cả hàm stamp_invoice_month_v1 tạo tại dòng 7. Dòng 11 của tệp này cần dấu 23dd5c8f… Giao dịch của tệp này đã lùi."
+    },
+    "20261227060009_thu_not_no_sau_quyet_toan.sql": {
+      "kyVong": "cascade",
+      "tu": "20261226140605_contract_receipt_foundation.sql",
+      "thongDiep": "Thiếu hàm hoặc thân hàm đã đổi: public.record_invoice_collection_v5(uuid,date,jsonb,text,boolean,text,text,numeric,text)",
+      "why": "Diễn tập PostgreSQL 17.10 ngày 27/12/2026. Tệp cha dừng ngay ở chốt record_invoice_collection_v5 tại dòng 424. Thân 3b4efb3d… mà dòng 11 của tệp này cần chưa được ghi. Giao dịch của tệp này đã lùi."
+    },
+    "20261227060011_khoi_phuc_viec_khi_lui_bo_coc_va_huy_hop_dong_nham.sql": {
+      "kyVong": "cascade",
+      "tu": "20261226134430_lui_lai_bo_coc.sql",
+      "thongDiep": "Thiếu hàm hoặc thân hàm đã đổi: public.reverse_contract_forfeit_v1(uuid,text,text,boolean)",
+      "why": "Diễn tập PostgreSQL 17.10 ngày 27/12/2026. Tệp cha thiếu contract_forfeit_snapshots nên chưa tạo reverse_contract_forfeit_v1 ở dòng 42. Chốt đầu tại dòng 75 của tệp này cần dấu 70c38f9a…, dừng trước phần vá huỷ hợp đồng. Giao dịch của tệp này đã lùi."
+    },
+    "20261227060017_so_nhan_tien_khi_tra_phong.sql": {
+      "kyVong": "cascade",
+      "tu": "20261225063443_thu_va_hoan_tien_hoa_don.sql",
+      "thongDiep": "Thiếu hàm hoặc thân hàm đã đổi: public.terminate_contract_move_out(uuid,date,numeric,numeric,numeric,numeric,text,jsonb,text,uuid,jsonb)",
+      "why": "Diễn tập PostgreSQL 17.10 ngày 27/12/2026. Tệp 20261225063443 thiếu thu_chi_tien_v1, giao dịch lùi trước khi đổi terminate_contract_move_out tại dòng 530 sang dấu 0420bf76… mà dòng 11 của tệp này cần. Giao dịch của tệp này đã lùi."
+    },
+    "20261227060021_chuyen_phong_gia_va_hoa_don.sql": {
+      "kyVong": "cascade",
+      "tu": "20261226141739_dien_chuyen_phong.sql",
+      "thongDiep": "Thiếu hàm app_private.capture_room_transfer_electric_v1(uuid,uuid,uuid,date) trên nền chuyển phòng",
+      "why": "Diễn tập PostgreSQL 17.10 ngày 27/12/2026. Tệp cha dừng vì thân terminate_contract_move_out_impl không khớp. Hàm capture_room_transfer_electric_v1 tạo tại dòng 136 đã lùi, chốt dòng 74 của tệp này không tìm thấy chữ ký. Giao dịch của tệp này đã lùi."
+    },
+    "20261227060027_chan_nguon_no_da_huy.sql": {
+      "kyVong": "cascade",
+      "tu": "20261226140605_contract_receipt_foundation.sql",
+      "thongDiep": "Thiếu hàm hoặc thân hàm đã đổi: app_private.assert_previous_debt_sources_v1(uuid,uuid,uuid,jsonb)",
+      "why": "Diễn tập PostgreSQL 17.10 ngày 27/12/2026. Tệp cha dừng ở record_invoice_collection_v5 nên lùi cả thay đổi tại dòng 407 của assert_previous_debt_sources_v1. Dòng 13 của tệp này cần thân 8dc21ee7… Giao dịch của tệp này đã lùi."
+    },
+    "20261227060028_mo_lai_no_khi_hoan_sau_tang.sql": {
+      "kyVong": "cascade",
+      "tu": "20261227060005_giu_no_hoa_don_khi_hoan_thu_huy_phuc_hoi.sql",
+      "thongDiep": "Hàm app_private.reopen_invoice_sources_v1() phải là VOLATILE",
+      "why": "Diễn tập PostgreSQL 17.10 ngày 27/12/2026. Tệp 20261226140605 đã lùi. Tệp 20261227060005 dừng trước dòng 21, chưa tạo hàm mở nợ có dấu 8a9e2845… Dòng 28–31 của tệp này nhận NULL khi tra chữ ký, chốt VOLATILE dừng ngay. Giao dịch của tệp này đã lùi."
     }
   }
 }

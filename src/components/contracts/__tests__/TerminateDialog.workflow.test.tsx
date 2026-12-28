@@ -36,7 +36,8 @@ vi.mock('@/hooks/useContractExitCases', () => ({
 }));
 vi.mock('@/hooks/useContracts', () => ({ useUnpaidInvoices: (id?: string) => { spies.invoices(id); return { data: finance.invoiceError ? undefined : [], isError: finance.invoiceError }; } }));
 vi.mock('@/hooks/useInvoices', () => ({ useExcessAmount: (id?: string) => { spies.credit(id); return { data: finance.creditError ? undefined : 0, isError: finance.creditError }; } }));
-vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: [{id:'book',name:'Sổ thử'}] }) }));
+vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: [{id:'book',name:'Sổ thử'}], isSuccess: true }) }));
+vi.mock('@/hooks/useReceivingCashbooks', () => ({ useReceivingCashbooks: () => ({ data: { personalCashBook: { id: 'book', name: 'Sổ thử' } } }) }));
 vi.mock('../TerminationExtraCharges', async () => {
   const React = await import('react');
   return { TerminationExtraCharges: ({ onValidityChange }: { onValidityChange?: (valid: boolean) => void }) => {

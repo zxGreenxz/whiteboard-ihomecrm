@@ -53,6 +53,8 @@ describe('Thu tiền remains assigned while operations become company-wide', () 
     const read = mock.from.mock.results.at(-1)?.value;
     expect(read.is).toHaveBeenCalledWith('deleted_at', null);
     expect(read.select.mock.calls[0][0]).toContain('contract_number, status');
+    expect(read.select.mock.calls[0][0]).toContain('previous_debt');
+    expect(read.select.mock.calls[0][0]).toContain('discount_amount');
     expect(read.neq).toHaveBeenCalledWith('status', 'DRAFT');
     expect(read.neq).toHaveBeenCalledWith('status', 'CANCELLED');
     expect(mock.in).toHaveBeenCalledWith('building_id', ['a']);

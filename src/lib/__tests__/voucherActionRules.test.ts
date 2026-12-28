@@ -34,6 +34,17 @@ describe("phiếu thường", () => {
     expect(voucherActionAvailability(phieu(), quanTri)).toMatchObject({ restore: false, copy: false });
   });
 
+  it.each(["customer_credit.refund", "termination.forfeit_offset", "termination.forfeit_revenue"])(
+    "không cho khôi phục riêng phiếu %s đã huỷ", (system_source) => {
+      expect(voucherActionAvailability(phieu({ ...daHuy, system_source }), quanTri))
+        .toMatchObject({ restore: false, copy: true });
+    },
+  );
+
+  it("quản trị vẫn khôi phục được phiếu hoa hồng chưa vào sổ", () => {
+    expect(voucherActionAvailability(phieu({ ...daHuy, system_source: "contract.commission" }), quanTri).restore).toBe(true);
+  });
+
   // Đúng điều kiện của restore_income_expense: máy chủ luôn từ chối thì không bày nút.
   it("Khôi phục: phiếu đã chi rồi mới huỷ thì huỷ là dứt, chỉ còn Tạo bản sao; phiếu hoàn tác rồi mới huỷ vẫn khôi phục được", () => {
     expect(voucherActionAvailability(phieu({ ...daHuy, posting_status: "REVERSED", cancellation_kind: "CANCELLED_AFTER_POSTING" }), quanTri)).toMatchObject({ restore: false, copy: true });

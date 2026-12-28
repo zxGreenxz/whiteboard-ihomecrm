@@ -9,6 +9,8 @@ import BulkRecordPaymentDialog from '../BulkRecordPaymentDialog';
 
 const mocks = vi.hoisted(() => ({
   rowCount: 1,
+  paid: 0,
+  byContract: false,
   ghi: vi.fn(),
   rpc: vi.fn(),
   from: vi.fn(),
@@ -47,12 +49,15 @@ afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.rowCount = 1;
+  mocks.paid = 0;
+  mocks.byContract = false;
   mocks.rpc.mockReset();
   mocks.from.mockImplementation(() => {
     const rows = Array.from({ length: mocks.rowCount }, (_, index) => ({
       id: index ? 'invoice' + index : 'invoice', invoice_number: 'DEMO-00' + (index+1), room_id: 'room' + index,
       room: { name: 'P' + (101 + index) }, status: 'APPROVED', contract: { id: 'ct' + index },
-      total_amount: 1000000, paid_amount: 0, remaining_amount: 1000000,
+      contract_id: mocks.byContract ? 'ct' + index : undefined,
+      total_amount: 1000000, paid_amount: mocks.paid, remaining_amount: 1000000 - mocks.paid,
     }));
     const builder = { select: () => builder, eq: () => builder, in: () => builder, gt: () => builder, is: async () => ({ data: rows, error: null }) };
     return builder;
@@ -70,7 +75,7 @@ beforeEach(() => {
 
 /** Chọn toà, tải dòng, gõ tiền vào ô TM (hoặc TK) của phòng P101. */
 async function nhapTien(cot: 'TM' | 'TK', tien: string) {
-  render(<BulkRecordPaymentDialog open onOpenChange={() => {}} />);
+  const ui = render(<BulkRecordPaymentDialog open onOpenChange={() => {}} />);
   fireEvent.keyDown(screen.getByRole('combobox'), { key: 'ArrowDown' });
   fireEvent.keyDown(screen.getByRole('option', { name: 'DEMO' }), { key: 'Enter' });
   fireEvent.click(screen.getByRole('button', { name: 'Tải dữ liệu' }));
@@ -78,7 +83,57 @@ async function nhapTien(cot: 'TM' | 'TK', tien: string) {
   // Thứ tự ô số trong dòng: TM, TT, TK, Tiền thối, Ghi chú.
   const o = within(dong).getAllByRole('textbox');
   fireEvent.change(o[cot === 'TM' ? 0 : 2], { target: { value: tien } });
+  return ui;
 }
+
+it.each([false, true])('thu một phần rồi mở lại, thu theo hợp đồng %s, vẫn chọn được phần còn lại', async enabled => {
+  mocks.byContract = enabled;
+  mocks.rpc.mockImplementation(async (name: string) => {
+    if (name === 'get_contract_collection_flags_v1') return { data: [{ organization_id: 'org', enabled }] };
+    if (name === 'contract_collection_debts_v1') return { data: [{
+      contract_id: 'ct0', invoice_id: 'invoice', billing_month: '2026-12', outstanding: 1000000 - mocks.paid,
+      total_amount: 1000000, paid_amount: mocks.paid, deposit_remaining: 0,
+    }] };
+    if (name === 'contract_receipt_status_v1') return { data: { duplicate: false } };
+    throw new Error(name);
+  });
+  const ui = await nhapTien('TM', '400.000');
+  fireEvent.click(screen.getByRole('button', { name: /Ghi nhận 1 thanh toán/ }));
+  await waitFor(() => expect(mocks.ghi).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(screen.queryByText('P101')).toBeNull());
+  mocks.paid = 400000;
+  ui.rerender(<BulkRecordPaymentDialog open={false} onOpenChange={() => {}} />);
+  ui.rerender(<BulkRecordPaymentDialog open onOpenChange={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Tải dữ liệu' }));
+  const row = (await screen.findByText('P101')).closest('tr');
+  if (!row) throw new Error('Thiếu dòng thu');
+  expect(within(row).getByRole('checkbox', { name: 'Chọn phòng P101' })).toHaveProperty('disabled', false);
+  fireEvent.change(within(row).getAllByRole('textbox')[0], { target: { value: '600.000' } });
+  fireEvent.click(screen.getByRole('button', { name: /Ghi nhận 1 thanh toán/ }));
+  await waitFor(() => expect(mocks.ghi).toHaveBeenCalledTimes(2));
+});
+
+it('tải xong chỉ mở lại dòng đã thu, giữ khoá dòng chưa rõ kết quả', async () => {
+  mocks.rowCount = 2;
+  mocks.ghi.mockResolvedValueOnce({ ok: ['invoice'],
+    failures: [{ invoice_id: 'invoice1', room_name: 'P102', message: 'Chờ kiểm tra', outcomeUnknown: true }] });
+  await nhapTien('TM', '400.000');
+  const row = (room: string) => {
+    const tr = screen.getByText(room).closest('tr');
+    if (!tr) throw new Error('Thiếu dòng thu');
+    return within(tr);
+  };
+  fireEvent.change(row('P102').getAllByRole('textbox')[0], { target: { value: '400.000' } });
+  fireEvent.click(screen.getByRole('button', { name: /Ghi nhận 2 thanh toán/ }));
+  const select = (room: string) => row(room).getByRole('checkbox', { name: 'Chọn phòng ' + room });
+  await waitFor(() => expect(select('P101')).toHaveProperty('disabled', true));
+  expect(select('P102')).toHaveProperty('disabled', true);
+  mocks.paid = 400000;
+  fireEvent.click(screen.getByRole('button', { name: 'Tải dữ liệu' }));
+  await waitFor(() => expect(select('P101')).toHaveProperty('disabled', false));
+  expect(select('P102')).toHaveProperty('disabled', true);
+  expect(select('P102').getAttribute('aria-checked')).toBe('false');
+});
 
 it('tiền mặt vào sổ tiền mặt riêng của người thu (bảng sổ theo hình thức)', async () => {
   await nhapTien('TM', '1.000.000');

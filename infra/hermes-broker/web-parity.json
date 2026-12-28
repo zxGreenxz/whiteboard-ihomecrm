@@ -2062,7 +2062,7 @@
         {
           "path": "src/hooks/useCollectionReport.ts",
           "region": "thu-tien-collection",
-          "sha256": "012430171fff7bd5f3bf5b2429e561fff3f5d77f6ca49babf5e628d1a3ea96c3"
+          "sha256": "97a274067cdd4c3ce82c7927ab8c39c624fbdc06f288af366fe0c1f7c723cc76"
         },
         {
           "path": "src/pages/ThuTien.tsx",
@@ -2096,7 +2096,7 @@
           "contains": "crm.thu_tien_collection_v1"
         }
       ],
-      "notes": "Theo web #209 (Gói Z 18/10): khoản thu đã hoàn tác (reversed_at) bị bỏ ở nguồn, cả web (useThuTienInvoices lọc ngay sau khi tải) lẫn Hermes (thu_tien_collection_v1: payments reversed_at IS NULL) — đã thu theo ngày/khoảng, paidUpTo, paidAsOf không còn cộng khoản hoàn tác. paid_amount/remaining_amount của hoá đơn vẫn đọc từ cột như web."
+      "notes": "Theo web #209 (Gói Z 18/10): khoản thu đã hoàn tác (reversed_at) bị bỏ ở nguồn, cả web (useThuTienInvoices lọc ngay sau khi tải) lẫn Hermes (thu_tien_collection_v1: payments reversed_at IS NULL) — đã thu theo ngày/khoảng, paidUpTo, paidAsOf không còn cộng khoản hoàn tác. paid_amount/remaining_amount của hoá đơn vẫn đọc từ cột như web. Web đọc thêm previous_debt và discount_amount cho ngăn chi tiết. Báo cáo collection của Hermes vẫn dùng tổng trên hoá đơn, không cộng hai khoản lần nữa."
     },
     {
       "id": "invoice-detail",
@@ -2106,7 +2106,7 @@
         {
           "path": "src/hooks/useInvoices.ts",
           "region": "invoice-detail",
-          "sha256": "2bc3bfb6bfd0c22a96a479c08d52c8612726ae3cbb73a107717054d1ca0be70f"
+          "sha256": "b5ac27682db5e481b897b1c7a19a9fb52266619e3ef596dd4defc3d9f58f5aff"
         },
         {
           "path": "src/components/invoices/InvoiceDetailView.tsx",
@@ -2129,7 +2129,8 @@
           "path": "infra/hermes-broker/wave2-a-contract.mjs",
           "contains": "crm.invoice_detail_v1"
         }
-      ]
+      ],
+      "notes": "Web đọc thêm room_transfer_electric_charge_id để khoá dòng điện phòng cũ khi điều chỉnh. Báo cáo invoice_detail của Hermes chỉ đọc, giữ nguyên dòng và số tiền."
     },
     {
       "id": "deposit-reservation-vouchers",
