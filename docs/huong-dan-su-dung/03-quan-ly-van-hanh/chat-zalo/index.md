@@ -1,181 +1,186 @@
 ---
-title: "Chat Zalo — hội thoại"
-description: "Nhắn tin 2 chiều với khách qua tài khoản Zalo kết nối vào CRM: danh sách hội thoại, gửi tin & reply, nhãn phân loại và gửi hàng loạt."
+title: "Chat Zalo — cuộc chat"
+description: "Nhắn tin với khách, môi giới và nhóm sale qua các nick Zalo đã nối vào CRM: danh sách, cuộc chat, hồ sơ khách, lịch sử đã lưu và tự động hoá, trên điện thoại lẫn máy tính."
 routes: ["/chat-zalo"]
 permissions: [{module: chat_zalo, action: view}]
 viewport: desktop
 audience: [chu-nha, quan-ly-toa, ke-toan]
 captured:
-  date: "2026-10-07"
-  commit: "81c5a3cdf03740321061db919a40991c772bd4b4"
-  account: demo.chunha
+  date: "2026-12-28"
+  commit: null
+  account: null
 status: published
 ---
 
-# Chat Zalo — hội thoại
+# Chat Zalo — cuộc chat
 
-::: warning Trạng thái hiện hành (07/10/2026)
-Kênh **Chat Zalo** đang **tạm ngưng phát triển** từ 06/10/2026: màn `/chat-zalo` vẫn nằm trong menu **Kênh chat** và vẫn mở được theo quyền, nhưng chưa có tính năng mới hay bản sửa lỗi cho kênh này cho tới khi được mở lại. Việc gửi/nhận tin thật phụ thuộc **tài khoản Zalo đã kết nối** và **tiến trình nền** của công ty bạn — tài liệu này mô tả giao diện, không xác nhận tiến trình nền của từng công ty đang chạy.
-:::
+Màn **Chat Zalo** đưa tin nhắn Zalo vào thẳng CRM: bạn nhắn với khách trọ, người hỏi phòng, môi giới và nhóm sale mà không phải mở app Zalo. Giao diện này có từ 28/12/2026, thay cho màn ba cột cũ.
 
-Màn **Chat Zalo** đưa kênh Zalo vào thẳng CRM: bạn nhắn tin 2 chiều với khách trọ, khách tiềm năng (lead) hay môi giới ngay trong web, không phải mở app Zalo riêng. Khi có và chọn một hội thoại, màn hình mở thành **workspace 3 cột** — **danh sách hội thoại** bên trái, **khung chat** ở giữa, **panel thông tin** bên phải — cùng với gửi tin theo **nhãn phân loại** hàng loạt. Dùng trang này để chăm sóc khách, tư vấn lead và nhắc nhở mà vẫn giữ toàn bộ lịch sử trong hệ thống.
+- **Trên điện thoại** là ba màn nối nhau: **danh sách**, **cuộc chat**, **hồ sơ khách**. Nút quay lại của máy (hoặc vuốt mép màn) đóng bảng đang mở trước, rồi lùi từng màn một.
+- **Trên máy tính** là ba cột cùng hiện: danh sách, cuộc chat, hồ sơ. Màn hẹp thì cột hồ sơ mở bằng nút **Hồ sơ** ở đầu cuộc chat.
 
-Trang `/chat-zalo` là hệ **Chat Zalo hiện hành** dùng nhóm quyền `chat_zalo.*`. (Hệ OpenClaw Zalo từng chạy song song đã bị xóa toàn bộ 30/08/2026.)
-
-Điểm cần nắm trước: web **không** nói chuyện trực tiếp với Zalo. Một **tài khoản Zalo** phải được kết nối vào hệ thống (quét mã QR) và một tiến trình nền giữ phiên đăng nhập; web chỉ đọc/ghi dữ liệu qua hệ thống rồi được đẩy tin về theo thời gian thực. Vì vậy **nếu chưa kết nối tài khoản Zalo nào thì danh sách hội thoại sẽ trống** — kể cả trên tài khoản demo (xem phần Thử trực tiếp).
+CRM không nói chuyện trực tiếp với Zalo. Mỗi **nick Zalo** phải được nối bằng mã QR, và một chương trình chạy nền giữ phiên đăng nhập của nick đó. **Chưa nối nick nào thì danh sách trống.**
 
 ::: info Điều kiện tiên quyết
-- Quyền **Chat Zalo => Xem** (module `chat_zalo`, action `view`) để mở trang `/chat-zalo`. Không có quyền này thì mục **Chat Zalo** bị ẩn khỏi menu nhóm **Kênh chat**.
-- Quyền **Gửi / soạn tin nhắn** (`send`) để nhắn tin, thả cảm xúc, thu hồi và gửi hàng loạt; **Quản lý mẫu tin / ZNS** (`manage_templates`) để thêm/sửa/xoá thư viện mẫu; **Bật/tắt luồng tự động hoá** (`manage_automation`) để bật/tắt hai công tắc tự động hoá. (Tên quyền theo trang [Phân quyền](/05-cai-dat/phan-quyen/), nhóm **Kênh chat**.)
-- Một **tài khoản Zalo đã kết nối** và tiến trình nền đang chạy — đây là thứ thực sự gửi/nhận tin với Zalo. Chưa kết nối thì danh sách trống, gửi tin sẽ nằm chờ chứ không đi.
-- Nên dùng một **tài khoản Zalo phụ riêng** cho việc kết nối (không dùng nick chính), vì đây là kênh Zalo cá nhân — mở cùng nick đó ở nơi khác có thể làm rớt phần nhận tin. Kênh **Zalo OA / ZNS** được chừa sẵn cho giai đoạn sau, hiện chưa dùng.
+- Quyền **Chat Zalo => Xem** (module `chat_zalo`, action `view`) để mở trang. Không có quyền này thì mục **Chat Zalo** không hiện ở menu và ở màn chính của app điện thoại.
+- Quyền **Gửi / soạn tin nhắn** (`send`) để nhắn tin, thả cảm xúc, thu hồi, gắn hồ sơ và gửi hàng loạt. Chỉ có quyền xem thì chỗ ô soạn ghi rõ «Bạn chỉ được xem cuộc chat này».
+- Quyền **Quản lý mẫu tin / ZNS** (`manage_templates`) để thêm, sửa, xoá mẫu tin; quyền **Bật/tắt luồng tự động hoá** (`manage_automation`) để đổi phần tự động và đánh dấu nhóm sale. Tên quyền theo trang [Phân quyền](/05-cai-dat/phan-quyen/), nhóm **Kênh chat**.
+- Nên dùng một **nick Zalo phụ** dành riêng cho CRM. Đây là kênh Zalo cá nhân nên gửi quá nhiều có thể bị Zalo khoá nick; mở cùng nick đó trên Zalo Web ở máy khác có thể làm rớt phần nhận tin.
 :::
 
 ## Hướng dẫn từng bước
 
-**Bước 1**: Mở **Kênh chat** => **Chat Zalo**. Cột trái gồm ô **chọn tài khoản** ("Đang xem N/M tài khoản"), tiêu đề **Hội thoại** kèm số đếm, hai nút **Chia sẻ / Gửi hàng loạt** (biểu tượng loa) và **Soạn tin mới theo SĐT**, ô **Tìm theo tên, SĐT, mã phòng…**, các chip lọc và dòng **Tự động hoá** ở chân cột. Khi đã chọn một hội thoại, workspace mở đủ 3 cột: **danh sách hội thoại** (trái), **khung chat** (giữa) và **panel thông tin** (phải). Ảnh chụp ngày 07/10/2026 của `demo.chunha`: **chưa kết nối tài khoản Zalo nào** ("Đang xem 0/0 tài khoản"), danh sách báo "Không có hội thoại phù hợp" và vùng giữa ghi "Chưa có hội thoại — kết nối Zalo để bắt đầu"; panel thông tin chưa xuất hiện. Trên điện thoại, các vùng chuyển thành từng màn thay vì đứng cạnh nhau.
+**Bước 1**: Mở **Chat Zalo**. Trên máy tính vào **Kênh chat** => **Chat Zalo**; trên điện thoại chạm ô **Chat Zalo** ở màn chính của app.
 
-![Chat Zalo DEMO chưa kết nối tài khoản: ô Đang xem 0/0 tài khoản, danh sách Hội thoại 0, các chip lọc và dòng Tự động hoá 0 luồng bật](./images/buoc-01-man-hinh.webp)
+![Chat Zalo trên máy tính với dữ liệu ví dụ: danh sách bên trái, cuộc chat ở giữa, hồ sơ khách bên phải](./images/buoc-01-man-hinh.webp)
 
-**Bước 2**: Kết nối một tài khoản Zalo. Bấm ô **chọn tài khoản** ở đầu cột trái để mở khung **Tài khoản hiển thị**, rồi bấm **Kết nối Zalo cá nhân**. Một hộp thoại hiện **mã QR** — mở app Zalo trên điện thoại (tài khoản phụ), vào quét mã. Kết nối xong, hộp thoại tự đóng, trạng thái tài khoản chuyển sang **Đang kết nối** và hệ thống bắt đầu **đồng bộ danh bạ, nhóm và các tin gần đây** vào danh sách hội thoại. Nếu mã QR hết hạn, bấm kết nối lại để lấy mã mới.
+Đầu danh sách có chữ **Chat Zalo** và ngay dưới là dòng tình trạng các nick, ví dụ «3 nick đang nối». Chấm xanh là các nick đều đang nối, chấm cam là có nick cần xem lại, chấm đỏ là chưa nối được nick nào.
 
-![Khung Tài khoản hiển thị mở từ ô chọn tài khoản, với liên kết Chọn tất cả và nút Kết nối Zalo cá nhân](./images/buoc-02-chon-tai-khoan.webp)
+**Bước 2**: Nối nick Zalo. Bấm vào dòng tình trạng nick để mở bảng **Nick Zalo**, rồi bấm **Thêm nick Zalo**. Mã QR hiện ra: trong app Zalo vào **Cá nhân**, bấm hình QR và quét mã. Nối xong bảng tự đóng, danh bạ, nhóm và các tin gần đây bắt đầu được đưa về.
 
-Khi đã có tài khoản, mỗi dòng trong khung **Tài khoản hiển thị** có chấm trạng thái (**Đang kết nối / Chưa kết nối / Lỗi kết nối**) và các nút **Chỉ xem tài khoản này**, **Đăng nhập lại**, **Ngắt kết nối**; **Chọn tất cả** để xem hội thoại của mọi tài khoản cùng lúc.
+![Bảng Nick Zalo với dữ liệu ví dụ: từng nick kèm tình trạng, nút Quét QR ở nick mất kết nối, nút Thêm nick Zalo](./images/buoc-02-chon-tai-khoan.webp)
 
-::: warning Đây là kênh Zalo cá nhân — dùng nick phụ
-Kết nối chạy qua Zalo cá nhân nên có rủi ro bị Zalo hạn chế nếu gửi quá nhiều như spam. Hãy dùng **một tài khoản Zalo phụ dành riêng**, đừng dùng nick cá nhân chính. Mỗi tài khoản chỉ nên có **một nơi nhận tin** — nếu bạn đăng nhập cùng nick đó trên Zalo Web ở máy khác, phần nhận tin của CRM có thể bị đá rớt (hệ thống sẽ tự đăng nhập lại từ phiên đã lưu).
+::: tip Zalo nằm ngay trên chiếc điện thoại đang cầm?
+Bấm **Gửi mã sang máy khác** rồi mở ảnh mã ở máy kia, lấy điện thoại này quét. Mã chỉ dùng được vài phút, hết hạn thì bấm **Mã hết hạn, đổi mã mới**.
 :::
 
-**Bước 3**: Tìm và mở hội thoại. Danh sách sắp theo tin mới nhất. Gõ vào ô **Tìm theo tên, SĐT, mã phòng…** để lọc; dùng các chip **Tất cả · Chưa đọc · Khách trọ · Lead · Danh bạ** để thu hẹp (**Danh bạ** là những người đã đồng bộ từ danh bạ Zalo nhưng chưa từng nhắn tin), hoặc bấm **bộ lọc nhãn** để chỉ xem hội thoại thuộc một **nhãn phân loại**. Bấm vào một hội thoại để mở **khung chat** — hệ thống tự **đánh dấu đã đọc** (số chưa đọc về 0). Nhấp chuột phải vào một dòng hội thoại để **Ghim hội thoại**, **Tắt thông báo**, **Đánh dấu chưa đọc** hoặc **Gắn hồ sơ CRM…** (tìm khách hàng theo tên/SĐT để nối hội thoại với hồ sơ khách).
+Trong bảng **Nick Zalo**:
 
-Muốn nhắn cho một người chưa có trong danh sách, bấm **Soạn tin mới theo SĐT**: chọn **Gửi từ tài khoản**, nhập **Số điện thoại** (10 số, bắt đầu bằng 0); nếu đã có hội thoại với số đó, hệ thống gợi ý mở lại thay vì tạo mới.
+- **Bỏ chọn** một nick thì tin của nick đó tạm ẩn khỏi danh sách. Bấm **Xem cả N nick** để hiện lại.
+- Nút **ba chấm** cạnh từng nick có **Đồng bộ nhóm từ Zalo**, **Chỉ xem nick này**, **Quét QR để nối lại**, **Gỡ nick này**. Gỡ nick thì cả công ty thôi nhắn bằng nick đó, tin cũ vẫn còn.
+- Khi một nick mất kết nối, băng báo hiện ngay trên danh sách và trong cuộc chat của nick đó, bấm **Quét lại** là ra mã.
 
-**Bước 4**: Nhắn tin. Ở ô soạn dưới khung chat ("Nhập tin nhắn… gõ / để chèn mẫu, Shift+Enter xuống dòng"), gõ nội dung rồi nhấn **Enter** để gửi (**Shift+Enter** để xuống dòng). Bong bóng tin của bạn hiện lên ngay, và có dấu tick chuyển từ **đã gửi** sang **đã xem** khi đối phương đọc. Hàng nút dưới ô soạn gồm **biểu tượng cảm xúc**, **Gửi ảnh**, **Đính kèm tệp**, **Ghi âm**, **sticker** và **mẫu tin**; bạn cũng có thể kéo thả tệp vào khung chat. Gõ `/` ở đầu ô soạn (hoặc bấm nút **mẫu tin**) để chèn nhanh một câu soạn sẵn. Muốn trả lời trích dẫn một tin cụ thể, dùng thao tác **Trả lời** trên tin đó.
+**Bước 3**: Tìm và mở cuộc chat.
 
-Nếu có quyền `chat_zalo.manage_templates`, bấm biểu tượng **Quản lý mẫu tin** trong **Thư viện mẫu tin** để mở hộp thoại thêm, sửa, bật/tắt hoặc xoá mẫu dùng chung cho công ty. Nội dung mẫu được chèn vào ô soạn để bạn kiểm tra trước khi gửi.
+- **Thẻ nhỏ cuối tên** cho biết phòng và toà, ví dụ `302 - 32PVC`. Thẻ lấy từ hồ sơ đã gắn; chưa gắn thì đọc từ tên gợi nhớ trong Zalo nếu tên ghi đủ phòng và toà. Nhóm sale và môi giới mang thẻ **Sale**.
+- Ô tìm nhận **tên, số phòng, toà, số điện thoại**. Gõ `302 32PVC` hay `32pvc 302` đều ra cùng một người, không cần gõ dấu.
+- Nút lọc: **Tất cả**, **Chưa đọc**, **Khách trọ**, **Nhóm sale**, **Danh bạ** (xếp theo tên, có cả người chưa nhắn lần nào) và **Phân loại** (nhãn đặt trong Zalo, cùng mục **Khách hỏi phòng**). Mỗi lúc chỉ một cách lọc; đổi cách lọc thì chữ đang tìm được xoá.
+- Mở một cuộc chat là đánh dấu đã đọc và báo «đã xem» sang Zalo. Trên máy tính, cuộc chat đầu danh sách mở sẵn nhưng chưa báo đã xem cho tới khi bạn bấm vào.
+- **Giữ tay** vào một dòng (máy tính: chuột phải hoặc nút ba chấm) để **Ghim lên đầu**, **Tắt thông báo**, **Đánh dấu chưa đọc**, **Gắn hồ sơ khách**; nhóm thì có **Đánh dấu nhóm sale**.
 
-**Bước 5**: Thao tác trên từng tin. Trỏ vào một bong bóng để hiện thanh thao tác: **thả cảm xúc**, **Trả lời**, **Chia sẻ tin này** (đưa nội dung tin sang hộp thoại gửi hàng loạt), **Thu hồi (cả hai phía)** (chỉ với tin **do bạn gửi đi**) và **Xoá ở phía bạn**. Biểu tượng **Tìm trong hội thoại** ở đầu khung chat giúp tìm chữ trong hội thoại đang mở. Với hội thoại **nhóm**, đầu khung chat có nút **Tải thêm tin cũ** để kéo về lịch sử cũ hơn.
+Muốn nhắn cho người chưa có trong danh sách, bấm **Soạn tin mới** (hình bút), gõ số điện thoại và chọn nick để nhắn. Số đó đã có cuộc chat thì mở luôn, chưa có thì bấm **Tìm trên Zalo**.
 
-::: warning Thu hồi và tải tin cũ chạy nền, chờ vài giây
-**Thu hồi** chỉ áp dụng cho tin bạn đã gửi đi và **không lấy lại được** sau khi đối phương đã đọc — cân nhắc trước khi bấm. Cả **thu hồi**, **thả cảm xúc** và **tải thêm tin cũ** đều được đẩy xuống tiến trình nền xử lý, nên có thể mất vài giây mới thấy kết quả cập nhật trong khung chat.
+**Bước 4**: Nhắn tin. Gõ vào ô soạn rồi bấm nút gửi. Trên máy tính **Enter** để gửi, **Shift + Enter** để xuống dòng; trên điện thoại phím xuống dòng của bàn phím chỉ xuống dòng, không gửi.
+
+- Hàng nút **Gửi thêm**: **Mẫu tin**, **Ảnh**, **Chụp** (mở máy ảnh, chỉ trên điện thoại), **Tệp**, **Ghi âm**, sticker và biểu tượng cảm xúc. Mỗi lần gửi tối đa 12 ảnh, mỗi tệp tối đa 25 MB. Máy tính kéo thả hoặc dán ảnh vào cuộc chat cũng được.
+- Gõ `/` ở đầu ô soạn để chọn nhanh **mẫu tin**; trong nhóm gõ `@` để **nhắc tên** từng người hoặc cả nhóm.
+- Chữ đang gõ dở ở lại với đúng cuộc chat đó khi bạn mở cuộc khác, và mất khi rời trang.
+- Dưới tin của bạn có dòng **Đang gửi**, **Đã gửi** hoặc **Đã xem**. Tin lỗi ghi **Chưa gửi được** kèm nút **Gửi lại**.
+
+::: warning «Chưa rõ tin này đã gửi chưa»
+Mạng rớt đúng lúc gửi thì CRM không biết tin đã đi hay chưa. Mở Zalo xem lại cuộc chat trước, đừng gửi ngay lần nữa kẻo khách nhận hai lần.
 :::
 
-**Bước 6**: Gửi tin hàng loạt (broadcast). Bấm nút **loa** (**Chia sẻ / Gửi hàng loạt**) ở đầu danh sách để mở hộp thoại cùng tên: lọc người nhận theo **Phân loại** (nhãn) + ô **Tìm hội thoại…**, dùng **Chọn tất cả** (chỉ chọn trong tập đang lọc), soạn nội dung rồi bấm **Gửi tới N**. Hệ thống báo **"Đã xếp N/M hội thoại vào hàng đợi gửi"** — nếu N nhỏ hơn M, thông báo cảnh báo số hội thoại chưa được xếp hàng (đừng gửi lại toàn bộ danh sách). Tiến trình nền gửi **tuần tự, có giãn nhịp** để tránh bị Zalo coi là spam. Chi tiết xem [Chat Zalo — mẫu tin & tự động hoá](/03-quan-ly-van-hanh/zalo-mau-tin/).
+**Bước 5**: Việc với từng tin. **Giữ tay** vào tin (máy tính: rê chuột hoặc chuột phải) để thả cảm xúc, **Trả lời**, **Chép chữ**, **Lưu về máy** (ảnh, video, tệp), **Gửi cho người khác**, **Thu hồi ở cả hai phía** (chỉ tin của bạn) và **Xoá ở phía bạn**.
 
-::: warning Gửi hàng loạt khó thu hồi
-Một lần broadcast gửi đi cho **nhiều người cùng lúc** và **không có nút hoàn tác cả lô**. Hãy kiểm tra kỹ tập người nhận (đúng nhãn, đã bỏ những hội thoại không phù hợp) và nội dung trước khi bấm gửi.
-:::
+- **Gửi cho người khác** đưa tin hoặc ảnh sang nhiều cuộc chat, tối đa 100 nơi một lần, xem lại rồi mới gửi.
+- Chạm vào ảnh hay video để xem lớn; nhiều ảnh thì lướt qua từng tấm.
+- **Tìm tin** ở đầu cuộc chat (điện thoại: nút ba chấm => **Tìm trong cuộc chat**) tìm chữ trong các tin đang mở và nhảy tới từng chỗ khớp.
 
-**Bước 7**: Xem thông tin & tự động hoá. **Panel thông tin** bên phải có 2 tab. Tab **Thông tin** hiển thị hồ sơ liên hệ / thành viên nhóm / mô tả của hội thoại đang mở. Tab **Tự động hoá** có hai công tắc **Gửi ảnh phòng trống** và **Tự động trả lời**.
+**Bước 6**: Xem và gắn hồ sơ khách. Chạm vào tên ở đầu cuộc chat để mở **Hồ sơ khách**: gọi điện, chép số, phòng, giá thuê, hợp đồng, công tắc **Ghim lên đầu**, **Tắt thông báo** và **Sale, môi giới**.
 
-Bấm **Cài đặt chi tiết** trong tab đó để mở màn cài đặt đầy đủ.
+Chưa có hồ sơ thì bấm **Gắn hồ sơ**, tìm khách theo tên, số điện thoại hoặc số phòng rồi bấm **Gắn**. Khách có cùng số điện thoại được gợi ý sẵn. Gắn nhầm thì mở lại, bấm **Tháo**; hồ sơ khách trong CRM vẫn còn nguyên. CRM cũng tự gắn khi số điện thoại Zalo khớp với khách trong công ty.
 
-### Gửi ảnh phòng trống định kỳ
+**Bước 7**: Xem **Lịch sử đã lưu**. Mở từ nút **Lịch sử** ở đầu cuộc chat hoặc trong hồ sơ. Đây là các tin CRM còn giữ, chỉ để xem; chọn ngày ở ô **Đến ngày** hoặc bấm **Cũ hơn**, **Mới hơn**. Với **nhóm**, đầu cuộc chat còn có **Tải thêm tin cũ** để xin Zalo gửi về tin cũ hơn, chờ vài giây mới thấy.
 
-Máy tự gửi danh sách phòng trống cho nhóm Zalo môi giới và các sale bạn chọn. Hai chế độ:
+**Bước 8**: Gửi một tin cho nhiều người bằng **Gửi hàng loạt**: máy tính có nút ở đầu danh sách, điện thoại bấm nút ba chấm **Thêm** trên danh sách. Cách chọn người và soạn tin ở trang [Chat Zalo — gửi hàng loạt, mẫu tin](/03-quan-ly-van-hanh/zalo-mau-tin/).
 
-| Chế độ | Máy gửi gì |
+## Tự động hoá
+
+Máy tính: cột bên phải, mục **Tự động hoá**. Điện thoại: nút ba chấm **Thêm** trên danh sách => **Tự động hoá**. Có hai công tắc, dưới mỗi công tắc ghi rõ đang chạy, đang tắt hay còn thiếu gì và lượt tới lúc nào.
+
+Các phần cài đặt: **Lịch gửi**, **Người nhận**, **Nội dung tin**, **Giữ an toàn**, **Tự động trả lời**, **Nhật ký**. Sửa xong phải bấm **Lưu**; thoát khi chưa lưu thì màn hình hỏi lại.
+
+### Gửi phòng trống cho sale
+
+Máy gửi danh sách phòng trống tới các nhóm và môi giới bạn chọn, theo giờ và theo kiểu của từng ngày:
+
+| Kiểu | Máy gửi gì |
 |---|---|
-| **Gọn** | Lời mở đầu kèm link tổng + **ảnh bảng danh sách** (đúng bảng Excel bạn vẫn gửi tay) |
-| **Đầy đủ** | Như trên, **cộng thêm** chi tiết và ảnh của từng phòng — mỗi phòng một tin |
+| **Gọn** | Lời mở đầu kèm link, và ảnh bảng danh sách phòng |
+| **Đầy đủ** | Như trên, thêm từng phòng kèm ảnh |
+| **Nghỉ** | Không gửi theo giờ trong ngày đó |
 
-Bạn chọn chế độ **cho từng thứ trong tuần**, rồi hai quy tắc dưới đây tự điều chỉnh theo tình hình thật:
+Ba công tắc ở **Tự điều chỉnh**:
 
-- **Có phòng trống mới** so với lần gửi trước → máy tự nâng ngày "Gọn" thành "Đầy đủ", vì hôm đó thật sự có thứ đáng khoe.
-- **Danh sách y hệt lần trước** → máy **bỏ lượt**, không gửi. Nhận một bảng giống hệt nhau mỗi sáng là cách nhanh nhất khiến cả nhóm tắt thông báo, và nhóm đã tắt thông báo thì mọi tin sau đó đều vô ích.
-- **Phòng vừa trống trong ngày** → máy gom lại vài chục phút rồi gửi bổ sung riêng phòng đó, thay vì bắn từng cái một.
+- **Có phòng mới thì gửi Đầy đủ**, kể cả ngày đang để Gọn.
+- **Không có gì mới thì bỏ lượt**, để nhóm khỏi nhận lại đúng danh sách cũ.
+- **Phòng vừa trống thì gửi thêm**: gom các phòng vừa trống trong ít phút vào một tin.
 
-::: warning Ai nhận tin — phải tự chọn, máy không đoán
-Máy **chỉ** gửi cho những hội thoại bạn tick trong mục **Người nhận**, và danh sách đó chỉ hiện **nhóm Zalo** cùng những hội thoại bạn đã **đánh dấu là Sale**. Muốn thêm một môi giới: mở hội thoại của họ ▸ tab **Thông tin** ▸ bật **Sale / Môi giới**. Đây là chủ ý — máy không tự đoán ai là môi giới, để không có chuyện bắn bảng giá vào mặt một khách đang khiếu nại.
+::: warning Ai nhận tin: phải tự chọn, máy không đoán
+Mục **Người nhận** chỉ hiện **nhóm Zalo** và người đã bật **Sale, môi giới** trong hồ sơ. **Mỗi nick chọn riêng**: công ty có nhiều nick thì chọn nick ở đầu mục, số cạnh tên nick là số nơi nick đó đang gửi. Mỗi nơi nhận có thể giới hạn chỉ nhận phòng của một toà.
 :::
 
-### Tự động trả lời sale
+Mục **Nội dung tin** cho xem trước đúng tin sale sẽ thấy, với một phòng ví dụ.
 
-Khi một sale/môi giới nhắn đến và tin **khớp từ khoá** bạn cài (mặc định: *phòng, giá, trống, còn ko, xem phòng*), máy trả lời ngay bằng danh sách phòng trống mới nhất — kể cả ngoài giờ làm việc.
+### Trả lời khi sale hỏi phòng
 
-Ba giới hạn có sẵn, nên biết để không bất ngờ:
+Người đã đánh dấu **Sale, môi giới** nhắn tin có từ trong ô **Thấy từ này thì trả lời** thì máy trả lời ngay bằng lời chào và danh sách phòng trống mới nhất.
 
-- **Chỉ hội thoại đã đánh dấu Sale** mới được trả lời. Khách thuê nhắn tin thì máy im lặng.
-- **Tin nhắc đến tiền, cọc, hợp đồng, thanh toán, khiếu nại → máy KHÔNG trả lời**, để người thật xử lý. Chuyện tiền bạc và hợp đồng trả lời sai là chuyện pháp lý, không phải chuyện chăm sóc khách hàng.
-- **Chống lặp**: đã trả lời một hội thoại thì im lặng trong khoảng thời gian bạn cài (mặc định 30 phút), dù họ hỏi thêm mấy lần.
+- Khách thuê nhắn thì máy im lặng.
+- Tin có từ trong ô **Thấy từ này thì im lặng** (tiền, cọc, hợp đồng, khiếu nại) thì máy không trả lời, để bạn tự trả lời.
+- Trả lời một người rồi thì nghỉ một lúc mới trả lời tiếp người đó, và mỗi ngày có mức nhiều nhất.
 
-### Các phanh an toàn (đừng tắt nếu chưa hiểu)
+### Giữ an toàn
 
-Kênh này chạy trên **tài khoản Zalo cá nhân**, mà Zalo có cơ chế phát hiện hành vi máy. Vì vậy màn cài đặt có sẵn: **khung giờ được phép gửi**, **giãn nhịp giữa từng người nhận**, **giãn nhịp giữa các tin phòng**, **số phòng tối đa gửi chi tiết mỗi lượt**, và **trần tổng số tin máy gửi mỗi ngày**. Nới rộng các con số này làm tin đi nhanh hơn, đổi lại tăng rủi ro **khoá nick Zalo của công ty**.
+Khoảng giờ được gửi, thời gian nghỉ giữa hai nhóm và giữa hai phòng, số phòng gửi chi tiết mỗi lượt, số tin nhiều nhất mỗi ngày. Nới các số này thì tin đi nhanh hơn nhưng nick dễ bị Zalo khoá hơn.
 
-### Nút Dừng khẩn cấp — khi cần chặn ngay
+### Dừng hết tin tự động
 
-Nút đỏ **Dừng khẩn cấp** nằm trong tab Tự động hoá, ngay trên "Cài đặt chi tiết", và **luôn hiện** kể cả khi hai công tắc đang tắt.
+Nút đỏ **Dừng hết tin tự động** luôn hiện, kể cả khi hai công tắc đang tắt.
 
 ::: warning Vì sao gạt công tắc là chưa đủ
-Khi tới lượt, máy xếp **cả lô tin** vào hàng chờ với giờ gửi rải sẵn — một lượt đầy đủ có thể là vài chục tin trải ra hàng chục phút. Gạt công tắc chỉ ngăn **lượt sau**; lô đang bay vẫn lần lượt đi ra. Muốn chặn lô đang bay thì phải bấm **Dừng khẩn cấp**.
+Tới lượt, máy xếp cả đợt tin vào hàng chờ và gửi dần trong nhiều phút. Tắt công tắc chỉ ngăn **lượt sau**, đợt đang gửi vẫn đi tiếp. Muốn chặn ngay thì bấm **Dừng hết tin tự động**.
 :::
 
-Bấm nút này sẽ: huỷ mọi tin tự động đang chờ, đánh dấu chúng là không gửi được trong khung chat, và tắt cả hai công tắc.
+Bấm nút này thì tin đang chờ bị huỷ và cả hai công tắc tắt đi, cho mọi nick của công ty. Tin bạn tự nhắn vẫn đi bình thường. Tin nào đang gửi dở thì vẫn đi. Tin đã huỷ không lấy lại được; muốn gửi thì bật công tắc rồi chờ lượt sau.
 
-Ba điều cần biết trước khi bấm:
+### Nhật ký
 
-- **Tin bạn tự gõ tay không bị ảnh hưởng** — nút chỉ đụng tin do máy tạo.
-- **Nếu có một tin đang được gửi dở thì nó vẫn đi ra.** Không chặn được giữa chừng một lời gọi tới Zalo; hộp xác nhận sẽ cho bạn biết còn bao nhiêu tin ở tình trạng đó.
-- **Tin đã huỷ không dựng lại được.** Muốn gửi thì bật lại và chờ lượt sau.
-
-Mỗi lần bấm đều được ghi vào Nhật ký với nhãn riêng, kèm số tin đã huỷ.
-
-### Nhật ký — cách biết máy còn sống
-
-Mục **Nhật ký** ghi mọi lượt máy chạy, **kể cả lượt quyết định không gửi**, kèm lý do bằng tiếng Việt ("Danh sách không đổi so với lần gửi trước — bỏ lượt…"). Đây là chỗ để kiểm tra: nếu tài khoản Zalo rớt phiên, tự động hoá sẽ ngừng **im lặng** — không có tin nào gửi đi mà cũng không có lỗi nào hiện lên. Nhật ký trống nhiều ngày là dấu hiệu cần kiểm tra kết nối Zalo.
+Mỗi lượt gửi, bỏ lượt hay lỗi đều ghi ở đây kèm lý do. Đang bật mà mấy ngày liền không có dòng nào thì xem lại kết nối của nick Zalo: nick rớt phiên thì phần tự động ngừng mà không có thông báo nào khác.
 
 ## Các tính năng khác trên màn hình
 
-| Nút / Bộ lọc | Công dụng |
+| Nút / Khu vực | Công dụng |
 | --- | --- |
-| Ô **chọn tài khoản** (đầu danh sách) | Mở khung **Tài khoản hiển thị**: xem **nhiều tài khoản Zalo cùng lúc** (**Chọn tất cả** hoặc **Chỉ xem tài khoản này**); kèm nút **Kết nối Zalo cá nhân**, **Đăng nhập lại**, **Ngắt kết nối**. |
-| **Ô tìm kiếm** | Lọc hội thoại theo tên, số điện thoại hoặc mã phòng (chạy trên danh sách đã tải; hiển thị tối đa 300 dòng, gõ tìm để thu hẹp). |
-| Chip **Tất cả / Chưa đọc / Khách trọ / Lead / Danh bạ** | Lọc nhanh; **Chưa đọc** gồm cả hội thoại bạn tự đánh dấu chưa đọc; **Khách trọ / Lead** chỉ hiện hội thoại đã gắn hồ sơ CRM; **Danh bạ** là người trong danh bạ Zalo chưa từng nhắn tin. |
-| **Bộ lọc nhãn** | Chỉ hiện hội thoại thuộc một **nhãn phân loại** (nhãn đồng bộ từ Zalo). |
-| Nút **loa** (**Chia sẻ / Gửi hàng loạt**) | Gửi cùng một tin tới nhiều hội thoại theo nhãn + tìm kiếm. |
-| Nút **Soạn tin mới theo SĐT** | Bắt đầu chat với một số điện thoại từ tài khoản Zalo đang kết nối. |
-| Menu chuột phải trên hội thoại | **Ghim hội thoại**, **Tắt thông báo**, **Đánh dấu chưa đọc**, **Gắn hồ sơ CRM…** |
-| Hàng nút dưới ô soạn | Biểu tượng cảm xúc, **Gửi ảnh**, **Đính kèm tệp**, **Ghi âm**, sticker và **mẫu tin** (hoặc gõ `/`). |
-| Thao tác trên tin | **Thả cảm xúc**, **Trả lời**, **Chia sẻ tin này**, **Thu hồi (cả hai phía)** (tin mình gửi), **Xoá ở phía bạn**. |
-| **Tải thêm tin cũ** | Kéo về lịch sử cũ hơn — chỉ có với hội thoại **nhóm**. |
-| Tab **Thông tin / Tự động hoá** (panel phải) | Xem hồ sơ liên hệ/nhóm, bật **Sale / Môi giới**; bật/tắt hai công tắc tự động hoá, **Dừng khẩn cấp**, **Cài đặt chi tiết**. |
+| Dòng tình trạng nick dưới chữ **Chat Zalo** | Mở bảng **Nick Zalo**: chọn nick để xem, nối thêm, nối lại, đồng bộ nhóm, gỡ nick. |
+| Nút **ba chấm** trên danh sách (điện thoại) | **Gửi hàng loạt**, **Tự động hoá**, **Quản lý mẫu tin**. |
+| Nút **Gọi** trong cuộc chat | Gọi điện thoại theo số trên Zalo, không có thì số trong hồ sơ khách. |
+| **Gửi phòng trống** trong hồ sơ môi giới và nhóm sale | Viết sẵn lời nhắn kèm link phòng trống vào ô soạn để bạn xem lại rồi gửi. Nút chỉ hiện khi đã đặt link ở **Tự động hoá => Nội dung tin**. |
+| Vạch **N tin chưa đọc** và nút **Xuống tin mới nhất** | Cho biết phần chưa đọc bắt đầu từ đâu, và về nhanh tin cuối khi đang xem tin cũ. |
 
 ## Tình huống & lỗi thường gặp
 
 | Tình huống | Cách xử lý |
 | --- | --- |
-| Vào trang nhưng **danh sách hội thoại trống** | Chưa có **tài khoản Zalo nào được kết nối** (hoặc tiến trình nền chưa chạy). Bấm **Kết nối Zalo cá nhân** và quét QR; sau khi kết nối, danh bạ và tin gần đây sẽ được đồng bộ vào danh sách. |
-| Gõ tin, bấm gửi nhưng **tin không đi** (bong bóng đứng ở "đang gửi") | Tài khoản Zalo đang **mất kết nối** hoặc tiến trình nền dừng. Kiểm tra trạng thái tài khoản ở ô chọn tài khoản, bấm **kết nối lại**; tin đang chờ sẽ được gửi khi kết nối trở lại. |
-| Bấm chip **Khách trọ** / **Lead** mà **không thấy hội thoại nào** | Hai chip này chỉ hiện hội thoại **đã gắn hồ sơ CRM**. Nhấp chuột phải vào hội thoại → **Gắn hồ sơ CRM…** → tìm khách hàng theo tên/SĐT để gắn. Hộp thoại này hiện chỉ tìm **khách hàng**, nên chip **Lead** thường vẫn trống. |
-| Dòng chân danh sách luôn ghi "Đã chạy 0 lượt hôm nay" | Con số này ở chân cột trái **chưa đếm lượt chạy thật**. Muốn biết máy có chạy không, mở **Nhật ký** trong tab Tự động hoá. |
-| Không thấy nút **thu hồi** trên một tin | Thu hồi **chỉ áp dụng cho tin do bạn gửi đi**. Tin của khách gửi tới không thu hồi được. |
-| Không có nút **Tải thêm tin cũ** ở một hội thoại 1–1 | Tính năng tải lịch sử cũ hiện **chỉ hỗ trợ hội thoại nhóm**. Với chat 1–1, hệ thống giữ các tin gần đây đã đồng bộ. |
-| Bật công tắc tự động hoá mà **không thấy tin tự gửi** | Mở **Nhật ký** trong tab Tự động hoá — nó ghi cả những lượt máy **cố ý không gửi** kèm lý do. Ba lý do hay gặp: chưa chọn người nhận nào; danh sách phòng không đổi so lần trước (máy bỏ lượt); ngoài khung giờ cho phép. Nhật ký hoàn toàn trống nhiều ngày = tài khoản Zalo đã rớt phiên, cần kết nối lại. |
-| **Tự động trả lời** không phản hồi tin của một người | Kiểm ba điều: hội thoại đó đã bật **Sale / Môi giới** chưa; tin có khớp từ khoá nào không; tin có nhắc đến tiền/cọc/hợp đồng không (những tin đó máy cố ý không trả lời). |
-| **Nhóm Zalo vừa lập không thấy trong CRM** | Danh sách nhóm chỉ được quét **một lần lúc kết nối tài khoản Zalo**. Nhóm lập sau đó chỉ xuất hiện khi có **tin nhắn đầu tiên** đi qua — nhắn đại một chữ vào nhóm là nó hiện ra sau vài giây. Cách khác: khởi động lại tiến trình nền, nó quét lại toàn bộ danh sách nhóm. |
-| Không thấy nút **Quản lý mẫu tin** | Tài khoản thiếu quyền `chat_zalo.manage_templates`. Bạn vẫn có thể chèn các mẫu đang hoạt động, nhưng không thêm/sửa/xoá thư viện. |
-| **Không có thông báo** trên điện thoại khi có tin Zalo mới | CRM chưa báo tin Zalo ra điện thoại hay trình duyệt. Mở màn **Chat Zalo** để xem tin mới. |
-| Danh sách có quá nhiều dòng, tìm chậm | Danh sách gộp cả danh bạ và nhóm nên có thể rất dài; hãy **gõ tìm kiếm** theo tên/số điện thoại/mã phòng để lọc nhanh thay vì cuộn. |
+| Danh sách **trống** | Chưa nối nick Zalo nào, hoặc đang bỏ chọn hết các nick. Bấm dòng tình trạng nick để xem. |
+| Băng đỏ **Zalo mất kết nối** | Chương trình giữ phiên Zalo đã dừng: tin mới chưa về, tin gửi lúc này sẽ không đi. Báo người quản trị Zalo của công ty. |
+| Băng vàng **… cần quét mã lại** | Riêng nick đó rớt phiên. Bấm **Quét lại** và quét mã bằng điện thoại giữ nick. |
+| Tin đứng mãi ở **Đang gửi** | Nick mất kết nối hoặc chương trình nền đang bận. Xem băng báo ở đầu cuộc chat rồi nối lại nick. |
+| Bấm **Khách trọ** mà thiếu người | Chỉ hiện người đã gắn hợp đồng hoặc phòng, hoặc tên gợi nhớ trong Zalo có ghi toà. Mở hồ sơ rồi bấm **Gắn hồ sơ**. |
+| Nhóm Zalo vừa lập **chưa thấy trong CRM** | Mở bảng **Nick Zalo**, bấm ba chấm cạnh nick, chọn **Đồng bộ nhóm từ Zalo**. |
+| Không thấy **Thu hồi** ở một tin | Chỉ thu hồi được tin do bạn gửi. |
+| Bật **Tự động hoá** mà không thấy tin đi | Xem dòng chữ dưới công tắc và mục **Nhật ký**: chưa chọn người nhận, danh sách không đổi, ngoài giờ được gửi, hoặc nick mất kết nối. |
+| **Trả lời khi sale hỏi phòng** im lặng với một người | Xem người đó đã bật **Sale, môi giới** chưa, tin có từ khoá không, có nhắc tới tiền, cọc, hợp đồng không. |
+| Điện thoại **không báo** khi có tin Zalo mới | CRM chưa báo tin Zalo ra điện thoại hay trình duyệt. Mở màn **Chat Zalo** để xem. |
 
 ## Thử trực tiếp trên sandbox
 
-<SandboxTry account="demo.chunha" app-path="/chat-zalo" app-label="Mở màn Chat Zalo" fixtures="Ảnh chụp 07/10/2026: 0 tài khoản Zalo, 0 hội thoại." view-only>
+<SandboxTry account="demo.chunha" app-path="/chat-zalo" app-label="Mở màn Chat Zalo" fixtures="DEMO chưa nối nick Zalo nào nên danh sách trống; ảnh trong bài dùng dữ liệu ví dụ." view-only>
 
-Đăng nhập và mở màn **Chat Zalo**. Đây là bài **chỉ xem giao diện** — DEMO chưa kết nối tài khoản Zalo nên danh sách trống. Bạn nên nhìn thấy:
+Đây là bài **chỉ xem giao diện**, DEMO chưa nối nick Zalo nên danh sách trống. Bạn nên nhìn thấy:
 
-- Ô **chọn tài khoản** ghi "Đang xem 0/0 tài khoản"; bấm vào để thấy khung **Tài khoản hiển thị** với nút **Kết nối Zalo cá nhân** — **không bấm** nút này.
-- Tiêu đề **Hội thoại**, nút **loa** (gửi hàng loạt), nút **Soạn tin mới theo SĐT**, **ô tìm kiếm**, các chip lọc và dòng **Tự động hoá** ở chân cột.
-- Vùng giữa ghi "Chưa có hội thoại — kết nối Zalo để bắt đầu". Panel thông tin bên phải (tab **Thông tin** / **Tự động hoá**) chỉ xuất hiện sau khi có và chọn một hội thoại.
+- Chữ **Chat Zalo** kèm dòng **Chưa nối nick nào**; bấm vào để thấy bảng **Nick Zalo** với nút **Thêm nick Zalo**. **Không bấm** nút này.
+- Ô tìm, các nút lọc, nút **Gửi hàng loạt** và **Soạn tin mới**.
+- Danh sách ghi **Chưa có trò chuyện nào**.
 
-Mục tiêu: làm quen chỗ đứng của từng khu vực trên màn hình để khi kết nối tài khoản Zalo thật, bạn biết ngay tìm và mở hội thoại, soạn tin và gửi hàng loạt ở đâu.
+Mục tiêu: biết chỗ của từng phần để khi nối nick thật là dùng được ngay.
 
 </SandboxTry>
 
 ## Quy trình liên quan
 
+- [Chat Zalo — gửi hàng loạt, mẫu tin](/03-quan-ly-van-hanh/zalo-mau-tin/) — chọn người theo toà, theo nhãn và mẫu tin dùng chung.
+- [Sale phòng](/03-quan-ly-van-hanh/sale-phong/) — nơi quản lý phòng trống mà phần tự động gửi đi.
 - [Thông báo](/02-theo-doi-nhanh/thong-bao/) — các việc CRM báo ra điện thoại (chưa gồm tin Zalo mới).
-- [Sale phòng](/03-quan-ly-van-hanh/sale-phong/) — nơi quản lý phòng trống mà công tắc **Gửi ảnh phòng trống** hướng tới khi tính năng tự động hoá được bật.
-- [Nhân viên & đội ngũ](/05-cai-dat/nhan-vien-doi-ngu/) — phân công nhân viên và tổ chức đội ngũ chăm sóc khách.
-- [Phân quyền](/05-cai-dat/phan-quyen/) — cấp các quyền **Chat Zalo** (Xem / Gửi / Quản lý mẫu tin / Quản lý tự động hoá) cho nhân viên.
+- [Phân quyền](/05-cai-dat/phan-quyen/) — cấp các quyền **Chat Zalo** cho nhân viên.

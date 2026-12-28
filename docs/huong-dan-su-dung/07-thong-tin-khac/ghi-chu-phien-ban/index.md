@@ -1,6 +1,6 @@
 ---
 title: "Ghi chú phiên bản"
-description: "Những thay đổi chính của ứng dụng từ 14/08 đến 25/11/2026, cách xác định tài liệu khớp bản hiện hành và giới hạn của trang /changelog."
+description: "Những thay đổi chính của ứng dụng từ 14/08 đến 28/12/2026, cách xác định tài liệu khớp bản hiện hành và giới hạn của trang /changelog."
 routes: []
 permissions: []
 viewport: desktop
@@ -15,6 +15,17 @@ status: published
 # Ghi chú phiên bản
 
 Bộ hướng dẫn này được rà soát theo code, route, catalog quyền và database production hiện hành tại thời điểm ghi trong `captured.date`. Ngày này là **mốc đối chiếu tài liệu**, không phải số phiên bản sản phẩm. Mỗi trang có `captured.date` riêng; trang nào ghi ngày cũ hơn là trang chưa được chụp lại ở lần đồng bộ gần nhất.
+
+## Cập nhật 28/12/2026
+
+Màn **Chat Zalo** có giao diện mới cho điện thoại và máy tính:
+
+| Mảng | Thay đổi chính (28/12/2026) | Đọc ở trang |
+|---|---|---|
+| Danh sách | Cuối tên có thẻ phòng và toà, ví dụ `302 - 32PVC`. Tìm được theo số phòng, toà. Điện thoại giữ tay vào một dòng để ghim, đánh dấu chưa đọc, gắn hồ sơ. | [Chat Zalo](/03-quan-ly-van-hanh/chat-zalo/) |
+| Cuộc chat | Giữ tay vào tin để trả lời, chép chữ, lưu ảnh, gửi cho người khác, thu hồi. Thêm chụp ảnh ngay trong chat, nhắc tên trong nhóm, gửi lại tin lỗi. | [Chat Zalo](/03-quan-ly-van-hanh/chat-zalo/) |
+| Gửi hàng loạt | Chọn cả toà một lần, xem lại người nhận rồi mới gửi; thiếu nơi nào thì có màn kết quả để xem lại. | [Gửi hàng loạt, mẫu tin](/03-quan-ly-van-hanh/zalo-mau-tin/) |
+| Tự động hoá | Xem trước tin sale sẽ nhận, người nhận chọn theo từng nick. Nút **Dừng khẩn cấp** nay ghi **Dừng hết tin tự động**. | [Chat Zalo](/03-quan-ly-van-hanh/chat-zalo/) |
 
 ## Cập nhật 25/12/2026
 
