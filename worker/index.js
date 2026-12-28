@@ -38,6 +38,7 @@ import { startNativeBridge } from './lib/hermes-native-bridge.js';
 import { createShutdownPolicy } from './lib/shutdown-policy.js';
 import { pollHistory } from './lib/phone-runner.js';
 import { createWorkFlags, startWakeChannel } from './lib/wake-channel.js';
+import { createPhotoWake } from './lib/photo-wake.js';
 import { inboundHold } from './lib/inbound-hold.js';
 
 // ── Fail-closed từ boot: thiếu credential/khoá là DỪNG, không chạy nửa vời ──
@@ -208,10 +209,20 @@ async function main() {
   tickTimer = setInterval(runTick, POLL_MS);
   if (POLL_ONLY) log('ZALO_WORKER_POLL_ONLY: hỏi database mỗi 2 giây, không nghe gọi việc.');
   else {
+    const wakePhotos = createPhotoWake({
+      client: sb, instanceId: INSTANCE_ID, orgs: ORG_FILTER,
+      active: () => !shuttingDown && isLeaseActive(), log,
+    });
     wakeChannel = startWakeChannel({
       client: sb, log,
-      onCall: (kind) => { flags.call(kind); runTick(); },
-      onListening: (listening) => { flags.setListening(listening); if (listening) runTick(); },
+      onCall: (kind) => {
+        if (kind === 'work-photo') return wakePhotos();
+        if (kind === 'queue' || kind === 'accounts') { flags.call(kind); runTick(); }
+      },
+      onListening: (listening) => {
+        flags.setListening(listening);
+        if (listening) { runTick(); wakePhotos(); }
+      },
     });
   }
   watchdogTimer = setInterval(async () => {

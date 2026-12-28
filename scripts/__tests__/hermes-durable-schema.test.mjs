@@ -995,6 +995,8 @@ function securityContract(sql = all, registry = functions) {
   const guestPage = 'public.get_public_available_rooms(text)';
   const readyRoomWriter = 'public.set_public_room_link_ready_room_v1(text,uuid,boolean)';
   const stockWorker = 'public.zalo_phong_trong_cho_worker_v1(uuid)';
+  // The shared notification migration also declares the leased photo worker RPC.
+  const photoWorker = 'public.work_ai_photo_wake_v1(uuid,uuid[])';
   // Sale phòng đợt 2 (20261125034429_sale_phong_theo_cong_ty.sql) thay hàm đọc phòng nội bộ, «Phòng trống», và thêm RPC
   // cài đặt chung / quản link có kiểm quyền cùng file với trang Hermes; các grant này không mở hàm Hermes nào.
   const saleCompanyCaller = ['public.get_sale_room_inventory_v1(uuid,uuid,uuid)', 'public.get_my_available_rooms(uuid)',
@@ -1021,7 +1023,7 @@ function securityContract(sql = all, registry = functions) {
       ...WRITE_FOUNDATION_CALLER, ...CONTRACT_ACTION_CALLER, ...TASK_ACTION_CALLER, ...LEARNING_ACTION_CALLER, guestPage, readyRoomWriter, ...saleCompanyCaller])],
     ['hermes_store_executor', new Set([...STORE.map(name => `app_private.hermes_store_${name}_v1(jsonb)`),
       ...['hermes_zalo_provisioning_v1', 'hermes_zalo_provisioning_work_v1', 'hermes_zalo_provisioning_ack_v1'].map(name => `app_private.${name}(jsonb)`)])],
-    ['service_role', new Set([...WORKER, ...ZALO_ONESHOT_WORKER, guestPage, stockWorker, depositTrigger, 'public.get_my_available_rooms(uuid)'])],
+    ['service_role', new Set([...WORKER, ...ZALO_ONESHOT_WORKER, guestPage, stockWorker, photoWorker, depositTrigger, 'public.get_my_available_rooms(uuid)'])],
     ['hermes_learning_ingest', new Set(LEARNING_INGEST)],
   ]);
   for (const [target, , role] of STATEMENT_SURFACES) if (role) allowed.get(role).add(target);
@@ -2062,6 +2064,17 @@ test('incidental Hermes mentions stay incidental: no Hermes declaration, patch, 
     assert.doesNotMatch(body, /\bhermes_[a-z0-9_]/, `${name}: định danh hermes_* ngoài chú thích ⇒ phải vào phép quét`);
     assert.doesNotMatch(body, /\b(?:public|app_private)\.hermes/i, `${name}: tham chiếu đối tượng Hermes`);
   }
+});
+
+test('photo wake stays service-only and cannot grant direct access to its private helpers', () => {
+  const wake = 'public.work_ai_photo_wake_v1(uuid,uuid[])';
+  for (const role of ['anon', 'authenticated', 'hermes_store_executor', 'hermes_learning_ingest']) {
+    assert.throws(() => securityContract(all + '; GRANT EXECUTE ON FUNCTION ' + wake + ' TO ' + role), /cannot execute|supported recipient/);
+  }
+  for (const helper of ['app_private.work_ai_photo_enabled_v1(uuid)', 'app_private.work_ai_photo_signal_v1()']) {
+    assert.throws(() => securityContract(all + '; GRANT EXECUTE ON FUNCTION ' + helper + ' TO service_role'), /cannot execute/);
+  }
+  assert.throws(() => securityContract(all + '; REVOKE EXECUTE ON FUNCTION ' + wake + ' FROM service_role'), /effective execute ACL/);
 });
 
 test('the explicit public room selection does not widen guest, worker or Hermes access', () => {

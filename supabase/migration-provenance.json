@@ -1,12 +1,12 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-28T02:52:33.213Z",
+  "generatedAt": "2026-12-28T03:23:55.912Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1181,
+    "ledger-applied": 1182,
     "unknown": 91,
     "catalog-proven": 211,
     "superseded": 15
@@ -17054,6 +17054,17 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-27T15:37:52.565Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261227153010_tin_hieu_tuc_thi_ihome.sql",
+      "version": "20261227153010",
+      "name": "tin_hieu_tuc_thi_ihome",
+      "scheme": "timestamp14",
+      "sha256": "6dc3d042a09366b110e59db69027fcee549c76c360431c34cccf1c7d070d9e29",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-28T00:09:00.106Z|bien-nhan-backup"
       ]
     },
     {

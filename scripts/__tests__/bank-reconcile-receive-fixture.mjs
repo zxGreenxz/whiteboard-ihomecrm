@@ -36,8 +36,8 @@ export const bind = (r, extra = {}) => ({
   singleAccount: false,
   ...extra,
 });
-export async function receiveSetup() {
-  const n = await setup(['public.bank_event_ingest_v1', 'public.bank_event_admin_v1']);
+export async function receiveSetup(extraRoots = []) {
+  const n = await setup(['public.bank_event_ingest_v1', 'public.bank_event_admin_v1', ...extraRoots]);
   try {
     const { sql, mot } = n;
     await sql(sql2);
