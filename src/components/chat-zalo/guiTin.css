@@ -1,0 +1,26 @@
+/* Phần riêng của «Gửi hàng loạt» và «Gửi cho người khác»; các lớp chung nằm ở chatZalo.css. */
+.cz .gui-ds { flex: 1; min-height: 0; overflow-y: auto; outline: 0; }
+.cz.dt .gui-ds { padding: 0 16px 8px; }
+.cz.mt .gui-ds { padding: 0 18px 14px; }
+.cz .gui-dau { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 16px; }
+.cz .gui-dau > .phu { flex: 1; min-width: 120px; font-size: 13px; }
+.cz .gui-dau > .phu:empty { min-width: 0; }
+.cz .gui-trong { padding: 32px 0; text-align: center; }
+.cz .gui-trang { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; border-top: 1px solid var(--ke); background: #fff; }
+.cz .nd > .gui-trang { padding: 0; }
+.cz .gui-trang .link:disabled { color: var(--nhat); opacity: .6; cursor: default; }
+.cz .gui-nhan { display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 3px; }
+.cz .gui-loi { margin-top: 6px; font-size: 13.5px; color: var(--do); }
+.cz .gui-tick { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; margin-bottom: 10px; font-size: 14.5px; }
+.cz .gui-tick:disabled { opacity: .5; cursor: default; }
+
+/* Nội dung sắp gửi cho người khác */
+.cz .khay-tep.gui-xem { margin: 0 0 12px; padding: 8px 12px 8px 8px; }
+.cz .gui-anh { flex: 0 1 auto; display: flex; gap: 4px; max-width: 58%; overflow-x: auto; }
+.cz .gui-hinh { flex: none; width: 42px; height: 46px; border-radius: 9px; object-fit: cover; }
+.cz .gui-chu { overflow-y: auto; max-height: 4.9em; margin-bottom: 2px; white-space: pre-wrap; overflow-wrap: anywhere; } /* ba dòng rưỡi: thấy nửa dòng là biết còn chữ bên dưới */
+
+/* Máy tính bảng dựng đứng: hai cột xếp chồng, danh sách tự cuộn để phần soạn tin vẫn ở ngay dưới. */
+@container khung (max-width: 860px) {
+  .cz .hop-lon .gui-ds { flex: none; max-height: 380px; }
+}
