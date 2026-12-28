@@ -27063,6 +27063,7 @@ export type Database = {
           workflow_route: string
         }[]
       }
+      get_full_cycle_days_v1: { Args: { p_org: string }; Returns: Json }
       get_held_deposit_summary: {
         Args: { p_building_ids?: string[]; p_threshold?: number }
         Returns: {
@@ -32609,6 +32610,15 @@ export type Database = {
       }
       set_forfeit_voucher_kqkd_v1: {
         Args: { p_kqkd: boolean; p_reason: string; p_voucher: string }
+        Returns: Json
+      }
+      set_full_cycle_days_v1: {
+        Args: {
+          p_days: number
+          p_expected_days: number
+          p_org: string
+          p_user: string
+        }
         Returns: Json
       }
       set_ie_accounting_standard_v1: {
