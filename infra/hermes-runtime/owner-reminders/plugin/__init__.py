@@ -96,12 +96,17 @@ def handle(args, *, session_id="", **kwargs):
 
 
 def register(ctx):
-    from . import identity, runtime, task_report
+    from . import health_question, health_socket, identity, runtime, task_report
 
-    runtime.checked_home()
+    home = runtime.checked_home()
+    identity._health_enabled = False
+    identity._typing_v6 = runtime.typing_v6(home)
     identity.register(ctx)
     registration = ctx.register_tool(name=actions._NAME, toolset=actions._TOOLSET,
                                      schema=_TOOL, handler=handle)
     if registration is None:
         raise RuntimeError("owner_reminder_registration_failed")
     task_report.register(ctx, identity, actions._TOOLSET)
+    if health_socket.available(home):
+        health_question.register(ctx, identity, actions._TOOLSET)
+        identity._health_enabled = True
