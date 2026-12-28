@@ -20,7 +20,8 @@ const data = vi.hoisted(() => {
     ['202', { roomId: '202', roomName: '202', buildingName: 'Mẫu', kind: 'vacant', reason: 'Hết hạn HĐ', vacantSince: '2025-01-01' }],
   ]);
   const pending = new Map<string, { roomId: string; month: string; kind: string }>();
-  return { phone: false, parts, notes, rows, pending, empty: [], buildings: [{ id: 'b', organization_id: 'o', name: 'Mẫu' }] };
+  return { phone: false, lastDay: false, summary: vi.fn(() => null), parts, notes, rows, pending, empty: [],
+    buildings: [{ id: 'b', organization_id: 'o', name: 'Mẫu' }] };
 });
 vi.mock('@/hooks/use-mobile', () => ({ usePhoneViewport: () => data.phone }));
 vi.mock('@/hooks/usePersistedState', () => ({
@@ -30,13 +31,16 @@ vi.mock('@/hooks/usePersistedState', () => ({
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'o' }) }));
 vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => ({ isSuccess: true, data: data.buildings }) }));
 vi.mock('@/hooks/useAccrualReport', () => ({ useAccrualMonthReport: () => ({
-  data: { rows: data.pending.size ? data.rows.map(r => ({ ...r, debtInvoiceMonth: undefined })) : data.rows,
+  data: { rows: data.lastDay ? data.rows.slice(1) : data.pending.size ? data.rows.map(r => ({ ...r, debtInvoiceMonth: undefined })) : data.rows,
     totalIncome: 640000, totalExpense: 0 },
 }) }));
 vi.mock('@/hooks/useProfitPostLock', () => ({
   useProfitPostLockReport: ({ accrual }: { accrual: unknown }) => ({ accrual, entries: [], warnings: [], count: 0 }),
 }));
-vi.mock('@/hooks/useReports', () => ({ useVacantRoomNotes: () => ({ data: data.pending.size ? new Map([['ended:old', {
+vi.mock('@/hooks/useReports', () => ({ useVacantRoomNotes: () => ({ data: data.lastDay ? new Map([['201', {
+  kind: 'active', roomId: '201', roomName: '201', invoiceState: 'unpaid', invoiceIds: ['invoice201'],
+  invoiceRemaining: 320000, invoiceOverdue: true,
+}]]) : data.pending.size ? new Map([['ended:old', {
   kind: 'ended_unsettled', roomId: '201', roomName: '201', contractId: 'old', endedOn: '2025-01-08', missingTermination: true,
 }]]) : data.notes }) }));
 vi.mock('@/hooks/useInvoiceAmountParts', () => ({ useInvoiceAmountParts: () => ({ data: data.parts }) }));
@@ -70,13 +74,13 @@ vi.mock('@/components/invoices/InvoiceDetailModal', () => ({ default: () => null
 vi.mock('@/components/income-expenses/IncomeExpenseForm', () => ({ default: () => null }));
 vi.mock('@/components/reports/MissingExpenseSettingsDialog', () => ({ default: () => null }));
 vi.mock('@/components/reports/ProfitVerificationBar', () => ({ default: () => null }));
-vi.mock('@/components/reports/ProfitReportChecks', () => ({ default: () => null }));
+vi.mock('@/components/reports/ProfitReportChecks', () => ({ default: data.summary }));
 vi.mock('@/components/reports/ProfitCommissionChecks', () => ({ default: () => null }));
 vi.mock('@/components/reports/ProfitPostLockNotice', () => ({ default: () => null }));
-vi.mock('@/components/reports/ProfitAlertsMobile', () => ({ default: () => null }));
+vi.mock('@/components/reports/ProfitAlertsMobile', () => ({ default: data.summary }));
 vi.mock('@/components/reports/ProfitRowFilters', () => ({ ProfitFilterBar: () => null, ProfitRowSearchInput: () => null }));
 
-afterEach(() => { cleanup(); data.pending.clear(); });
+afterEach(() => { cleanup(); data.pending.clear(); data.lastDay = false; data.summary.mockClear(); });
 it.each([true, false])('bên hoá đơn đã tách cột chỉ có một nhãn chờ đúng hợp đồng, không còn cảnh báo chưa thanh lý (điện thoại %s)', phone => {
   data.phone = phone;
   data.pending.set('old', { roomId: '201', month: '2025-01', kind: 'EARLY_RETURN' });
@@ -89,6 +93,23 @@ it.each([true, false])('bên hoá đơn đã tách cột chỉ có một nhãn c
   expect(within(invoice).getByText('201')).toBeTruthy();
   expect(within(invoice).getAllByTestId('income-part-cell')).toHaveLength(4);
   expect(screen.queryByText(/chưa thanh lý|Bỏ cọc|Còn hợp đồng/)).toBeNull();
+  expect(data.summary).toHaveBeenCalledWith(expect.objectContaining({
+    roomSummary: expect.objectContaining({ endedUnsettled: 0 }),
+  }), expect.anything());
+});
+
+it.each([true, false])('trả ngày cuối tháng, chưa thu đồng nào vẫn giữ nợ và hiện lý do chờ (điện thoại %s)', phone => {
+  data.phone = phone;
+  data.lastDay = true;
+  data.pending.set('old', { roomId: '201', month: '2025-01', kind: 'NATURAL_EXPIRY' });
+  render(<MemoryRouter><ProfitDistributionReport /></MemoryRouter>);
+  const label = screen.getByText('Trả Phòng - Hết hạn hợp đồng - Chờ Quyết Toán');
+  const row = screen.getAllByTestId(phone ? 'profit-mobile-row-income' : 'profit-income-row').find(r => r.contains(label))!;
+  expect(row.textContent).toContain('Có hoá đơn, chưa thu 320.000 đ — quá hạn');
+  expect(row.textContent).not.toMatch(/còn hợp đồng|còn HĐ/i);
+  expect(data.summary).toHaveBeenCalledWith(expect.objectContaining({
+    roomSummary: expect.objectContaining({ unpaidInvoiceRooms: 1, unpaidInvoiceAmount: 320000, endedUnsettled: 0 }),
+  }), expect.anything());
 });
 
 it.each([true, false])('đã tách cột vẫn hiện tháng nợ, phòng chưa có hoá đơn và ngày trống (điện thoại %s)', phone => {

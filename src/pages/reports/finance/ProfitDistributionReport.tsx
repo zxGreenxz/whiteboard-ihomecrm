@@ -12,7 +12,7 @@ import { useProfitCashReport } from "@/hooks/useProfitCashReport";
 import { useInvoice } from "@/hooks/useInvoices";
 import { useProfitReportInvoices } from "@/hooks/useProfitReportInvoices";
 import { useProfitPendingReturns } from "@/hooks/useProfitPendingReturns";
-import { withPendingReturns, type ReturnRow } from "@/lib/profitPendingReturns";
+import { profitRowInvoiceIds, withPendingReturns, type ReturnRow } from "@/lib/profitPendingReturns";
 import { PendingReturnLabel } from "@/components/reports/PendingReturnLabel";
 import PaymentsSummaryDialog from "@/components/invoices/PaymentsSummaryDialog";
 import InvoiceDetailModal from "@/components/invoices/InvoiceDetailModal";
@@ -37,6 +37,7 @@ import {
   activeRoomNoteText,
   computeProfitReportChecks,
   endedUnsettledNoteText,
+  pendingRoomNoteText,
   fixedFeePrefillAmount,
   summarizeRoomNotes,
   type FixedFeeCell,
@@ -426,7 +427,6 @@ function ProfitDistributionDesktop() {
           }),
     [checkFees, accrual, feeRates, buildings, expenseTypes, scopeIds, landlordRows, todayStr]
   );
-  const roomSummary = useMemo(() => (vacantNotes ? summarizeRoomNotes(vacantNotes) : null), [vacantNotes]);
 
   // Chuẩn hoá dữ liệu thành 2 danh sách thu/chi + sắp theo thứ tự phòng.
   const { incomeRows, expenseRows } = useMemo(() => {
@@ -615,7 +615,7 @@ function ProfitDistributionDesktop() {
       if (note.kind === "ended_unsettled") {
         all.push({
           key: `ended-${note.contractId ?? note.roomId}`,
-          endedNote: note,
+          returnNote: note,
           monthLabel,
           description: endedUnsettledNoteText(note),
           buildingName: note.buildingName,
@@ -643,6 +643,7 @@ function ProfitDistributionDesktop() {
       if (note.kind === "active") {
         all.push({
           key: `missing-${note.roomId}`,
+          returnNote: note,
           monthLabel,
           // Nhãn "Còn hợp đồng" nay là badge đỏ riêng bên cạnh (xem renderPanel)
           // nên mô tả không lặp lại nữa.
@@ -762,7 +763,7 @@ function ProfitDistributionDesktop() {
 
   // Tổng/đã trả của các hoá đơn xuất hiện trong cột Thu → tính note thiếu/thừa.
   const invoiceIds = useMemo(
-    () => Array.from(new Set(incomeRows.filter((r) => r.invoiceId).map((r) => r.invoiceId!))),
+    () => profitRowInvoiceIds(incomeRows),
     [incomeRows]
   );
   // Một lệnh cho cả: tên + còn thiếu, chi tiết "hoá đơn tháng đầu" (kỳ tiền phòng, đã thu/tổng, cọc) và kỳ tiền
@@ -775,6 +776,10 @@ function ProfitDistributionDesktop() {
   const rentPeriods = reportInvoices?.rentPeriods;
   const returns = useProfitPendingReturns(scopeReady ? selectedOrganizationId : null, scopeIds);
   const pending = returns.isError ? undefined : returns.data;
+  const roomSummary = useMemo(
+    () => vacantNotes ? summarizeRoomNotes(vacantNotes, { month: ym, pending }) : null,
+    [vacantNotes, ym, pending],
+  );
   const incomeWithReturns = useMemo(
     () => withPendingReturns(shownIncomeRows, ym, reportInvoices?.monthly, pending, isLiquidationRow),
     [shownIncomeRows, ym, reportInvoices?.monthly, pending],
@@ -948,7 +953,7 @@ function ProfitDistributionDesktop() {
   //  ghi chú thuần ("Trống N ngày … — Thanh lý HĐ" chứa "thanh ly" nhưng KHÔNG phải khoản thanh lý) và
   //  phiếu chi (vd chi hoàn cọc khi thanh lý) giữ đúng tên của nó.
   const displayDescription = (r: DisplayRow, side: "income" | "expense"): string =>
-    r.pendingReturn && r.endedNote ? endedUnsettledNoteText(r.endedNote, true) : profitReportRowDescription(
+    r.pendingReturn && r.returnNote ? pendingRoomNoteText(r.returnNote) : profitReportRowDescription(
       { isNote: !!r.isNote, side, typeName: r.typeName, description: r.description, debtInvoiceMonth: r.debtInvoiceMonth },
       { invoice: r.invoiceId ? invoiceTotals?.get(r.invoiceId)?.titleParts : null, month: mm || 1 },
     );
@@ -961,7 +966,7 @@ function ProfitDistributionDesktop() {
     amount: r.amount,
     isNote: r.isNote,
     room: r.roomName,
-    texts: [displayDescription(r, side), r.pendingReturn, r.pendingReturn && r.endedNote ? null : r.description, r.voucherCode, r.typeName, r.roomName, r.buildingName],
+    texts: [displayDescription(r, side), r.pendingReturn, r.pendingReturn && r.returnNote ? null : r.description, r.voucherCode, r.typeName, r.roomName, r.buildingName],
   });
   const incomeView = useMemo(
     () => filterProfitRows(incomeWithReturns, viewRowOf("income"),

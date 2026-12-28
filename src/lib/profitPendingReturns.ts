@@ -18,9 +18,34 @@ export function pendingReturnLabel(pending: PendingReturn | undefined, roomId: s
 export interface ReturnRow {
   invoiceId?: string | null;
   roomId?: string | null;
-  endedNote?: VacantRoomNote;
+  returnNote?: VacantRoomNote;
   pendingReturn?: string;
   isMissingInvoice?: boolean;
+}
+
+/** Chế độ thực thu đọc theo ID. Hoá đơn chưa thu đồng nào chỉ có trong ghi chú phòng. */
+export function profitRowInvoiceIds(rows: readonly ReturnRow[]): string[] {
+  const ids = new Set<string>();
+  for (const row of rows) {
+    if (row.invoiceId) ids.add(row.invoiceId);
+    if (row.returnNote?.invoiceState === 'unpaid') {
+      for (const id of row.returnNote.invoiceIds ?? []) ids.add(id);
+    }
+  }
+  return [...ids];
+}
+
+// Trả đúng ngày cuối tháng vẫn được xếp vào nhóm phủ hết kỳ. Ghi chú có thể
+// gộp nhiều hoá đơn, chỉ gắn nhãn khi tất cả thuộc cùng hợp đồng và kỳ đang xem.
+function noteContractId(note: VacantRoomNote, month: string, monthly: ProfitReportInvoices['monthly'] | undefined) {
+  if (note.kind === 'ended_unsettled') return note.contractId;
+  if (note.kind !== 'active' || note.invoiceState !== 'unpaid' || !note.invoiceIds?.length || !monthly) return;
+  const first = monthly.get(note.invoiceIds[0]);
+  if (first?.month !== month) return;
+  if (note.invoiceIds.every(id => {
+    const invoice = monthly.get(id);
+    return invoice?.contractId === first.contractId && invoice.month === month;
+  })) return first.contractId;
 }
 
 /** Chỉ thay dòng hiển thị. Nếu chưa có dòng thu, giữ ghi chú của đúng hợp đồng
@@ -40,7 +65,7 @@ export function withPendingReturns<T extends ReturnRow>(
     return { ...row, pendingReturn: label };
   });
   return invoices.flatMap(row => {
-    const id = row.endedNote?.contractId;
+    const id = row.returnNote && noteContractId(row.returnNote, month, monthly);
     if (!id) return [row];
     const label = pendingReturnLabel(pending.get(id), row.roomId, month);
     if (!label) return [row];

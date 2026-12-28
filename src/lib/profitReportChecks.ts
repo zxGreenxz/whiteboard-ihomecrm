@@ -42,6 +42,7 @@
 
 import type { AccrualReportRow } from '@/hooks/useAccrualReport';
 import type { VacantRoomNote } from '@/hooks/reports/types';
+import { pendingReturnLabel, type PendingReturn } from './profitPendingReturns';
 import { feeTypeMatches } from '@/lib/feeCategories';
 
 /** 9 khoản chi cố định theo toà — CÙNG khoá/thứ tự với FEE_KINDS (useFeeConfigMatrix),
@@ -523,6 +524,7 @@ export interface RoomNotesSummary {
 
 export const summarizeRoomNotes = (
   notes: ReadonlyMap<string, VacantRoomNote> | null | undefined,
+  returns?: { month: string; pending?: ReadonlyMap<string, PendingReturn> },
 ): RoomNotesSummary => {
   const out: RoomNotesSummary = {
     vacantRooms: 0,
@@ -544,6 +546,7 @@ export const summarizeRoomNotes = (
         if (n.invoiceOverdue) out.overdueInvoiceRooms++;
       }
     } else if (n.kind === 'ended_unsettled') {
+      if (returns && n.contractId && pendingReturnLabel(returns.pending?.get(n.contractId), n.roomId, returns.month)) continue;
       out.endedUnsettled++;
       out.endedUnsettledRemaining += n.finalInvoiceRemaining ?? 0;
     }
@@ -577,3 +580,6 @@ export const endedUnsettledNoteText = (note: VacantRoomNote, pendingReturn = fal
   const owe = (note.finalInvoiceRemaining ?? 0) > 0 ? ` · còn phải thu ${vnd(note.finalInvoiceRemaining ?? 0)}` : '';
   return `${hd} kết thúc ${ddmm(note.endedOn)}${pendingReturn ? '' : ' — ' + why}${owe}`;
 };
+
+export const pendingRoomNoteText = (note: VacantRoomNote): string =>
+  note.kind === 'active' ? activeRoomNoteText(note) : endedUnsettledNoteText(note, true);

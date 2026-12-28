@@ -12,7 +12,7 @@ import { useAccrualMonthReport } from "@/hooks/useAccrualReport";
 import { useInvoice } from "@/hooks/useInvoices";
 import { useProfitReportInvoices } from "@/hooks/useProfitReportInvoices";
 import { useProfitPendingReturns } from "@/hooks/useProfitPendingReturns";
-import { withPendingReturns, type ReturnRow } from "@/lib/profitPendingReturns";
+import { profitRowInvoiceIds, withPendingReturns, type ReturnRow } from "@/lib/profitPendingReturns";
 import { PendingReturnLabel } from "@/components/reports/PendingReturnLabel";
 import { useUiPrefBool, useSetUiPreference } from "@/hooks/useUiPreferences";
 import { useHiddenInReportTypes, useIncomeExpenseTypes } from "@/hooks/useIncomeExpenseTypes";
@@ -56,6 +56,7 @@ import {
   activeRoomNoteText,
   computeProfitReportChecks,
   endedUnsettledNoteText,
+  pendingRoomNoteText,
   fixedFeePrefillAmount,
   summarizeRoomNotes,
   type FixedFeeCell,
@@ -400,7 +401,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
       if (note.kind === "ended_unsettled") {
         inc.push({
           key: `ended-${note.contractId ?? note.roomId}`,
-          endedNote: note,
+          returnNote: note,
           desc: `⚠️ ${endedUnsettledNoteText(note)}`,
           building: note.buildingName, room: note.roomName, roomId: note.roomId,
           type: "—", period: "", amount: 0, notKqkd: false, invoiceId: null,
@@ -419,6 +420,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
       if (note.kind === "active") {
         inc.push({
           key: `missing-${note.roomId}`,
+          returnNote: note,
           desc: `⚠️ ${activeRoomNoteText(note)} (còn HĐ)`,
           building: note.buildingName, room: note.roomName, roomId: note.roomId,
           type: "—", period: "", amount: 0, notKqkd: false, invoiceId: null,
@@ -468,7 +470,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
 
   // Tổng/đã thu hoá đơn + chi tiết HĐ tháng đầu + kỳ prorate — cho note thiếu/thừa.
   const invoiceIds = useMemo(
-    () => Array.from(new Set(incomeRows.filter((r) => r.invoiceId).map((r) => r.invoiceId!))),
+    () => profitRowInvoiceIds(incomeRows),
     [incomeRows],
   );
   const { data: reportInvoices } = useProfitReportInvoices(
@@ -599,7 +601,10 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
           }),
     [accrualMode, accrual, feeRates, buildings, expenseTypes, scopeIds, landlordRows, todayStr],
   );
-  const roomSummary = useMemo(() => (vacantNotes ? summarizeRoomNotes(vacantNotes) : null), [vacantNotes]);
+  const roomSummary = useMemo(
+    () => vacantNotes ? summarizeRoomNotes(vacantNotes, { month: ymStr, pending }) : null,
+    [vacantNotes, ymStr, pending],
+  );
   const checkWarnings = useMemo(() => {
     const out: string[] = [];
     const f = profitChecks?.fixedFees;
@@ -667,7 +672,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   // Tên dòng THU — như desktop: thanh lý → nhãn gộp; gắn HĐ → tên bên trang /invoices.
   // Luật ở src/lib/voucherDisplayName.ts (dùng chung với desktop, Thu chi, Quyết toán vận hành).
   const displayDescription = (r: MRow): string =>
-    r.pendingReturn && r.endedNote ? endedUnsettledNoteText(r.endedNote, true) : profitReportRowDescription(
+    r.pendingReturn && r.returnNote ? pendingRoomNoteText(r.returnNote) : profitReportRowDescription(
       { isNote: !!r.isNote, side, typeName: r.type, description: r.desc, debtInvoiceMonth: r.debtInvoiceMonth },
       { invoice: r.invoiceId ? invoiceTotals?.get(r.invoiceId)?.titleParts : null, month: ym.m },
     );
@@ -684,7 +689,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
           amount: r.amount,
           isNote: r.isNote,
           room: r.room,
-          texts: [displayDescription(r), r.pendingReturn, r.pendingReturn && r.endedNote ? null : r.desc, r.voucherCode, r.type, r.room, r.building],
+          texts: [displayDescription(r), r.pendingReturn, r.pendingReturn && r.returnNote ? null : r.desc, r.voucherCode, r.type, r.room, r.building],
         }),
         { search: rowSearch[side], categories: catPick[side] },
         side === "income" ? incomeParts : undefined,

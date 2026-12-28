@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { useProfitPendingReturns as pendingQueryOptions } from '../useProfitPendingReturns';
-import { withPendingReturns, type PendingReturn, type ReturnRow } from '@/lib/profitPendingReturns';
+import { profitRowInvoiceIds, withPendingReturns, type PendingReturn, type ReturnRow } from '@/lib/profitPendingReturns';
 import { NO_BUILDING_ID } from '@/lib/profitReportScope';
 
 const read = vi.hoisted(() => vi.fn());
@@ -42,11 +42,23 @@ it('không gắn nhầm khách mới, phòng cũ, tháng khác hoặc dòng than
   const rows: ReturnRow[] = [
     { invoiceId: 'old', roomId: 'r' }, { invoiceId: 'new', roomId: 'r' },
     { invoiceId: 'now', roomId: 'other' }, { invoiceId: 'now', roomId: 'r' },
-    { roomId: 'r', isMissingInvoice: true, endedNote: { roomId: 'r', roomName: 'R', buildingId: 'b', buildingName: 'B',
+    { roomId: 'r', isMissingInvoice: true, returnNote: { roomId: 'r', roomName: 'R', buildingId: 'b', buildingName: 'B',
       contractId: 'c', kind: 'ended_unsettled', finalInvoiceRemaining: 12000 } },
   ];
   const out = withPendingReturns(rows, '2026-12', invoices, pending, row => row === rows[3]);
   expect(out.filter(r => r.pendingReturn)).toEqual([{ ...rows[4], isMissingInvoice: false,
     pendingReturn: 'Trả Phòng - Bỏ cọc - Chờ Quyết Toán' }]);
   expect(withPendingReturns(rows, '2027-12', invoices, pending, () => false)).toEqual(rows);
+});
+
+it('đọc cả hoá đơn chưa thu và không gắn một lý do cho ghi chú gộp sai kỳ hay khác khách', () => {
+  const pending = new Map<string, PendingReturn>([['c', { roomId: 'r', month: '2026-12', kind: 'FORFEIT' }]]);
+  const invoices = new Map([['i', { contractId: 'c', month: '2026-12' }], ['other', { contractId: 'new', month: '2026-12' }],
+    ['prev', { contractId: 'c', month: '2026-11' }]]);
+  const unpaid = (invoiceIds: string[]): ReturnRow => ({ roomId: 'r', isMissingInvoice: true, returnNote: {
+    roomId: 'r', roomName: 'R', buildingId: 'b', buildingName: 'B', kind: 'active', invoiceState: 'unpaid', invoiceIds,
+  } });
+  const mixed = [unpaid(['i', 'other']), unpaid(['i', 'prev']), unpaid(['i', 'missing'])];
+  expect(profitRowInvoiceIds([{ invoiceId: 'normal' }, ...mixed])).toEqual(['normal', 'i', 'other', 'prev', 'missing']);
+  expect(withPendingReturns(mixed, '2026-12', invoices, pending, () => false)).toEqual(mixed);
 });
