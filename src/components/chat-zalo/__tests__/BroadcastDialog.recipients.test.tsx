@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import BroadcastDialog from '../BroadcastDialog';
+import SendResult from '../SendResult';
 import type { ZaloAccount, ZaloConversation } from '../types';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -250,6 +251,21 @@ it('chưa chọn ai hoặc chưa viết gì thì ô xác nhận nói rõ còn th
   expect(screen.getByRole('alert').textContent).toBe('Viết nội dung tin trước đã.');
   expect(body().getAttribute('aria-invalid')).toBe('true');
   expect(props.onSend).not.toHaveBeenCalled();
+});
+
+it('màn kết quả chỉ khoá trên máy tính: lớp nổi đang khoá thì nút quay lại của điện thoại không đóng được', () => {
+  const close = vi.fn();
+  const result = (
+    <SendResult open batch={{ code: 'mã', body: 'Nội dung mẫu', recipients: [], queued: 1 }} onClose={close} onDone={vi.fn()} onRestart={vi.fn()} restart="Soạn lại từ đầu" />
+  );
+  const desktop = render(result);
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(close).not.toHaveBeenCalled();
+  desktop.unmount();
+  usePhone();
+  render(result);
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(close).toHaveBeenCalledOnce();
 });
 
 it('mở thẳng cuộc chat từ màn kết quả', async () => {

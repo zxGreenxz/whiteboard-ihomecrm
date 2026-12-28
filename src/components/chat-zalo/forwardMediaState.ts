@@ -1,4 +1,4 @@
-import { nameInSentence } from './recipients';
+import { inSentence } from './roomTag';
 import type { ZaloMessage } from './types';
 
 const MEDIA_KINDS = new Set<ZaloMessage['type']>(['image', 'video', 'voice', 'file']);
@@ -37,10 +37,10 @@ export function forwardMediaTitle(messages: ZaloMessage[]): string {
 /** Tin này của ai. Tin chữ không mang theo chiều gửi nên chỉ nói được là lấy từ cuộc chat nào. */
 export function forwardSource(messages: ZaloMessage[], from?: string): string | undefined {
   const [first] = messages;
-  if (!first) return from && `Tin trong cuộc chat với ${nameInSentence(from)}`;
+  if (!first) return from && `Tin trong cuộc chat với ${inSentence(from)}`;
   if (first.dir === 'out') return 'Tin của bạn';
   const name = from || first.sender?.name;
-  return name && `Tin của ${nameInSentence(name)}`;
+  return name && `Tin của ${inSentence(name)}`;
 }
 
 export function forwardMediaCaption(messages: ZaloMessage[]): string | undefined {

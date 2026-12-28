@@ -57,7 +57,8 @@ export default function SendResult({ open, batch, onClose, onDone, onRestart, re
   const { queued, recipients, body, code } = batch;
   const { title, text, heading, hint, status } = wording(queued, recipients.length);
   return (
-    <Layer open={open} onClose={onClose} locked className={phone ? 'man' : 'tam'} backdrop={phone ? 'none' : 'dim'} style={phone ? undefined : { width: 560 }}>
+    // Máy tính: chạm ra ngoài hay phím Esc không làm mất kết quả. Điện thoại không khoá, để nút quay lại của máy vẫn đóng được màn.
+    <Layer open={open} onClose={onClose} locked={!phone} className={phone ? 'man' : 'tam'} backdrop={phone ? 'none' : 'dim'} style={phone ? undefined : { width: 560 }}>
       {phone
         ? <div className="tieude"><CloseButton onClose={onClose} /><LayerTitle asChild><h1>Kết quả gửi</h1></LayerTitle></div>
         : <div className="td"><LayerTitle className="t gi">Kết quả gửi</LayerTitle><CloseButton onClose={onClose} /></div>}

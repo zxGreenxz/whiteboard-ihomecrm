@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { buildingName, buildingOf, nameInSentence, pageOf } from '../recipients';
+import { buildingName, buildingOf, pageOf } from '../recipients';
 import type { ZaloConversation } from '../types';
 
 const conversation = (workBuilding?: string) => ({ id: 'c1', workBuilding } as ZaloConversation);
@@ -21,10 +21,6 @@ it('thẻ «Sale» không phải tên toà', () => {
 
 it('không lặp chữ «Toà» khi tên toà đã có sẵn', () => {
   expect(['32PVC', 'Toà Mẫu', 'Tòa Mẫu', 'Toàn Thắng'].map(buildingName)).toEqual(['Toà 32PVC', 'Toà Mẫu', 'Tòa Mẫu', 'Toà Toàn Thắng']);
-});
-
-it('viết thường danh xưng khi tên đứng giữa câu, tên riêng giữ nguyên', () => {
-  expect(['Chị Hoa', 'Anh Đức', 'Bảo An', 'Anh'].map(nameInSentence)).toEqual(['chị Hoa', 'anh Đức', 'Bảo An', 'Anh']);
 });
 
 it('trang đang xem không vượt quá trang cuối khi danh sách ngắn lại', () => {

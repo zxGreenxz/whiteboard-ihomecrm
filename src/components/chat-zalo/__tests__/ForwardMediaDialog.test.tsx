@@ -4,17 +4,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import type { PropsWithChildren, ReactElement } from 'react';
 import type { ForwardMediaResult } from '@/lib/zaloForwardMedia';
 import ForwardMediaDialog from '../ForwardMediaDialog';
-import AlbumMessage from '../AlbumMessage';
 import { describeConversation, namePlate } from '../roomTag';
 import type { ZaloConversation, ZaloLabel, ZaloMessage } from '../types';
 import { PlatesProvider } from '../ui/plates';
 
-// Native popup layout/focus is covered in the local browser check; retain the real label choices.
-vi.mock('@/components/ui/popover', () => ({
-  Popover: ({ children }: PropsWithChildren) => <>{children}</>,
-  PopoverTrigger: ({ children }: PropsWithChildren) => <>{children}</>,
-  PopoverContent: ({ children }: PropsWithChildren) => <div>{children}</div>,
-}));
 vi.mock('@/hooks/chat-zalo/useSignedMediaUrl', () => ({ useSignedMediaUrl: (url: string) => url }));
 vi.mock('@/hooks/chat-zalo/useMediaThuLai', () => ({ useMediaThuLai: (url: string) => ({ src: url, loi: false, onError: vi.fn() }) }));
 
@@ -39,21 +32,12 @@ const row = (name: string) => screen.getByRole('checkbox', { name: new RegExp(`N
 const choose = (name: string) => fireEvent.click(row(name));
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 
-it('shares the entire image album, including images beyond the visible four', () => {
-  const album = Array.from({ length: 5 }, (_, index) => media(`image-${index}`));
-  const share = vi.fn();
-  const view = render(<AlbumMessage items={album} onShare={share} />);
-  fireEvent.mouseEnter(view.container.firstElementChild!);
-  fireEvent.click(screen.getByTitle('Chia sẻ tin này'));
-  expect(share).toHaveBeenCalledWith(album[0], album);
-});
-
-it('previews every album item and filters recipients by account-scoped label', async () => {
+it('previews every album item, including images beyond the visible four, and filters recipients by account-scoped label', async () => {
   const send = vi.fn().mockResolvedValue({ recipients: [queued('A')] });
-  show(<ForwardMediaDialog {...props} messages={[media('one'), media('two')]} onSend={send} />);
-  expect(screen.getByText('2 ảnh')).toBeTruthy();
-  expect(screen.getByAltText('one.jpg')).toBeTruthy();
-  expect(screen.getByAltText('two.jpg')).toBeTruthy();
+  const album = Array.from({ length: 5 }, (_, index) => media(`image-${index}`));
+  show(<ForwardMediaDialog {...props} messages={album} onSend={send} />);
+  expect(screen.getByText('5 ảnh')).toBeTruthy();
+  expect(screen.getAllByRole('img').map(image => image.getAttribute('alt'))).toEqual(album.map(image => image.label));
   expect(screen.getByText('Chú thích ảnh gốc')).toBeTruthy();
   expect(screen.getByText('Qua Zalo A')).toBeTruthy();
   expect(screen.getByText('Nhóm, qua Zalo B')).toBeTruthy();

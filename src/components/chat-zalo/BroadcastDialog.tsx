@@ -11,8 +11,9 @@ import { buildingName, buildingOf, pageOf, sentTo, type SentBatch } from './reci
 import SendResult from './SendResult';
 import type { ZaloAccount, ZaloConversation, ZaloLabel } from './types';
 import Ic from './ui/Ic';
-import { ChatMenu, ChatScreen, CloseButton, Layer, LayerTitle, MenuRow, type MenuAt } from './ui/Layer';
+import { ChatMenu, ChatScreen, CloseButton, Layer, LayerTitle, MenuRow } from './ui/Layer';
 import { Chip, RoomTag, SearchBox, Tick } from './ui/bits';
+import { menuUnder, type MenuAt } from './ui/menuAt';
 import { useChatPlates } from './ui/plates';
 import ZaloAvatar from './ZaloAvatar';
 
@@ -205,10 +206,7 @@ function Composer({ conversations, accounts, labels, templates, initialMessage, 
   const filters = (
     <div className="locs cuon" role="group" aria-label="Lọc người nhận" style={phone ? undefined : { padding: '6px 18px' }}>
       <Chip on={filter.by === 'all'} onClick={() => show({ by: 'all' })}>Tất cả</Chip>
-      <Chip
-        on={filter.by === 'building'} menu
-        onClick={event => { const rect = event.currentTarget.getBoundingClientRect(); setBuildingAt({ x: rect.left, y: rect.bottom + 4 }); }}
-      >
+      <Chip on={filter.by === 'building'} menu onClick={event => setBuildingAt(menuUnder(event.currentTarget))}>
         {filter.by === 'building' ? buildingName(filter.building) : 'Theo toà'}
       </Chip>
       <Chip on={filter.by === 'tenant'} onClick={() => show({ by: 'tenant' })}>Khách trọ</Chip>

@@ -21,9 +21,6 @@ export function buildingOf(conversation: ZaloConversation, tag: ChatTag | null):
 /** «Toà 32PVC». Tên toà đã có sẵn chữ «Toà» thì để nguyên. */
 export const buildingName = (building: string) => (/^t(oà|òa)\s/iu.test(building.normalize('NFC')) ? building : `Toà ${building}`);
 
-/** Tên người đặt giữa câu: «Chị Hoa» thành «chị Hoa». */
-export const nameInSentence = (name: string) => name.replace(/^(Anh|Chị|Em|Cô|Chú|Bác|Bạn)(?=\s)/u, word => word.toLowerCase());
-
 /** Nơi nhận chụp lại lúc bấm gửi, để màn kết quả không đổi theo danh bạ hay nick đang chọn. */
 export interface SentTo {
   id: string;
