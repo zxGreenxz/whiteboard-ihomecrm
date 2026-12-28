@@ -1,10 +1,10 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2393,
-  "soFileDocBangFs": 606,
-  "tongLoiGoi": 1603,
-  "khongPhanLoaiDuoc": 721,
+  "tongSoFileTest": 2404,
+  "soFileDocBangFs": 609,
+  "tongLoiGoi": 1606,
+  "khongPhanLoaiDuoc": 724,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 62,
@@ -2965,6 +2965,12 @@
       "khongPhanLoaiDuoc": 1
     },
     {
+      "file": "scripts/__tests__/chan-nguon-no-da-huy-sql.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "scripts/__tests__/check-copilot-page-contracts.test.mjs",
       "soGoi": 1,
       "loai": {},
@@ -3005,6 +3011,12 @@
         "manifest": 1
       },
       "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "scripts/__tests__/ci-live-browser-schema.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "scripts/__tests__/ci-meter-worker.test.mjs",
@@ -3170,6 +3182,12 @@
     },
     {
       "file": "scripts/__tests__/hermes-web-step.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/hoan-sau-tang-sql.test.mjs",
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1

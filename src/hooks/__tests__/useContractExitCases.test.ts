@@ -35,6 +35,8 @@ describe('selected organization at the exit-case hook boundary',()=>{
     await finalize.mutationFn({caseId:id,expectedVersion:1,idempotencyKey:'settle-key-0001',currentKind:'FORFEIT',settlement:{}});
     expect(mocks.rpc).toHaveBeenLastCalledWith('finalize_contract_exit_case_v1',expect.objectContaining({p_organization_id:row.organization_id,p_settlement:{extra_charges:[]}}));
     await finalize.onSuccess({...row,state:'FINALIZED'});expect(mocks.success).toHaveBeenLastCalledWith('Đã quyết toán');
+    expect(mocks.invalidate).toHaveBeenCalledWith({queryKey:['room-transfer-electric']});
+    expect(mocks.invalidate).toHaveBeenCalledWith({queryKey:['room-transfer-meters']});
     const kind=useUpdateContractExitKind() as unknown as MutationOptions<UpdateContractExitKindInput>;
     await kind.mutationFn({caseId:id,expectedVersion:1,idempotencyKey:'kind-key-0001',kind:'FORFEIT',reason:'Facts'});
     expect(mocks.rpc).toHaveBeenLastCalledWith('update_contract_exit_case_kind_v1',expect.objectContaining({p_organization_id:row.organization_id,p_reason:'Facts'}));

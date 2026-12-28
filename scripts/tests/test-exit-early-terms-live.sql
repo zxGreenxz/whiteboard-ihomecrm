@@ -161,6 +161,12 @@ BEGIN
       tick := app_private.exit_hold_expiry_tick_v1(now() + interval '4 days');
       SELECT count(*) INTO matches FROM public.notifications n
         WHERE n.user_id = actor AND n.metadata->>'exit_case_id' = exit_case::text AND n.metadata->>'kind' = 'exit_hold_expired';
+      IF NOT EXISTS (
+        SELECT 1 FROM public.notifications n
+        WHERE n.user_id = actor AND n.metadata->>'exit_case_id' = exit_case::text AND n.metadata->>'kind' = 'exit_hold_expired'
+          AND n.content LIKE '%Giữ tiếp TRƯỚC khi ký hợp đồng mới%không tự nối với hồ sơ%Mở bán lại%'
+          AND n.content NOT LIKE '%vẫn tự nối%'
+      ) THEN RAISE EXCEPTION 'Nhắc hết hạn giữ thiếu hướng dẫn nối hồ sơ'; END IF;
       IF matches <> 1 THEN RAISE EXCEPTION 'cancel: nhắc hết hạn giữ sai số lần (%)', matches; END IF;
       PERFORM set_config('request.jwt.claim.sub', actor::text, true);
       PERFORM set_config('request.jwt.claims', claims, true);

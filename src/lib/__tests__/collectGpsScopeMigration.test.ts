@@ -7,7 +7,8 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { thanHamSong } from "../../../scripts/lib/than-ham-song.mjs";
 
 const db = new PGlite();
 const read = (path: string) => readFileSync(path, "utf8").replace(/\r/g, "");
@@ -34,6 +35,8 @@ function liveBeforeFix(name: string) {
 
 const ME = "11111111-0000-4000-8000-000000000001";
 const OTHER = "11111111-0000-4000-8000-000000000002";
+const THIRD = "11111111-0000-4000-8000-000000000003";
+const ORG = "11111111-0000-4000-8000-000000000004";
 const B = "22222222-0000-4000-8000-000000000001"; // toà có toạ độ giả
 const B_NO_COORD = "22222222-0000-4000-8000-000000000002";
 const ACC = "33333333-0000-4000-8000-000000000001";
@@ -44,12 +47,12 @@ const FAR = 0.01; // ~1,1 km
 
 let beforeFix: { reason: string | null; error: string | null; status: string | null };
 
-async function voucher(opts: { canonical?: boolean; user?: string; building?: string; daysAgo?: number } = {}) {
+async function voucher(opts: { canonical?: boolean; user?: string; building?: string; daysAgo?: number; collection?: string } = {}) {
   const { canonical = true, user = ME, building = B, daysAgo = 0 } = opts;
   const { rows } = await db.query<{ id: string }>(
-    `insert into public.income_expenses(user_id, building_id, account_id, total_amount, created_at)
-     values ($1, $2, $3, 1000, now() - make_interval(days => $4::int)) returning id`,
-    [user, building, ACC, daysAgo],
+    `insert into public.income_expenses(user_id, building_id, account_id, total_amount, created_at, organization_id, payment_collection_id)
+     values ($1, $2, $3, 1000, now() - make_interval(days => $4::int), $5, $6) returning id`,
+    [user, building, ACC, daysAgo, ORG, opts.collection ?? null],
   );
   if (canonical) {
     await db.query("insert into app_private.income_expense_flow_ownership values ($1)", [rows[0].id]);
@@ -105,7 +108,9 @@ beforeAll(async () => {
     create table public.buildings(id uuid primary key, name text, latitude double precision, longitude double precision);
     insert into public.buildings values ('${B}', 'Toà QA', ${LAT}, ${LNG}), ('${B_NO_COORD}', 'Toà QA thiếu toạ độ', null, null);
     create table public.rooms(id uuid primary key, building_id uuid);
+    create table public.invoice_payment_collections(id uuid primary key, actor_id uuid, organization_id uuid);
     create table public.income_expenses(
+      organization_id uuid, payment_collection_id uuid,
       id uuid primary key default gen_random_uuid(), user_id uuid, building_id uuid, room_id uuid, account_id uuid,
       type text not null default 'INCOME', total_amount numeric not null, approval_status text not null default 'APPROVED',
       posting_status text default 'POSTED', notes text,
@@ -166,10 +171,44 @@ beforeAll(async () => {
   await db.exec("delete from public.salary_award_errors");
 
   await db.exec(migration);
+  // Lượt hai của migration cũ phải kiểm trước khi áp các mẩu vá kế tiếp.
+  await db.exec(migration);
+  await db.exec(thanHamSong("public.record_payment_gps").sql);
 }, 60_000);
 
 afterAll(async () => {
   await db.close();
+});
+
+describe("ghi vị trí theo người thu tiền", () => {
+  beforeEach(async () => { await db.exec("BEGIN"); });
+  afterEach(async () => { await db.exec("ROLLBACK"); });
+
+  it("theo đúng người thu trên lần thu, không theo người lập hoá đơn hay người thứ ba", async () => {
+    const collection = "51111111-0000-4000-8000-000000000001";
+    await db.query("insert into public.invoice_payment_collections values($1,$2,$3)", [collection, OTHER, ORG]);
+    const id = await voucher({ collection });
+    const before = await gps(id);
+    for (const wrong of [ME, THIRD]) {
+      await asUser(wrong);
+      expect((await record(id, LAT, LNG)).reason).toBe("not_owner_of_receipt");
+      expect(await gps(id)).toEqual(before);
+    }
+    await asUser(OTHER);
+    await record(id, LAT, LNG);
+    expect(await gps(id)).toMatchObject({ collect_geofence_status: "ok", money: before.money });
+    expect((await record(id, LAT, LNG)).reason).toBe("already_recorded");
+  });
+
+  it("thiếu lần thu hoặc lần thu thuộc công ty khác thì không dùng người lập thay thế", async () => {
+    const collection = "51111111-0000-4000-8000-000000000002";
+    const id = await voucher({ collection });
+    await asUser(ME);
+    expect((await record(id, LAT, LNG)).reason).toBe("not_owner_of_receipt");
+    await db.query("insert into public.invoice_payment_collections values($1,$2,gen_random_uuid())", [collection, ME]);
+    expect((await record(id, LAT, LNG)).reason).toBe("not_owner_of_receipt");
+    expect((await gps(id)).collect_geofence_status).toBeNull();
+  });
 });
 
 describe("record_payment_gps qua cửa COLLECT_GPS", () => {
@@ -330,8 +369,8 @@ describe("guard: cửa COLLECT_GPS chỉ cho bốn cột vị trí, một lần"
 });
 
 describe("migration", () => {
-  it("chạy lượt hai không lỗi: md5 tự ghim nhận đúng thân của chính file", async () => {
-    await expect(db.exec(migration)).resolves.toBeDefined();
+  it("chạy lại định nghĩa hiện tại vẫn ghi được vị trí phiếu cũ", async () => {
+    await expect(db.exec(thanHamSong("public.record_payment_gps").sql)).resolves.toBeDefined();
     const id = await voucher();
     await asUser(ME);
     expect((await record(id, LAT, LNG)).action).toBeDefined();

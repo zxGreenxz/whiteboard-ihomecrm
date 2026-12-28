@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import type { ReactNode } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render as renderPage, screen } from '@testing-library/react';
+import { Link, MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 vi.mock('@/components/layout/MainLayout', () => ({ default: ({ children }: { children: ReactNode }) => <main>{children}</main> }));
@@ -30,6 +31,7 @@ vi.mock('@/components/sale-phong/floor-editor/FloorPlanEditorTab', () => ({
 
 import SalePhongPage from '../SalePhongPage';
 
+const render = (page: ReactNode) => renderPage(page, { wrapper: MemoryRouter });
 const openTab = (name: string) => fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0, ctrlKey: false });
 
 beforeEach(() => { owner.data = false; owner.isError = false; vi.spyOn(window, 'confirm').mockReturnValue(false); });
@@ -62,6 +64,27 @@ it('chỉ chủ công ty mở được tab giấy cọc, mất quyền thì gỡ
   expect(screen.queryByText('Hộp thư giấy cọc')).toBeNull();
   expect(screen.queryByRole('tab', { name: 'Giấy cọc' })).toBeNull();
   expect(screen.getByText('Nội dung cập nhật phòng')).toBeTruthy();
+});
+
+it('bấm chuông chờ quyền chủ, tải lại cả khi đã mở hộp thư, không bỏ bản nháp nếu chủ hủy', async () => {
+  const page = () => <><Link to="/sale-phong?tab=deposits">Chuông</Link><SalePhongPage /></>;
+  const mounted = render(page());
+  const ring = () => fireEvent.click(screen.getByRole('link', { name: 'Chuông' }));
+  ring();
+  expect(screen.queryByText('Hộp thư giấy cọc')).toBeNull();
+  owner.data = true;
+  mounted.rerender(page());
+  const opened = await screen.findByText('Hộp thư giấy cọc');
+  ring();
+  expect(await screen.findByText('Hộp thư giấy cọc')).not.toBe(opened);
+  openTab('Thông tin sale');
+  fireEvent.click(screen.getByText('Sửa thông tin sale thử'));
+  ring();
+  expect(window.confirm).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('Sửa thông tin sale thử')).toBeTruthy();
+  vi.mocked(window.confirm).mockReturnValueOnce(true);
+  ring();
+  expect(await screen.findByText('Hộp thư giấy cọc')).toBeTruthy();
 });
 
 it.each([

@@ -12,7 +12,7 @@ function trackConsoleErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('console', (message) => {
     // Ảnh phòng nằm ở kho production, bản dựng TEST cấm tải từ kho đó: không phải lỗi của trang.
-    const noise = /net::ERR_|Failed to load resource|ERR_BLOCKED|^Loading the image 'https:\/\/img\.chillhome\.io\.vn\//i;
+    const noise = /net::ERR_|Failed to load resource|ERR_BLOCKED|^Loading the image 'https:\/\/(img|storage)\.chillhome\.io\.vn\//i;
     if (message.type() === 'error' && !noise.test(message.text())) errors.push(message.text());
   });
   page.on('pageerror', (error) => errors.push(String(error)));

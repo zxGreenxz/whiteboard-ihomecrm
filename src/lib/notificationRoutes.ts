@@ -131,8 +131,11 @@ export const NOTIFICATION_URL_ALLOWLIST: readonly NotificationRoute[] = [
       ["approval_status", (v) => IE_APPROVAL_STATUS_PARAM_VALUES.has(v)],
       ["layer", (v) => IE_LAYER_PARAM_VALUES.has(v)],
       ["account_id", isUuid],
+      ["doi-soat", (v) => v === "tien-vao" || v === "phieu-thu"],
     ],
   },
+  // Không đưa mã hồ sơ hay tên khách lên đường dẫn từ chuông.
+  { path: "/sale-phong", module: "sale_phong", params: [["tab", (v) => v === "deposits"]] },
   // App.tsx:369 — VoucherDetailPage nhận đúng `income_expenses.id`.
   { path: "/income-expense/voucher", idSegment: true, module: "income_expenses" },
   // App.tsx:379 — resolver `?job=` ở TaskManagementPage.tsx + TasksMobilePage.tsx.

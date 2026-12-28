@@ -1,6 +1,7 @@
 # Cloudflare Worker: cổng lưu trữ R2 (upload + sign) cho ihomecrm.
 # Đọc CÔNG KHAI đi thẳng qua custom domain của bucket (img.chillhome.io.vn) — KHÔNG
-# qua Worker. Worker chỉ xử lý PUT /upload (kiểm JWT Supabase) và GET /sign (Phase 2).
+# qua Worker. Worker chỉ xử lý PUT /upload (kiểm JWT Supabase), GET /file (tải ảnh về
+# máy), GET /light (bản nhẹ của ảnh phòng) và GET /sign (Phase 2).
 name = "ihome-storage"
 main = "src/index.ts"
 compatibility_date = "2026-06-01"
@@ -14,6 +15,10 @@ routes = [
 [[r2_buckets]]
 binding = "FILES"
 bucket_name = "ihome-files"
+
+# Thu nhỏ ảnh phòng cho danh sách. Gói miễn phí: 5.000 ảnh mới mỗi tháng, quá thì báo lỗi chứ không tính tiền.
+[images]
+binding = "IMAGES"
 
 [vars]
 SUPABASE_URL = "https://tryymsxyyckgbrmmvozx.supabase.co"
