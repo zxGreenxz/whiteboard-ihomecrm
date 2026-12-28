@@ -9,7 +9,7 @@ import { useContractExitSettlementDrafts } from '@/hooks/useContractExitSettleme
 import { draftSavedBy, type ExitSettlementDraftMeta } from '@/lib/contractExitSettlementDrafts';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
-import { EXIT_KIND_LABELS } from './ContractReturnStep';
+import { EXIT_KIND_LABELS } from '@/lib/contractExitLabels';
 import { TerminateDialog } from './TerminateDialog';
 import { ContractQueueSheetRow } from './ContractQueueSheetRow';
 

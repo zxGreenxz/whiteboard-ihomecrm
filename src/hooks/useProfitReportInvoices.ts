@@ -14,6 +14,7 @@ import {
 } from '@/lib/invoiceReportRows';
 
 export interface ProfitReportInvoices {
+  monthly: Map<string, { contractId: string; month: string }>;
   totals: Map<string, InvoiceTotalLite>;
   firstDetails: Map<string, FirstInvoiceDetail>;
   rentPeriods: Map<string, InvoiceRentPeriod>;
@@ -34,8 +35,11 @@ export function useProfitReportInvoices(
       const { data, error } = await supabase.rpc('profit_report_invoices_v1',
         byMonth ? { p_organization_id: scope.organizationId ?? undefined, p_month: scope.month } : { p_invoice_ids: ids ?? undefined });
       if (error) throw error;
-      const out: ProfitReportInvoices = { totals: new Map(), firstDetails: new Map(), rentPeriods: new Map() };
+      const out: ProfitReportInvoices = { monthly: new Map(), totals: new Map(), firstDetails: new Map(), rentPeriods: new Map() };
       for (const row of financialReadRows(data as unknown as (InvoiceLiteRow & FirstInvoiceRow)[] | null)) {
+        if (row.kind === 'MONTHLY' && row.contract?.id && row.billing_month) {
+          out.monthly.set(row.id, { contractId: row.contract.id, month: row.billing_month });
+        }
         out.totals.set(row.id, invoiceTotalLiteOf(row));
         const first = firstInvoiceDetailOf(row);
         if (first) out.firstDetails.set(row.id, first);
