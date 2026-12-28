@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-28T12:49:19.244Z",
+  "generatedAt": "2026-12-28T22:54:48.040Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1185,
-    "unknown": 91,
+    "unknown": 92,
     "catalog-proven": 210,
     "superseded": 15
   },
@@ -17098,6 +17098,22 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-28T12:44:26.545Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261228223614_thoi_han_kiem_tra_tung_quan_ly.sql",
+      "version": "20261228223614",
+      "name": "thoi_han_kiem_tra_tung_quan_ly",
+      "scheme": "timestamp14",
+      "sha256": "2cdc9a7b7915d0bfb7eafd01535e04a9325b73fd063adaba1f0c4bfeb9dc156d",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:app_private.full_cycle_days",
+        "function:app_private.full_cycle_days_v1",
+        "function:app_private.full_due_in_days_v1",
+        "function:app_private.full_building_due_v1",
+        "function:public.get_full_cycle_days_v1"
       ]
     },
     {

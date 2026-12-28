@@ -479,6 +479,55 @@ for (const width of [390, 1280]) {
     expect(consoleErrors).toEqual([]);
   });
 
+  // Công ty demo không dùng hạn FULL theo đội, nên danh sách người và kết quả lưu là giả; vai chủ và menu là thật.
+  test('Chủ công ty đặt thời hạn kiểm tra nhà riêng cho một quản lý · ' + width, async ({ page }) => {
+    const consoleErrors = trackConsoleErrors(page);
+    const people = ['An', 'Trần Nguyễn Hoàng Bảo Ngọc'].map((name, i) => ({
+      user_id: `10000000-0000-4000-8000-00000000000${i + 1}`, name, buildings: 9 - i, days: 3,
+    }));
+    const saved: unknown[] = [];
+    await page.route(RPC('get_full_cycle_days_v1'), (route) => fulfillJson(route, {
+      organization_id: route.request().postDataJSON().p_org, default_days: 3, min_days: 1, max_days: 30, people,
+    }));
+    await page.route(RPC('set_full_cycle_days_v1'), async (route) => {
+      const { p_user, p_days, p_expected_days } = route.request().postDataJSON();
+      saved.push({ p_user, p_days, p_expected_days });
+      people.find((person) => person.user_id === p_user)!.days = p_days;
+      await fulfillJson(route, { user_id: p_user, days: p_days, moved: 1 });
+    });
+    await page.setViewportSize({ width, height: 844 });
+    await loginAt(page, 'chunha');
+    await page.goto(APP_URL + '/my-day');
+    await page.getByRole('button', { name: 'Cài đặt', exact: true }).click({ timeout: 30_000 });
+    const item = page.getByRole('menuitem', { name: /Thời hạn kiểm tra nhà/ });
+    await expect(item).toBeInViewport({ ratio: 1 });
+    await item.click();
+    const sheet = page.getByRole('dialog', { name: 'Thời hạn kiểm tra nhà' });
+    const [first, second] = people.map((person) => sheet.getByLabel('Số ngày của ' + person.name));
+    await expect(second).toHaveValue('3');
+    for (let i = 0; i < 4; i++) await sheet.getByRole('button', { name: 'Thêm một ngày cho ' + people[1].name }).click();
+    await expect(second).toHaveValue('7');
+    const save = sheet.getByRole('button', { name: 'Lưu', exact: true });
+    for (const button of [save, sheet.getByRole('button', { name: 'Thêm một ngày cho ' + people[1].name })]) {
+      await expect(button).toBeInViewport({ ratio: 1 });
+      expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+    expect(await sheet.evaluate((el) => [...el.querySelectorAll('*')].every((x) => x.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1))).toBe(true);
+    await test.info().attach('Thời hạn ' + width, { body: await page.screenshot(), contentType: 'image/png' });
+    await save.click();
+    await expect(page.getByText(/7 ngày\. 1 việc kiểm tra nhà đang mở đã theo hạn mới/)).toBeVisible();
+    await expect(save).toHaveCount(0);
+    await expect(second).toHaveValue('7');
+    await expect(first).toHaveValue('3');
+    expect(saved).toEqual([{ p_user: people[1].user_id, p_days: 7, p_expected_days: 3 }]);
+    // Đóng tấm rồi thì màn Hôm nay bấm lại được: menu và tấm không để lại lớp chặn.
+    await sheet.getByRole('button', { name: 'Đóng' }).click();
+    await expect(sheet).toHaveCount(0);
+    await page.getByRole('button', { name: 'Cài đặt', exact: true }).click();
+    await expect(item).toBeVisible();
+    expect(consoleErrors).toEqual([]);
+  });
+
   test('Nhân viên không thấy Cài đặt trong Hôm nay · ' + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await loginAt(page);

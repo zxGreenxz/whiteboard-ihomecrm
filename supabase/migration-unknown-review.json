@@ -1350,6 +1350,45 @@
           "trich_doan": "describe('zalo_worker_send_facts_v1', () => {"
         }
       ]
+    },
+    "supabase/migrations/20261228223614_thoi_han_kiem_tra_tung_quan_ly.sql": {
+      "sha256": "2cdc9a7b7915d0bfb7eafd01535e04a9325b73fd063adaba1f0c4bfeb9dc156d",
+      "missingObjects": [
+        "table:app_private.full_cycle_days",
+        "function:app_private.full_cycle_days_v1",
+        "function:app_private.full_due_in_days_v1",
+        "function:app_private.full_building_due_v1",
+        "function:public.get_full_cycle_days_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Thời hạn kiểm tra nhà (FULL) đặt riêng cho từng quản lý, chủ yêu cầu 29/12/2026. File thêm một bảng khoá kín, ba hàm tính hạn chỉ đọc, hai RPC chỉ chủ công ty gọi được, vá sáu hàm đang đọc hạn cũ có chốt md5 trước và sau, rồi bỏ full_cycle_due_v1. Đã chạy thử trên TEST trong ROLLBACK: chưa ai đổi thời hạn thì tuyến, toà đến hạn và báo cáo ba kỳ không khác một dòng; và bằng PGlite theo từng ngày, từng người. Migration đang chờ forward lane trên production.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261228223614_thoi_han_kiem_tra_tung_quan_ly.sql:30",
+          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.full_cycle_days ("
+        },
+        {
+          "duong_dan": "supabase/migrations/20261228223614_thoi_han_kiem_tra_tung_quan_ly.sql:42",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.full_cycle_days_v1(p_org uuid, p_user uuid, p_day date)"
+        },
+        {
+          "duong_dan": "supabase/migrations/20261228223614_thoi_han_kiem_tra_tung_quan_ly.sql:57",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.full_due_in_days_v1(p_org uuid, p_last_full date, p_days integer)"
+        },
+        {
+          "duong_dan": "supabase/migrations/20261228223614_thoi_han_kiem_tra_tung_quan_ly.sql:86",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.full_building_due_v1(p_org uuid, p_building uuid, p_last_full date, p_until date DEFAULT NULL)"
+        },
+        {
+          "duong_dan": "supabase/migrations/20261228223614_thoi_han_kiem_tra_tung_quan_ly.sql:200",
+          "trich_doan": "CREATE OR REPLACE FUNCTION public.get_full_cycle_days_v1(p_org uuid)"
+        },
+        {
+          "duong_dan": "src/lib/__tests__/thoiHanKiemTraTungQuanLyMigration.test.ts",
+          "trich_doan": "chưa ai đổi thời hạn thì tuyến và việc máy giao giữ nguyên từng dòng, với mọi người và mọi công ty"
+        }
+      ],
+      "raSoatBoi": "Claude Code — thời hạn kiểm tra nhà theo từng quản lý, 29/12/2026"
     }
   }
 }
