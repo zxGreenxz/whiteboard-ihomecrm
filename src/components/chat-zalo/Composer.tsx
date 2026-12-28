@@ -182,8 +182,9 @@ export default function Composer({
   // Tệp và tin thoại ở lại ô soạn tới khi gửi xong. Bị từ chối thì còn nguyên để gửi lại; không rõ kết quả thì để riêng phần đó ra.
   const sendMedia = async (run: () => Promise<unknown>, sent: Partial<Outgoing>, fallback: string) => {
     const { text: typed, reply: chosen } = drafts.get(conversationId);
-    // Chữ còn lại thì vẫn trả lời tin đã chọn lúc bấm Gửi. Không có chữ thì để nguyên tin vừa chọn thêm: ảnh, tin thoại không trích được tin.
-    const answer = typed.trim() ? { reply: chosen } : {};
+    // Chữ bấm gửi cùng ảnh thì vẫn trả lời tin đã chọn lúc bấm Gửi. Không có chữ, hoặc gửi tin thoại lúc chữ còn viết dở, thì để
+    // nguyên tin vừa chọn thêm.
+    const answer = typed.trim() && !sent.voice ? { reply: chosen } : {};
     update({ sending: true, error: '' });
     try {
       await run();

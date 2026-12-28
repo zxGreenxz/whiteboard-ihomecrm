@@ -654,6 +654,17 @@ describe('tin đang trả lời', () => {
     expect(input().value).toBe('Dạ em đang');
   });
 
+  it.each([['chưa gửi được', false], ['chưa rõ đã gửi chưa', true]])('đang viết dở mà gửi tin thoại, lúc tải lên chọn trả lời tin khác: tin thoại %s vẫn giữ tin vừa chọn', async (_name, unsure) => {
+    const media = held();
+    const { drafts } = open({ voice: media.send });
+    answer('m9', 'Vòi nước bị rò em ơi');
+    type('Dạ em đang');
+    await record(); fireEvent.click(tool('Gửi tin thoại')); await act(async () => undefined);
+    answer('m10', 'Còn phòng trống không em');
+    await media.fail(new ZaloMediaSendError('x', unsure));
+    expect([drafts.get('A').text, drafts.get('A').reply?.messageId]).toEqual(['Dạ em đang', 'm10']);
+  });
+
   it('chọn trả lời tin khác lúc ảnh đang tải thì ảnh xong vẫn giữ tin vừa chọn', async () => {
     const files = held();
     const { container } = open({ files: files.send });
