@@ -1,5 +1,5 @@
 // Hạn kiểm tra FULL của một toà: câu chữ và luật dùng chung cho màn của quản lý, bảng xếp tuyến và câu hỏi lúc hoàn thành
-// việc. Máy chủ tính hạn (app_private.full_cycle_due_v1); ở đây chỉ đọc lại từ tuyến, không tự tính ngày nghỉ.
+// việc. Máy chủ tính hạn (app_private.full_building_due_v1); ở đây chỉ đọc lại từ tuyến, không tự tính ngày nghỉ.
 import { addDays, dayTitle } from "@/lib/staffDay";
 import { normalizePriorityBucket } from "@/lib/v5Routing";
 

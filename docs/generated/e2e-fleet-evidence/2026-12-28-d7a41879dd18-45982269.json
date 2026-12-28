@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "d7a41879dd18a8c00090ab797a595d17328f09e0",
+  "fleetTree": "9d98fdac8e05984d0d7e41195bd3d20e4b706a35",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "d7a41879dd18a8c00090ab797a595d17328f09e0",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "claude"
+  },
+  "reportSha256": "4a1a495f433a65713fdc0c41984865d606c19b290ddfbe3737234b465e045463",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "45982269-4285-4b84-aafe-8e33f30076cf",
+  "startedAt": "2026-12-28T23:40:18.898Z",
+  "completedAt": "2026-12-28T23:42:55.626Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/my-day-route.spec.ts",
+      "tests": 11,
+      "passed": 11,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

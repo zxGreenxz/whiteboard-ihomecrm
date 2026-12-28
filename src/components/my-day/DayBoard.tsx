@@ -453,7 +453,7 @@ export default function DayBoard({
               <Route size={15} /> Xem hành trình
             </Link>
           )}
-          {self && (supervisor ? <DaySettingsMenu className={chip} /> : attendance)}
+          {self && (supervisor ? <DaySettingsMenu className={chip} owner={supervisor.owner} /> : attendance)}
           <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
             {!ticketsOnly && (
               <button
