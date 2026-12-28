@@ -149,7 +149,9 @@
 .cz .chon-dong .gi>.phu { display: block; font-size: 13px; line-height: 18px; }
 .cz.mt .chon-dong { min-height: 54px; }
 .cz.mt .chon-dong .gi>.ten-the { font-size: 14px; line-height: 20px; }
-.cz.mt button.chon-dong:hover { background: var(--nen2); }
+.cz.mt button.chon-dong:not(:disabled):hover { background: var(--nen2); }
+.cz .chon-dong:disabled { cursor: default; }
+.cz .chon-dong:disabled > :not(.gi) { opacity: .4; } /* chỉ mờ ô đánh dấu và ảnh, để lý do không chọn được vẫn dễ đọc */
 .cz .viec { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 54px; border-top: 1px solid var(--ke2); font-size: 16px; font-weight: 500; }
 .cz .viec>.gi { flex: 1; min-width: 0; }
 .cz .viec>.phu { font-size: 13.5px; }
