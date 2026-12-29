@@ -52,7 +52,7 @@ interface SentId {
   /** Đã có lần lưu ghi xong cả bản ghi. Khác `known`: các bước sau của lần khác không đổi được điều này. */
   written?: boolean;
 }
-/** Đổi gì cũng thay bằng một đối tượng MỚI: khác đối tượng là đã có lần lưu khác đụng vào mã này. */
+/** Đổi gì, trừ `usedAt`, cũng thay bằng một đối tượng MỚI: khác đối tượng là đã có lần lưu khác đụng vào mã này. */
 interface UnconfirmedCreate extends SentId {
   written: boolean;
   /** Số lần gửi mã này còn đang chờ trả lời. */
@@ -65,6 +65,8 @@ interface UnconfirmedCreate extends SentId {
   removing: boolean;
   /** Lúc một lần gửi bắt đầu hoặc dừng gần nhất. */
   at: number;
+  /** Lúc gần nhất có lần bấm xét tới mã này. */
+  usedAt: number;
 }
 const unconfirmed = new Map<string, readonly UnconfirmedCreate[]>();
 /**
@@ -75,7 +77,7 @@ interface Watch { key: string; press: string; entries: readonly UnconfirmedCreat
 /** Máy chủ trả lời gì về một mã. `asked`: mã lúc sắp hỏi, nay thành đối tượng khác thì câu trả lời đã cũ. `late`: lúc đó lệnh cũ còn có thể tới. */
 interface Answer<T> { asked: UnconfirmedCreate; late: boolean; state: SavedMatch | 'missing' | 'unreadable' | 'deleted'; row?: T }
 const watches = new Set<Watch>();
-/** Lần gửi chưa rõ cũ hơn một ngày thì bỏ. Không giới hạn số lần: bỏ bớt là quên mã còn đang cần, bấm lại sẽ ra bản thứ hai. */
+/** Lần gửi chưa rõ mà cả ngày không lần bấm nào xét tới thì bỏ. Không giới hạn số lần: bỏ bớt là quên mã còn đang cần, bấm lại sẽ ra bản thứ hai. */
 const MEMORY_TTL_MS = 24 * 60 * 60_000;
 
 /** Chuẩn hoá tên tiếng Việt để so: bỏ dấu, chữ thường, đ→d, gộp khoảng trắng. */
@@ -120,7 +122,8 @@ export function samePerson(a: PersonFields, b: PersonFields): boolean {
 }
 
 const memoryKey = (table: ClientCreateTable, userId: string, organizationId: string) => `${table}|${userId}|${organizationId}`;
-const liveEntries = (entries: readonly UnconfirmedCreate[] = []) => entries.filter(entry => Date.now() - entry.at < MEMORY_TTL_MS);
+const liveEntries = (entries: readonly UnconfirmedCreate[] = []) => entries.filter(entry => Date.now() - entry.usedAt < MEMORY_TTL_MS);
+const markUsed = (entries: readonly UnconfirmedCreate[]) => { for (const entry of entries) entry.usedAt = Date.now(); };
 
 export interface ClientIdChoice {
   id: string;
@@ -136,10 +139,10 @@ const isEntryKey = (key: string) => key.startsWith('e:') || key.startsWith('d:')
  * lần bấm này đã xét từ trước, giữ lại cả khi lần lưu khác vừa gửi xong và quên chúng. Không ai đổi gì thì hỏi lại vẫn phải ra đúng thứ tự cũ:
  * hai bản giống hệt nhau mà đổi chỗ thì `takeClientId` đọc lại bản này rồi bản kia mãi.
  */
-function pendingMatches(key: string, matchKeys: readonly string[], before?: readonly UnconfirmedCreate[]): UnconfirmedCreate[] {
+function pendingMatches(key: string, matchKeys: readonly string[], before: readonly UnconfirmedCreate[] = []): UnconfirmedCreate[] {
   const live = liveEntries(unconfirmed.get(key)).filter(entry => !entry.known).reverse();
   const score = (entry: UnconfirmedCreate) => entry.matchKeys.reduce((sum, item) => sum + (!matchKeys.includes(item) ? 0 : isEntryKey(item) ? 100 : 1), 0);
-  return [...live, ...liveEntries(before).filter(old => !live.some(entry => entry.id === old.id))]
+  return [...live, ...before.filter(old => !live.some(entry => entry.id === old.id))]
     .filter(entry => score(entry) > 0).sort((a, b) => score(b) - score(a));
 }
 
@@ -184,7 +187,8 @@ async function takeClientId<T extends Row>({ table, userId, organizationId, oper
   const press = `${key}|${matchKeys.find(isEntryKey) ?? matchKeys.join()}`;
   const stopped = [...watches].find(item => item.press === press && item.stopped);
   if (stopped) watches.delete(stopped);
-  let entries = pendingMatches(key, matchKeys, stopped?.entries);
+  let entries = pendingMatches(key, matchKeys, liveEntries(stopped?.entries));
+  markUsed(entries);
   const isOwn = (entry: UnconfirmedCreate) => entry.matchKeys.some(item => isEntryKey(item) && matchKeys.includes(item));
   // Mã không phải của lần nhập này: lần lưu khác đã ghi xong và đã báo người dùng. Lần nhập không có dấu riêng thì chưa chắc là của ai.
   const toldOthers = (entry: UnconfirmedCreate) => entry.known || (entry.written && matchKeys.some(isEntryKey));
@@ -234,6 +238,7 @@ async function takeClientId<T extends Row>({ table, userId, organizationId, oper
     }
   } catch (error) {
     watch.stopped = true;
+    markUsed(watch.entries);
     throw error;
   }
 }
@@ -262,7 +267,7 @@ export function recordStep(table: ClientCreateTable, userId: string, organizatio
   const lost = step === 'lost' || step === 'part' || (step !== 'known' && step !== 'removed' && !!old?.lost);
   const known = step === 'known', written = known || !!old?.written || !!sent.written;
   const removing = step === 'removing' || (step === 'lost' && !!old?.removing);
-  const entry: UnconfirmedCreate = { id, matchKeys, prints, sending, lost, known, written, removing, at: Date.now() };
+  const entry: UnconfirmedCreate = { id, matchKeys, prints, sending, lost, known, written, removing, at: Date.now(), usedAt: Date.now() };
   for (const watch of watches) {
     if (watch.key === key) watch.entries = [...step === 'removed' ? [] : [entry], ...watch.entries.filter(item => item.id !== id)];
   }

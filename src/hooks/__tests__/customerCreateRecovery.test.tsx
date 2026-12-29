@@ -344,6 +344,29 @@ describe('tạo khách: hai lần gửi còn chưa rõ có thông tin trùng nha
     });
   });
 
+  // Codex soát lượt 14 (29/12/2026): tab mở suốt một ngày. Đồng hồ qua mốc 24 giờ giữa lúc đang hỏi thì máy quên khách vừa đọc thấy, tạo An thứ hai.
+  it('An đã ghi mà mất phản hồi; form 2 nhập lại An kèm xe ngay trước mốc 24 giờ, câu trả lời về sau mốc: một khách An, xe gắn vào đúng đó', async () => {
+    const mutate = create();
+    await lose(mutate, form1, 'drop-after');
+    await lose(mutate, form2('Khách Bình'), 'drop-before');
+    const [saved] = customerInserts().map(row => row.id);
+    const mark = Date.now() + 24 * 60 * 60_000;
+    vi.useFakeTimers({ toFake: ['Date'], now: mark - 60_000 });
+    const from = io.server.from;
+    let reads = 0;
+    io.server.from = table => {
+      const query = from(table) as { maybeSingle: () => Promise<unknown> };
+      const { maybeSingle } = query;
+      // Lượt đầu hỏi cả hai mã, lượt sau đọc lại đúng khách An.
+      query.maybeSingle = () => { if ((reads += 1) === 3) vi.setSystemTime(mark + 60_000); return maybeSingle(); };
+      return query;
+    };
+    const vehicles = [{ vehicle_type: 'MOTORBIKE', vehicle_name: 'Vision', license_plate: '59A1-00001' }];
+    await expect(mutate({ ...an, entryKey: 'form-2', vehicles })).resolves.toMatchObject({ replayed: true, customer: { id: saved } });
+    expect(names()).toEqual(['Khách An']);
+    expect(io.server.rows.vehicles).toMatchObject([{ customer_id: saved }]);
+  });
+
   it('chưa hỏi được máy chủ mã nào đã ghi: không gửi lệnh tạo, không khoá form; có mạng bấm lại là nhận đúng khách', async () => {
     const mutate = create();
     await lose(mutate, { full_name: 'Khách Bình', entryKey: 'form-2' }, 'drop-before');

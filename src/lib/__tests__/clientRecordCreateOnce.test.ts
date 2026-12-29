@@ -643,6 +643,55 @@ describe('nhiều lần gửi chưa rõ cùng khớp', () => {
     later(2 * 60);
     expect(reused()).toBe(false);
   });
+  it('một ngày đó tính từ lúc lần gửi dừng, không phải lúc bắt đầu gửi', () => {
+    later(23 * 60);
+    lost('cu');
+    later(2 * 60);
+    expect(pickClientId('assets', 'u1', 'o1', ['n:máy giặt'])).toEqual({ id: 'cu', reused: true });
+  });
+
+  // Codex soát lượt 14 (29/12/2026): tab mở suốt một ngày, bấm lưu ngay trước mốc 24 giờ mà câu trả lời về sau mốc: máy quên đúng mã vừa đọc
+  // thấy rồi tạo bản thứ hai.
+  describe('mã tròn một ngày trong lúc lần bấm này đang hỏi', () => {
+    const answers = (...late: (() => void)[]) => { lost('cu', 'moi'); saved('moi', 'Máy giặt'); later(24 * 60 - 1); io.afterRead = [() => {}, () => {}, ...late]; };
+    const dropped = () => { later(2); throw new TypeError('Failed to fetch'); };
+    it('đọc lại được: vẫn nhận bản đã lưu, không tạo thêm', async () => {
+      answers(() => later(2));
+      await expect(createRecordOnce(asset('Máy giặt'))).resolves.toMatchObject({ clientId: 'moi', replayed: true });
+      expect(io.ids).toEqual([]);
+    });
+    it('đọc lại hỏng: chưa rõ, chưa gửi gì; bấm lại vẫn nhận bản đó', async () => {
+      answers(dropped);
+      await expect(createRecordOnce(asset('Máy giặt'))).rejects.toMatchObject({ outcome: 'unknown' });
+      await expect(createRecordOnce(asset('Máy giặt'))).resolves.toMatchObject({ clientId: 'moi', replayed: true });
+      expect(io.ids).toEqual([]);
+    });
+    it('đọc lại hỏng; form khác nhập đúng thứ đó: cũng còn nhận ra', async () => {
+      answers(dropped);
+      await expect(createRecordOnce(asset('Máy giặt'))).rejects.toMatchObject({ outcome: 'unknown' });
+      await expect(createRecordOnce({ ...asset('Máy giặt'), matchKeys: ['n:máy giặt', 'e:form-khac'] })).resolves.toMatchObject({ clientId: 'moi', replayed: true });
+      expect(io.ids).toEqual([]);
+    });
+    it('form khác bấm sau mốc, trong lúc lần này còn đang hỏi: cũng còn nhận ra', async () => {
+      const other: Promise<unknown>[] = [];
+      answers(() => { later(2); other.push(createRecordOnce({ ...asset('Máy giặt'), matchKeys: ['n:máy giặt', 'e:form-khac'] })); });
+      await expect(createRecordOnce(asset('Máy giặt'))).resolves.toMatchObject({ clientId: 'moi', replayed: true });
+      await expect(other[0]).resolves.toMatchObject({ clientId: 'moi', replayed: true });
+      expect(io.ids).toEqual([]);
+    });
+    it('máy ngủ hai ngày đúng lúc đang hỏi, mở lại thì câu trả lời hỏng: bấm lại vẫn nhận bản đó', async () => {
+      answers(() => { later(2 * 24 * 60); throw new TypeError('Failed to fetch'); });
+      await expect(createRecordOnce(asset('Máy giặt'))).rejects.toMatchObject({ outcome: 'unknown' });
+      await expect(createRecordOnce(asset('Máy giặt'))).resolves.toMatchObject({ clientId: 'moi', replayed: true });
+      expect(io.ids).toEqual([]);
+    });
+    it('đọc lại hỏng rồi để quá một ngày nữa mới bấm lại: quên, là một lượt tạo mới', async () => {
+      answers(dropped);
+      await expect(createRecordOnce(asset('Máy giặt'))).rejects.toMatchObject({ outcome: 'unknown' });
+      later(24 * 60 + 1);
+      await expect(createRecordOnce(asset('Máy giặt'))).resolves.toMatchObject({ replayed: false, prior: false });
+    });
+  });
 
   it('mã này mới có phần đầu, mã kia đang được lần khác gửi: dùng chung mã đang gửi vì lần đó sẽ ghi cả phần con', async () => {
     lost('cu'); later(3); saved('cu', 'Máy giặt');

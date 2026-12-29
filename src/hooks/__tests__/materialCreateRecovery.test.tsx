@@ -630,6 +630,26 @@ describe('tạo phiếu kiểm kê IN/OUT (material-adjustment, khoá create)', 
     expect(rows('material_adjustment_items').map(row => row.quantity)).toEqual([5]);
     expect(stock('m-1')).toBe(5);
   });
+
+  // Codex soát lượt 14 (29/12/2026): đồng hồ qua mốc 24 giờ giữa lúc đang hỏi thì máy quên phiếu vừa đọc thấy, xuất kho lần hai: tồn 2 thay vì 6.
+  it('nháp A đã xuất 4 mà mất phản hồi; nháp B sửa thành xuất 4, bấm ngay trước mốc 24 giờ, câu trả lời về sau mốc: tồn trừ một lần', async () => {
+    const out = (draft: string, quantity: number) => ({ ...adjustment, type: 'OUT', draft, items: [{ material_id: 'm-1', quantity }] });
+    lostResponse('material_adjustment_items');
+    expectRetryable(await createAdjustment()(out('nhap-a', 4)).catch(failure => failure));
+    io.server.failNext('material_adjustments', 'insert', 'drop-before');
+    expectRetryable(await createAdjustment()(out('nhap-b', 3)).catch(failure => failure));
+    const mark = Date.now() + 24 * 60 * 60_000;
+    vi.useFakeTimers({ toFake: ['Date'], now: mark - 60_000 });
+    let reads = 0;
+    io.intercept = name => {
+      // Lượt đầu hỏi cả hai phiếu, lượt sau đọc lại đúng phiếu của nháp A.
+      if (name === 'material_adjustments' && (reads += 1) === 3) vi.setSystemTime(mark + 60_000);
+      return undefined;
+    };
+    await expect(createAdjustment()(out('nhap-b', 4))).resolves.toMatchObject({ replayed: true });
+    expect(headers()).toHaveLength(1);
+    expect(stock('m-1')).toBe(6);
+  });
 });
 
 describe('tạo phiếu xuất tay (material-manual-usage, khoá create)', () => {
