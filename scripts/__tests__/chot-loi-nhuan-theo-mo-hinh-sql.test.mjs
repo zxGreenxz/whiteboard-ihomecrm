@@ -1,7 +1,7 @@
 // Chạy các hàm chốt thật ở PostgreSQL dùng một lần. Mỗi ca có nhà riêng.
 import { readFileSync } from 'node:fs';
 import { beforeAll, afterAll, expect, it, vi } from 'vitest';
-import { CHU, CTY, NGOAI, LOAI_CHI, id, maBam, moNen } from './mot-duong-thu-chi-nen.mjs';
+import { CHU, CTY, CTY_KHAC, NGOAI, LOAI_CHI, id, maBam, moNen } from './mot-duong-thu-chi-nen.mjs';
 
 vi.setConfig({ testTimeout: 30_000 });
 const read = file => readFileSync('supabase/migrations/' + file, 'utf8').replaceAll('\r', '');
@@ -24,12 +24,13 @@ const preview = async (ids = null, period = month) => ok(await n.bam(CHU, [
 const close = (ids, hash, adjustments=[], key=maBam(), reclose=false) => n.bam(CHU, [
   `SELECT public.${reclose ? 'profit_reclose_v2' : 'profit_close_v2'}($1,$2,$3,$4,$5,$6,$7::jsonb) r`,
   [CTY,month,hash,'Thử chốt theo nhà',key,ids,JSON.stringify(adjustments)]]);
+const state = async () => ok(await n.bam(CHU,['SELECT public.profit_close_state_v2($1,$2) r',[CTY,month]]));
 const balance = async b => (await n.pool.query(`SELECT status, unallocated_profit::int amount,
   unallocated_disposition decision FROM public.profit_monthly WHERE building_id=$1 AND period_month=$2`,[b,month])).rows;
 
 beforeAll(async () => {
   n = await moNen({
-    goc: ['public.add_cycle','app_private.thu_chi_mot_duong_v1','public.profit_close_preview_v2','public.profit_close_v2','public.profit_reclose_v2',
+    goc: ['public.profit_close_state_v2','app_private.authorized_scope_v3','public.add_cycle','app_private.thu_chi_mot_duong_v1','public.profit_close_preview_v2','public.profit_close_v2','public.profit_reclose_v2',
       'public.profit_unlock_v2','public.can_view_restricted_ie','public.is_admin','app_private.stamp_invoice_month_v1'],
     trigger: ['a02_ie_items_profit_lock','a02_ie_items_profit_period_lock','a10_profit_month_lock_requires_no_pending',
       'profit_close_revisions_append_only_v2','profit_close_runs_append_only_v2','house_pool_capture_revision'],
@@ -69,6 +70,19 @@ it('dò phiếu định kỳ bị sót dù lịch đã chuyển tháng, chỉ tr
     repeat_cycle,repeat_count,repeat_next_date,repeat_infinity)
     VALUES($1,$2,$3,$4,'EXPENSE','Định kỳ','2025-01-18',200000,'APPROVED',$5,'MONTH',2,'2025-03-18',false)`,
     [parent.id,CHU,CTY,a,JSON.stringify([await n.anh()])]);
+  // Cùng tài khoản được xem phiếu hạn chế ở công ty khác, chỉ xem thường ở đây.
+  await n.pool.query(`
+    INSERT INTO public.permission_definitions(key,resource,action,sensitivity,permission_domain,is_active,scope_kinds,required_dimensions)
+      VALUES('income_expenses.restricted_view','income_expenses','restricted_view','ELEVATED','TENANT',true,'{ORGANIZATION}','{}') ON CONFLICT DO NOTHING;
+    INSERT INTO public.organization_memberships(id,organization_id,user_id,member_type,status,valid_from)
+      VALUES('${id(6701)}','${CTY_KHAC}','${CHU}','STAFF','ACTIVE','2020-01-01');
+    INSERT INTO public.role_bindings(id,organization_id,membership_id,role_id,valid_from)
+      VALUES('${id(6702)}','${CTY_KHAC}','${id(6701)}','${id(2001)}','2020-01-01');
+    INSERT INTO public.role_binding_scopes(organization_id,role_binding_id,scope_id)
+      SELECT '${CTY_KHAC}','${id(6702)}',id FROM public.authorization_scopes WHERE organization_id='${CTY_KHAC}' AND scope_type='ORGANIZATION' LIMIT 1;
+    INSERT INTO public.role_permissions(organization_id,role_id,permission_key,effect)
+      VALUES('${CTY_KHAC}','${id(2001)}','income_expenses.restricted_view','ALLOW') ON CONFLICT DO NOTHING;`);
+  expect(ok(await n.bam(CHU,['SELECT public.can_view_restricted_ie() r',[]]))).toBe(true);
   expect((await preview([a],'2025-02-01')).recurring_expenses).toBeNull();
   await n.pool.query('INSERT INTO public.super_admins(user_id) VALUES($1)',[CHU]);
   try {
@@ -91,6 +105,8 @@ it('giữ bản cũ đã khoá, chặn quyết toán chồng và cấm mở ch�
   expect((await n.bam(CHU,["SELECT public.profit_unlock_v2($1,$2,'Thử mở bản cũ',$3,$4) r",[CTY,month,maBam(),[legacy]]])).loi)
     .toMatch(/Quyết toán vận hành/);
   expect((await balance(legacy))[0].status).toBe('LOCKED');
+  await n.pool.query('UPDATE public.buildings SET deleted_at=now() WHERE id=$1',[legacy]);
+  expect((await state()).rows.find(row=>row.building_id===legacy).is_settlement).toBe(true);
 });
 
 it('hai lần chốt lại cùng bản chỉ ghi một lần, kể cả khi thu chi không đổi',async()=>{
@@ -99,7 +115,15 @@ it('hai lần chốt lại cùng bản chỉ ghi một lần, kể cả khi thu 
   const doc=await preview(), key=maBam();
   const first=ok(await close([a],doc.source_hash,adj(1000),key));
   const hash=(await preview()).source_hash;
-  const results=await Promise.all([1200,-500].map(v=>close([a],hash,adj(v),maBam(),true)));
+  const prior=(await state()).state_hash;
+  const results=await n.cungLuc(
+    ["SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))",[CTY,month]],
+    [1200,-500].map(v=>[CHU,['SELECT public.profit_reclose_v2($1,$2,$3,$4,$5,$6,$7::jsonb) r',
+      [CTY,month,hash,'Thử chốt theo nhà',maBam(),[a],JSON.stringify(adj(v))]]]),
+  );
+  expect(results.filter(r=>r.ma==='PT409')).toHaveLength(1);
+  const unlock=code=>n.bam(CHU,["SELECT public.profit_unlock_v2($1,$2,'Thử mở bản cũ',$3,$4,$5) r",[CTY,month,maBam(),[a],'state:'+code]]);
+  expect((await unlock(prior)).ma).toBe('PT409');
   expect(results.filter(r=>!r.loi)).toHaveLength(1);
   expect(results.find(r=>r.loi)?.loi).toMatch(/PROFIT_SOURCE_CONFLICT/);
   const amount=(await balance(a))[0].amount;
@@ -109,6 +133,9 @@ it('hai lần chốt lại cùng bản chỉ ghi một lần, kể cả khi thu 
   const history=await n.pool.query(`SELECT current_snapshot->'profit_monthly' AS pm FROM public.profit_close_revisions
     WHERE building_id=$1 AND period_month=$2 ORDER BY revision_number`,[a,month]);
   expect(history.rows.map(r=>r.pm.unallocated_profit)).toEqual([1000,amount]);
+  const now=await state();
+  expect(now.rows.find(row=>row.building_id===a).is_settlement).toBe(false);
+  ok(await unlock(now.state_hash));
   expect(history.rows[1].pm.unallocated_disposition).toBe('RETAINED_EARNINGS');
 });
 

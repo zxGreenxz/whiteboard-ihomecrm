@@ -17,7 +17,7 @@ const preview = async (period = month) => ok(await n.bam(CHU,[
 
 beforeAll(async () => {
   n = await moNen({
-    goc: ['public.add_cycle','app_private.thu_chi_mot_duong_v1','public.shareholder_month_forecast_v1','public.landlord_ihome_profit_v1',
+    goc: ['public.profit_close_state_v2','app_private.authorized_scope_v3','public.add_cycle','app_private.thu_chi_mot_duong_v1','public.shareholder_month_forecast_v1','public.landlord_ihome_profit_v1',
       'public.profit_close_preview_v2','public.profit_close_v2','public.profit_reclose_v2',
       'public.profit_unlock_v2','public.can_view_restricted_ie','public.is_admin','app_private.stamp_invoice_month_v1'],
     trigger: ['a02_ie_items_profit_lock','a02_ie_items_profit_period_lock','a10_profit_month_lock_requires_no_pending',
