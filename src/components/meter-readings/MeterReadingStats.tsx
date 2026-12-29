@@ -1,17 +1,15 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Gauge, CheckCircle, Clock, Zap, Droplet } from "lucide-react";
+import { Gauge, CheckCircle, Clock, Zap, Droplet, Flame } from "lucide-react";
 import { useMeterReadingStats } from "@/hooks/useMeterReadings";
 import { Button } from '@/components/ui/button';
 
-interface MeterReadingStatsProps {
-  buildingId?: string;
-  month?: string;
-}
+import type { MeterReadingFilters } from "@/hooks/useMeterReadingsHelpers";
 
-export function MeterReadingStats({ buildingId, month }: MeterReadingStatsProps) {
-  const query = useMeterReadingStats(buildingId, month);
+export function MeterReadingStats({ filters }: { filters: MeterReadingFilters }) {
+  const query = useMeterReadingStats(filters);
   const stats = query.data;
+  const showGas = filters.meter_type === "GAS";
   const isLoading = query.isLoading || !stats;
   if (query.isError) return <div role="alert" className="rounded-md border border-destructive p-4 text-sm text-destructive">
     Không tải được thống kê chỉ số. <Button type="button" variant="link" onClick={() => void query.refetch()}>Tải lại thống kê</Button>
@@ -31,9 +29,9 @@ export function MeterReadingStats({ buildingId, month }: MeterReadingStatsProps)
           {isLoading ? (
             <Skeleton className="h-8 w-16" />
           ) : (
-            <div className="text-3xl font-bold text-foreground">
-              {(stats?.total_readings ?? 0).toLocaleString('vi-VN')}
-            </div>
+            stats.unrecordedCount === null
+              ? <span className="text-sm text-muted-foreground">Chọn tháng để xem</span>
+              : <div className="text-3xl font-bold text-foreground">{stats.unrecordedCount.toLocaleString("vi-VN")}</div>
           )}
         </CardContent>
       </Card>
@@ -95,12 +93,12 @@ export function MeterReadingStats({ buildingId, month }: MeterReadingStatsProps)
         </CardContent>
       </Card>
 
-      {/* Tổng tiêu thụ nước */}
+      {/* Nước và gas dùng chung đơn vị, hiện đúng loại đang chọn. */}
       <Card className="border-l-4 border-l-cyan-500 hover:shadow-md transition-shadow">
         <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-          <CardTitle className="text-sm font-medium text-muted-foreground">Tổng tiêu thụ nước</CardTitle>
+          <CardTitle className="text-sm font-medium text-muted-foreground">Tổng tiêu thụ {showGas ? "gas" : "nước"}</CardTitle>
           <div className="h-10 w-10 rounded-full bg-cyan-100 flex items-center justify-center">
-            <Droplet className="h-5 w-5 text-cyan-600" />
+            {showGas ? <Flame className="h-5 w-5 text-cyan-600" /> : <Droplet className="h-5 w-5 text-cyan-600" />}
           </div>
         </CardHeader>
         <CardContent>
@@ -108,7 +106,7 @@ export function MeterReadingStats({ buildingId, month }: MeterReadingStatsProps)
             <Skeleton className="h-8 w-24" />
           ) : (
             <div className="text-2xl font-bold text-foreground">
-              {(stats?.water_consumption ?? 0).toLocaleString('vi-VN')} <span className="text-sm font-normal text-muted-foreground">m³</span>
+              {(showGas ? stats.gas_consumption : stats.water_consumption).toLocaleString('vi-VN')} <span className="text-sm font-normal text-muted-foreground">m³</span>
             </div>
           )}
         </CardContent>

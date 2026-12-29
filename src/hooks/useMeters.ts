@@ -289,12 +289,13 @@ export const useMetersGroupedByRoom = (
   });
 };
 
-/** Gọi RPC get_meters_without_readings, trả về UnrecordedMeter[] */
+/** V2 trả code/name/meter_type. Chuẩn hoá ở đây để form không phải đoán tên cột của RPC. */
 export const useUnrecordedMeters = (params: {
   buildingId?: string;
   roomId?: string;
   meterType?: MeterType;
   month: string;
+  enabled?: boolean;
 }) => {
   const { buildingId, roomId, meterType, month } = params;
 
@@ -320,9 +321,11 @@ export const useUnrecordedMeters = (params: {
       }
 
       if (!Array.isArray(data)) throw new Error('Chưa xác nhận được danh sách công tơ chưa chốt. Tải lại để kiểm tra.');
-      return data;
+      return data.map(({ code, name, meter_type, ...meter }) => ({
+        ...meter, meter_code: code, meter_name: name, meter_type_value: meter_type,
+      }));
     },
-    enabled: !!month,
+    enabled: (params.enabled ?? true) && !!month,
   });
 };
 

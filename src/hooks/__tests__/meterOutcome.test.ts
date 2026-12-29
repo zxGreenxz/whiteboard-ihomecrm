@@ -15,6 +15,19 @@ it('không coi RPC công tơ chưa chốt null là không có công tơ', async 
   await expect((useUnrecordedMeters({ month: '2026-09' }) as unknown as { queryFn: () => Promise<unknown> }).queryFn()).rejects.toThrow('Chưa xác nhận');
 });
 
+it('giữ đúng mã hiển thị của công tơ khi lọc ở form ghi chỉ số', async () => {
+  io.rpc.mockResolvedValue({ error: null, data: [{
+    meter_id: 'mid', code: 'CTD-A-L03', name: 'Điện A', room_name: 'L03',
+    meter_type: 'ELECTRICITY', last_reading: 12, last_reading_date: '2026-11-30',
+  }] });
+  const query = useUnrecordedMeters({ buildingId: 'a', roomId: 'r', meterType: 'ELECTRICITY', month: '2026-12' });
+  const rows = await (query as unknown as { queryFn: () => Promise<unknown> }).queryFn();
+  expect(io.rpc).toHaveBeenCalledWith('get_meters_without_readings_v2', {
+    p_building_id: 'a', p_room_id: 'r', p_meter_type: 'ELECTRICITY', p_month: '2026-12',
+  });
+  expect(rows).toEqual([expect.objectContaining({ meter_id: 'mid', meter_code: 'CTD-A-L03', last_reading: 12 })]);
+});
+
 it('xóa công tơ cần hàng trả về đúng ID', async () => {
   const chain = { update: vi.fn(), eq: vi.fn(), select: vi.fn(), single: vi.fn().mockResolvedValue({ data: null, error: null }) };
   chain.update.mockReturnValue(chain); chain.eq.mockReturnValue(chain); chain.select.mockReturnValue(chain); io.from.mockReturnValue(chain);

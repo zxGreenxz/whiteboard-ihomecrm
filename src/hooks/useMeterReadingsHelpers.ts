@@ -7,6 +7,7 @@
 
 import { excelImportRowSchema } from '../lib/meterReadingValidation';
 import type { ExcelImportRow } from '../lib/meterReadingValidation';
+import type { Database } from '@/integrations/supabase/types';
 
 // ============================================================
 // Types
@@ -51,17 +52,27 @@ export interface MeterReadingFilterable {
   status: 'UNAPPROVED' | 'APPROVED';
 }
 
-export interface MeterReadingFilterParams {
-  building_id?: string | null;
-  room_id?: string | null;
-  meter_type?: MeterType | null;
-  month?: string | null;
-  status?: 'UNAPPROVED' | 'APPROVED' | null;
+/** Trạng thái chung của trang Ghi chỉ số trên máy tính và điện thoại. */
+export interface MeterReadingFilters {
+  building_id: string | null;
+  /** Tương thích bộ lọc một phòng đã lưu trước đây. */
+  room_id: string | null;
+  /** Một tên phòng có thể ứng với nhiều toà. Ưu tiên danh sách này hơn room_id. */
+  room_ids?: string[] | null;
+  meter_type: Database['public']['Enums']['meter_type'] | null;
+  month: string;
+  status: 'UNAPPROVED' | 'APPROVED' | null;
+}
+
+export type MeterReadingFilterParams = Partial<Omit<MeterReadingFilters, 'month'>> & { month?: string | null };
+
+export function readingRoomIds({ room_ids, room_id }: MeterReadingFilterParams) {
+  return room_ids?.length ? room_ids : room_id ? [room_id] : undefined;
 }
 
 export interface MeterReadingForStats {
   status: 'UNAPPROVED' | 'APPROVED';
-  meter_type: MeterType;
+  meter_type: NonNullable<MeterReadingFilters['meter_type']>;
   consumption: number;
 }
 
@@ -207,10 +218,7 @@ export function getPreviousReading(
   initialReading: number,
   existingReadings: ReadingHistoryEntry[],
 ): number {
-  if (existingReadings.length === 0) {
-    return initialReading;
-  }
-  return existingReadings[0].current_reading;
+  return existingReadings.at(0)?.current_reading ?? initialReading;
 }
 
 /**
@@ -291,9 +299,10 @@ export function applyMeterReadingFilters<T extends MeterReadingFilterable>(
   readings: T[],
   filters: MeterReadingFilterParams,
 ): T[] {
+  const roomIds = readingRoomIds(filters);
   return readings.filter((r) => {
     if (filters.building_id && r.building_id !== filters.building_id) return false;
-    if (filters.room_id && r.room_id !== filters.room_id) return false;
+    if (roomIds && !roomIds.includes(r.room_id)) return false;
     if (filters.meter_type && r.meter_type !== filters.meter_type) return false;
     if (filters.month && r.settlement_month !== filters.month) return false;
     if (filters.status && r.status !== filters.status) return false;
@@ -440,7 +449,7 @@ export function applyMeterUpdate(
  * Generate a reading code in format CSS{YYMM}{5-digit-sequence}.
  */
 export function generateReadingCode(yearMonth: string, sequence: number): string {
-  const [yyyy, mm] = yearMonth.split('-');
+  const [yyyy = '', mm] = yearMonth.split('-');
   const yy = yyyy.slice(2);
   const seq = String(sequence).padStart(5, '0');
   return `CSS${yy}${mm}${seq}`;

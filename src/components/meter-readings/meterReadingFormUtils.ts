@@ -2,20 +2,18 @@
  * Pure utility functions for MeterReadingForm.
  * These functions handle mapping between RPC response schema and form data.
  *
- * RPC `get_meters_without_readings` returns:
- * - meter_id (UUID), meter_code (TEXT), meter_name (TEXT), room_name (TEXT)
- * - meter_type_value (enum), last_reading (DECIMAL), last_reading_date (DATE)
+ * useUnrecordedMeters chuẩn hoá kết quả get_meters_without_readings_v2 cho form.
  */
 
 import { closingDayIn, vnTodayISO } from '@/lib/vnDate';
 
-/** Type for RPC response from get_meters_without_readings */
+/** Dòng công tơ dùng trong form sau khi chuẩn hoá. */
 export interface UnrecordedMeter {
   meter_id: string;
   meter_code: string;
   meter_name: string;
   room_name: string;
-  meter_type_value: 'ELECTRICITY' | 'WATER' | 'GAS';
+  meter_type_value: string;
   last_reading: number;
   last_reading_date: string | null;
 }

@@ -135,7 +135,7 @@ const MeterReadingList = ({
       <EmptyState
         icon={ClipboardList}
         title="Chưa có chỉ số nào"
-        description="Hãy thêm chỉ số đầu tiên để bắt đầu quản lý"
+        description="Không có chỉ số phù hợp với bộ lọc đã chọn."
       />
     );
   }

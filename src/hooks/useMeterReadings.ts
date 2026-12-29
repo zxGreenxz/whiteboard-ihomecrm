@@ -2,10 +2,15 @@ import {persistentFinancialWorkflow} from '@/lib/persistentFinancialWorkflow';
 import {FinancialAlreadyRecordedError,FinancialWorkflowError,isConfirmedFinancialRejection} from '@/lib/financialWorkflow';
 import type {FinancialPendingRecord} from '@/lib/financialPending';
 import {confirmedRecordId,recordWriteMessage,repeatableWrite,settleZeroRowDelete} from '@/lib/recordWriteOutcome';
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { getSessionUser } from "@/lib/authSession";
 import type { Database } from "@/integrations/supabase/types";
+import { fetchAllRows } from "@/lib/supabaseFetchAll";
+import {
+  computeStats, readingRoomIds,
+  type MeterReadingFilterParams as MeterReadingFilters, type MeterReadingForStats,
+} from "./useMeterReadingsHelpers";
 import { toast } from "sonner";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import type { MeterReadingImportRowResult } from '@/lib/meterReadingImportResult';
@@ -40,30 +45,7 @@ type MeterType = Database["public"]["Enums"]["meter_type"];
 // Types
 // ============================================================================
 
-/**
- * CÓ HAI interface tên `MeterReadingFilters` trong repo, và chúng đã lệch nhau.
- *
- *   src/components/meter-readings/MeterReadingFilters.tsx  ← bản UI khai, CÓ room_ids
- *   src/hooks/useMeterReadings.ts (đây)                    ← thiếu room_ids tới 11/08/2026
- *
- * Thân hàm bên dưới ĐÃ cài đặt lọc nhiều phòng (`filters.room_ids?.length` ⇒
- * `.in("room_id", …)`), nên tính năng chạy đúng ở runtime — chỉ có kiểu là không
- * mô tả nổi nó, và ts-baseline đã nuốt cả ba lỗi thành nợ đã biết.
- *
- * Không gộp một mối trong lát này: bản UI dùng `| null` bắt buộc còn bản này dùng
- * `?` tuỳ chọn, hợp nhất sẽ đụng mọi consumer. Thay vào đó
- * `__tests__/meterReadingFilters.contract.test.ts` khẳng định hai bản còn tương
- * thích, nên lần lệch sau sẽ đỏ ngay thay vì chờ ai đó đọc ra.
- */
-export interface MeterReadingFilters {
-  building_id?: string;
-  room_id?: string;
-  /** Lọc nhiều phòng cùng tên (gộp mọi toà). ƯU TIÊN hơn `room_id`. */
-  room_ids?: string[] | null;
-  meter_type?: MeterType;
-  month?: string;
-  status?: "UNAPPROVED" | "APPROVED";
-}
+export type { MeterReadingFilters };
 
 export interface MeterReadingDetailed {
   id: string;
@@ -96,15 +78,6 @@ export interface MeterReadingDetailed {
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
-}
-
-export interface MeterReadingStats {
-  total_readings: number;
-  unapproved_count: number;
-  approved_count: number;
-  electricity_consumption: number | null;
-  water_consumption: number | null;
-  gas_consumption: number | null;
 }
 
 // ============================================================================
@@ -175,116 +148,110 @@ function invalidateMeterReadingQueries(queryClient: ReturnType<typeof useQueryCl
 // Query Hooks
 // ============================================================================
 
-/**
- * Query danh sách chỉ số từ view meter_readings_detailed.
- * Hỗ trợ filter building_id, room_id, meter_type, settlement_month, status.
- * Hỗ trợ phân trang via .range().
- * Trả về { data, totalCount }.
- * Requirements: 6.1, 6.2, 6.3
- */
+/** Dùng chung phạm vi cho danh sách, số liệu toàn bộ các trang và công tơ đang hoạt động. */
+function meterScope(filters: MeterReadingFilters) {
+  return {
+    buildingId: filters.building_id || undefined,
+    roomIds: readingRoomIds(filters),
+    type: filters.meter_type || undefined,
+  };
+}
+
+function readingQuery(filters: MeterReadingFilters, columns: "*" | "meter_id, reading_code, status, meter_type, consumption") {
+  const { buildingId, roomIds, type } = meterScope(filters);
+  let query = supabase.from("meter_readings_detailed").select(columns, columns === "*" ? { count: "exact" } : undefined);
+  if (buildingId) query = query.eq("building_id", buildingId);
+  if (roomIds) query = query.in("room_id", roomIds);
+  if (type) query = query.eq("meter_type", type);
+  if (filters.month) query = query.eq("settlement_month", filters.month);
+  if (filters.status) query = query.eq("status", filters.status);
+  return query;
+}
+
+async function loadReadingPage(filters: MeterReadingFilters, from: number, size: number) {
+  const { data, error, count } = await readingQuery(filters, "*")
+    .order("reading_date", { ascending: false })
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(from, from + size - 1);
+
+  if (error) throw error;
+  if (!Array.isArray(data) || typeof count !== "number" || !Number.isInteger(count) || count < 0
+    || (!data.length && from < count)) {
+    throw new Error("Chưa xác nhận được danh sách và tổng số chỉ số. Tải lại để kiểm tra.");
+  }
+  return { data: data as unknown as MeterReadingDetailed[], totalCount: count };
+}
+
 export const useMeterReadingsList = (
   filters: MeterReadingFilters,
   pagination: { page: number; pageSize: number }
-) => {
-  return useQuery({
-    queryKey: [
-      "meter-readings",
-      "list",
-      filters.building_id,
-      filters.room_id,
-      filters.room_ids,
-      filters.meter_type,
-      filters.month,
-      filters.status,
-      pagination.page,
-      pagination.pageSize,
-    ],
-    queryFn: async () => {
-      let query = supabase
-        .from("meter_readings_detailed" as any)
-        .select("*", { count: "exact", head: false });
+) => useQuery({
+  queryKey: ["meter-readings", "list", filters, pagination.page, pagination.pageSize],
+  queryFn: () => loadReadingPage(filters, (pagination.page - 1) * pagination.pageSize, pagination.pageSize),
+});
 
-      if (filters.building_id) {
-        query = query.eq("building_id", filters.building_id);
-      }
-      if (filters.room_ids?.length) {
-        query = query.in("room_id", filters.room_ids);
-      } else if (filters.room_id) {
-        query = query.eq("room_id", filters.room_id);
-      }
-      if (filters.meter_type) {
-        query = query.eq("meter_type", filters.meter_type);
-      }
-      if (filters.month) {
-        query = query.eq("settlement_month", filters.month);
-      }
-      if (filters.status) {
-        query = query.eq("status", filters.status);
-      }
+/** Điện thoại tải tiếp từ số dòng thực nhận, kể cả khi máy chủ giới hạn mỗi trang. */
+export const useMeterReadingPages = (filters: MeterReadingFilters) => useInfiniteQuery({
+  queryKey: ["meter-readings", "mobile", filters],
+  initialPageParam: 0,
+  queryFn: ({ pageParam }) => loadReadingPage(filters, pageParam, 30),
+  getNextPageParam: (last, _pages, offset) => {
+    const next = offset + last.data.length;
+    return next < last.totalCount ? next : undefined;
+  },
+  // Khi bỏ bộ lọc hoặc đổi màn hình, lần vào sau bắt đầu lại ở 30 dòng đầu.
+  gcTime: 0,
+  select: ({ pages }) => ({
+    data: pages.flatMap(page => page.data),
+    totalCount: pages.at(-1)?.totalCount ?? 0,
+  }),
+});
 
-      // Pagination
-      const from = (pagination.page - 1) * pagination.pageSize;
-      const to = from + pagination.pageSize - 1;
-      query = query.range(from, to);
+type ActiveMeter = { id: string; code: string };
+type ReadingSummary = MeterReadingForStats & { meter_id: string | null; reading_code: string | null };
 
-      // Order by reading_date desc; tiebreaker created_at giữ phân trang ổn
-      // định sau khi view meter_readings_detailed bỏ ORDER BY nội tại
-      // (migration 20260726130000).
-      query = query
-        .order("reading_date", { ascending: false })
-        .order("created_at", { ascending: false });
-
-      const { data, error, count } = await query;
-
-      if (error) {
-        console.error("useMeterReadingsList error:", error);
-        throw error;
-      }
-      if (!Array.isArray(data) || typeof count !== 'number' || !Number.isInteger(count) || count < 0) throw new Error('Chưa xác nhận được danh sách và tổng số chỉ số. Tải lại để kiểm tra.');
-
-      return {
-        data: data as unknown as MeterReadingDetailed[],
-        totalCount: count,
-      };
-    },
-  });
-};
+function activeMeters(filters: MeterReadingFilters) {
+  const { buildingId, roomIds, type } = meterScope(filters);
+  return fetchAllRows<ActiveMeter>((from, to) => {
+    let query = supabase.from("meters").select("id, code").eq("status", "ACTIVE").is("deleted_at", null);
+    if (buildingId) query = query.eq("building_id", buildingId);
+    if (roomIds) query = query.in("room_id", roomIds);
+    if (type) query = query.eq("meter_type", type);
+    return query.order("code").order("id").range(from, to);
+  }, { label: "meter-reading-active" });
+}
 
 /**
- * Gọi RPC get_meter_reading_stats.
- * Trả về thống kê: total_readings, approved_count, unapproved_count,
- * electricity_consumption, water_consumption, gas_consumption.
- * Requirements: 7.1
+ * Cùng view và quyền đọc với bảng. Hàm thống kê cũ chỉ đếm chỉ số người xem tự ghi.
+ * Trạng thái duyệt lọc các lượt ghi, không biến công tơ đã ghi thành chưa chốt.
  */
-export const useMeterReadingStats = (
-  buildingId?: string,
-  month?: string
-) => {
+export const useMeterReadingStats = (filters: MeterReadingFilters = {}) => {
+  const { status, ...scope } = filters;
   return useQuery({
-    queryKey: ["meter-reading-stats", buildingId, month],
+    // Cả thay đổi công tơ lẫn thay đổi chỉ số đều làm mới tiền tố này.
+    queryKey: ["unrecorded-meters", "summary", scope],
     queryFn: async () => {
-      const { data, error } = await supabase.rpc(
-        "get_meter_reading_stats" as any,
-        {
-          p_building_id: buildingId ?? null,
-          p_month: month ?? new Date().toISOString().slice(0, 7),
-        }
-      );
+      const [readings, meters] = await Promise.all([
+        fetchAllRows<ReadingSummary>((from, to) =>
+          readingQuery(scope, "meter_id, reading_code, status, meter_type, consumption")
+            .order("id").range(from, to), { label: "meter-reading-stats" }),
+        scope.month ? activeMeters(scope) : [],
+      ]);
+      if (!readings || !meters || readings.some(row =>
+        (row.status !== "APPROVED" && row.status !== "UNAPPROVED") || !Number.isFinite(row.consumption)
+      )) throw new Error("Chưa xác nhận được thống kê chỉ số. Tải lại để kiểm tra.");
 
-      if (error) {
-        console.error("useMeterReadingStats error:", error);
-        throw error;
-      }
-
-      // RPC returns a single-row table result
-      const row = Array.isArray(data) ? data[0] : data;
-      if (!row || typeof row !== 'object' || ['total_readings', 'unapproved_count', 'approved_count'].some(key =>
-        typeof row[key] !== 'number' || !Number.isFinite(row[key]) || row[key] < 0)) throw new Error('Chưa xác nhận được thống kê chỉ số. Tải lại để kiểm tra.');
-      for (const key of ['electricity_consumption', 'water_consumption', 'gas_consumption']) {
-        if (row[key] != null && (typeof row[key] !== 'number' || !Number.isFinite(row[key]))) throw new Error('Chưa xác nhận được thống kê chỉ số. Tải lại để kiểm tra.');
-      }
-      return row as MeterReadingStats;
+      // Chuyển phòng và thanh lý không thay cho lượt chốt kỳ tháng (như Bảng chính).
+      const recorded = new Set(readings.filter(row => !/^(CPH|TLY)/.test(row.reading_code ?? "")).map(row => row.meter_id));
+      const closedMeters = meters.filter(meter => recorded.has(meter.id));
+      return { readings, closedMeters, unrecordedCount: scope.month ? meters.length - closedMeters.length : null };
     },
+    select: ({ readings, closedMeters, unrecordedCount }) => ({
+      ...computeStats(status ? readings.filter(row => row.status === status) : readings),
+      unrecordedCount,
+      closedMeters,
+    }),
   });
 };
 

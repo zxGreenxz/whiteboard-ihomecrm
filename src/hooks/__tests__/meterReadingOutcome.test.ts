@@ -55,9 +55,18 @@ it.each([{ data: null, error: null, count: 0 }, { data: [], error: { message: 'o
   await expect((useMeterReadingsList({}, { page: 1, pageSize: 20 }) as unknown as { queryFn: () => Promise<unknown> }).queryFn()).rejects.toThrow();
 });
 
-it.each([{ data: null, error: null }, { data: null, error: { message: 'offline' } }])('thống kê chỉ số không giả 0 khi RPC chưa xác nhận %#', async response => {
-  io.rpc.mockResolvedValue(response);
-  await expect((useMeterReadingStats() as unknown as { queryFn: () => Promise<unknown> }).queryFn()).rejects.toThrow();
+it.each([
+  { data: null, error: null, reason: 'Invalid page response' },
+  { data: null, error: new Error('offline'), reason: 'offline' },
+  { data: [{ status: 'APPROVED', consumption: null }], error: null, reason: 'Chưa xác nhận' },
+])('thống kê chỉ số không giả 0 khi dữ liệu chưa xác nhận %#', async ({ reason, ...response }) => {
+  const chain = { select: vi.fn(), order: vi.fn(), range: vi.fn().mockResolvedValue({ ...response, count: 1 }) };
+  chain.select.mockReturnValue(chain);
+  chain.order.mockReturnValue(chain);
+  io.from.mockReturnValue(chain);
+  await expect((useMeterReadingStats() as unknown as { queryFn: () => Promise<unknown> }).queryFn()).rejects.toThrow(reason);
+  expect(io.from).toHaveBeenCalledWith('meter_readings_detailed');
+  expect(chain.range).toHaveBeenCalledOnce();
 });
 
 // Đợt 11: đã gỡ dòng «tạo» (useCreateMeterReading đã xoá: không còn nơi gọi).
