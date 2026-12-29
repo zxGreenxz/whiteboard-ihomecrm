@@ -1,6 +1,7 @@
 """Bind owner commands to a live, human Hermes 0.22.2 turn. No env fallbacks."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 import hashlib
 import hmac
@@ -10,7 +11,8 @@ import threading
 import time
 import unicodedata
 
-from . import runtime, zalo
+from . import health_question as health, health_socket, runtime, zalo
+from .actions import selection
 from .times import show
 
 _TOOL = "ihome_owner_reminder"
@@ -170,15 +172,43 @@ class _Proof:
 
 # Reserve even malformed selections before session validation. A quoted
 # instruction or prose about an amount, room number or time is not a selection.
-_PADDING = frozenset("và va số so mục muc việc viec với voi nhé nhe nhá nha em ạ a đi di luôn luon "
-                     "giúp giup anh chốt chot lưu luu chọn chon cả ca thứ thu hết het".split())
-_WORDS = re.compile(r"[^\W\d_]+|\d+")
+_LEAD = frozenset("dạ da à ơi oi anh chị chi em a e c tôi toi mình minh bạn ban cứ cu thì thi "
+                  "vậy vay thế the rồi roi được duoc bot".split())
+_OK = r"ok(?:ay|ie|i|e|ê)?"
+_ACK = (rf"(?:{_OK}|yes|(?:đồng|dong)[\W_]+(?:ý|y)|"
+        r"(?:xác|xac)[\W_]+(?:nhận|nhan)|(?:đúng|dung)[\W_]+(?:rồi|roi))")
+_BASE_WORDS = re.compile(r"[^\W\d_]+|\d+")
+_BASE_PADDING = frozenset("và va số so mục muc việc viec với voi nhé nhe nhá nha em ạ a đi di luôn luon "
+                          "giúp giup anh chốt chot lưu luu chọn chon cả ca thứ thu hết het".split())
+_PADDING = _BASE_PADDING | frozenset("từ tu đến den tới toi rồi roi được duoc nữa nua "
+                                    "giùm gium dùm dum hộ ho chị chi mình minh bạn ban e c vậy vay thế the".split())
+_THANKS = re.compile(r"(?<![^\W_])(?:c[ảá]m\s+ơn|cam\s+on)(?![^\W_])")
+# Keep units and clock times as data. Dropping their punctuation would
+# misread a price or a time as a sequence of standalone choices.
+_CLOCK = r"(?:[01]?\d|2[0-3]):[0-5]\d(?!\d)"
+_DATE = r"(?:0?[1-9]|[12]\d|3[01])/(?:0?[1-9]|1[0-2])/20\d\d(?!\d)"
+_UNIT = r"[₫$€£¥%]"
+_WORDS = re.compile(rf"{_CLOCK}|{_DATE}|{_UNIT}|[^\W\d_]+|\d+")
 _POINTER = ('[Replying to: "', '[Replying to your previous message: "')
-# Output filtering also catches a suggestion embedded in *prose* or Markdown.
-_GUESS = re.compile(r"(?<![^\W_])ok[\W_]*(?:(?:số|so|mục|muc)[\W_]+)*\d|cnf\s*[-‐‑–—]")
+_CNF = re.compile(r"cnf\s*[-‐‑–—]")
+_GUESS = re.compile(rf"(?<![^\W_]){_OK}[\W_]*(?:(?:từ|tu|số|so|mục|muc|việc|viec)[\W_]+)*"
+                    r"(?P<number>\d+)(?![^\W_])")
+_QUOTED_CHOICE = re.compile(r"""[“‘"'*\x60]([^“”‘’"'*\x60]+)[”’"'*\x60]""")
+_INSTRUCTION = re.compile(r"(?<![^\W_])(?:gõ|go|nhắn|nhan|trả lời|tra loi|bấm|bam|nhập|nhap|gửi|gui|"
+                          r"soạn|soan|cú pháp|cu phap|dùng|dung|reply)(?:[\W_]+[^\W_]+){0,4}[\W_]*$")
+_CHOICE_END = re.compile(r"(?:[ ,]+(?:(?:và|va|đến|den|tới|toi)[ ,]+)?\d+)*"
+                         r"""(?:\s*[”’"'*_\x60·•]|[\W_]*(?:để|de|là|la|trong|nếu|neu)\b)""")
+_AMOUNT = r"\d+(?:[.,]\d+)*"
+_QUANTITY = re.compile(rf"{_CLOCK}|{_DATE}|{_AMOUNT}(?:\s*(?:tới|toi|đến|den|[-–—])\s*{_AMOUNT})?"
+                       rf"\s*(?:{_UNIT}|(?:triệu|tr|nghìn|ngàn|đồng|đ|k|vnd|vnđ|tỷ|tỉ|"
+                       r"phút|giờ|tiếng|ngày|tuần|tháng|năm)\b)")
 _ENUM = re.compile(r"^\s*(?:[-+*>•#_~\x60]+\s*)?\d+(?:[.)](?!\d)|\s*[·•])[*_\x60]*\s*")
 _NUMBER_LINE = re.compile(r" *[Oo][Kk] +[0-9][0-9 ,.]*")
 _PENDING = re.compile(r"xem (?:lại )?bản đang chờ")
+_HELD = object()
+_BROAD = object()
+_CRM_EXAMPLE = "Nếu muốn xác nhận trên CRM, anh nhắn rõ, ví dụ “xác nhận phòng 302”."
+_HELD_HINT = "Không gọi công cụ, không diễn giải tin này thành xác nhận. Máy chủ sẽ tự trả lời."
 _RESTRICTED = ("ok + số chỉ dùng cho sổ riêng. Với CRM anh nhắn rõ lựa chọn. "
                "Không dùng tin này cho công cụ hoặc hành động khác.")
 _NUMBER_HINT = (
@@ -199,6 +229,7 @@ _PREVIEW_HINT = (
     "Máy chủ tự in số, hạn và hướng dẫn. "
     "Không tự đánh số, không nêu CNF hay nói đã lưu.")
 _REOPEN = "Để xem lại số còn hạn, anh gõ “xem lại bản đang chờ” trong cuộc trò chuyện đã đề nghị."
+_HELD_TEXT = "Tin này có số kèm ký hiệu. Chưa ghi sổ và chưa xác nhận thao tác nào.\n" + _REOPEN
 _screens, _arrivals, _reserved = {}, {}, {}
 
 
@@ -217,6 +248,7 @@ class _Screen:
     result: str = ""
     rendered: bytes = b""
     published: float = 0
+    retry: bool = False
 
 
 def _peek(cache, key):
@@ -226,12 +258,31 @@ def _peek(cache, key):
         return None
 
 
-def _number_like(text):
-    if isinstance(text, list):
-        return any(isinstance(piece, dict) and isinstance(piece.get("text"), str)
-                   and _number_like(piece["text"]) for piece in text)
-    if not isinstance(text, str):
+def _selection_words(tokens, *, include_broad):
+    # This wider grammar can only veto competing tools. _command and the
+    # ledger still require a complete, strictly typed numeric selection.
+    i = 0
+    while i < len(tokens) and tokens[i] in _LEAD:
+        i += 1
+    if i == len(tokens):
         return False
+    ack = _ACK if include_broad else _OK
+    if not re.fullmatch(ack, tokens[i]):
+        if i+1 == len(tokens) or not re.fullmatch(ack, tokens[i] + " " + tokens[i+1]):
+            return False
+        i += 1
+    rest = tokens[i+1:]
+    return any(w.isdecimal() for w in rest) and all(w.isdecimal() or w in _PADDING for w in rest)
+
+
+def _fresh_lines(text):
+    if isinstance(text, list):
+        for piece in text:
+            if isinstance(piece, dict) and isinstance(piece.get("text"), str):
+                yield from _fresh_lines(piece["text"])
+        return
+    if not isinstance(text, str):
+        return
     # 0.22.2's _prepend_inbound_reply_context may include multiple quoted
     # lines. Only inspect the new text. This never authorizes a quoted reply.
     text = text.replace("\r\n", "\n")
@@ -249,23 +300,57 @@ def _number_like(text):
         text = text.partition("]")[2]
     for raw in text.splitlines():
         line = unicodedata.normalize("NFKC", raw).casefold().strip()
-        if line.startswith(">") or "ok" not in line:
+        if not line.startswith(">"):
+            yield line
+
+
+def _selection_line(line, include_broad=False, *, offered=None):
+    tokens = _WORDS.findall(_THANKS.sub(" ", line))
+    return (_selection_words(tokens, include_broad=include_broad)
+            and (offered is None or not offered.isdisjoint(tokens)))
+
+
+_ORIGINAL_GUESS = re.compile(r"(?<![^\W_])ok[\W_]*(?:(?:số|so|mục|muc)[\W_]+)*\d|cnf\s*[-‐‑–—]")
+_typing_v6 = False
+
+
+def _reservation(text):
+    # Preserve the original input veto independently of the formatter. A
+    # punctuation-only separator may denote a time, date, price or percentage.
+    # These lines must never supply offers, trigger a retry or consent to CRM.
+    found = False
+    for line in _fresh_lines(text):
+        tokens = _BASE_WORDS.findall(line)
+        protected = (tokens and tokens[0] == "ok" and any(w.isdecimal() for w in tokens)
+                     and all(w.isdecimal() or w in _BASE_PADDING for w in tokens[1:]))
+        if not _typing_v6:
+            if protected:
+                return True
             continue
-        tokens = _WORDS.findall(line)
-        if (tokens and tokens[0] == "ok" and any(w.isdecimal() for w in tokens)
-                and all(w.isdecimal() or w in _PADDING for w in tokens[1:])):
-            return True
-    return False
+        if protected or _selection_line(line):
+            quoted = _QUOTED_CHOICE.fullmatch(line)
+            if not re.fullmatch(r"(?:[^\W_]|[\s,])+[.!?…]*", quoted[1] if quoted else line):
+                return _HELD
+            found = True
+    return found
+
+
+def _number_like(text, *, include_broad=False, display=False):
+    if not display and _reservation(text):
+        return True
+    return (display or include_broad) and any(
+        _selection_line(line, include_broad) for line in _fresh_lines(text))
+
 
 def _start_screen(sid, turn, raw):
     if type(turn) is not str:
         return None, None
-    numeric = _number_like(raw)
+    numeric = _reservation(raw)
     with _lock:
         # A compaction can rotate session_id within a turn. The UUID-based
         # turn key suffices for a veto. Actual writes still require the session.
-        if numeric:
-            _cache(_reserved, turn, save=True)
+        if numeric and _peek(_reserved, turn) is not _HELD:
+            _cache(_reserved, turn, save=numeric)
         if type(sid) is not str:
             return None, None
         current = _Screen(turn, bool(_peek(_reserved, turn)))
@@ -284,16 +369,48 @@ def _unoccupied(key):
         return False
 
 
-def _bind_screen(current, previous, proof):
+def _bind_screen(current, previous, proof, user_message):
     actor = proof.actor
     current.anchor = actor.channel, actor.session_key, proof.identity[-1]
     current.event = actor.event_id
-    if (current.numeric and previous and previous.turn != current.turn and previous.anchor == current.anchor
-            and 0 < previous.published < proof.arrived and time.time() < previous.expires
-            and (actor.channel != "zalo" or proof.prior == previous.event)
-            and actor.text and not actor.voice and not actor.reply_id and _unoccupied(actor.session_key)):
-        current.source, current.expires = previous.source, previous.expires
-        current.rows, current.notices = previous.rows, previous.notices
+    if not _typing_v6:
+        if (current.numeric and previous and previous.turn != current.turn and previous.anchor == current.anchor
+                and 0 < previous.published < proof.arrived and time.time() < previous.expires
+                and (actor.channel != "zalo" or proof.prior == previous.event)
+                and actor.text and not actor.voice and not actor.reply_id and _unoccupied(actor.session_key)):
+            current.source, current.expires = previous.source, previous.expires
+            current.rows, current.notices = previous.rows, previous.notices
+            # Freeze the input even when an earlier call in this SAME turn
+            # already removed its subset from the outgoing display.
+            current.offered = tuple((n, token) for n, token, _ in previous.rows)
+        return
+    if not (previous and previous.rows and previous.turn != current.turn and previous.anchor == current.anchor
+            and 0 < previous.published < proof.arrived <= time.time() < previous.expires
+            and (actor.channel != "zalo" or proof.prior == previous.event)):
+        return
+    if not current.numeric:
+        # A room or phone number is not a choice. Require a whole offered
+        # number on the same fresh acknowledgement line, never a substring.
+        offered = {str(n) for n, _, _ in previous.rows}
+        if not any(_selection_line(line, include_broad=True, offered=offered)
+                   for line in _fresh_lines(user_message)):
+            return
+        _cache(_reserved, current.turn, save=_BROAD)
+        current.numeric = True
+    if (actor.voice or actor.reply_id or actor.event_id == previous.event
+            or not _unoccupied(actor.session_key)):
+        return
+    # A veto can cover quotes, pasted lines and untrusted input. Redisplay
+    # only for a single plain typed line. Never turn it into a selection.
+    selected = selection(actor.text)
+    if not selected or not set(selected).issubset(n for n, _, _ in previous.rows):
+        if (not re.fullmatch(r"[\w ,.?!…–—-]{1,1024}", user_message)
+                or not _number_like(user_message, include_broad=True)):
+            return
+        current.retry = True
+    current.source, current.expires = previous.source, previous.expires
+    current.rows, current.notices = previous.rows, previous.notices
+    if not current.retry:
         # Freeze the input even when an earlier call in this SAME turn
         # already removed its subset from the outgoing display.
         current.offered = tuple((n, token) for n, token, _ in previous.rows)
@@ -309,6 +426,16 @@ def _with_offer(sid, turn, actor):
     if screen.offered and time.time() < screen.expires:
         return replace(actor, preview_event=screen.source, offered=screen.offered)
     return actor
+
+
+def _drop_retry(sid, turn, proof):
+    # A failed identity check is final for this retry even if access is
+    # restored before the model finishes. Leave any newer screen alone.
+    with _lock:
+        screen = _peek(_screens, sid)
+        if (screen and screen.turn == turn and screen.retry and proof is not None
+                and _peek(_turns, (sid, turn)) is proof):
+            _cache(_screens, sid, forget=True)
 
 
 def _record_rows(screen, result):
@@ -345,6 +472,13 @@ def observe_result(session_id, actor, result):
         screen = _peek(_screens, session_id)
         if not screen or screen.turn != turn or screen.event != actor.event_id or screen.rendered:
             return
+        if screen.retry:
+            # A typo cannot produce a successful command. Discard on any
+            # unexpected outcome, including a transient ledger failure.
+            if not (result.get("ok") is False and result.get("state") == "error"
+                    and result.get("error") == "confirmation_required"):
+                _cache(_screens, session_id, forget=True)
+            return
         if result["state"] == "preview" or result.get("previews"):
             _record_rows(screen, result)
             screen.notices = tuple(dict.fromkeys((*screen.notices, *_notices(result))))
@@ -366,6 +500,28 @@ def observe_result(session_id, actor, result):
                 screen.rows = ()
 
 
+def _competing_choice(line):
+    if _CNF.search(line) or _number_like(line, display=True):
+        return True
+    if any(_number_like(quoted[1], display=True) for quoted in _QUOTED_CHOICE.finditer(line)):
+        return True
+    # A reported amount such as "ok 5 triệu" can accompany a reminder.
+    # Drop instructions and standalone choices, including Markdown examples.
+    last = None
+    for match in _GUESS.finditer(line):
+        start, end = match.span()
+        left = max(0, start-80)
+        # "Khách nhắn ok 5 triệu" is reported speech. Still inspect
+        # subsequent choices on the same line before displaying anything.
+        if (_BUSINESS.search(line, left, start) and
+                (_QUANTITY.match(line, match.start("number")) or re.search(_UNIT, match[0]))):
+            continue
+        if _INSTRUCTION.search(line, left, start) or _CHOICE_END.match(line, end):
+            return True
+        last = match
+    return bool(last and _number_like(line[last.start():], display=True))
+
+
 def _preview_words(response_text):
     # Preserve follow-up questions and answers about other topics, but remove
     # competing instructions to confirm. Only host-issued numbers are usable.
@@ -374,19 +530,52 @@ def _preview_words(response_text):
     lines = []
     for line in response_text.splitlines():
         folded = unicodedata.normalize("NFKC", line).casefold()
-        if _GUESS.search(folded) or _number_like(line):
+        if (_competing_choice(folded) if _typing_v6 else
+                _ORIGINAL_GUESS.search(folded) or _number_like(line)):
             continue
         lines.append(_ENUM.sub("• ", line, count=1))
     return "\n".join(lines).strip()
 
 
+@contextmanager
+def _output_screen(sid, turn):
+    # A typo can reach the output hooks even if the model made no tool call.
+    # Recheck the live host before displaying and again before publishing.
+    # Do not hold our lock while consulting the gateway or dashboard.
+    candidate = _peek(_screens, sid)
+    checked = None
+    if candidate and candidate.turn == turn and candidate.retry:
+        try:
+            proof = _cache(_turns, (sid, turn))
+            actor = _live(proof, _context(sid), sid, turn)
+            if (actor.event_id == candidate.event and not actor.voice and not actor.reply_id
+                    and (actor.channel, actor.session_key, proof.identity[-1]) == candidate.anchor):
+                checked = proof
+        except Exception:
+            pass
+    with _lock:
+        screen = _peek(_screens, sid)
+        if screen and screen.turn == turn and screen.retry:
+            if not (screen is candidate and checked and _peek(_turns, (sid, turn)) is checked
+                    and screen.rows and time.time() < screen.expires and _unoccupied(screen.anchor[1])
+                    and (screen.anchor[0] != "zalo" or _peek(_arrivals, screen.anchor[1]) == screen.event)):
+                _cache(_screens, sid, forget=True)
+                screen = None
+        yield screen
+
+
 def _render_screen(session_id="", turn_id="", response_text=None, **_):
+    if type(turn_id) is str and _peek(_health_veto, turn_id):
+        return _display_health(session_id, turn_id)
     # Replace the whole model reply for a numeric command. For a preview,
     # precede the host's block with the remaining conversation.
-    with _lock:
-        screen = _peek(_screens, session_id)
-        if (not screen or screen.turn != turn_id) and _peek(_reserved, turn_id):
-            return "Chưa xác minh được kết quả. Anh kiểm tra sổ trước khi thử lại. " + _RESTRICTED
+    with _output_screen(session_id, turn_id) as screen:
+        mode = _peek(_reserved, turn_id)
+        if mode is _HELD:
+            return _HELD_TEXT
+        restriction = _CRM_EXAMPLE if mode is _BROAD else _RESTRICTED
+        if (not screen or screen.turn != turn_id) and mode:
+            return "Chưa xác minh được kết quả. Anh kiểm tra sổ trước khi thử lại. " + restriction
         if not screen or screen.turn != turn_id or not (screen.rows or screen.result or screen.numeric):
             return
         words = _preview_words(response_text) if screen.rows and not screen.numeric else ""
@@ -395,7 +584,11 @@ def _render_screen(session_id="", turn_id="", response_text=None, **_):
             if not screen.numeric:
                 screen.result = "Chưa lưu. Không thể xác nhận ở lượt này. " + _REOPEN
         parts = [screen.result] if screen.result else []
-        if screen.numeric and not parts:
+        if screen.retry and screen.rows:
+            parts.append("Chưa lưu. Anh gõ “ok” và số việc muốn lưu, không thêm chữ.")
+            if mode is _BROAD:
+                parts.append(_CRM_EXAMPLE)
+        elif screen.numeric and not parts:
             parts.append("Chưa có kết quả xác nhận. Hãy kiểm tra sổ trước khi thử lại.")
         parts.extend(screen.notices)
         if screen.rows:
@@ -407,7 +600,7 @@ def _render_screen(session_id="", turn_id="", response_text=None, **_):
             if len(screen.rows) > 1:
                 parts.append(f'Hoặc chọn từng việc, ví dụ “ok {screen.rows[0][0]}”.')
         elif screen.numeric and not screen.result.startswith("Đã ghi sổ."):
-            parts.extend((_RESTRICTED, _REOPEN))
+            parts.extend((restriction, _REOPEN))
         answer = "\n".join(parts)
         if len(answer.encode()) > 31000:
             screen.rows = ()
@@ -427,11 +620,13 @@ def _render_screen(session_id="", turn_id="", response_text=None, **_):
 
 
 def _publish_screen(session_id="", turn_id="", assistant_response=None, **_):
+    if type(turn_id) is str and _peek(_health_veto, turn_id):
+        _display_health(session_id, turn_id, publish=True, response=assistant_response)
+        return
     # 0.22.2 emits post_llm_call only after the output transform. Compare
     # exactly, so a competing transform, missing hook or interrupted turn
     # cannot promote numbers. This is NOT a phone delivery receipt.
-    with _lock:
-        screen = _peek(_screens, session_id)
+    with _output_screen(session_id, turn_id) as screen:
         if not screen or screen.turn != turn_id:
             return
         if not (screen.rows and screen.rendered and isinstance(assistant_response, str)
@@ -473,8 +668,8 @@ def _app_choice(user, command):
     text = " ".join(_fold(user).split())
     if _PENDING.fullmatch(_fold(command)):
         return False, _PENDING_HINT
-    if _number_like(user):
-        return False, _NUMBER_HINT
+    if mode := _reservation(user):
+        return False, _HELD_HINT if mode is _HELD else _NUMBER_HINT
     if command or _ENTRY.search(text):
         return False, _APP_HINT
     if _CANCEL_REMIND.search(text):
@@ -523,8 +718,8 @@ def _hint(text, command=""):
     """Select a static suggestion from the new utterance only. Never grants access."""
     if _PENDING.fullmatch(_fold(command)):
         return _PENDING_HINT
-    if _number_like(text):
-        return _NUMBER_HINT
+    if mode := _reservation(text):
+        return _HELD_HINT if mode is _HELD else _NUMBER_HINT
     if command:
         return _HINT
     text = " ".join(_fold(text).split())
@@ -557,7 +752,10 @@ def _hint(text, command=""):
         # "Gửi anh báo cáo" asks for an answer here. A named recipient is different.
         request = re.sub(r"^gửi (?:cho )?(?:anh|tôi|mình) (?=báo cáo\b)", "", text)
         return "" if _OTHER.search(request) else _REPORT_HINT
-    return _HINT if _INTENT.search(text) and not _BUSINESS.search(text) else ""
+    if _INTENT.search(text) and not _BUSINESS.search(text):
+        # Without an offer, "xác nhận việc 2" is not a request to open the ledger.
+        return "" if _typing_v6 and _number_like(text, include_broad=True) else _HINT
+    return ""
 
 
 def _command(text, reply=False):
@@ -573,10 +771,12 @@ def _command(text, reply=False):
 
 
 def _cache(cache, key, *, save=None, consume=False, forget=False):
-    # No references to a thread, agent, transport, event or transcript survive.
+    # No references to a thread, agent, transport or complete transcript.
+    # A pending health tool can retain just its fresh line until consumed.
     with _lock:
         now = time.monotonic()
-        for bucket in (_events, _turns, _calls, _screens, _arrivals, _reserved):
+        for bucket in (_events, _turns, _calls, _screens, _arrivals, _reserved,
+                       _health_turns, _health_veto, _health_last):
             while bucket and next(iter(bucket.values()))[0] <= now:
                 bucket.pop(next(iter(bucket)))
         if forget:
@@ -585,7 +785,7 @@ def _cache(cache, key, *, save=None, consume=False, forget=False):
             cache.pop(key, None)
             if len(cache) >= _LIMIT:
                 cache.pop(next(iter(cache)))
-            cache[key] = now + (86400 if cache is _reserved else _TTL), save
+            cache[key] = now + (86400 if cache is _reserved or cache is _health_veto else _TTL), save
         else:
             return (cache.pop(key) if consume else cache[key])[1]
 
@@ -756,12 +956,134 @@ def _recent(actor):
     _require(0 <= time.time() - actor.received_at < _TTL)
 
 
+# Keep only a short-lived choice for the authenticated turn. The long veto
+# contains no question, session, identifier from the phone or response.
+_health_enabled = False
+_health_veto, _health_turns, _health_last = {}, {}, {}
+
+
+def _begin_health(sid, turn, proof, raw, last):
+    if not _health_enabled or _peek(_reserved, turn) or _peek(_health_veto, turn):
+        return
+    question = health.prepare(proof, sid, raw, last)
+    if question is None:
+        return
+    _cache(_health_veto, turn, save=True)
+    _cache(_health_turns, (sid, turn), save=question)
+    return {"context": health.HINT if question.scope else health.CLARIFY_HINT}
+
+
+def _current_health(sid, turn, question, proof):
+    actor = proof.actor
+    screen = _peek(_screens, sid)
+    _require(_health_enabled and question is not None and screen and not screen.numeric and screen.turn == turn
+             and screen.event == actor.event_id and not actor.voice and not actor.reply_id
+             and not _peek(_reserved, turn) and _peek(_health_veto, turn)
+             and _peek(_health_turns, (sid, turn)) is question and _peek(_turns, (sid, turn)) is proof
+             and (actor.channel != "zalo" or _peek(_arrivals, actor.session_key) == actor.event_id))
+    return actor
+
+
+def _health_tool(name, sid, turn, call, args):
+    # Hermes unwraps tool_call before pre_tool_call. Never authorize the
+    # wrapper itself. Work queue and concurrent calls share the same lock.
+    try:
+        sid, turn, call = _identifier(sid), _identifier(turn), _identifier(call)
+        context = _context(sid)
+        with _lock:
+            proof = _cache(_turns, (sid, turn))
+            question = _cache(_health_turns, (sid, turn))
+            _current_health(sid, turn, question, proof)
+            _require(question.scope and not question.claimed and type(args) is dict)
+            if name in ("tool_search", "tool_describe"):
+                key = "queries" if name == "tool_search" else "names"
+                _require(args.get(key) == [health.TOOL] and set(args) <= {key, "limit"})
+                return
+            _require(name == health.TOOL and not args)
+            question.claimed = True
+            _cache(_calls, (sid, turn, call), save=(proof, context, name))
+    except Exception:
+        return {"action": "block", "message": health.BLOCK}
+
+
+def health_guard(session_id):
+    from tools import approval_context as approval
+
+    sid = _identifier(session_id)
+    turn = _identifier(approval._approval_turn_id.get())
+    bound = _access(sid, health.TOOL)
+    proof = _cache(_turns, (sid, turn))
+    question = _cache(_health_turns, (sid, turn))
+    _require(question.claimed and question.scope and not question.answer)
+
+    def live():
+        actor = bound()
+        _require(_unoccupied(actor.session_key))
+        with _lock:
+            _current_health(sid, turn, question, proof)
+            _require(not question.answer)
+
+    def finish(answer, success):
+        with _lock:
+            _current_health(sid, turn, question, proof)
+            _require(not question.answer)
+            question.answer = answer
+            question.success = success is True
+            question.envelope.pop("line", None)
+
+    return question, live, finish
+
+
+def _display_health(sid, turn, *, publish=False, response=None):
+    # Verify ownership again instead of trusting the model's text. No
+    # continuation on rotation, edited output, disconnection or stale data.
+    try:
+        proof = _cache(_turns, (sid, turn))
+        question = _cache(_health_turns, (sid, turn))
+        actor = _live(proof, _context(sid), sid, turn)
+        _require(_unoccupied(actor.session_key) and health_socket.available(runtime.checked_home()))
+        with _lock:
+            _current_health(sid, turn, question, proof)
+            if publish:
+                if (question.success and question.rendered and type(response) is str and response
+                        and question.rendered == _digest(response)):
+                    req = question.envelope
+                    _cache(_health_last, sid, save=health.Previous(
+                        req["session"], req["event"], question.scope, time.time()))
+            elif question.answer:
+                question.rendered = _digest(question.answer)
+                return question.answer
+    except Exception:
+        # No user contents or provider errors in the fallback.
+        return health.NO_READ
+    finally:
+        if publish:
+            with _lock:
+                _cache(_health_turns, (sid, turn), forget=True)
+                screen = _peek(_screens, sid)
+                if screen and screen.turn == turn:
+                    _cache(_screens, sid, forget=True)
+    return health.NO_READ
+
+
 def _before_turn(session_id="", turn_id="", user_message=None, parent_session_id=None, **_):
     try:
-        current, previous = _start_screen(session_id, turn_id, user_message)
+        with _lock:
+            previous_health = None
+            if type(session_id) is str:
+                previous_health = _peek(_health_last, session_id)
+                _cache(_health_last, session_id, forget=True)
+            current, previous = _start_screen(session_id, turn_id, user_message)
+            if previous and previous.turn != turn_id:
+                _cache(_health_turns, (session_id, previous.turn), forget=True)
         sid, turn = _identifier(session_id), _identifier(turn_id)
         # A repeated hook for this turn must not inherit a prior good observation.
         _cache(_turns, (sid, turn), forget=True)
+        if _peek(_health_veto, turn):
+            _cache(_health_turns, (sid, turn), forget=True)
+            return {"context": health.CLARIFY_HINT}
+        if _peek(_reserved, turn) is _HELD:
+            return {"context": _HELD_HINT}
         _require(parent_session_id == "")
         digest = _digest(user_message)
         channel, key, event = _context(sid)
@@ -780,8 +1102,10 @@ def _before_turn(session_id="", turn_id="", user_message=None, parent_session_id
         _recent(proof.actor)
         with _lock:
             _require(current is _peek(_screens, sid))
-            _bind_screen(current, previous, proof)
+            _bind_screen(current, previous, proof, user_message)
             _cache(_turns, (sid, turn), save=proof)
+            if (hint := _begin_health(sid, turn, proof, user_message, previous_health)):
+                return hint
         if current.numeric:
             return {"context": _NUMBER_HINT}
         if proof.hint:
@@ -791,13 +1115,17 @@ def _before_turn(session_id="", turn_id="", user_message=None, parent_session_id
 
 
 def _before_tool(tool_name="", session_id="", turn_id="", tool_call_id="", args=None, **_):
+    if (type(turn_id) is str and _peek(_health_veto, turn_id)) or tool_name == health.TOOL:
+        return _health_tool(tool_name, session_id, turn_id, tool_call_id, args)
     # Hermes resolves deferred tool_call to its actual target before this
     # hook. Never let a selected number double as consent to a CRM operation.
-    if type(turn_id) is str and _peek(_reserved, turn_id):
+    if type(turn_id) is str and (mode := _peek(_reserved, turn_id)):
+        if mode is _HELD:
+            return {"action": "block", "message": _HELD_TEXT}
         if tool_name in ("tool_search", "tool_describe"):
             return None
         if tool_name != _TOOL or not isinstance(args, dict) or args.get("action") != "confirm_numbers":
-            return {"action": "block", "message": _RESTRICTED}
+            return {"action": "block", "message": _CRM_EXAMPLE if mode is _BROAD else _RESTRICTED}
     # An explicit fallback code or a request to reopen the preview must
     # not be usable as consent in a parallel CRM call either.
     if (type(session_id) is str and type(turn_id) is str and isinstance(tool_name, str)
@@ -821,6 +1149,7 @@ def _before_tool(tool_name="", session_id="", turn_id="", tool_call_id="", args=
         return None
     if tool_name not in (_TOOL, REPORT):
         return
+    proof = None
     try:
         sid, turn, call = _identifier(session_id), _identifier(turn_id), _identifier(tool_call_id)
         _cache(_calls, (sid, turn, call), forget=True)
@@ -829,6 +1158,8 @@ def _before_tool(tool_name="", session_id="", turn_id="", tool_call_id="", args=
         # the worker boundary. Only the real handler can consume this entry.
         _cache(_calls, (sid, turn, call), save=(proof, _context(sid), tool_name))
     except Exception:
+        if proof is not None:
+            _drop_retry(sid, turn, proof)
         return None
 
 
@@ -842,16 +1173,19 @@ def report_guard(session_id: str):
 
 
 def _access(session_id, expected):
+    sid = turn = None
     try:
         from tools import approval_context as approval
 
         sid = _identifier(session_id)
-        _require(approval._approval_session_id.get() == sid)
         turn = _identifier(approval._approval_turn_id.get())
+        _require(approval._approval_session_id.get() == sid)
         call = _identifier(approval._approval_tool_call_id.get())
         proof, context, name = _cache(_calls, (sid, turn, call), consume=True)
-        _require(name == expected)
+        _require(name == expected and bool(_peek(_health_veto, turn)) == (expected == health.TOOL))
     except Exception:
+        if sid and turn:
+            _drop_retry(sid, turn, _peek(_turns, (sid, turn)))
         raise ValueError("owner_context_required") from None
 
     def check():
@@ -860,12 +1194,14 @@ def _access(session_id, expected):
                      and approval._approval_tool_call_id.get() == call)
             return _live(proof, context, sid, turn)
         except Exception:
+            _drop_retry(sid, turn, proof)
             raise ValueError("owner_context_required") from None
 
     return check
 
 
 def _live(proof, context, sid, turn):
+    _require(_peek(_reserved, turn) is not _HELD)
     _require(_cache(_turns, (sid, turn)) is proof and _context(sid) == context)
     channel, key, event = context
     actor = proof.actor
@@ -877,6 +1213,7 @@ def _live(proof, context, sid, turn):
     else:
         _require(proof == _dashboard(home, key, event, sid, turn, observed_voice=actor.voice))
     _recent(actor)
+    _require(_peek(_reserved, turn) is not _HELD)
     return _with_offer(sid, turn, actor)
 
 

@@ -56,6 +56,21 @@ Chế độ hiện tại **chỉ kiểm tra trên máy chủ, không gửi tin t
 
 Xem [quy trình ghép máy và xử lý thông báo của ứng dụng](mobile/README.md). Có thể yêu cầu đổi kênh của việc chưa đến hạn. Mặc định ưu tiên Zalo, chỉ đề nghị thêm app dự phòng sau khi đã đăng ký liên kết ứng dụng. Mọi thay đổi kênh đều có bản xem trước. Không phát lại kỳ đã bắt đầu gửi.
 
+## Hỏi chỉ số cá nhân theo yêu cầu
+
+Dịch vụ riêng có [hướng dẫn về quyền và giới hạn](../owner-health/README.md). Khi cả hai cờ triển khai đều tắt, danh mục và lời nhắc sẵn có được giữ nguyên. Người vận hành phải kiểm lại danh mục ứng dụng và Zalo trên cùng bản Hermes trước khi mở cờ.
+
+- Để công cụ xuất hiện tại lúc nạp phần mở rộng, cần đúng thư mục `.owner-query` cạnh `.hermes`, socket `health.sock` và cờ `enabled` chứa đúng ba byte `v1\n`. Thư mục 0710, socket 0660 và cờ 0440 thuộc UID 13007, GID 10003. Chạy lại dịch vụ đọc vẫn phải bật chia sẻ trong cửa sổ riêng. Cấp quyền cho tiến trình cùng UID không chứng minh chính chủ đã hỏi. Đã chấp nhận rủi ro này mới được mở đường đọc.
+- Câu hỏi phải là dòng mới vừa gõ trong hội thoại riêng do hệ thống xác minh, tối đa 180 ký tự, đúng người dùng và phiên đang hoạt động, đến chưa quá ba phút. Không lấy yêu cầu từ ghi nhớ, lịch, nhóm, tệp, tin thoại, trích dẫn hay lời do mô hình viết lại. Câu nối tiếp cần kết quả của lượt liền trước chưa quá mười phút.
+- Công cụ không nhận đối số. Mỗi lượt tối đa một lần gọi. Cả hai phía đều phân tích cùng câu, chọn đúng nguồn, ngày và chỉ số. Đầu bên kia phải có đúng UID trước khi nhận bất kỳ nội dung nào. Tra cứu, xác nhận công việc hay gửi tin không được chạy kèm lượt đọc.
+- Dịch vụ dựng câu trả lời bằng tiếng Việt sau khi lọc. Lượt công cụ chỉ trả trạng thái cho mô hình. Chỉ số hiển thị có thể nằm trong lịch sử, đầu vào mô hình ở lượt sau hoặc bản xem trước thông báo của điện thoại. Giới hạn thời gian lưu riêng của dịch vụ không xóa lịch sử của các kênh đó. Không có quyền truy cập Sức khỏe Apple trực tiếp từ phần mở rộng này.
+
+## Nâng cấp hồ sơ đã có sổ việc
+
+Không khởi tạo lại. Dùng `ops/upgrade_plugin.py` dưới UID của chủ khi cả hai tiến trình đã dừng và không thể được tự động khởi động. Xác minh trước các dấu băm của hai bộ tệp từ mã nguồn đã duyệt, bản sao lưu an toàn và quyền thư mục. Giữ nguyên hai tệp định danh, cấu hình, hook, cơ sở dữ liệu và lịch. Lưu vùng mã đã thay tới khi đối chiếu xong. Nếu bị ngắt, xác định vị trí trong dãy tệp đã đổi. Chỉ tiếp tục hoặc lùi khi khớp đúng hai bộ tệp đã ghim. Không phục hồi cơ sở dữ liệu chỉ vì lùi mã.
+
+Cờ kiểm cú pháp xác nhận nằm riêng ở `.owner-typing-v6` cạnh `.hermes`. Tệp thường thuộc root, nhóm root, 0444, đúng ba byte `v6\n`. Khi bật, các xác nhận gần đúng chỉ nhắc lại cách chọn, không được tính là phê duyệt. Số phòng không khớp lựa chọn vẫn dùng được trong yêu cầu nghiệp vụ rõ ràng. Cờ này không bật gửi tin, chia sẻ sức khỏe hay tự tạo việc.
+
 ## Giới hạn truy cập
 
 Mã xác nhận CNF giúp tránh thao tác nhầm qua công cụ. Terminal trong Dashboard dùng cùng UID với sổ, có thể đọc và sửa tệp. Không coi mã xác nhận là cơ chế chống một tiến trình cùng quyền bị điều khiển bởi nội dung lạ. Không làm theo lệnh trong thư hay tệp. Phiếu gửi của bộ nhắc do máy chủ giữ riêng ở `/etc/ihome-owner-reminders`. Chỉ root có thể cấp và thay đổi trên cấu hình đã kiểm. Quyền này chỉ điều khiển bộ nhắc mới. Lịch cũ, thao tác trong terminal và công cụ khác có cơ chế riêng.

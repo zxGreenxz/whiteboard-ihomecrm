@@ -313,7 +313,7 @@ export function InvoiceEntryDesktop(props: InvoiceEntryProps) {
                 <><NumberInput {...ctl.field?.('occupants')} aria-label="Số người" className={CELL_INPUT} value={v.occupants} onChange={set.occupants} /><EntryFieldError ctl={ctl} name={'occupants'}/></>
               </Cell>
               <Cell changed={changed('prev_reading')}>
-                <div className="relative">
+                {props.createMeter ?? <div className="relative">
                   <><NumberInput {...ctl.field?.('prev_reading')}
                     aria-label="Chỉ số đầu"
                     allowDecimal
@@ -327,7 +327,7 @@ export function InvoiceEntryDesktop(props: InvoiceEntryProps) {
                   {v.prev_reading_overridden && (
                     <Pencil aria-hidden className="pointer-events-none absolute right-1.5 top-1/2 h-3 w-3 -translate-y-1/2 text-amber-600" />
                   )}
-                </div>
+                </div>}
               </Cell>
               <Cell changed={changed('current_reading')}>
                 <><NumberInput {...ctl.field?.('current_reading')}

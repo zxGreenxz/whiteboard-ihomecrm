@@ -47,6 +47,7 @@ it('tạo công tơ cần bản ghi mới được xác nhận sau khi tìm dị
   meter.insert.mockReturnValue(meter); meter.select.mockReturnValue(meter);
   io.from.mockImplementation((table: string) => table === 'services' ? services : meter);
   await expect((useCreateMeter() as unknown as { mutationFn: (x: unknown) => Promise<unknown> }).mutationFn({ room_id: 'room-1', meter_type: 'ELECTRICITY', code: 'CT-01' })).rejects.toThrow('Chưa xác nhận');
+  expect(services.eq).toHaveBeenCalledWith('organization_id', 'org-1');
 });
 
 // Đợt 9 (luật 5): tạo công tơ không giữ dấu nữa. Thiếu biên nhận vẫn là chưa rõ; lần sau gửi lại ĐÚNG mã công tơ cũ (khoá chính

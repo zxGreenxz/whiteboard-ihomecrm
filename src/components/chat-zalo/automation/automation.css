@@ -1,0 +1,63 @@
+/* Phần Tự động hoá: những luật bản vẽ chưa có, các lớp còn lại ở chatZalo.css. `.tdh` bọc màn tổng và thân của từng mục. */
+
+/* Chưa bấm được: chưa rõ trạng thái, hoặc không có quyền đổi. */
+.cz .tdh :is(.congtac, .link):disabled { cursor: default; }
+.cz .tdh .congtac:disabled .gat, .cz .tdh .link:disabled { opacity: .45; }
+.cz :where(.tdh) .tt { color: var(--nhat); }
+.cz .tdh .congtac:has(+ .dong) { padding-bottom: 14px; }
+/* Cột phải hẹp: giá trị dài thì tự xuống dòng, đừng ép tên mục như «Nhật ký» gãy đôi. */
+.cz.mt .tdh .dong > .phu { max-width: 130px; }
+/* Laptop còn mở menu trái thì cột này chỉ còn 300 px: bớt khe để tên mục và giá trị vẫn gọn trên một hàng. */
+.cz .nd-tt .tdh { container: tdh / inline-size; }
+@container tdh (max-width: 285px) {
+  .cz .tdh .dong { gap: 8px; }
+  .cz .tdh .dong > .i:last-child { margin: 0 -6px; }
+}
+
+/* Câu báo lỗi ngay dưới ô vừa bấm, hoặc trên nút lưu của điện thoại. */
+.cz .loi-o { margin-top: 8px; font-size: 13.5px; font-weight: 600; color: var(--do); }
+.cz .day-man .loi-o { margin: 0 0 10px; }
+
+/* Người nhận: việc làm thêm của từng nhóm, thẳng hàng với tên. Ô chọn toà của máy nằm trong suốt trên dòng chữ. */
+.cz .tdh .ng-dong > .chon-dong { border-top: 0; }
+.cz .tdh .ng-viec { display: flex; flex-wrap: wrap; column-gap: 18px; margin: -8px 0 2px 90px; }
+.cz .tdh .ng-viec:empty { display: none; }
+.cz.mt .tdh .ng-viec { margin: -6px 0 6px 84px; }
+.cz .tdh .ng-viec > .link { max-width: 100%; font-size: 13.5px; font-weight: 600; }
+.cz .tdh .chon-toa { position: relative; }
+.cz .tdh .chon-toa > select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; cursor: pointer; }
+.cz .tdh .chon-toa:focus-within { outline: 2px solid var(--xanh2); outline-offset: -2px; border-radius: 11px; }
+.cz .tdh .chon-toa:has(select:disabled) { opacity: .45; }
+.cz .tdh .ng-viec > small { order: 1; flex: 1 0 100%; margin: -8px 0 8px; font-size: 13px; line-height: 18px; color: var(--nhat); }
+.cz.mt .tdh .ng-viec > small { margin-top: -3px; }
+
+/* Con số giữa hai nút bớt thêm: ô gõ nằm đúng trên con số. Cỡ chữ 16 px rồi thu lại còn 14 px, vì chạm vào ô chữ nhỏ hơn 16 px thì
+   iPhone phóng to cả trang. */
+.cz .buoc label { align-self: stretch; display: flex; align-items: center; cursor: text; }
+.cz .buoc b > span { position: relative; display: inline-block; color: transparent; }
+/* Xoá trống ô thì chỗ này vẫn cao một dòng, để còn thấy con trỏ. */
+.cz .buoc b > span::before { content: "\200b"; }
+.cz .buoc input { position: absolute; top: 0; left: 0; width: calc(100% / .875 + 4px); height: calc(100% / .875); font-size: 16px; color: var(--muc); transform: scale(.875); transform-origin: 0 0; }
+.cz .buoc:has(input:focus) { border-color: var(--xanh2); box-shadow: 0 0 0 1px var(--xanh2); }
+
+/* Lý do do chương trình gửi ghi, giữ nguyên văn cả chỗ xuống dòng. */
+.cz .tdh .ly-do { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cz .tdh .ly-do.ba-dong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.cz.mt .tdh .nk { padding: 11px 14px; }
+.cz.mt .tdh .nk .gi b { font-size: 14px; }
+.cz.mt .tdh .nk .gi small { font-size: 13px; }
+
+/* Cửa sổ hẹp cỡ máy tính bảng dựng đứng: sáu mục xếp ba cột ở trên, phần sửa cuộn riêng để nút Lưu luôn thấy. */
+@container khung (max-width: 860px) {
+  .cz .muc-td { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cz .hop-lon .cot2:has(> .muc-td) { overflow: hidden; }
+  .cz .hop-lon .muc-td + .phai { flex: 1; }
+}
+
+/* Khối xám lúc chờ nằm trong thẻ trắng, cùng tông với phần thật. */
+.cz .tdh .ld-appear > div { overflow: hidden; border: 1px solid var(--ke); border-radius: 16px; background: #fff; }
+.cz .tdh .ld-appear .border-b { border-color: var(--ke2); }
+.cz .tdh .ld-sk { background-color: var(--ke2); }
+
+/* Chỗ của ba tấm ảnh trong phần xem thử. */
+.cz .tdh .hinh3 > svg { padding: 26px; background: #fff; color: var(--nhat); }

@@ -78,6 +78,9 @@ const TAIL = '\\s*(?:\\(vnd\\))?\\s*[:=]?\\s*$';
 const FOREIGN = 'usd|eur|jpy|gbp|aud|sgd|cny|krw|thb|hkd|cad|chf';
 const NUMBER = /([+-]\s?)?(\d[\d.,]*\d|\d)/g;
 const UNIT_AFTER = /^\s?(?:vnd|dong|d)(?![a-z0-9])/;
+// “Giao dịch 15 triệu” là một ngưỡng, không thể đọc thành 15 đồng chỉ vì có nhãn.
+// Không nối sang dòng nội dung tiếp theo (“LAN CHUYEN KHOAN”).
+const OTHER_QUANTITY = /^[ \t]+(?:trieu|nghin|ngan(?! hang)|ty|luot|lan|co phieu|diem thuong)\b/;
 const UNIT_BEFORE = /(?<![a-z])vnd\)?\s?:?\s?$/;
 const FOREIGN_AFTER = rx(`^\\s?(?:${FOREIGN})(?![a-z])`);
 const FOREIGN_BEFORE = rx(`(?:${LB}(?:${FOREIGN})|[$€£¥])\\s?$`);
@@ -139,9 +142,36 @@ const UNPOSTED = /\b(?:that bai|khong thanh cong|dang (?:xu ly|cho)|cho (?:duyet
 const DECLINED = /\b(?:(?:trang thai|tinh trang)(?: (?:giao dich|gd))?|giao dich|gd)\b(?:\s*[:=-])?\s*(?:da )?(?:(?:bi )?tu choi|bi huy|chua thanh cong|khong duoc (?:chap nhan|phe duyet))\b/;
 const AIRTIME_BALANCE = /\bso du (?:tai khoan )?thue bao\b/;
 const AIRTIME_CREDIT = /\b(?:duoc|da|vua) cong(?:\s*[:=])?(?:\s*\+)?\s*\d[\d.,]*\s*(?:vnd|dong|d|₫)\s+vao (?:tai khoan|tk) (?:di dong|dien thoai|thue bao)\b/;
+// Sau khi bỏ dấu, “tặng” và “tăng” đều thành “tang”. Chỉ chặn cụm mời nhận quà,
+// không dựa riêng vào chữ “nhận”, “tặng” hoặc “cổ phiếu” trong lời nhắn.
+const REWARD_OFFER = rx(
+  '\\b(?:(?:tham gia|mo (?:tai khoan|tk)) ngay|(?:nhan|(?<!so du )tang)(?: (?:ban|them|ngay|toi da|(?:len )?(?:den|toi))){0,2} ' +
+  '(?:(?:\\d[\\d.,]* )?(?:co phieu|luot quay|diem thuong|phan qua|qua (?:khi|tri gia)|thuong)' +
+  '|\\d[\\d.,]* cp' +
+  '|[+-]?\\d[\\d.,]* ?(?:vnd|dong|d|₫) (?:khi|cho(?: moi)?) (?:giao dich|mo (?:tai khoan|tk)|thanh toan|chi tieu|gioi thieu)))\\b',
+);
+const POSTED = /\b(?:bao co|bao no|ghi co|ghi no|so du tang|so du giam|tien vao|tien ra)\b/;
+
+function rewardOffer(plain: string): boolean {
+  const offer = REWARD_OFFER.exec(plain.replace(/\s+/g, ' '));
+  if (!offer) return false;
+  // Chân thư có thể mời nhận quà sau một giao dịch đã báo có hoặc báo nợ.
+  const before = offer.input.slice(0, offer.index);
+  const money = scanMoney(balanceText(before, 'money'));
+  const posted = POSTED.test(before) || /\b(?:gd|giao dich) ?[:=] ?[+-] ?\d/.test(before);
+  const account = hasAccountSignal(accountText(before) ?? '');
+  const balance = money.some(m => m.balance);
+  if (money.some(m => !m.balance && (posted || balance || (account && m.sign)))) return false;
+  // Tiêu đề “Đã nhận thưởng” cũng có thể đi cùng bút toán thật ở phần thân.
+  // Dấu + trong lời mời chưa đủ. Cần có số dư hoặc thông tin ghi có, ghi nợ.
+  const after = offer.input.slice(offer.index + offer[0].length);
+  const rest = scanMoney(balanceText(after, 'money'));
+  return !((POSTED.test(after) || rest.some(m => m.balance)) && rest.some(m => !m.balance && m.sign));
+}
 
 function excludedTransfer(plain: string): boolean {
-  return UNPOSTED.test(plain) || DECLINED.test(plain) || AIRTIME_BALANCE.test(plain) || AIRTIME_CREDIT.test(plain);
+  return UNPOSTED.test(plain) || DECLINED.test(plain) || AIRTIME_BALANCE.test(plain) || AIRTIME_CREDIT.test(plain)
+    || rewardOffer(plain);
 }
 
 // --- Thời gian ---
@@ -331,7 +361,22 @@ function scanMoney(f: string): Money[] {
     const strong = balance || label || (sign !== '' && (parsed.grouped || unit || digits.length >= 4));
     if (!strong && !unit) continue;
     if (unitAfter) end += unitAfter[0].length;
+    // Một tin có thể kèm điều kiện nhận quà sau số tiền thật. Không để ngưỡng này
+    // lấn át số tiền có dấu hoặc tạo thêm một giao dịch cho bộ đối soát.
+    if (!sign && /\b(?:giao dich|chi tieu|thanh toan)(?: tu)?[ \t]+$/.test(before)) {
+      const next = f.slice(end, end + 120).replace(/^[ \t]*(?:[,–—-][ \t]*)?(?:de )?/, '');
+      if (REWARD_OFFER.exec(next)?.index === 0) continue;
+    }
     found.push({ start, end, value: parsed.value, sign, unit, label, grouped: parsed.grouped, balance, weak: !strong });
+  }
+  // TRIEU, LAN, NGAN cũng là tên người. Khi có nhiều khoản, giữ nguyên
+  // để đối chiếu, tránh bỏ khoản chính và biến tiền phí thành báo có.
+  const transfers = found.filter(m => !m.balance);
+  if (transfers.length === 1) {
+    const [m] = transfers;
+    if (m.label && !m.unit && !m.grouped && m.value < 1000 && OTHER_QUANTITY.test(f.slice(m.end, m.end + 32))
+      && !(m.sign && (found.some(x => x.balance) || hasAccountSignal(f)))
+      && /\b(?:gd|giao dich)\s*[:=]?\s*$/.test(f.slice(Math.max(0, m.start - 32), m.start))) return found.filter(m => m.balance);
   }
   return found;
 }
@@ -556,6 +601,44 @@ function clip(text: string): string {
   return t.slice(0, c >= 0xd800 && c <= 0xdbff ? MAX_TEXT - 1 : MAX_TEXT);
 }
 
+// MB gửi xác nhận tại quầy riêng với tin trừ tiền. Không đếm lại số tiền trên xác nhận.
+function mbCounterNotice(title: string, body: string): boolean {
+  if (title === 'den luot giao dich') return /^moi ban den quay giao dich \d{1,3} de duoc phuc vu[.!]?$/.test(body);
+  if (title !== 'rut tien tai quay') return false;
+  const notice = /^ban da nhan du (?:\d{1,3}(?:,\d{3})+|\d+) vnd tu tk \d{6,32} tai ([a-z0-9 .,/()-]{1,250}) luc \d{2}:\d{2}:\d{2} ngay \d{2}\/\d{2}\/\d{4}\.?$/.exec(body);
+  return !!notice && !/\b(?:gd|ghi co|bao co|tien vao|ghi no|bao no|tien ra|giao dich|vnd)\b/.test(notice[1]);
+}
+
+// Cả hộp tin và đối soát đọc cùng phần thân. null là thông báo phục vụ tại quầy.
+// Giữ nguyên tin gốc để kiểm tra lại. Chỉ tách số tài khoản của đối tác trong mẫu MB có đủ các trường.
+export function bankMessage(payload: Record<string, unknown>): { body: string; transferFrom?: string } | null {
+  const body = str(payload.body);
+  if (payload.event !== 'notification.received' || str(payload.packageName).trim().toLowerCase() !== 'com.mbmobile'
+    || body.length > MAX_TEXT) return { body };
+  const title = fold(str(payload.title)).trim();
+  const plain = fold(body).trim();
+  if (mbCounterNotice(title, plain)) return null;
+  if (title !== 'thong bao bien dong so du') return { body };
+  const fields = plain.split('|', 6);
+  if (fields.length !== 5 || !/^tk \d{1,12}[x*]{2,}\d{3,4}$/.test(fields[0]) || !/^nd:/.test(fields[4])) return { body };
+  const change = /^gd: *([+-])(?:\d{1,3}(?:,\d{3})+|\d+)vnd \d\d\/\d\d\/\d\d \d\d:\d\d *$/.exec(fields[1]);
+  if (!change || !timestamp(fields[1]) || !/^sd: *(?:\d{1,3}(?:,\d{3})+|\d+)vnd$/.test(fields[2])) return { body };
+
+  // Khoản vào ghi “Từ: tên - số TK”. Mã của bên nhận trên báo nợ đôi khi có thêm một gạch.
+  const party = change[1] === '+' ? /^tu: ([a-z. ]{3,100}) - \d{7,18}$/ : /^den: ([a-z. ]{3,100}) - -?\d{5,18}$/;
+  const name = party.exec(fields[3])?.[1];
+  // “Phi” và “Thanh Toàn” có thể là thành phần họ tên sau khi bỏ dấu.
+  if (!name || !/^[a-z]+\.?(?: +[a-z]+\.?)+$/.test(name)
+    || /^(?:phi|thanh toan)\b|\b(?:gd|giao dich|vnd|ghi no|bao no|tien ra|thu phi|phi dich vu|phi chuyen)\b/.test(name)) {
+    return { body };
+  }
+  const original = body.split('|');
+  if (!/ - -?\d+$/.test(original[3])) return { body };
+  original[3] = original[3].replace(/ - -?\d+$/, '');
+  const transferFrom = change[1] === '+' ? name.replace(/ +/g, ' ').toUpperCase() : undefined;
+  return { body: original.join('|'), transferFrom };
+}
+
 /** payload là JSON đã giải mã của một sự kiện. Trả null nếu KHÔNG phải tin biến động số dư. */
 export function summarizeBankPayload(payload: Record<string, unknown>): BankSummary | null {
   // Không bao giờ ném, kể cả với payload lạ (Proxy, getter…): lỗi coi như không phải tin biến động.
@@ -568,7 +651,9 @@ export function summarizeBankPayload(payload: Record<string, unknown>): BankSumm
 
 function summarize(payload: Record<string, unknown>): BankSummary | null {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
-  const event = str(payload.event), body = str(payload.body);
+  const event = str(payload.event), message = bankMessage(payload);
+  if (message === null) return null;
+  const { body } = message;
   let parts: string[], findBank: () => string | null;
   if (event === 'sms.received') {
     parts = [body];

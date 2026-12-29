@@ -27,7 +27,8 @@ export function useSetConversationFlags() {
       // Optimistic trên MỌI biến thể key (['zalo','conversations', orgId])
       const entries = qc.getQueriesData<ZaloConversation[]>({ queryKey: QK.conversations });
       for (const [key, list] of entries) {
-        if (!list) continue;
+        // Cùng tiền tố khoá còn có thành viên nhóm (một vật, không phải danh sách): bỏ qua, nếu không là ghim và tắt thông báo hỏng.
+        if (!Array.isArray(list)) continue;
         qc.setQueryData<ZaloConversation[]>(key, list.map((c) => (c.id === v.conversationId
           ? {
               ...c,
@@ -85,15 +86,15 @@ export function useStartChatByPhone() {
 export function useDeleteMessageForMe() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (v: { messageId: string; conversationId: string }) => {
-      const { error } = await supabase.rpc('zalo_delete_message_for_me', { p_message_id: v.messageId });
-      if (error) throw error;
+    mutationFn: async (v: { messageIds: string[]; conversationId: string }) => {
+      for (const id of v.messageIds) {
+        const { error } = await supabase.rpc('zalo_delete_message_for_me', { p_message_id: id });
+        if (error) throw error;
+      }
     },
-    onSuccess: (_d, v) => {
-      qc.invalidateQueries({ queryKey: QK.messages(v.conversationId) });
-      toast.success('Đã xoá tin ở phía bạn');
-    },
+    onSuccess: () => { toast.success('Đã xoá tin ở phía bạn'); },
     onError: (e: Error) => { notifyActionError(e, 'Không xoá được'); },
+    onSettled: (_d, _e, v) => { qc.invalidateQueries({ queryKey: QK.messages(v.conversationId) }); },
   });
 }
 

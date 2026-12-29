@@ -15,13 +15,13 @@ describe('phản hồi không xác nhận kết quả chưa xảy ra', () => {
     const mutation = useBroadcast() as unknown as { onSuccess: (n: number, v: { conversationIds: string[]; body: string }) => void };
     mutation.onSuccess(1, { conversationIds: ['a', 'b'], body: 'Tin thử trong mock' });
     expect(m.success).not.toHaveBeenCalled();
-    expect(m.warning).toHaveBeenCalledWith(expect.stringMatching(/1\/2.*hàng đợi/), expect.anything());
+    expect(m.warning).toHaveBeenCalledWith(expect.stringMatching(/1\/2.*hàng chờ/), expect.anything());
   });
   it('xếp hàng đủ vẫn không khẳng định người nhận đã nhận tin', () => {
     const mutation = useBroadcast() as unknown as { onSuccess: (n: number, v: { conversationIds: string[]; body: string }) => void };
     mutation.onSuccess(2, { conversationIds: ['a', 'b'], body: 'Tin thử trong mock' });
     expect(m.success).not.toHaveBeenCalled();
-    expect(m.info).toHaveBeenCalledWith(expect.stringMatching(/2\/2.*hàng đợi/));
+    expect(m.info).toHaveBeenCalledWith(expect.stringMatching(/2\/2.*hàng chờ/));
   });
   it.each(['org', 'personal'])('lỗi đọc %s không trở thành cấu hình mặc định hợp lệ', async (kind) => {
     const failure = { code: '42501', message: 'permission denied for function private_fn' };

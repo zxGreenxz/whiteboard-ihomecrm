@@ -1,84 +1,41 @@
-import { useMemo } from 'react';
-import { X, FileText, Loader2, Send } from 'lucide-react';
-import { EMERALD } from '../zaloTheme';
-
-export interface PendingFile {
-  file: File;
-  /** objectURL preview cho ảnh */
-  previewUrl?: string;
-}
+import { Plus, X } from 'lucide-react';
+import { MAX_ALBUM } from '@/hooks/chat-zalo/useZaloMedia';
+import type { PendingFile } from '../chatDrafts';
+import { fileBadge, fileSize } from '../messageText';
+import Ic from '../ui/Ic';
 
 interface Props {
   items: PendingFile[];
-  caption: string;
-  onCaption: (v: string) => void;
+  /** Đang gửi, hoặc chưa rõ đã gửi chưa: giữ nguyên khay, không thêm bớt. */
+  frozen: boolean;
+  onAdd: () => void;
   onRemove: (index: number) => void;
-  onSend: () => void;
-  onCancel: () => void;
-  uploading: boolean;
-  blocked?: boolean;
 }
 
-function fmtSize(b: number): string {
-  if (b < 1024 * 1024) return `${(b / 1024).toFixed(0)} KB`;
-  return `${(b / 1024 / 1024).toFixed(1)} MB`;
-}
-
-/** Khay xem trước tệp đã chọn (ảnh thumbnail / icon tệp) + caption + nút gửi. */
-export default function AttachmentTray({ items, caption, onCaption, onRemove, onSend, onCancel, uploading, blocked }: Props) {
-  const allImages = useMemo(() => items.every((i) => i.file.type.startsWith('image/')), [items]);
-
-  // Composer sở hữu vòng đời objectURL vì bản nháp vẫn được giữ khi chuyển hội thoại.
-
-  if (!items.length) return null;
+/** Ảnh hoặc tệp đã chọn, chờ bấm Gửi. */
+export default function AttachmentTray({ items, frozen, onAdd, onRemove }: Props) {
+  const [first] = items;
+  if (!first) return null;
+  if (!first.previewUrl) {
+    const { name, size } = first.file;
+    const badge = fileBadge(name);
+    return (
+      <div className="khay-tep">
+        <span className="loai" style={{ background: badge.color }}>{badge.text}</span>
+        <span className="gi"><b className="cat">{name}</b><small>{fileSize(size)}, mỗi tệp tối đa 25 MB</small></span>
+        {!frozen && <button type="button" className="nb" aria-label="Bỏ tệp này" onClick={() => onRemove(0)}><Ic icon={X} size="sm" /></button>}
+      </div>
+    );
+  }
   return (
-    <div style={{ border: '1px solid hsl(210 20% 88%)', borderRadius: 12, background: '#fff', padding: 10, marginBottom: 8 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-        <span style={{ fontSize: 12.5, fontWeight: 700, color: 'hsl(160 30% 18%)' }}>
-          {allImages ? `Gửi ${items.length} ảnh` : `Gửi ${items.length} tệp`}
+    <div className="khay-anh cuon">
+      {items.map(({ file, previewUrl }, index) => (
+        <span key={previewUrl}>
+          <img className="h" src={previewUrl} alt={file.name} />
+          {!frozen && <button type="button" className="bo-anh" aria-label="Bỏ ảnh này" onClick={() => onRemove(index)}><span><Ic icon={X} size="xs" /></span></button>}
         </span>
-        <button onClick={onCancel} disabled={uploading || blocked} title="Huỷ" style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'hsl(210 10% 50%)', display: 'flex', padding: 2 }}>
-          <X size={16} />
-        </button>
-      </div>
-      <div className="wz-scroll" style={{ display: 'flex', gap: 10, overflowX: 'auto', padding: '7px 7px 4px 0' }}>
-        {items.map((it, i) => (
-          <div key={i} style={{ position: 'relative', flex: 'none' }}>
-            {it.previewUrl ? (
-              <img src={it.previewUrl} alt={it.file.name} style={{ width: 76, height: 76, objectFit: 'cover', borderRadius: 9, border: '1px solid hsl(210 20% 88%)' }} />
-            ) : (
-              <div style={{ width: 130, height: 76, borderRadius: 9, border: '1px solid hsl(210 20% 88%)', background: 'hsl(210 20% 97%)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, padding: 6 }}>
-                <FileText size={20} color="hsl(152 69% 32%)" />
-                <span style={{ fontSize: 10.5, fontWeight: 600, maxWidth: 116, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.file.name}</span>
-                <span style={{ fontSize: 10, color: 'hsl(210 10% 50%)' }}>{fmtSize(it.file.size)}</span>
-              </div>
-            )}
-            {!uploading && !blocked && (
-              <button onClick={() => onRemove(i)} title="Bỏ tệp này" style={{ position: 'absolute', top: -6, right: -6, width: 20, height: 20, borderRadius: '50%', border: '1px solid hsl(210 20% 85%)', background: '#fff', color: 'hsl(0 60% 45%)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', boxShadow: '0 1px 3px rgba(16,24,40,.15)' }}>
-                <X size={12} />
-              </button>
-            )}
-          </div>
-        ))}
-      </div>
-      <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-        <input
-          value={caption}
-          onChange={(e) => onCaption(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !uploading && !blocked) { e.preventDefault(); onSend(); } }}
-          placeholder="Thêm chú thích…"
-          disabled={uploading || blocked}
-          style={{ flex: 1, minWidth: 0, border: '1px solid hsl(210 20% 88%)', borderRadius: 9, padding: '7px 11px', fontSize: 13, fontFamily: 'inherit', outline: 'none' }}
-        />
-        <button
-          onClick={onSend}
-          disabled={uploading || blocked}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '0 16px', borderRadius: 9, border: 'none', background: EMERALD, color: '#fff', fontWeight: 600, fontSize: 13, cursor: uploading ? 'default' : 'pointer', opacity: uploading ? 0.75 : 1 }}
-        >
-          {uploading ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-          {blocked ? 'Cần kiểm tra kết quả' : uploading ? 'Đang gửi…' : 'Gửi'}
-        </button>
-      </div>
+      ))}
+      {!frozen && items.length < MAX_ALBUM && <button type="button" onClick={onAdd}><Ic icon={Plus} />Thêm<small>{items.length}/{MAX_ALBUM} ảnh</small></button>}
     </div>
   );
 }

@@ -1,25 +1,36 @@
-import { RefreshCw, Tags } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { useSyncZaloGroups, useZaloOrgId } from '@/hooks/useZaloChat';
 import type { ZaloAccount } from './types';
+import Ic from './ui/Ic';
 
-export default function SyncGroupsButton({ account, showLabels = false }: { account: ZaloAccount; showLabels?: boolean }) {
+interface Props {
+  account: ZaloAccount;
+  /** Là một dòng việc trong bảng của nick. Bỏ trống là nút chữ đứng dưới danh sách chọn người. */
+  row?: boolean;
+}
+
+/** Lấy lại danh bạ, nhóm và nhãn của một nick. Cả ba về cùng một lượt vì nhãn có thể chứa nhóm mới vào. */
+export default function SyncGroupsButton({ account, row }: Props) {
   const org = useZaloOrgId();
   const sync = useSyncZaloGroups(account);
   const online = account.kind === 'personal' && account.status === 'connected';
-  // Both entry points refresh one account directory. A label may contain a newly joined group.
   const props = {
-    className: 'inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-50',
-    title: online ? `Cập nhật danh bạ, nhóm và nhãn của ${account.name}` : 'Kết nối nick Zalo để đồng bộ',
-    disabled: !org || !online || sync.isPending,
-    onClick: () => sync.mutate(),
+    disabled: !org || !online || sync.isPending, 'aria-busy': sync.isPending, onClick: () => sync.mutate(),
+    title: online ? undefined : 'Nối nick này trước rồi mới đồng bộ được',
   };
-  return <div className="flex flex-wrap items-center" aria-busy={sync.isPending}>
-    <button type="button" {...props}>
-      <RefreshCw size={13} className={sync.isPending ? 'animate-spin' : undefined} />
-      {sync.isPending ? 'Đang đồng bộ…' : 'Đồng bộ nhóm'}
+  const spin = sync.isPending ? 'xoay' : undefined;
+  if (row) {
+    return (
+      <button type="button" className="viec" {...props}>
+        <Ic icon={RefreshCw} className={spin} />
+        <span className="gi">{sync.isPending ? 'Đang đồng bộ nhóm và nhãn' : 'Đồng bộ nhóm và nhãn'}</span>
+        {!online && <span className="phu">Cần nối nick trước</span>}
+      </button>
+    );
+  }
+  return (
+    <button type="button" className="nut chu day" style={{ marginTop: 8 }} {...props}>
+      <Ic icon={RefreshCw} size="sm" className={spin} />{sync.isPending ? 'Đang đồng bộ nhóm từ Zalo' : 'Đồng bộ nhóm từ Zalo'}
     </button>
-    {showLabels && <button type="button" {...props}>
-      <Tags size={13} /> Đồng bộ nhãn
-    </button>}
-  </div>;
+  );
 }

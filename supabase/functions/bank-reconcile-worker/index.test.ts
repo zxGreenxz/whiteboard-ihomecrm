@@ -27,6 +27,123 @@ const req = (body: unknown) =>
 const example = sms(
   'TK 0000008891 +150008 VND. 12/10/2026 10:11. Mã GD: TA900011. SD sau GD: 777700 VND. ND: NGUYEN VAN A chuyen tien',
 );
+const mb = (body: string, title = 'Thông báo biến động số dư') => ({
+  event: 'notification.received', packageName: 'com.mbmobile', title, body,
+});
+const mbBody = (party: string, sign = '+') =>
+  'TK 00xxx789|GD: ' + sign + '345,678VND 09/10/26 07:45 |SD: 2,345,678VND|' + party + '|ND: NGUYEN VAN A CK P305';
+
+Deno.test('MB đọc đúng báo có dù tên người gửi và số tài khoản được ngăn bằng dấu gạch ngang', async () => {
+  for (const party of [
+    'Từ: NGUYEN VAN A - 0123456789', 'Tu: TRẦN THỊ B - 0012345',
+    'Tu: CONG TY  ABC. CHI NHANH D - 0000123456789',
+  ]) {
+    const event = mb(mbBody(party));
+    const result = await normalize(event);
+    assert('observation' in result, party);
+    assert.equal(result.balance, 2345678);
+    assert.equal(result.observation.direction, 'in');
+    assert.equal(result.observation.amount, '345678');
+    assert.equal(result.observation.bankAt, '2026-10-09T07:45:00+07:00');
+    assert.equal(result.observation.tail4, '789');
+    assert.equal(result.observation.accountTag, null);
+    assert.equal(result.observation.roomCode, '305');
+    assert.equal(result.observation.payerName, 'NGUYEN VAN A');
+    const summary = summarizeBankPayload(event);
+    assert.equal(summary?.direction, 'in');
+    assert.equal(summary?.amount, 345678);
+    assert.equal(summary?.balance, 2345678);
+    assert.equal(summary?.account, null);
+    assert.equal(summary?.description, 'NGUYEN VAN A CK P305');
+    assert(!JSON.stringify(result).includes(party.split(' - ')[1]));
+    assert.equal(event.body, mbBody(party));
+  }
+  for (const party of ['Đến: NGUYEN VAN B - 01234', 'Den: TRAN THI C - -000000008888']) {
+    const event = mb(mbBody(party, '-'));
+    assert.deepEqual(await normalize(event), { reason: 'out' });
+    assert.equal(summarizeBankPayload(event)?.direction, 'out');
+    assert.equal(summarizeBankPayload(event)?.amount, 345678);
+  }
+});
+
+Deno.test('MB chỉ bổ sung tên từ người chuyển hợp lệ khi nội dung không nêu người nộp', async () => {
+  for (const [party, expected] of [
+    ['Từ: TRẦN THỊ B - 0123456789', 'TRAN THI B'],
+    ['Tu: CONG TY ABC - 0123456789', null],
+    ['Tu: NGUYEN VAN A CK - 0123456789', null],
+    ['Tu: NGUYEN VAN PROMPT - 0123456789', null],
+  ] as const) {
+    const event = mb(mbBody(party).replace('NGUYEN VAN A CK P305', 'FT12345678'));
+    const result = await normalize(event);
+    assert('observation' in result);
+    assert.equal(result.observation.payerName, expected);
+    assert.equal(summarizeBankPayload(event)?.description, 'FT12345678');
+    assert(!JSON.stringify(result).includes('0123456789'));
+  }
+});
+
+Deno.test('MB không nhầm thành phần họ tên với nhãn phí hoặc thanh toán', async () => {
+  for (const name of ['NGUYEN PHI LONG', 'NGUYỄN VĂN PHI', 'LE THANH TOAN']) {
+    const event = mb(mbBody('Từ: ' + name + ' - 0123456789').replace('NGUYEN VAN A CK P305', 'P305'));
+    const result = await normalize(event);
+    assert('observation' in result, name);
+    assert.equal(result.observation.amount, '345678');
+    assert.equal(result.observation.direction, 'in');
+  }
+});
+
+Deno.test('MB vẫn nhận tiền chuyển hộ nhưng không đoán người nộp từ tên chủ tài khoản', async () => {
+  for (const note of [
+    'CHUYEN HO TRAN THI B P201', 'NGUYEN VAN A CK HO P201', 'Nộp thay tiền phòng 201', 'NOP HO TRAN THI B P201',
+    'NGUYEN VAN A nộp tiền phòng hộ P201', 'Thanh toán tiền thuê nhà thay P201', 'Đóng tiền điện nước giùm P201',
+  ]) {
+    const event = mb(mbBody('Tu: NGUYEN VAN A - 0123456789').replace('NGUYEN VAN A CK P305', note));
+    const result = await normalize(event);
+    assert('observation' in result, note);
+    assert.equal(result.observation.payerName, null);
+    assert.equal(result.observation.roomCode, '201');
+  }
+});
+
+Deno.test('MB không bỏ dấu trừ của phí, giao dịch khác hoặc số ngoài mẫu đối tác', async () => {
+  const body = mbBody('Tu: NGUYEN VAN A - 0123456789');
+  for (const event of [
+    mb(mbBody('Tu: NGUYEN VAN A - 7654321 VND')),
+    mb(mbBody('Tu: NGUYEN VAN A - 7,654,321')),
+    mb(mbBody('Tu: PHI GIAO DICH - 7654321')),
+    mb(mbBody('Tu: THU PHI DICH VU - 7654321')),
+    mb(mbBody('Tu: THANH TOAN - 7654321')),
+    mb(mbBody('Tu: NGUYEN VAN A - -7654321')),
+    mb(mbBody('Den: NGUYEN VAN A - 7654321')),
+    mb(mbBody('Tu: NGUYEN VAN A - 12345')),
+    mb(mbBody('Tu: NGUYEN VAN A - 7654321 |GD: -120,000VND')),
+    mb(body.replace('|Tu:', '|GD: +34,567VND|Tu:')),
+    mb(body.replace('|SD:', '|Phí: -98,765VND|SD:')),
+    mb(body.replace('SD: 2,345,678VND|', '')),
+    mb(body.replace('07:45', '25:97')),
+    mb(body.replace('|ND:', '|Phí: -55000 VND|ND:')),
+    mb(body + '|GD: -55555VND'),
+    mb(body, 'Tin khác'), { ...mb(body), packageName: 'com.vcb' }, { ...sms(body), sender: 'MB' },
+  ]) {
+    const result = await normalize(event);
+    assert('reason' in result && result.reason === 'ambiguous', event.body);
+  }
+});
+
+Deno.test('MB bỏ tin gọi lượt và xác nhận rút tại quầy, không chặn báo có cùng tiêu đề', async () => {
+  for (const [title, body] of [
+    ['Đến lượt giao dịch', 'Mời bạn đến quầy giao dịch 3 để được phục vụ'],
+    ['Rút tiền tại quầy', 'Bạn đã nhận đủ 345,678 VND từ TK 001122333444 tại MB - Số 1 Đường A lúc 08:12:30 ngày 09/10/2026. '],
+  ]) {
+    assert.deepEqual(await normalize(mb(body, title)), { reason: 'excluded' });
+    assert.equal(summarizeBankPayload(mb(body, title)), null);
+    const incoming = mb('TK ****4567 | GD: +345,678VND | SD: 2,345,678VND', title);
+    assert('observation' in await normalize(incoming));
+    const extra = mb(body + ' | GD: +345,678VND', title);
+    assert.equal(summarizeBankPayload(extra)?.direction, 'in');
+  }
+});
+
 Deno.test('Tách tài khoản, giờ ngân hàng, tên và loại mã, không làm đổi parser chung', async () => {
   const result = await normalize(example);
   assert('observation' in result);
@@ -354,6 +471,68 @@ Deno.test('Loại giao dịch từ chối và tiền cộng di động, giữ gh
     assert('observation' in posted, note);
     assert.equal(posted.observation.amount, '500000', note);
     assert.equal(posted.observation.tail4, '5847', note);
+  }
+});
+
+Deno.test('Loại thông báo nhận quà trước khi tìm tài khoản, kể cả ngưỡng ghi bằng VND', async () => {
+  for (const [title, body] of [
+    ['🎁 Tặng đến 20 cổ phiếu!', 'Nhận 2 cổ phiếu\nGiao dịch 15 triệu - Nhận thêm 18 cổ phiếu\nTham gia ngay!'],
+    ['Tặng bạn cổ phiếu', 'Mở mới tặng 3 cổ phiếu, giao dịch 7 triệu tặng thêm 12 cổ phiếu\nMỞ TÀI KHOẢN ngay'],
+    ['MB', 'Nhan 2 co phieu, giao dich 7.000.000 VND tang them 5 co phieu'],
+    ['Biến động số dư', 'Nhận quà khi giao dịch 500.000 VND. Tham gia ngay!'],
+    ['Nhận thưởng', 'Giao dịch +800.000 VND để nhận thêm 2 cổ phiếu'],
+    ['MB', 'Nhận tới 20 cổ phiếu khi giao dịch 15 triệu trở lên'],
+    ['Tặng tới 20 cổ phiếu', 'Giao dịch 15 triệu trở lên'],
+    ['MB', 'Nhận 2 CP MBB khi giao dịch 15 triệu trong tháng 12'],
+    ['MB', 'Nhận lên tới 20 cổ phiếu khi giao dịch 15.000.000 VND trở lên'],
+    ['MB', 'Nhận 2 CP MBB khi giao dịch 15.000.000 VND trong tháng 12'],
+  ]) {
+    const event = { event: 'notification.received', packageName: 'com.mbmobile', title, body };
+    assert.deepEqual(await normalize(event), { reason: 'excluded' }, body);
+    assert.equal(reconciliationFields(title + '\n' + body).credit, null, body);
+  }
+  const posted = await normalize(sms('Ghi có +120.000 VND | ND: Nhận quà khi giao dịch 15 triệu. Tham gia ngay!'));
+  assert('observation' in posted);
+  assert.equal(posted.observation.amount, '120000');
+  assert.equal(posted.observation.tail4, null);
+  const footer = await normalize(sms('Ghi có TK ****5678 +120000 VND. Giao dịch 900.000 VND nhận 7 cổ phiếu.'));
+  assert('observation' in footer);
+  assert.equal(footer.observation.amount, '120000');
+  assert.equal(footer.observation.tail4, '5678');
+  const reward = await normalize({ event: 'notification.received', packageName: 'com.mbmobile',
+    title: 'Bạn đã nhận thưởng!', body: 'TK ****5678 +120.000 VND. SD: 880.000 VND' });
+  assert('observation' in reward);
+  assert.equal(reward.observation.amount, '120000');
+  assert.equal(reward.observation.tail4, '5678');
+  assert.equal(reward.balance, 880000);
+  const small = await normalize(sms('TK ****5678 | GD: +500 LAN TRA TIEN | SD: 880000 VND'));
+  assert('observation' in small);
+  assert.equal(small.observation.amount, '500');
+  assert.equal((await normalize(sms('TK ****5678 +120000 VND. Giao dịch +900.000 VND nhận 7 cổ phiếu.')) as
+    { reason: string }).reason, 'ambiguous');
+});
+
+Deno.test('Tên người sau số tiền không làm mất khoản thứ hai, tiền phí không trở thành báo có', async () => {
+  for (const body of [
+    'TK ****5678 | Ghi có 120000 TRIEU VAN AN CHUYEN TIEN | Phí 5000 VND | SD: 880000 VND',
+    'TK ****5678 +120000 VND | Ghi có 900000 LAN NGUYEN CK',
+    'TK ****5678 | GD: 500 TRIEU VAN AN CK | Ghi có 900000 LAN NGUYEN CK',
+    'TK ****5678 | GD: 500 LAN | Ghi có 900000 NGAN TRA TIEN PHONG',
+  ]) {
+    assert.equal(reconciliationFields(body).multipleTransfers, true, body);
+    const result = await normalize(sms(body));
+    assert('reason' in result && result.reason === 'ambiguous', body);
+  }
+  for (const [title, body] of [
+    ['Bạn đã nhận thưởng!', 'Ghi có TK ****5678 +120.000 VND'],
+    ['MB', 'TK ****5678 | Số dư tăng 120.000 VND khi giao dịch thành công. SD: 880000 VND'],
+    ['MB', 'TK ****5678 | Ghi có 120000 NGAN TRA TIEN PHONG | SD: 880000 LAN TRA TIEN PHONG'],
+  ]) {
+    const result = await normalize({ event: 'notification.received', packageName: 'com.mbmobile', title, body });
+    assert('observation' in result, body);
+    assert.equal(result.observation.amount, '120000', body);
+    assert.equal(result.observation.tail4, '5678', body);
+    if (body.includes('SD:')) assert.equal(result.balance, 880000, body);
   }
 });
 

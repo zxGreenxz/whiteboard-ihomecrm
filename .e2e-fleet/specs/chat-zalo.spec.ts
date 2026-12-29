@@ -6,43 +6,48 @@ import { login, trackConsoleErrors } from './auth';
  * thao tác UI thuần client (mở dialog, gõ ô input rồi đóng).
  *
  * Org DEMO chưa kết nối tài khoản Zalo nào → giá trị của spec này là chứng
- * minh: (1) trang dựng xong với dữ liệu RỖNG của đúng org mình (không thấy
- * dữ liệu org khác — tách bạch công ty), (2) khung soạn tin mới validate SĐT,
- * (3) không có lỗi console app-level.
+ * minh: (1) trang dựng xong và máy chủ trả về RỖNG cho đúng org mình (không
+ * dòng nào của org khác — tách bạch công ty), (2) chưa nối nick thì hộp soạn
+ * tin mới nói rõ và không cho gõ số, (3) không có lỗi console app-level.
  */
 test.describe('Chat Zalo — khu chat của công ty', () => {
   test('trang dựng xong, dữ liệu org DEMO rỗng, không lộ org khác', async ({ page }) => {
     const errs = trackConsoleErrors(page);
     await login(page, 'chunha');
+    // Xem thẳng câu trả lời của máy chủ: màn hình còn lọc theo nick, nên danh sách trống chưa chứng minh được gì. Lượt đọc đầu chỉ
+    // hỏi dòng thứ 5.000 để biết có quá dài không, công ty nào cũng ra rỗng, nên phải chờ đúng lượt đọc có tên người.
+    const answered = page.waitForResponse(response => {
+      const { pathname, searchParams } = new URL(response.url());
+      return response.request().method() === 'GET' && pathname.endsWith('/rest/v1/zalo_conversations') && !!searchParams.get('select')?.includes('peer_name');
+    });
     await page.goto('/chat-zalo');
 
-    // Khung cột 1 dựng xong
-    await expect(page.getByRole('heading', { name: 'Hội thoại' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: 'Chat Zalo' })).toBeVisible({ timeout: 30_000 });
 
-    // Org DEMO chưa có hội thoại nào — đếm tổng phải là 0 (org THẬT có ~1.8k;
-    // thấy số > 0 ở đây nghĩa là RỎ RỈ CHÉO CÔNG TY).
-    await expect(page.locator('text=Hội thoại').locator('..').locator('span', { hasText: /^0$/ })).toBeVisible({ timeout: 15_000 });
-
-    // Empty state của khung chat (desktop)
-    await expect(page.getByText('Chưa có hội thoại — kết nối Zalo để bắt đầu')).toBeVisible();
+    // Org DEMO chưa nối nick và chưa có cuộc chat nào. Có một dòng ở đây nghĩa là RÒ RỈ CHÉO CÔNG TY.
+    expect(await (await answered).json()).toEqual([]);
+    const list = page.getByRole('region', { name: 'Danh sách trò chuyện' });
+    await expect(list.getByText('Chưa nối nick nào')).toBeVisible({ timeout: 15_000 });
+    await expect(list.getByText('Chưa có trò chuyện nào')).toBeVisible();
 
     expect(errs, `Console errors: ${errs.join(' | ')}`).toHaveLength(0);
   });
 
-  test('soạn tin mới: validate SĐT, không gọi gì khi số sai', async ({ page }) => {
+  test('soạn tin mới khi chưa nối nick nào: nói rõ, không có ô gõ số', async ({ page }) => {
     await login(page, 'chunha');
     await page.goto('/chat-zalo');
-    await expect(page.getByRole('heading', { name: 'Hội thoại' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: 'Chat Zalo' })).toBeVisible({ timeout: 30_000 });
 
-    await page.getByTitle('Soạn tin mới theo SĐT').click();
+    await page.getByRole('button', { name: 'Soạn tin mới' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
 
-    // Org DEMO chưa có account connected → dialog phải nói rõ, không hiện form mù
+    // Org DEMO chưa có nick nào đang nối → hộp phải nói rõ, không hiện ô gõ số
     await expect(
-      page.getByText('Chưa có tài khoản Zalo nào đang kết nối — kết nối trước rồi quay lại.'),
+      page.getByText('Chưa có nick Zalo nào đang nối. Nối nick trước rồi quay lại đây.'),
     ).toBeVisible();
+    await expect(page.getByLabel('Số điện thoại')).toHaveCount(0);
 
-    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Đóng' }).click();
     await expect(page.getByRole('dialog')).toBeHidden();
   });
 
@@ -50,10 +55,10 @@ test.describe('Chat Zalo — khu chat của công ty', () => {
     const errs = trackConsoleErrors(page);
     await login(page, 'chunha');
     await page.goto('/chat-zalo');
-    await expect(page.getByRole('heading', { name: 'Hội thoại' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: 'Chat Zalo' })).toBeVisible({ timeout: 30_000 });
 
     await page.getByRole('button', { name: 'Danh bạ', exact: true }).click();
-    await expect(page.getByText('Không có hội thoại phù hợp')).toBeVisible();
+    await expect(page.getByText('Không thấy trò chuyện nào')).toBeVisible();
     await page.getByRole('button', { name: 'Tất cả', exact: true }).click();
 
     expect(errs, `Console errors: ${errs.join(' | ')}`).toHaveLength(0);

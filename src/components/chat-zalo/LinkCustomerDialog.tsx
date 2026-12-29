@@ -1,15 +1,23 @@
-import { QueryRegion } from '@/components/errors/QueryRegion';
-import { LoadingState, RefreshBar } from '@/components/loading/LoadingState';
-import { isZaloActionUnconfirmed, zaloActionErrorMessage } from '@/lib/zaloActionFeedback';
-import { useState } from 'react';
-import { Loader2, Link2, Unlink, Search } from 'lucide-react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { useSearchCustomers, useLinkConversation, useUnlinkConversation } from '@/hooks/chat-zalo/useZaloCrmProfile';
+import { useRef, useState } from 'react';
+import { TriangleAlert, Unlink } from 'lucide-react';
+import { RefreshBar } from '@/components/loading/LoadingState';
+import {
+  CUSTOMER_HITS, useLinkConversation, useSearchCustomers, useUnlinkConversation, useZaloCrmSummary, type CustomerHit,
+} from '@/hooks/chat-zalo/useZaloCrmProfile';
+import { usePhoneViewport } from '@/hooks/use-mobile';
 import { useZaloOrgId } from '@/hooks/useZaloChat';
+import { spacedPhone } from '@/lib/vnPhone';
+import { isZaloActionUnconfirmed, zaloActionErrorMessage } from '@/lib/zaloActionFeedback';
+import { STAY_TEXT } from './contractStay';
+import { hasCustomerFile } from './conversationState';
+import { ReadError, Waiting } from './infoCards';
+import { placeTag } from './roomTag';
 import type { ZaloConversation } from './types';
-import { hasCrmLink } from './conversationState';
+import { PersonName, SearchBox } from './ui/bits';
+import Ic from './ui/Ic';
+import { ChatScreen, ConfirmSheet } from './ui/Layer';
+import { useChatPlates } from './ui/plates';
+import ZaloAvatar from './ZaloAvatar';
 
 interface Props {
   open: boolean;
@@ -17,84 +25,131 @@ interface Props {
   conv: ZaloConversation | null;
 }
 
-/** Dialog gắn/tháo hồ sơ khách hàng cho hội thoại — search theo tên/SĐT trong org. */
+/** Gắn, đổi hoặc tháo hồ sơ khách của một cuộc chat. */
 export default function LinkCustomerDialog({ open, onOpenChange, conv }: Props) {
-  const orgId = useZaloOrgId();
-  const [term, setTerm] = useState('');
-  const searchQuery = useSearchCustomers(term, open ? orgId : null);
-  const { data: hits = [], isFetching } = searchQuery;
-  const [failures,setFailures] = useState<Record<string,unknown>>({});
-  const failure = conv ? failures[conv.id] : null;
-  const blocked = isZaloActionUnconfirmed(failure);
-  const handleFailure = (error:unknown) => { if(conv) setFailures(previous=>({...previous,[conv.id]:error})); };
+  const phone = usePhoneViewport();
+  const { plate } = useChatPlates();
+  const input = useRef<HTMLInputElement>(null);
+  const [asking, setAsking] = useState(false);
+  // Lần gắn hay tháo chưa rõ kết quả phải còn khoá khi đóng rồi mở lại, nên giữ ở đây theo từng cuộc chat.
+  const [failures, setFailures] = useState<Record<string, unknown>>({});
   const link = useLinkConversation();
   const unlink = useUnlinkConversation();
-
   if (!conv) return null;
+
+  const { id } = conv;
+  const { name } = plate(conv);
+  const linked = hasCustomerFile(conv);
+  const failure = failures[id];
+  const locked = link.isPending || unlink.isPending || isZaloActionUnconfirmed(failure);
+  const close = () => { setAsking(false); onOpenChange(false); };
+  const report = (error: unknown) => setFailures(previous => ({ ...previous, [id]: error }));
+  const after = { onSuccess: close, onError: (error: unknown) => { setAsking(false); report(error); } };
+
   return (
-    <Dialog open={open} onOpenChange={(v) => { onOpenChange(v); if (!v) setTerm(''); }}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Gắn hồ sơ CRM</DialogTitle>
-          <DialogDescription>
-            Hội thoại: <b>{conv.name}</b>{conv.phone ? ` · ${conv.phone}` : ''}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-3">
-          <div className="relative">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input
-              aria-label="Tên hoặc số điện thoại khách hàng"
-              value={term}
-              onChange={(e) => setTerm(e.target.value)}
-              placeholder="Tìm hồ sơ theo tên hoặc SĐT…"
-              className="pl-8"
-              autoFocus
-            />
-          </div>
-          {failure != null && <p role="alert" className="text-sm text-destructive">{zaloActionErrorMessage(failure,'thay đổi liên kết hồ sơ khách hàng')}</p>}
-          {term.trim().length < 2 && <p className="text-sm text-muted-foreground">Nhập ít nhất 2 ký tự tên hoặc số điện thoại để tìm hồ sơ.</p>}
-          <QueryRegion label="kết quả tìm khách hàng" queries={term.trim().length>=2 && orgId ? [searchQuery] : []} skeleton="lines" rows={3}>
-          {/* Đang tìm: chưa có kết quả thì dòng xám; đã có kết quả thì giữ nguyên danh sách,
-              chỉ vạch mảnh mép trên — chủ chốt 02/10/2026. */}
-          <div className="relative max-h-64 overflow-y-auto rounded-md border">
-            <RefreshBar active={isFetching && hits.length > 0} label="Đang tìm khách hàng" />
-            {isFetching && hits.length === 0 && <LoadingState label="kết quả tìm khách hàng" variant="lines" rows={3} className="p-3" />}
-            {!isFetching && term.trim().length >= 2 && hits.length === 0 && (
-              <div className="p-3 text-sm text-muted-foreground">Không tìm thấy hồ sơ nào.</div>
-            )}
-            {hits.map((c) => (
-              <button
-                key={c.id}
-                className="flex w-full items-center justify-between gap-2 border-b px-3 py-2 text-left text-sm last:border-0 hover:bg-muted"
-                onClick={() => link.mutate(
-                  { conversationId: conv.id, customerId: c.id },
-                  { onSuccess: () => onOpenChange(false), onError:handleFailure },
-                )}
-                disabled={link.isPending || unlink.isPending || blocked}
-              >
-                <span className="min-w-0">
-                  <span className="block truncate font-medium">{c.full_name}</span>
-                  <span className="block text-xs text-muted-foreground">{c.phone || 'Chưa có số'} · <span title={c.id}>Mã {c.id.slice(-8)}</span></span>
-                </span>
-                <Link2 className="h-4 w-4 shrink-0 text-primary" />
-              </button>
-            ))}
-          </div>
-          </QueryRegion>
-          {hasCrmLink(conv) && (
-            <Button
-              variant="outline"
-              className="w-full"
-              disabled={unlink.isPending || link.isPending || blocked}
-              onClick={() => unlink.mutate({ conversationId: conv.id }, { onSuccess: () => onOpenChange(false), onError:handleFailure })}
-            >
-              {unlink.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Unlink className="mr-2 h-4 w-4" />}
-              Tháo liên kết hiện tại
-            </Button>
-          )}
+    <ChatScreen
+      open={open} onClose={close} title={linked ? 'Đổi hoặc tháo hồ sơ' : 'Gắn hồ sơ'} backLabel="Về cuộc chat" width={540}
+      initialFocus={phone ? undefined : input}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 13, padding: phone ? '4px 0 14px' : '2px 0 14px' }}>
+        <ZaloAvatar url={conv.avatarUrl} initials={conv.initials} tone={conv.tone} size={phone ? 48 : 40} fontSize={phone ? 16 : 14} />
+        <span style={{ minWidth: 0 }}>
+          <b style={{ display: 'block', fontSize: phone ? 17 : 15.5 }}>{name}</b>
+          <span className="phu" style={{ display: 'block', fontSize: phone ? 14 : 13 }}>{spacedPhone(conv.phone) || 'Zalo không cho thấy số điện thoại'}</span>
+        </span>
+      </div>
+      {failure != null && (
+        <div role="alert" className="canh dai" style={{ marginBottom: 14 }}>
+          <Ic icon={TriangleAlert} size="sm" /><span className="gi">{zaloActionErrorMessage(failure, 'thay đổi liên kết hồ sơ khách hàng')}</span>
         </div>
-      </DialogContent>
-    </Dialog>
+      )}
+      {linked && (
+        <div className="khoi" style={{ overflow: 'hidden' }}>
+          <div className="dong">
+            <span className="gi"><small>Đang gắn với</small><LinkedName conv={conv} /></span>
+            <button type="button" className="link do" disabled={locked} onClick={() => setAsking(true)}><Ic icon={Unlink} size="sm" />Tháo</button>
+          </div>
+        </div>
+      )}
+      <CustomerSearch
+        key={id} suggest={linked ? '' : conv.phone} inputRef={input} locked={locked} sendingId={link.isPending ? link.variables?.customerId : undefined}
+        style={{ marginTop: phone ? 16 : 14 }}
+        onPick={customerId => { report(null); link.mutate({ conversationId: id, customerId }, after); }}
+      />
+      <ConfirmSheet
+        open={asking} title="Tháo hồ sơ khỏi cuộc chat?" body="Cuộc chat sẽ không còn thấy phòng và hợp đồng. Hồ sơ khách trong CRM vẫn còn nguyên."
+        confirm={unlink.isPending ? 'Đang tháo' : 'Tháo hồ sơ'} busy={unlink.isPending} onClose={() => setAsking(false)}
+        onConfirm={() => { report(null); unlink.mutate({ conversationId: id }, after); }}
+      />
+    </ChatScreen>
   );
 }
+
+/** Tên và phòng của khách trong hồ sơ đang gắn, có thể khác tên và thẻ trên Zalo. */
+function LinkedName({ conv }: { conv: ZaloConversation }) {
+  const { data, isError } = useZaloCrmSummary(conv);
+  if (data === undefined && !isError) return <span className="xam" style={{ width: 140, margin: '4px 0' }} />;
+  return <PersonName name={data?.customer?.full_name ?? 'Hồ sơ chưa xem được tên'} tag={data?.stay && placeTag(data.stay)} />;
+}
+
+interface SearchProps {
+  /** Số điện thoại Zalo của người này: chưa gõ gì thì gợi ý khách trùng số. */
+  suggest?: string;
+  inputRef: React.RefObject<HTMLInputElement>;
+  locked: boolean;
+  sendingId?: string;
+  style?: React.CSSProperties;
+  onPick: (customerId: string) => void;
+}
+
+function CustomerSearch({ suggest = '', inputRef, locked, sendingId, style, onPick }: SearchProps) {
+  const orgId = useZaloOrgId();
+  const [term, setTerm] = useState('');
+  const typed = term.trim().length >= 2;
+  const suggested = !typed && suggest.replace(/\D/g, '').length >= 9 ? suggest : '';
+  const { data, isError, isFetching, error, refetch } = useSearchCustomers(typed ? term : suggested, orgId);
+  const retry = () => { void refetch(); };
+  const found = typed || suggested ? data ?? [] : [];
+  const hits = found.slice(0, CUSTOMER_HITS);
+  const sameName = (hit: CustomerHit) => hits.some(other => other.id !== hit.id && other.full_name.trim().toLowerCase() === hit.full_name.trim().toLowerCase());
+
+  return (
+    <div style={style}>
+      <div className="nhan">Người này là khách nào?</div>
+      <SearchBox
+        value={term} onChange={setTerm} inputRef={inputRef} label="Tìm khách theo tên, số điện thoại, số phòng" placeholder="Tên, số điện thoại, số phòng"
+      />
+      {isError && <ReadError stale={!!data} what="kết quả tìm khách" error={error} onRetry={retry} style={{ marginTop: 12 }} />}
+      {typed && data === undefined && !isError && <Waiting label="kết quả tìm khách" onRetry={retry}><HitSkeleton /></Waiting>}
+      {typed && data && !hits.length && !isFetching && <p className="phu" role="status" style={{ padding: '18px 4px' }}>Không thấy khách nào. Thử gõ số điện thoại hoặc số phòng.</p>}
+      {!typed && !hits.length && !isError && <p className="phu" style={{ padding: '18px 4px' }}>Gõ từ 2 chữ để tìm khách trong CRM.</p>}
+      {!!hits.length && (
+        <div style={{ position: 'relative', marginTop: 8 }}>
+          <RefreshBar active={isFetching} label="Đang tìm khách" />
+          {suggested && <p className="phu" style={{ padding: '8px 0 6px' }}>Khách có cùng số điện thoại này:</p>}
+          {hits.map(hit => {
+            const code = sameName(hit) ? `Mã ${hit.id.slice(-8)}` : '';
+            const tag = placeTag(hit);
+            return (
+              <div key={hit.id} className="chon-dong">
+                <span className="gi">
+                  <PersonName name={hit.full_name} tag={tag} />
+                  <span className="phu">{[spacedPhone(hit.phone) || 'Chưa có số', hit.stay && STAY_TEXT[hit.stay]].filter(Boolean).join(', ')}{code && <>, <span title={hit.id}>{code}</span></>}</span>
+                </span>
+                <button
+                  type="button" className="nut v2" style={{ minHeight: 44, padding: '0 18px' }} disabled={locked}
+                  aria-label={['Gắn hồ sơ ' + hit.full_name, tag?.text, code].filter(Boolean).join(', ')} onClick={() => onPick(hit.id)}
+                >{sendingId === hit.id ? 'Đang gắn' : 'Gắn'}</button>
+              </div>
+            );
+          })}
+          {found.length > hits.length && <p className="phu" style={{ padding: '12px 4px' }}>Còn khách khác khớp chữ này. Gõ thêm số phòng, mã toà hoặc tên để thấy đúng người.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const HitSkeleton = () => <>{[46, 60, 38].map(width => (
+  <div key={width} className="chon-dong"><span className="gi"><span className="xam" style={{ width: `${width}%` }} /><span className="xam" style={{ width: `${width + 18}%`, marginTop: 8 }} /></span></div>
+))}</>;
