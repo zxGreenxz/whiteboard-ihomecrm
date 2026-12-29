@@ -31,6 +31,8 @@ test('catalog: task.create under tasks.create, reversible (server decides confir
   const catalog = createActionCatalog(TASK_ACTIONS);
   const [listed] = catalog.listing(effective);
   assert.equal(listed.confirm, 'if_required');
+  assert.equal(listed.params.generalTask.type, 'bool');
+  assert.match(listed.params.generalTask.hint, /việc chung/);
   assert.deepEqual(Object.entries(listed.params).filter(([, spec]) => spec.required).map(([name]) => name), ['content']);
   assert.deepEqual([listed.params.deadlineTime.type, listed.params.jobType.type, listed.params.priority.values], ['time', 'name', ['NORMAL', 'URGENT', 'LOW']]);
   assert.deepEqual(catalog.listing({ read: [], action: [] }), []);
@@ -68,6 +70,10 @@ test('catalog: task.create under tasks.create, reversible (server decides confir
 });
 
 test('params: time HH:MM only; snake_case accepted; content required; static hint never echoes values', () => {
+  assert.deepEqual(validateActionParams(TASK_CREATE, { general_task: true, assigneeName: 'Lyra', content: 'Chuẩn bị tài khoản' }),
+    { ok: true, value: { generalTask: true, assigneeName: 'Lyra', content: 'Chuẩn bị tài khoản' } });
+  assert.equal(validateActionParams(TASK_CREATE, { generalTask: true, content: ' ' }).ok, false);
+  assert.equal(validateActionParams(TASK_CREATE_BATCH, { generalTask: true, content: 'Sửa' }).ok, false);
   const ok = validateActionParams(TASK_CREATE, { building_name: 'Toà A', content: 'sửa vòi', deadline: '2026-10-25', deadline_time: '17:00' });
   assert.deepEqual(ok, { ok: true, value: { buildingName: 'Toà A', content: 'sửa vòi', deadline: '2026-10-25', deadlineTime: '17:00' } });
   for (const bad of ['25:00', '5pm', '17h', '7:00']) {
@@ -122,6 +128,9 @@ test('why unspecified (Q31): detail lists suggestions or asks plainly; non-empty
     const receipt = await runtime.handle(plan, 'token', identity);
     return runtime.finish(plan, 'token', receipt, identity);
   };
+  outcomes.push({ kind: 'needs_input', reason: 'name_unresolved', field: 'building', wanted: '', why: 'unspecified', candidates: [], more: false });
+  const missingPlace = content(await run({ content: 'Chuẩn bị tài khoản', assigneeName: 'Lyra' }));
+  assert.match(missingPlace.detail, /tòa nào hay là việc chung.*generalTask=true/);
   outcomes.push({ kind: 'needs_input', reason: 'name_unresolved', field: 'person', wanted: '', why: 'unspecified', candidates: [{ name: 'Nathan' }], more: false });
   const asked = await run({ buildingName: 'Toà B', content: 'khoá cửa' });
   assert.equal(asked.isError, false);

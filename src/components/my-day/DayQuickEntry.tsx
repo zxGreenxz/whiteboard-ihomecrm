@@ -6,6 +6,7 @@ import TaskCreateDialog, {
 } from "@/components/tasks/TaskCreateDialog";
 import { type Change, type WorkDay, clockText, minuteOf } from "@/lib/dayWork";
 import { shortDate, vnDateOf } from "@/lib/staffDay";
+import { generalJobText } from "@/lib/jobQuickInput";
 import { WorkForm } from "./WorkForm";
 
 type Props = {
@@ -43,6 +44,8 @@ export default function DayQuickEntry({
     (data?.owner && data.members.some((m) => m.id === recipient));
   const sent = recipient !== me;
   const raw = value.trim();
+  const general = generalJobText(raw) !== null;
+  const inputRef = useRef<HTMLInputElement>(null);
   const match = raw.match(/\s+([01]\d|2[0-3]):([0-5]\d)$/);
   const title = match ? raw.slice(0, match.index).trim() : raw;
   const first = match ? minuteOf(match[0].trim()) : 17 * 60;
@@ -59,14 +62,16 @@ export default function DayQuickEntry({
       ? "Kiểm tra lại người nhận."
       : draft?.uncertain
         ? "Chưa rõ kết quả lưu. Kiểm tra Tất cả phiếu trước khi gửi lại."
-        : structured && !draft?.valid
-          ? "Phiếu cần cú pháp phòng (hoặc tn) · tòa · loại · mô tả · 0 cho hôm nay. " +
-            (raw ? (draft?.error ?? "") : "")
-          : !structured && raw.length > 200
-            ? "Lịch theo dõi tối đa 200 ký tự."
-            : structured && !draft?.ready && !draft?.pending
-              ? "Chưa sẵn sàng. Kiểm tra dữ liệu tòa, phòng và loại việc."
-              : null;
+        : !canCreate && general
+          ? "Bạn chưa có quyền tạo phiếu công việc."
+          : structured && !draft?.valid
+            ? (general ? "" : "Phiếu cần cú pháp phòng (hoặc tn) · tòa · loại · mô tả · 0 cho hôm nay. ") +
+              (raw ? (draft?.error ?? "") : "")
+            : !structured && raw.length > 200
+              ? "Lịch theo dõi tối đa 200 ký tự."
+              : structured && !draft?.ready && !draft?.pending
+                ? "Chưa sẵn sàng. Kiểm tra lại danh mục tạo công việc."
+                : null;
     const disabled =
       blocked ||
       !raw ||
@@ -107,6 +112,7 @@ export default function DayQuickEntry({
       <div className="flex min-h-12 min-w-0 flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm focus-within:border-emerald-500">
         <Zap size={16} className="ml-1 shrink-0 text-emerald-700" />
         <input
+          ref={inputRef}
           aria-label="Nhập việc nhanh"
           disabled={blocked}
           className="h-9 min-w-0 flex-[1_1_9rem] bg-transparent px-1 text-sm outline-none placeholder:text-slate-500 sm:text-[13px]"
@@ -177,6 +183,13 @@ export default function DayQuickEntry({
     return (
       <>
         {draft ? draft.photos(line) : line()}
+        {draft && !raw && !more && (
+          <button type="button" disabled={blocked}
+            className="inline-flex items-center gap-1 px-1 py-1 text-xs font-medium text-emerald-700 hover:underline"
+            onClick={() => { setValue("chung: "); inputRef.current?.focus(); }}>
+            + Việc chung không gắn tòa
+          </button>
+        )}
         {warning ? (
           <p role="alert" className="px-1 text-xs text-amber-800">
             {warning}
@@ -221,7 +234,7 @@ export default function DayQuickEntry({
       onOpenChange={() => {}}
       onSuccess={onJobChange}
       onCreated={(deadline, id) => done(vnDateOf(deadline), !!id && id !== me)}
-      inline={{ value, onValue: setValue, assignee: recipient, render }}
+      inline={{ value, onValue: setValue, assignee: recipient, generalDay: date, render }}
     />
   );
 }

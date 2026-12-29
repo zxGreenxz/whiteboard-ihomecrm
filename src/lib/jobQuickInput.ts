@@ -42,17 +42,8 @@ export type ParsedJobInput = {
 const STRUCTURE_HINT =
   "Cần ít nhất 4 phần: (phòng) (tòa nhà) (loại công việc) (mô tả). Ví dụ: 201 1392qt sửa vòi nước";
 
-export function parseJobQuickInput(
-  raw: string,
-  today: Date,
-  buildings: BuildingRef[],
-  rooms: RoomRef[],
-  jobTypes: JobTypeRef[],
-): ParsedJobInput {
-  const date = vnDateOf(today);
-  const tokens = raw.trim().split(/\s+/).filter(Boolean);
-
-  const empty: ParsedJobInput = {
+function emptyJobInput(raw: string, date: string): ParsedJobInput {
+  return {
     rawInput: raw,
     buildingId: null,
     roomId: null,
@@ -67,6 +58,43 @@ export function parseJobQuickInput(
     hasAnyError: true,
     errors: { structure: STRUCTURE_HINT },
   };
+}
+
+// Chỉ dùng tiền tố có dấu hai chấm để giữ nguyên cú pháp "tn chung" của kho và lịch gõ tự do.
+export function generalJobText(input: string): string | null {
+  const prefix = /^\s*(?:(?:c[oô]ng\s+)?vi[eệ]c\s+)?chung\s*:\s*/i.exec(input);
+  return prefix ? input.slice(prefix[0].length) : null;
+}
+
+// Việc chung có ô hạn riêng. Giữ cả số ở cuối tiêu đề, không suy ra ngày, tòa hay loại việc.
+export function parseGeneralJobInput(raw: string, today: Date, dueDate: string, jobType?: JobTypeRef): ParsedJobInput {
+  const date = vnDateOf(today);
+  const empty = emptyJobInput(raw, date);
+  const descriptionText = raw.trim().replace(/\s+/g, " ");
+  const deadline = dueDate ? endOfDay(dueDate) : empty.deadline;
+  const title = [jobType?.name, descriptionText].filter(Boolean).join(" ");
+  const structure = !descriptionText ? "Nhập nội dung việc chung."
+    : [...title].length > 200 ? "Tiêu đề công việc tối đa 200 ký tự, kể cả loại việc."
+    : !Number.isFinite(deadline.getTime()) || (dueDate && (vnDateOf(deadline) !== dueDate || dueDate < date))
+      ? "Chọn hạn hoàn thành từ hôm nay trở đi." : undefined;
+  return {
+    ...empty, descriptionText, deadline: structure ? empty.deadline : deadline,
+    deadlineSource: dueDate ? "date" : "default-tomorrow",
+    jobTypeId: jobType?.id ?? null, jobTypeToken: jobType?.name ?? "",
+    hasAnyError: !!structure, errors: structure ? { structure } : {},
+  };
+}
+
+export function parseJobQuickInput(
+  raw: string,
+  today: Date,
+  buildings: BuildingRef[],
+  rooms: RoomRef[],
+  jobTypes: JobTypeRef[],
+): ParsedJobInput {
+  const date = vnDateOf(today);
+  const tokens = raw.trim().split(/\s+/).filter(Boolean);
+  const empty = emptyJobInput(raw, date);
 
   if (tokens.length < 4) return empty;
 

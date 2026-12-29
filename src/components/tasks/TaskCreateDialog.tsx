@@ -4,7 +4,8 @@ import { QueryRegion } from '@/components/errors/QueryRegion';
 import { toast } from 'sonner';
 import { saveJobAndMaterials, type JobSaveOutcome } from '@/lib/taskFeedback';
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, XCircle, Plus } from "lucide-react";
+import { Building2, ClipboardList, CheckCircle2, XCircle, Plus } from "lucide-react";
+import { addDays, vnDateOf } from "@/lib/staffDay";
 import {
   Dialog,
   DialogContent,
@@ -26,6 +27,8 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import AttachmentUpload from "@/components/income-expenses/AttachmentUpload";
 import {
   parseJobQuickInput,
+  parseGeneralJobInput,
+  generalJobText,
   formatDeadlineLabel,
   type BuildingRef,
   type RoomRef,
@@ -36,6 +39,7 @@ export interface InlineJobDraft {
   value: string;
   onValue: (raw:string)=>void;
   assignee: string;
+  generalDay: string;
   render: (draft: {
     valid:boolean; error:string; locked:boolean; pending:boolean; ready:boolean; hasFiles:boolean;
     photos:(render:(buttons:React.ReactNode)=>React.ReactNode)=>React.ReactNode;
@@ -87,7 +91,14 @@ export default function TaskCreateDialog({
   const [saving, setSaving] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [localInput, setRawInput] = useState("");
-  const rawInput=inline?.value ?? localInput;
+  const [generalMode, setGeneralMode] = useState(false);
+  const [generalText, setGeneralText] = useState("");
+  const [generalDay, setGeneralDay] = useState("");
+  const [generalType, setGeneralType] = useState("");
+  const inlineGeneral = inline ? generalJobText(inline.value) : null;
+  const general = inline ? inlineGeneral !== null : generalMode;
+  const rawInput = inline ? (inlineGeneral ?? inline.value) : general ? generalText : localInput;
+  const dueDate = inline?.generalDay ?? generalDay;
   const [attachments, setAttachments] = useState<string[]>([]);
   const [assigneeText, setAssigneeText] = useState("");
   const [creatingType, setCreatingType] = useState(false);
@@ -100,6 +111,10 @@ export default function TaskCreateDialog({
       setUploading(false);
       setFailed(false);
       setRawInput("");
+      setGeneralMode(false);
+      setGeneralText("");
+      setGeneralDay("");
+      setGeneralType("");
       setSubmitted(false);
       setAttachments([]);
       setCreatingType(false);
@@ -121,6 +136,20 @@ export default function TaskCreateDialog({
     if (assigneeClearedOnFocusRef.current) return;
     setAssigneeText("");
     assigneeClearedOnFocusRef.current = true;
+  };
+
+  const handleInput = (value: string) => {
+    const content = generalJobText(value);
+    if (general || content !== null) {
+      if (!general) {
+        setGeneralMode(true);
+        setRawInput("");
+        setSubmitted(false);
+      }
+      setGeneralText(content ?? value);
+    } else {
+      setRawInput(value);
+    }
   };
 
   const buildingRefs = useMemo<BuildingRef[]>(
@@ -149,22 +178,18 @@ export default function TaskCreateDialog({
     [jobTypes],
   );
 
-  const parsed = useMemo(
-    () =>
-      parseJobQuickInput(
-        rawInput,
-        new Date(),
-        buildingRefs,
-        roomRefs,
-        jobTypeRefs,
-      ),
-    [rawInput, buildingRefs, roomRefs, jobTypeRefs],
-  );
+  const selectedType = jobTypeRefs.find(t => t.id === generalType);
+  const parsed = useMemo(() => general
+    ? parseGeneralJobInput(rawInput, new Date(), dueDate, selectedType)
+    : parseJobQuickInput(rawInput, new Date(), buildingRefs, roomRefs, jobTypeRefs),
+    [general, rawInput, dueDate, selectedType, buildingRefs, roomRefs, jobTypeRefs]);
 
   const hasInput = rawInput.trim().length > 0;
+  const queries = general ? [typesQuery, peopleQuery] : [buildingsQuery, roomsQuery, typesQuery, peopleQuery];
   const canAttemptSubmit = !saveOutcome && !saving && !uploading && !failed && !createJob.isPending
-    && ![buildingsQuery, roomsQuery, typesQuery, peopleQuery].some(query => query.isError || query.isLoading);
-  const inputError = !hasInput ? 'Nhập phòng (hoặc tn), tòa nhà, loại và mô tả công việc theo cú pháp bên dưới.'
+    && !queries.some(query => query.isError || query.isLoading);
+  const inputError = general ? parsed.errors.structure || (generalType && !selectedType ? "Chọn lại loại công việc." : "")
+    : !hasInput ? 'Nhập phòng (hoặc tn), tòa nhà, loại và mô tả công việc theo cú pháp bên dưới.'
     : parsed.errors.structure || parsed.errors.buildingNotFound || parsed.errors.roomNotFound
       || parsed.errors.jobTypeNotFound || (!parsed.descriptionText.trim() ? 'Nhập phần mô tả công việc sau loại công việc.' : '');
 
@@ -253,39 +278,68 @@ export default function TaskCreateDialog({
     valid:!inputError,error:inputError,locked:saving||uploading||!!saveOutcome,
     pending:uploading||failed,ready:canAttemptSubmit,hasFiles:attachments.length>0,
     photos,submit:handleSubmit,uncertain:!!saveOutcome,
-    isJob: !!parsed.buildingId || /^(tn|[a-z]?\d+[\w.-]*)\s/i.test(rawInput.trim()),
-    preview: [parsed.roomToken,parsed.buildingToken,parsed.jobTypeToken,deadlineLabel].filter(Boolean).join(" · ")
+    isJob: general || !!parsed.buildingId || /^(tn|[a-z]?\d+[\w.-]*)\s/i.test(rawInput.trim()),
+    preview: general ? "Việc chung · " + deadlineLabel
+      : [parsed.roomToken,parsed.buildingToken,parsed.jobTypeToken,deadlineLabel].filter(Boolean).join(" · ")
   })}</>;
   const formBody = (
-    <QueryRegion label="danh mục tạo công việc" queries={[buildingsQuery, roomsQuery, typesQuery, peopleQuery]} skeleton="detail" rows={5}>
+    <>
+    <div role="group" aria-label="Phạm vi công việc" className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+      {[{ value: false, label: "Theo tòa", Icon: Building2 }, { value: true, label: "Việc chung", Icon: ClipboardList }].map(({ value, label, Icon }) => (
+        <Button key={label} type="button" variant={general === value ? "secondary" : "ghost"}
+          aria-pressed={general === value} disabled={saving || !!saveOutcome}
+          className={general === value ? "gap-2 bg-background text-green-700 shadow-sm hover:bg-background" : "gap-2 text-muted-foreground"}
+          onClick={() => { setGeneralMode(value); setSubmitted(false); }}>
+          <Icon className="h-4 w-4" />{label}
+        </Button>
+      ))}
+    </div>
+    <QueryRegion label="danh mục tạo công việc" queries={queries} skeleton="detail" rows={5}>
       {saveOutcome && <div role="alert" tabIndex={-1} className="rounded border border-amber-500 p-3 text-sm">
         Chưa xác nhận được kết quả tạo công việc. Kiểm tra danh sách công việc trước khi gửi lại để tránh tạo trùng.
       </div>}
       {/* Mô tả nhanh */}
       <div className="space-y-1">
         <label htmlFor="task-quick-input" className="text-[13px] font-medium block">
-          Mô tả nhanh <span className="text-red-500">*</span>
+          {general ? "Nội dung việc chung" : "Mô tả nhanh"} <span className="text-red-500">*</span>
         </label>
         <Textarea
           id="task-quick-input" name="rawInput" aria-invalid={submitted && !!inputError}
           aria-describedby={submitted && inputError ? "task-quick-error task-quick-help" : "task-quick-help"}
           autoFocus
           rows={3}
-          placeholder={PLACEHOLDER}
+          placeholder={general ? "Ví dụ: Tạo tài khoản Zalo công việc" : PLACEHOLDER}
           value={rawInput}
-          onChange={(e) => setRawInput(e.target.value)}
-          className="font-mono"
+          onChange={(e) => handleInput(e.target.value)}
+          className={general ? undefined : "font-mono"}
         />
         {submitted && inputError && <p id="task-quick-error" role="alert" className="text-xs text-destructive">{inputError}</p>}
-        <p id="task-quick-help" className="text-[11px] text-muted-foreground leading-tight">
+        {general ? <p id="task-quick-help" className="text-xs text-muted-foreground">
+          Việc chung không gắn với tòa hay phòng nào.
+        </p> : <p id="task-quick-help" className="text-[11px] text-muted-foreground leading-tight">
           Cú pháp: <code>(phòng) (tòa) (loại) (mô tả) [ngày]</code>. Ngày: số
           (0=hôm nay, 1=mai…) hoặc <code>17/5</code>. Bỏ trống → mai. Nhập{" "}
-          <code>tn</code> ở chỗ phòng nếu là việc cho cả tòa nhà.
-        </p>
+          <code>tn</code> ở chỗ phòng nếu là việc cho cả tòa nhà. Gõ <code>chung: </code>trước nội dung nếu không gắn tòa.
+        </p>}
       </div>
 
+      {general && <div className="grid gap-3 sm:grid-cols-2">
+        <label className="space-y-1 text-[13px] font-medium">
+          <span>Hạn hoàn thành</span>
+          <Input type="date" min={vnDateOf()} value={generalDay || addDays(vnDateOf(), 1)}
+            onChange={e => setGeneralDay(e.target.value)} />
+        </label>
+        <label className="space-y-1 text-[13px] font-medium">
+          <span>Loại công việc</span>
+          <select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-normal"
+            value={generalType} onChange={e => setGeneralType(e.target.value)}>
+            <option value="">Không chọn loại</option>
+            {jobTypeRefs.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </label>
+      </div>}
       {/* Preview parse */}
-      {hasInput && (
+      {!general && hasInput && (
         <div className="rounded-md border bg-muted/30 p-2.5 space-y-1.5 text-[13px]">
           {parsed.errors.structure ? (
             <div className="flex items-start gap-2 text-red-600">
@@ -370,6 +424,7 @@ export default function TaskCreateDialog({
 
       {photos()}
     </QueryRegion>
+    </>
   );
 
   return (
@@ -391,7 +446,7 @@ export default function TaskCreateDialog({
               <DialogTitle className="text-green-600 uppercase font-semibold text-base">
                 Thêm công việc
               </DialogTitle>
-          <DialogDescription>Nhập mô tả theo cú pháp và kiểm tra thông tin nhận diện trước khi lưu.</DialogDescription>
+          <DialogDescription>Chọn phạm vi và nhập thông tin công việc.</DialogDescription>
             </DialogHeader>
             <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
               {formBody}
@@ -421,7 +476,7 @@ export default function TaskCreateDialog({
               <DialogTitle className="text-green-600 uppercase font-semibold">
                 THÊM CÔNG VIỆC
               </DialogTitle>
-              <DialogDescription>Nhập mô tả theo cú pháp và kiểm tra thông tin nhận diện trước khi lưu.</DialogDescription>
+              <DialogDescription>Chọn phạm vi và nhập thông tin công việc.</DialogDescription>
             </DialogHeader>
             <div className="space-y-4">{formBody}</div>
             <DialogFooter>

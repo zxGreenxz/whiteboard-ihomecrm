@@ -186,7 +186,7 @@ export default function TaskEditDialog({
               <SelectValue placeholder="-- Chọn --" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="__none__">-- Chọn --</SelectItem>
+              <SelectItem value="__none__">Việc chung</SelectItem>
               {buildings.map((b) => (
                 <SelectItem key={b.id} value={b.id}>
                   {b.name}
@@ -204,10 +204,10 @@ export default function TaskEditDialog({
             disabled={!buildingId}
           >
             <SelectTrigger>
-              <SelectValue placeholder="Toàn tòa nhà" />
+              <SelectValue placeholder={buildingId ? "Toàn tòa nhà" : "Không gắn phòng"} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="__none__">Toàn tòa nhà</SelectItem>
+              <SelectItem value="__none__">{buildingId ? "Toàn tòa nhà" : "Không gắn phòng"}</SelectItem>
               {roomsForBuilding.map((r) => (
                 <SelectItem key={r.id} value={r.id}>
                   {r.name}

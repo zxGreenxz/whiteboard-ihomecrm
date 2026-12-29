@@ -79,6 +79,23 @@ beforeEach(() => {
   m.upload.mockResolvedValue("https://storage.test/door.jpg");
 });
 afterEach(cleanup);
+it("chung: tạo phiếu cho đúng người, giữ số cuối nội dung và dùng hạn ngày đang xem", async () => {
+  draw("a");
+  fireEvent.click(screen.getByRole("button", { name: /Việc chung không gắn tòa/ }));
+  expect((input() as HTMLInputElement).value).toBe("chung: ");
+  expect(document.activeElement).toBe(input());
+  expect(send().hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("alert").textContent).toContain("Nhập nội dung việc chung");
+  type("Chung: Tạo tài khoản Zalo 2");
+  expect(screen.getByRole("status").textContent).toContain("Việc chung");
+  fireEvent.click(send());
+  await waitFor(() => expect(m.saved).toHaveBeenCalledWith(day, true));
+  expect(m.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    title: "Tạo tài khoản Zalo 2", assignee_id: "a", building_id: null, room_id: null,
+    job_type_id: null, deadline: day + "T16:59:59.999Z",
+  }));
+  expect(m.save).not.toHaveBeenCalled();
+});
 it("dùng giờ cuối dòng và tên người nhận để tạo đúng một lịch", async () => {
   draw();
   type("Gọi thợ sửa điện 19:15");

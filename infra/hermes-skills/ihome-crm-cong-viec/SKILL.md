@@ -1,6 +1,6 @@
 ---
 name: ihome-crm-cong-viec
-description: "Công việc CRM: giao, sửa, huỷ, định kỳ, theo dõi việc."
+description: "Giao việc chung, theo tòa, định kỳ, sửa, huỷ, theo dõi."
 version: 1.0.0
 author: iHome CRM
 metadata:
@@ -30,9 +30,16 @@ Khi người dùng chuyển tiếp tin khách báo việc cần xử lý hoặc 
 
 ## Giao việc — `crm_action_run` action `task.create`
 
+- Khi người dùng nói “công việc chung”, “việc công ty”, “không thuộc tòa nào” hoặc trả lời như vậy sau câu hỏi địa điểm,
+  dùng `generalTask: true`, bỏ hẳn `buildingName` và `roomName`. Giữ nội dung, người nhận và hạn đã rõ từ các tin trước.
+  Không gán Kho Văn Phòng Chung, không tự chọn loại việc. Chỉ gửi `jobType` nếu người dùng nêu rõ. Nếu đã nêu cả tòa/phòng
+  và việc chung mà chưa rõ ý thì hỏi lại. Khi thiếu địa điểm, hỏi “Việc này thuộc tòa nào hay là việc chung ạ?”.
+- Ví dụ “Giao Lan tạo tài khoản công việc” rồi “Công việc chung” → `{"generalTask":true,"content":"Tạo tài khoản công việc","assigneeName":"Lan"}`.
+  Đây là việc CRM giao cho người nhận. Nếu thiếu người nhận hoặc trùng tên, hỏi chọn người. Gửi bản xem trước ghi rõ việc chung,
+  chờ người dùng đồng ý rồi xác nhận đúng bản đó. Chỉ báo thành công khi có mã việc.
 - Gọi NGAY khi người dùng yêu cầu; không tự đọc `crm_read_tasks` để kiểm trùng trước (máy chủ tự kiểm trùng, quyền, người quản
   lý toà, toà ngoài phạm vi) và không hỏi xác nhận trước — bản xem trước là bước xác nhận.
-- `params`: `buildingName`, `roomName` (bỏ trống = cả toà), `content` (bắt buộc, mở đầu bằng cụm việc chính người dùng nói,
+- `params`: `generalTask` hoặc `buildingName`, `roomName` (có tòa, bỏ trống phòng = cả toà), `content` (bắt buộc, mở đầu bằng cụm việc chính người dùng nói,
   không nhét hạn vào), `description`, `jobType`, `assigneeName`, `deadline` / `deadlineTime`, `deadlinePhrase`, `priority`
   (NORMAL / URGENT / LOW).
 - `jobType`: chỉ khi người dùng nêu đúng tên một loại việc (kể cả gõ không dấu); không nêu thì bỏ trống, không tự đặt. Máy chủ

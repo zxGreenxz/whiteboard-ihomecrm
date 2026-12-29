@@ -339,7 +339,7 @@ export default function TaskDetailDialog({
   const isCompleted = job.status === "COMPLETED";
   const location = job.buildings?.name
     ? `${job.rooms?.name ?? "Toàn nhà"} - ${job.buildings.name}`
-    : (job.rooms?.name ?? "");
+    : (job.rooms?.name ?? (job.building_id === null && job.room_id === null ? "Việc chung" : ""));
   const assignee = job.profiles?.full_name || job.assignee_name || null;
 
   return (

@@ -291,7 +291,8 @@ export default function TasksMobilePage({ onBack }: { onBack?: () => void }) {
                   const overdue = isOverdue(j);
                   const st = JSTATUS[j.status as keyof typeof JSTATUS] ?? JSTATUS.IN_PROGRESS;
                   const borderC = overdue ? OVERDUE.c : st.c;
-                  const loc = [j.rooms?.name ? `P.${j.rooms.name}` : '', j.buildings?.name]
+                  const loc = j.building_id === null && j.room_id === null ? 'Việc chung'
+                    : [j.rooms?.name ? `P.${j.rooms.name}` : '', j.buildings?.name]
                     .filter(Boolean)
                     .join(' · ');
                   const assignee = j.profiles?.full_name || j.assignee_name;

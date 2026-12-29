@@ -334,6 +334,9 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
         detail: mark('Mã phiếu trùng. Giữ mã gốc trong voucherCode và điền tòa người gửi chọn vào buildingName. ' +
           'Nếu cùng tòa vẫn trùng mã, tra báo cáo expense_vouchers và dùng voucherId của đúng dòng làm voucherCode.') };
     }
+    if (plan.action === 'task.create' && outcome.field === 'building' && outcome.why === 'unspecified' && !candidates.length) {
+      return { candidates, detail: 'Hỏi việc thuộc tòa nào hay là việc chung. Nếu người dùng đã nói việc chung, gọi lại với generalTask=true, giữ nội dung và người nhận, bỏ buildingName và roomName.' };
+    }
     const listParam = action === null || action.class === 'reversible' ? undefined : Object.entries(action.params)
       .find(([, spec]) => spec.kind === 'list' && spec.item.kind === 'name' && spec.item.of === outcome.field)?.[0];
     // Review #595: learning.propose DẠY quy tắc cho cả công ty, ứng viên SQL xếp theo thứ tự danh mục ⇒ hạng mục chưa nêu thì hỏi người dùng.

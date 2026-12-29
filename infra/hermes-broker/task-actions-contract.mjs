@@ -12,8 +12,10 @@ const DEADLINE_PHRASE = () => param.text(1, 80, { optional: true,
   hint: 'NGUYÊN VĂN cụm hạn người dùng nói ("thứ sáu tuần sau", "cuối tháng", "9h sáng mai"); connector tự đổi ra ngày, ghi đè deadline' });
 
 export const TASK_CREATE = defineAction({ id: 'task.create', page: 'task', key: 'tasks.create', class: 'reversible', rpc: 'hermes_task_action_v1',
-  title: "Tạo/giao việc: toà, phòng ('cả toà'), loại, nội dung, người nhận ('tôi' = mình), hạn trống = hết ngày mai",
+  title: "Giao việc theo tòa, phòng hoặc việc chung (generalTask), người nhận ('tôi' = mình), hạn trống = hết ngày mai",
   params: {
+    generalTask: param.bool({ optional: true,
+      hint: 'true khi người dùng nói việc chung, không thuộc tòa nào. Bỏ buildingName và roomName, không cần loại việc. Chưa rõ thì hỏi.' }),
     buildingName: param.name('building', { optional: true }),
     roomName: param.name('room', { optional: true }),
     jobType: param.name('jobType', { optional: true }),

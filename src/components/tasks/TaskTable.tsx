@@ -177,9 +177,7 @@ export default function TaskTable({
                           {job.rooms?.name ?? "Toàn tòa nhà"}
                         </span>
                       </div>
-                    ) : (
-                      "—"
-                    )}
+                    ) : job.building_id === null && job.room_id === null ? "Việc chung" : "—"}
                   </TableCell>
                   <TableCell className="py-3">{job.job_types?.name ?? "—"}</TableCell>
                   <TableCell className="py-3 text-sm">{formatDeadline(job.deadline)}</TableCell>

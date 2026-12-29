@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   parseJobQuickInput,
+  parseGeneralJobInput,
   formatDeadlineLabel,
   type BuildingRef,
   type RoomRef,
@@ -24,6 +25,27 @@ const jobTypes: JobTypeRef[] = [
   { id: "t-1", name: "sửa" },
   { id: "t-2", name: "Vệ sinh" },
 ];
+
+describe("parseGeneralJobInput", () => {
+  it("giữ số cuối dòng, mặc định hết ngày mai giờ Việt Nam, không tự chọn địa điểm hoặc loại", () => {
+    const job = parseGeneralJobInput("  Tạo   tài khoản Zalo 2 ", today, "");
+    expect(job).toMatchObject({ buildingId: null, roomId: null, jobTypeId: null, descriptionText: "Tạo tài khoản Zalo 2",
+      isBuildingWide: false, hasAnyError: false, deadlineSource: "default-tomorrow" });
+    expect(job.deadline.toISOString()).toBe("2026-05-16T16:59:59.999Z");
+  });
+
+  it("chỉ dùng loại và ngày đã chọn, không tách tên phòng trong tiêu đề", () => {
+    const job = parseGeneralJobInput("Máy in 201", today, "2026-05-15", jobTypes[0]);
+    expect(job.deadline.toISOString()).toBe("2026-05-15T16:59:59.999Z");
+    expect(job).toMatchObject({ jobTypeId: "t-1", buildingId: null, roomId: null, hasAnyError: false });
+  });
+
+  it.each([[" ", ""], ["a".repeat(201), ""], ["Họp", "2026-05-14"], ["Họp", "2026-06-31"]])(
+    "chặn nội dung hoặc ngày không hợp lệ", (title, date) => {
+      expect(parseGeneralJobInput(title, today, date).errors.structure).toBeTruthy();
+    },
+  );
+});
 
 describe("parseJobQuickInput", () => {
   it.each([
