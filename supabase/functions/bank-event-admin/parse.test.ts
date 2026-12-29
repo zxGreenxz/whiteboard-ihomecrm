@@ -595,6 +595,24 @@ Deno.test('Không đọc phần số trước chữ triệu hay số lượt th�
  }
 });
 
+Deno.test('Giữ tiền và số dư trước tên người, không thay khoản báo có bằng phí', () => {
+ for (const note of ['TRIEU VAN AN CHUYEN TIEN', 'LAN TRA TIEN PHONG', 'NGAN NGUYEN CK']) {
+  const body = 'TK ****5678 | Ghi có 120000 '+note+' | Phí 5000 VND | SD: 880000 '+note;
+  const summary = summarizeBankPayload(sms('MB',body));
+  assert.equal(summary?.amount,120000,note);
+  assert.equal(summary?.balance,880000,note);
+  assert.equal(summary?.direction,'in',note);
+ }
+ for (const [title,body] of [
+  ['Bạn đã nhận thưởng!', 'Ghi có TK ****5678 +120.000 VND'],
+  ['MB', 'TK ****5678 | Số dư tăng 120.000 VND khi giao dịch thành công. SD: 880000 VND'],
+ ]) {
+  const summary = summarizeBankPayload(notif('com.mbmobile','MB',title,body));
+  assert.equal(summary?.amount,120000,body);
+  assert.equal(summary?.direction,'in',body);
+ }
+});
+
 Deno.test('Giữ báo có, báo nợ khi lời nhắn hay chân thư nhắc tới quà', () => {
  for (const sign of ['+', '-']) {
   const note = 'Tặng bạn cổ phiếu. Mở tài khoản ngay';

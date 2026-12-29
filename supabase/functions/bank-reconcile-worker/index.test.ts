@@ -387,6 +387,30 @@ Deno.test('Loại thông báo nhận quà trước khi tìm tài khoản, kể c
     { reason: string }).reason, 'ambiguous');
 });
 
+Deno.test('Tên người sau số tiền không làm mất khoản thứ hai, tiền phí không trở thành báo có', async () => {
+  for (const body of [
+    'TK ****5678 | Ghi có 120000 TRIEU VAN AN CHUYEN TIEN | Phí 5000 VND | SD: 880000 VND',
+    'TK ****5678 +120000 VND | Ghi có 900000 LAN NGUYEN CK',
+    'TK ****5678 | GD: 500 TRIEU VAN AN CK | Ghi có 900000 LAN NGUYEN CK',
+    'TK ****5678 | GD: 500 LAN | Ghi có 900000 NGAN TRA TIEN PHONG',
+  ]) {
+    assert.equal(reconciliationFields(body).multipleTransfers, true, body);
+    const result = await normalize(sms(body));
+    assert('reason' in result && result.reason === 'ambiguous', body);
+  }
+  for (const [title, body] of [
+    ['Bạn đã nhận thưởng!', 'Ghi có TK ****5678 +120.000 VND'],
+    ['MB', 'TK ****5678 | Số dư tăng 120.000 VND khi giao dịch thành công. SD: 880000 VND'],
+    ['MB', 'TK ****5678 | Ghi có 120000 NGAN TRA TIEN PHONG | SD: 880000 LAN TRA TIEN PHONG'],
+  ]) {
+    const result = await normalize({ event: 'notification.received', packageName: 'com.mbmobile', title, body });
+    assert('observation' in result, body);
+    assert.equal(result.observation.amount, '120000', body);
+    assert.equal(result.observation.tail4, '5678', body);
+    if (body.includes('SD:')) assert.equal(result.balance, 880000, body);
+  }
+});
+
 Deno.test('tiêu đề báo biến động trên tài khoản và dòng giao dịch riêng giữ đúng tài khoản', async () => {
   for (const title of ['Biến động số dư TK 1234567890', 'Thay đổi số dư tài khoản 1234567890']) {
     for (const line of ['GD: +500.000 VND. SD: 880.000 VND', 'Ghi có +500.000 VND. SD: 880.000 VND']) {
