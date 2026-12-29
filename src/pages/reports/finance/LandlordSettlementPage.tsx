@@ -11,6 +11,7 @@
 // (src/components/landlord-settlement/SettlementScreen.tsx), các nút quản trị nằm ở đầu trang.
 // =============================================================================
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Building2, Check, ChevronDown, Globe, Handshake, Link2, Lock, Plus, Settings2, Unlock, Wallet } from 'lucide-react';
 import MainLayout from '@/components/layout/MainLayout';
 import EmptyState from '@/components/ui/EmptyState';
@@ -99,6 +100,9 @@ interface ConfigTarget {
 }
 
 export default function LandlordSettlementPage() {
+  const [params, setParams] = useSearchParams();
+  const linkedBuilding = params.get('building');
+  const linkedMonth = params.get('month');
   const ops = useLandlordOperations();
   const [savedBuilding, setSavedBuilding] = usePersistedState<string | null>('flt:quyet-toan-van-hanh:toa', null);
   const [savedMonth, setSavedMonth] = usePersistedState<string | null>('flt:quyet-toan-van-hanh:thang', null);
@@ -111,19 +115,36 @@ export default function LandlordSettlementPage() {
   const [voidTarget, setVoidTarget] = useState<SettlementPayment | null>(null);
 
   const operations = ops.data?.operations ?? [];
-  const buildingId = operations.some((o) => o.building_id === savedBuilding)
-    ? savedBuilding
-    : operations[0]?.building_id ?? null;
+  const preferred = linkedBuilding ?? savedBuilding;
+  const buildingId = operations.some((o) => o.building_id === preferred)
+    ? preferred
+    : linkedBuilding !== null ? null : operations[0]?.building_id ?? null;
   const operation = operations.find((o) => o.building_id === buildingId) ?? null;
 
   const overview = useLandlordSettlementOverview(buildingId);
   const months = overview.data ? monthsDescending(overview.data.effective_from, overview.data.current_month) : [];
-  const month = savedMonth && months.includes(savedMonth) ? savedMonth : months[0] ?? null;
+  const preferredMonth = linkedMonth ?? savedMonth;
+  const month = preferredMonth && months.includes(preferredMonth)
+    ? preferredMonth : linkedMonth !== null ? null : months[0] ?? null;
+  const invalidTarget = (linkedBuilding !== null && !buildingId) ||
+    (linkedMonth !== null && !!overview.data && !month);
+  const selectBuilding = (id: string) => {
+    setSavedBuilding(id);
+    if (linkedBuilding !== null || linkedMonth !== null) {
+      setParams({building: id}, {replace: true});
+    }
+  };
+  const selectMonth = (value: string) => {
+    setSavedMonth(value);
+    if (buildingId && (linkedBuilding !== null || linkedMonth !== null)) {
+      setParams({building: buildingId, month: value}, {replace: true});
+    }
+  };
   const monthQ = useLandlordSettlementMonth(buildingId, month ? monthToDate(month) : null);
 
   const notAllowed = ops.data && !ops.data.can_manage;
   const balance = overview.data?.totals.balance_with_open ?? 0;
-  const showScreen = !!ops.data && !notAllowed && operations.length > 0;
+  const showScreen = !!ops.data && !notAllowed && operations.length > 0 && !invalidTarget;
   const m = monthQ.data ?? null;
 
   const actions = (
@@ -175,6 +196,10 @@ export default function LandlordSettlementPage() {
       <QueryRegion label="danh sách toà vận hành" queries={[ops]} skeleton="cards">
         {notAllowed ? (
           <EmptyState icon={Lock} title="Chỉ chủ công ty hoặc quản trị hệ thống" description="Trang quyết toán vận hành chỉ mở cho chủ công ty và quản trị hệ thống." />
+        ) : invalidTarget ? (
+          <EmptyState icon={Building2} title="Không mở được đúng tòa và tháng đã chọn"
+            description="Tòa hoặc tháng nằm ngoài phạm vi quyết toán của bạn."
+            actionLabel="Chọn lại tòa và tháng" onAction={() => setParams({}, {replace: true})} />
         ) : operations.length === 0 ? (
           <EmptyState
             icon={Building2}
@@ -194,8 +219,8 @@ export default function LandlordSettlementPage() {
               overview={overview.data ?? null}
               months={months}
               selectedMonth={month}
-              onSelectMonth={(v) => setSavedMonth(v)}
-              buildingPicker={<BuildingPicker operations={operations} value={buildingId} onChange={(v) => setSavedBuilding(v)} />}
+              onSelectMonth={selectMonth}
+              buildingPicker={<BuildingPicker operations={operations} value={buildingId} onChange={selectBuilding} />}
               actions={actions}
               notice={operation && !operation.is_active ? (
                 <p className="rounded-lg border border-amber-400 bg-card p-2.5 text-sm">
@@ -230,7 +255,7 @@ export default function LandlordSettlementPage() {
           initialBuildingId={config.buildingId}
           initialTermsMonth={config.termsMonth ?? null}
           initialDepositHolder={config.depositHolder ?? null}
-          onSaved={(id) => setSavedBuilding(id)}
+          onSaved={selectBuilding}
         />
       )}
       {buildingId && operation && (

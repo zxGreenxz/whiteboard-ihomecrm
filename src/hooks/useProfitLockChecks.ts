@@ -1,17 +1,9 @@
-// =============================================================================
-// useProfitLockChecks — dữ liệu cho lưới mềm của màn Chốt lợi nhuận (rà 21/10, F20 + F07).
-//
-//  - Bộ dò chi cố định dùng chung (computeProfitReportChecks, cùng hàm Báo cáo LN gọi)
-//    cho tháng đang chốt và ĐÚNG các toà đang chọn. Cơ sở dò = cơ sở chip trên Báo cáo
-//    LN: theo KỲ PHÂN BỔ, gồm phiếu chờ thu / chưa chi, chỉ KQKD, so với mức khai ở "Phí cố định
-//    theo toà". Chỉ tải khi người xem chốt được (`enabled`).
-//  - Toà vận hành cho chủ nhà trong kỳ (landlord_operations_list_v1): lỗi / không có quyền
-//    / RPC chưa lên production ⇒ IM LẶNG, tập rỗng — chỉ mất nhãn, không làm màn đỏ
-//    (query khai errorDisplay 'inline' và không nằm trong QueryRegion nào).
-//
-// Tách thành hook riêng để test màn chốt mock gọn một chỗ.
-// =============================================================================
-
+// Tải toàn bộ kỳ phân bổ của các nhà trong phạm vi. Không dùng các bộ lọc
+// xem nhanh (phòng, bên thu hoặc chi) để quyết định số chốt cả tháng.
+import { useProfitIncomeReview } from './useProfitIncomeReview';
+import { useProfitExpenseReview } from './useProfitExpenseReview';
+import type { ProfitReviewIssue } from '@/lib/profitLockPrecheck';
+import type { AccrualReportRow } from './useAccrualReport';
 import { useMemo } from 'react';
 import { useBuildings } from '@/hooks/useBuildings';
 import { useAccrualMonthReport } from '@/hooks/useAccrualReport';
@@ -22,6 +14,7 @@ import { orgBuildingsOf } from '@/lib/profitReportScope';
 import { landlordOperatedBuildingIds } from '@/lib/profitLockPrecheck';
 import {
   computeProfitReportChecks,
+  findStalePendingVouchers,
   type ProfitCheckBuilding,
   type ProfitReportChecksResult,
 } from '@/lib/profitReportChecks';
@@ -29,6 +22,10 @@ import {
 export interface ProfitLockChecksData {
   /** Kết quả dò cho `targetBuildingIds`; null khi chưa đủ dữ liệu, đang tải hoặc lỗi. */
   checks: ProfitReportChecksResult | null;
+  rows: AccrualReportRow[];
+  issues: ProfitReviewIssue[];
+  errors: string[];
+  refresh: () => void;
   isLoading: boolean;
   isError: boolean;
   /** Toà vận hành cho chủ nhà trong kỳ — rỗng khi chưa tải / lỗi / không có quyền. */
@@ -63,12 +60,17 @@ export function useProfitLockChecks(opts: {
     () => orgBuildings.filter((b) => !b.is_virtual).map((b) => b.id).sort(),
     [orgBuildings],
   );
-  const ready = active && buildingsQuery.isSuccess && realIds.length > 0;
+  const targetKey = [...new Set(targetBuildingIds)].sort().join(',');
+  const targets = useMemo(() => targetKey ? targetKey.split(',') : [], [targetKey]);
+  const ready = active && buildingsQuery.isSuccess && targets.length > 0 && targets.every(id => realIds.includes(id));
+  const scope = { organizationId, period, buildingIds: targets, enabled: ready };
+  const income = useProfitIncomeReview(scope);
+  const expense = useProfitExpenseReview(scope);
 
   // Tháng '' ⇒ hook trả rỗng, không truy vấn — nên `ready` phải chốt trước khi tin kết quả.
   const accrualQuery = useAccrualMonthReport(
     ready ? period.slice(0, 7) : '',
-    { building_ids: realIds, approval_status: 'ALL_ACTIVE', business_result_only: true },
+    { building_ids: targets, approval_status: 'ALL_ACTIVE', business_result_only: true },
     { businessResultOnly: true },
   );
   const feeQuery = useFeeConfigMatrix(undefined, { enabled: active });
@@ -80,24 +82,21 @@ export function useProfitLockChecks(opts: {
     [operationsQuery.data, period, organizationId],
   );
 
-  // Danh sách toà đã về mà công ty không có toà thật nào ⇒ KHÔNG dò được (không phải "đủ"):
-  // báo như lỗi để hộp chốt buộc tick xác nhận, không treo ở trạng thái đang dò.
-  const noBuildings = active && buildingsQuery.isSuccess && realIds.length === 0;
-  const isError =
-    active &&
-    (noBuildings || buildingsQuery.isError || accrualQuery.isError || feeQuery.isError || typesQuery.isError);
-  const isLoading =
-    active &&
-    !isError &&
-    (!buildingsQuery.isSuccess || accrualQuery.isLoading || feeQuery.isLoading || typesQuery.isLoading);
+  const errors = [...income.errors, ...expense.errors];
+  const badScope = active && buildingsQuery.isSuccess && !!targets.length && !ready;
+  const queries = [buildingsQuery, accrualQuery, feeQuery, typesQuery];
+  const isError = active && (badScope || queries.some(q => q.isError));
+  if (isError) errors.push('Chưa đối chiếu được chi cố định và số thu chi. Tải lại danh sách nhà và dữ liệu trong kỳ.');
+  const isLoading = active && targets.length > 0 && (
+    income.isLoading || expense.isLoading || queries.some(q => q.isLoading || q.isFetching));
+  const rows = useMemo(() => (accrualQuery.data?.rows ?? []).filter(row =>
+    row.buildingId && targets.includes(row.buildingId)), [accrualQuery.data, targets]);
 
-  const targetKey = [...targetBuildingIds].sort().join(',');
   const checks = useMemo(() => {
     if (!ready || isError || !accrualQuery.data || !feeQuery.data || !typesQuery.data) return null;
-    const targets = targetKey ? targetKey.split(',') : [];
-    if (targets.length === 0) return null;
     return computeProfitReportChecks({
-      rows: accrualQuery.data.rows,
+      // Phiếu chi cần rà chưa được tính vào chi phí. Không coi là đã đủ mức.
+      rows: rows.filter(row => row.countedInProfit),
       buildings: orgBuildings,
       feeRates: feeQuery.data,
       expenseTypes: typesQuery.data,
@@ -105,7 +104,24 @@ export function useProfitLockChecks(opts: {
       skipRentBuildingIds: operatedBuildingIds,
       today: todayIso(),
     });
-  }, [ready, isError, accrualQuery.data, feeQuery.data, typesQuery.data, targetKey, orgBuildings, operatedBuildingIds]);
+  }, [ready, isError, accrualQuery.data, feeQuery.data, typesQuery.data, targets, rows, orgBuildings, operatedBuildingIds]);
 
-  return { checks, isLoading, isError, operatedBuildingIds };
+  const issues: ProfitReviewIssue[] = [...income.issues, ...expense.issues].filter(item => targets.includes(item.buildingId));
+  for (const v of findStalePendingVouchers(rows, todayIso()).vouchers) {
+    if (v.buildingId) issues.push({
+      buildingId: v.buildingId, key: v.voucherId, voucherId: v.voucherId, kind: 'stale',
+      label: 'Phiếu chờ quá 30 ngày', detail: v.voucherName + ' · ' + v.ageDays + ' ngày. Kiểm tra lại trạng thái và kỳ ghi nhận.',
+    });
+  }
+  const refresh = () => {
+    void buildingsQuery.refetch();
+    if (!ready) return;
+    void feeQuery.refetch();
+    void typesQuery.refetch();
+    void accrualQuery.refetch();
+    void operationsQuery.refetch();
+    income.refresh();
+    expense.refresh();
+  };
+  return { checks, rows, issues, errors, isLoading, isError: errors.length > 0, operatedBuildingIds, refresh };
 }

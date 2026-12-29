@@ -8,6 +8,7 @@ import {
   coverageCellKey,
   coverageCellTitle,
   coverageSummaryLines,
+  jointBuildingCount,
   type CoverageStatus,
   type ProfitCoverage,
 } from "@/lib/profitOverviewCoverage";
@@ -20,13 +21,13 @@ import { CARD, fmtShort } from "./profitMobileShared";
 // lương điều hành và trước chia; bỏ toà ảo (toà ảo chỉ vào dòng chi phí chung).
 // =============================================================================
 
-const OPEN_NOTE = COVERAGE_OPEN_NOTE;
-
 const GLYPH: Record<CoverageStatus, { mark: string; color: string; bg?: string; label: string }> = {
   LOCKED: { mark: "✓", color: "var(--ph-green-6, #047857)", label: "Đã chốt" },
   LOCKED_CHANGED: { mark: "!", color: "var(--ph-amber-d, #b45309)", bg: "#fef3c7", label: "Đã chốt nhưng nguồn đã đổi" },
   OPEN: { mark: "○", color: "var(--ph-red, #dc2626)", label: "Chưa chốt" },
   EMPTY: { mark: "·", color: "var(--ph-ink-4, #8a9992)", label: "Không phát sinh" },
+  SETTLED: { mark: "QT✓", color: "#0369a1", label: "Đã quyết toán" },
+  UNSETTLED: { mark: "QT…", color: "#475569", label: "Chưa quyết toán" },
 };
 
 interface Props {
@@ -39,7 +40,9 @@ interface Props {
 function emptyReason(data: ProfitOverviewCoverageData, year: number): string | null {
   if (!data.organizationSelected) return "Chọn công ty để xem tình trạng chốt theo toà.";
   if (data.months.length === 0) return `Chưa tới kỳ nào của năm ${year} để chốt.`;
-  if (!data.hasBuildings) return "Công ty đang chọn chưa có toà nào.";
+  if (!data.hasBuildings && data.regionQueries.every(q => q.data !== undefined && !q.isError)) {
+    return "Chưa có toà nào trong phạm vi được xem.";
+  }
   return null;
 }
 
@@ -84,7 +87,9 @@ function CoverageDesktopBody({
   singleMonth: boolean;
 }) {
   const lines = coverageSummaryLines(c, { year, today: data.today, singleMonth }, formatCurrency);
-  const nameOf = new Map(c.buildings.map((b) => [b.id, b.name]));
+  const legend = (Object.keys(GLYPH) as CoverageStatus[]).filter(s =>
+    s === "SETTLED" || s === "UNSETTLED" ? lines.settlement : lines.open,
+  );
   return (
     <>
       <div className="space-y-1.5 border-b px-[18px] py-3 text-[12.5px]" style={{ background: "#FAFBFA" }}>
@@ -92,8 +97,11 @@ function CoverageDesktopBody({
           {lines.reconcile}
         </p>
         {lines.reconcileSub && <p className="m-0 text-[11.5px]" style={{ color: "var(--ph-ink-3)" }}>{lines.reconcileSub}</p>}
-        <p className="m-0 font-semibold" style={{ color: "var(--ph-ink)" }}>{lines.open}</p>
-        <p className="m-0 text-[11.5px]" style={{ color: "var(--ph-ink-3)" }}>{OPEN_NOTE}</p>
+        {lines.open && <>
+          <p className="m-0 font-semibold" style={{ color: "var(--ph-ink)" }}>{lines.open}</p>
+          <p className="m-0 text-[11.5px]" style={{ color: "var(--ph-ink-3)" }}>{COVERAGE_OPEN_NOTE}</p>
+        </>}
+        {lines.settlement && <p className="m-0 font-semibold text-sky-800">{lines.settlement}</p>}
         {lines.virtual && <p className="m-0" style={{ color: "var(--ph-ink-2)" }}>{lines.virtual}</p>}
       </div>
       {c.buildings.length === 0 ? (
@@ -109,8 +117,10 @@ function CoverageDesktopBody({
                     {b.name}
                   </th>
                 ))}
-                <th className="num">Đã chốt</th>
-                <th className="num">LN chưa chốt</th>
+                {lines.open && <>
+                  <th className="num">Đã chốt</th>
+                  <th className="num">LN chưa chốt</th>
+                </>}
               </tr>
             </thead>
             <tbody>
@@ -121,7 +131,7 @@ function CoverageDesktopBody({
                     const cell = c.cells[coverageCellKey(m.month, b.id)];
                     if (!cell) return <td key={b.id} />;
                     const g = GLYPH[cell.status];
-                    const title = coverageCellTitle(cell, nameOf.get(b.id) ?? b.name, formatCurrency);
+                    const title = coverageCellTitle(cell, b.name, formatCurrency);
                     return (
                       <td key={b.id} style={{ textAlign: "center", padding: "4px 2px" }}>
                         <span
@@ -143,11 +153,13 @@ function CoverageDesktopBody({
                       </td>
                     );
                   })}
-                  <td className="num">
-                    {m.locked}/{c.buildings.length}
-                    {m.changed > 0 && <span style={{ color: "var(--ph-amber-d)" }}> · {m.changed}!</span>}
-                  </td>
-                  <td className="num">{m.open > 0 ? formatCurrency(m.openNet) : "—"}</td>
+                  {lines.open && <>
+                    <td className="num">
+                      {jointBuildingCount(m) ? `${m.locked}/${jointBuildingCount(m)}` : "—"}
+                      {m.changed > 0 && <span style={{ color: "var(--ph-amber-d)" }}> · {m.changed}!</span>}
+                    </td>
+                    <td className="num">{m.open > 0 ? formatCurrency(m.openNet) : "—"}</td>
+                  </>}
                 </tr>
               ))}
             </tbody>
@@ -155,13 +167,13 @@ function CoverageDesktopBody({
         </div>
       )}
       <div className="ph-legend" style={{ padding: "8px 18px 12px" }}>
-        {(Object.keys(GLYPH) as CoverageStatus[]).map((s) => (
+        {legend.map((s) => (
           <span key={s} className="ph-legend__item">
             <b style={{ color: GLYPH[s].color, background: GLYPH[s].bg, padding: "0 3px", borderRadius: 3 }}>{GLYPH[s].mark}</b>
             {GLYPH[s].label}
           </span>
         ))}
-        <span className="ph-legend__item">Rê chuột vào ô để xem số</span>
+        <span className="ph-legend__item">Rê chuột vào ô để xem chi tiết</span>
       </div>
     </>
   );
@@ -211,22 +223,35 @@ function CoverageMobileBody({
         {lines.reconcile}
       </p>
       {lines.reconcileSub && <p className="m-0 text-[10.5px] font-semibold text-[#8d8678]">{lines.reconcileSub}</p>}
-      <p className="m-0 text-[11.5px] font-bold text-[#1b1813]">{lines.open}</p>
-      <p className="m-0 text-[10.5px] font-semibold text-[#8d8678]">{OPEN_NOTE}</p>
+      {lines.open && <>
+        <p className="m-0 text-[11.5px] font-bold text-[#1b1813]">{lines.open}</p>
+        <p className="m-0 text-[10.5px] font-semibold text-[#8d8678]">{COVERAGE_OPEN_NOTE}</p>
+      </>}
+      {lines.settlement && <p className="m-0 text-[11px] font-semibold text-sky-800">{lines.settlement}</p>}
       {lines.virtual && <p className="m-0 text-[11px] font-semibold text-[#514c42]">{lines.virtual}</p>}
       <p className="m-0 text-[10px] font-semibold text-[#b6b0a3]">{COVERAGE_BASIS_NOTE}</p>
       <div className="mt-1 flex flex-col divide-y divide-[#f4f1ea] rounded-[9px] border border-[#efece4]">
         {c.byMonth.map((m) => (
-          <div key={m.month} className="flex items-center gap-2 px-2.5 py-1.5 text-[11.5px]">
-            <span className="w-8 font-mono font-bold text-[#514c42]">T{m.month}</span>
-            <span className="font-bold text-[#0e7a47]" aria-label={`${m.locked} toà đã chốt`}>✓{m.locked}</span>
-            {m.changed > 0 && (
-              <span className="font-bold text-[#a35a0c]" aria-label={`${m.changed} toà chốt nhưng nguồn đã đổi`}>!{m.changed}</span>
+          <div key={m.month} className="grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2 gap-y-1 px-2.5 py-1.5 text-[11.5px]">
+            <span className="font-mono font-bold text-[#514c42]">T{m.month}</span>
+            {jointBuildingCount(m) > 0 && (
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-[#0e7a47]" aria-label={`${m.locked} toà đã chốt`}>✓{m.locked}</span>
+                {m.changed > 0 && (
+                  <span className="font-bold text-[#a35a0c]" aria-label={`${m.changed} toà chốt nhưng nguồn đã đổi`}>!{m.changed}</span>
+                )}
+                <span className="font-bold text-[#d6453f]" aria-label={`${m.open} toà chưa chốt`}>○{m.open}</span>
+                <span className="ml-auto font-mono font-bold text-[#1b1813]">
+                  {m.open > 0 ? `≈${fmtShort(m.openNet)}` : "—"}
+                </span>
+              </div>
             )}
-            <span className="font-bold text-[#d6453f]" aria-label={`${m.open} toà chưa chốt`}>○{m.open}</span>
-            <span className="ml-auto font-mono font-bold text-[#1b1813]">
-              {m.open > 0 ? `≈${fmtShort(m.openNet)}` : "—"}
-            </span>
+            {m.settledNames.length > 0 && (
+              <span className="col-start-2 break-words text-sky-800">Đã quyết toán · {m.settledNames.join(", ")}</span>
+            )}
+            {m.unsettledNames.length > 0 && (
+              <span className="col-start-2 break-words text-slate-600">Chưa quyết toán · {m.unsettledNames.join(", ")}</span>
+            )}
           </div>
         ))}
       </div>

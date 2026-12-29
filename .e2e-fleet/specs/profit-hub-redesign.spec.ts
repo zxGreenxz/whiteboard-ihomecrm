@@ -4,7 +4,7 @@ import { login, trackConsoleErrors } from "./auth";
 /**
  * Kiểm tra bản THIẾT KẾ LẠI trang Báo cáo Lợi Nhuận (desktop):
  * dải hero xanh (thương hiệu + bước tháng + tab pill + KPI + chip cảnh báo),
- * sổ 2 cột Thu/Chi kiểu mới, và 5 tab đều dựng được không lỗi console.
+ * sổ 2 cột Thu/Chi kiểu mới, và bảng chốt theo quyền trên cả hai kích thước màn hình.
  *
  * Chạy trên build LOCAL (vite preview) khi thay đổi chưa deploy:
  *   FLEET_BASE_URL=http://localhost:4173 npx playwright test specs/profit-hub-redesign.spec.ts
@@ -19,14 +19,6 @@ async function openHub(page: Page) {
   await expect(page.locator(".ph-hero")).toBeVisible({ timeout: 45_000 });
   // Hero dựng ngay cả khi quyền chưa tải xong (tab rỗng) → chờ tab thật xuất hiện.
   await expect(page.getByRole("tab").first()).toBeVisible({ timeout: 45_000 });
-}
-
-/** Mở easter egg (nhấp 3 lần vào logo) để lộ các tab nhạy cảm. */
-async function revealSecretTabs(page: Page) {
-  const logo = page.locator(".ph-brand__icon");
-  await logo.click();
-  await logo.click();
-  await logo.click();
 }
 
 test("hero + sổ 2 cột dựng đúng hệ thiết kế mới", async ({ page }) => {
@@ -106,7 +98,6 @@ test("màn 1280 vẫn giữ sổ 2 cột và không tràn ngang", async ({ page 
 test("chuyển các tab báo cáo và giữ tháng Dự kiến khi quay lại", async ({ page }) => {
   const errors = trackConsoleErrors(page);
   await openHub(page);
-  await revealSecretTabs(page);
   await expect(page.getByRole("tab", { name: "Dự kiến", exact: true })).toBeVisible({ timeout: 30_000 });
 
   // Chấm "•" của tab nhạy cảm là aria-hidden → tên khả truy cập KHÔNG có nó.
@@ -114,7 +105,8 @@ test("chuyển các tab báo cáo và giữ tháng Dự kiến khi quay lại", 
     els.map((el) => (el.getAttribute("aria-label") ?? el.textContent ?? "").replace(/\s*•\s*$/, "").trim()),
   );
   expect(labels.length).toBeGreaterThanOrEqual(4);
-  expect(labels).toContain("Chốt LN tháng");
+  expect(labels).not.toContain("Chốt LN tháng");
+  expect(labels).toContain("BC Doanh Thu Chi Phí");
   expect(labels).toContain("Cổ đông & tỷ lệ");
   expect(labels).toContain("Dự kiến");
 
@@ -135,7 +127,7 @@ test("chuyển các tab báo cáo và giữ tháng Dự kiến khi quay lại", 
       const [year, monthNumber] = (await month.inputValue()).split("-").map(Number);
       selectedMonth = new Date(Date.UTC(year, monthNumber - 2, 1)).toISOString().slice(0, 7);
       await month.fill(selectedMonth);
-      await expect(panel.getByText("Phần góp quỹ", { exact: true }).or(
+      await expect(panel.getByText("Góp theo nhà", { exact: true }).or(
         panel.getByText("Chưa có nhà góp vốn trong kỳ này.", { exact: true }),
       )).toBeVisible({ timeout: 30_000 });
       if (process.env.FLEET_PROFIT_DEMO === "1") {
@@ -157,3 +149,34 @@ test("chuyển các tab báo cáo và giữ tháng Dự kiến khi quay lại", 
   await expect(page.getByLabel("Tháng báo cáo")).toHaveValue(selectedMonth);
   expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
 });
+
+for (const width of [1440, 390]) {
+  test(`Xem trước chốt trong Báo cáo thu chi ở ${width}px, không ghi`, async ({ page }, testInfo) => {
+    const errors = trackConsoleErrors(page);
+    const writes: string[] = [];
+    page.on("request", request => {
+      if (/\/rpc\/profit_(?:close|reclose|unlock|reset)_v2(?:\?|$)/.test(request.url())) writes.push(request.url());
+    });
+    await login(page, "chunha");
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(ROUTE + "?tab=report");
+    const trigger = page.getByRole("button", { name: "Chốt lợi nhuận tháng", exact: true });
+    await expect(trigger).toBeVisible({ timeout: 45_000 });
+    await trigger.click();
+    const panel = page.locator("#profit-month-close");
+    await expect(panel).toBeVisible();
+    const review = panel.getByRole("region", { name: "Kiểm tra trước khi chốt" });
+    await expect(review).toBeVisible({ timeout: 45_000 });
+    await expect(panel.getByRole("checkbox", {name:"Chọn tất cả nhà"})).toBeVisible();
+    await expect(panel.getByText(/sổ quỹ chưa chốt/i)).toHaveCount(0);
+    await expect(panel.getByText("Chuyển kỳ sau", { exact: true })).toHaveCount(0);
+    await expect(review.getByText(/Đang đối chiếu thu chi/)).toHaveCount(0, {timeout: 30_000});
+    await review.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: testInfo.outputPath("kiem-tra-chot-" + width + ".png") });
+    await page.getByRole("button", {name:"Thu gọn bảng chốt"}).click();
+    await expect(panel).toBeHidden();
+    expect(writes).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+}

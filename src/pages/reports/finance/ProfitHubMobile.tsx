@@ -1,11 +1,13 @@
-import { useState, type ComponentType } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 import { useNavigate } from "react-router-dom";
-import { BarChart3, PieChart, CircleUserRound, Wallet, HandCoins } from "lucide-react";
+import { BarChart3, PieChart, CircleUserRound, Wallet, HandCoins, Lock } from "lucide-react";
 import { usePersistedState } from "@/hooks/usePersistedState";
 import ShareholderForecast from "@/components/shareholders/ShareholderForecast";
 import { LoadingState, SkeletonBar } from "@/components/loading/LoadingState";
 import type { Shareholder } from "@/hooks/useShareholders";
 import type { ProfitManager } from "@/hooks/useProfitManagers";
+import type { ProfitCloseOrganizationScope } from "@/hooks/useShareholderProfit";
+import ProfitLockTab from "@/components/shareholders/ProfitLockTab";
 import { currentYear } from "@/components/shareholders/shareholderUtils";
 import { MobileHeader } from "@/components/shareholders/profitMobileShared";
 import ProfitDistributionMobile from "@/pages/reports/finance/ProfitDistributionMobile";
@@ -17,14 +19,14 @@ import ProfitManagerSelfView from "@/components/shareholders/ProfitManagerSelfVi
 
 // Shell MOBILE của trang Báo cáo Lợi Nhuận (/reports/finance/profit-distribution):
 // header + bottom tab bar 3 tab (BC Thu Chi · Tổng quan · Của tôi) theo thiết kế
-// ProfitMobileC. Tab hiện theo QUYỀN — cùng logic với ProfitHubPage desktop; tab
-// quản trị desktop (Chốt LN, Cổ đông & tỷ lệ) không đưa lên mobile. Q9: quản lý
+// ProfitMobileC. Chốt trong BC Thu Chi, hoặc tab riêng nếu chỉ có quyền chốt/mở.
+// Q9: quản lý
 // điều hành luôn có tab "Lương" (tự xem lương) kể cả khi còn tab khác.
 // Tab BC Thu Chi tự render header riêng (pill tháng + nút toà + nút lọc — kiểu 1b).
 // Đợt 2: tab BC cần thêm quyền xem số toà; tab "Tạm ứng" cho người được cấp riêng quyền tạm ứng
 // mà không có tab "Của tôi".
 
-type TabKey = "report" | "overview" | "my" | "advance" | "salary" | "forecast";
+type TabKey = "report" | "lock" | "overview" | "my" | "advance" | "salary" | "forecast";
 
 /** `?tab=` của trang (tên tab máy tính) → tab điện thoại. */
 const TAB_FROM_PARAM: Readonly<Record<string, TabKey>> = {
@@ -65,6 +67,8 @@ export function ProfitMobileBoot() {
 export default function ProfitHubMobile({
   canReport,
   isManager,
+  canViewManagedProfit,
+  closeOrganizations = [],
   me,
   myManager,
   canViewBuildingTotals,
@@ -75,6 +79,8 @@ export default function ProfitHubMobile({
 }: {
   canReport: boolean;
   isManager: boolean;
+  canViewManagedProfit: boolean;
+  closeOrganizations?: ProfitCloseOrganizationScope[];
   me: Shareholder | null;
   myManager: ProfitManager | null;
   /** shareholder_profit.view_building_totals — tab BC Thu Chi + thẻ số toà ở "Của tôi". */
@@ -96,10 +102,14 @@ export default function ProfitHubMobile({
   const canSeeOwnAdvance = !!me && canAdvanceOwn && !isManager && !canSeeOwnShare;
   const selfAccess = { canViewPercent, canViewBuildingTotals, canAdvanceOwn };
 
+  const hasReport = canReport && canViewBuildingTotals;
+  const canClose = closeOrganizations.some(o => o.can_lock || o.can_unlock);
+  const closeTab = hasReport ? "report" : "lock";
   const tabs: { key: TabKey; label: string; icon: ComponentType<{ className?: string }> }[] = [];
-  if (canReport && canViewBuildingTotals) tabs.push({ key: "report", label: "BC Thu Chi", icon: BarChart3 });
+  if (hasReport) tabs.push({ key: "report", label: "BC Thu Chi", icon: BarChart3 });
   if (canSeeForecast) tabs.push({ key: "forecast", label: "Dự kiến", icon: BarChart3 });
-  if (isManager) tabs.push({ key: "overview", label: "Tổng quan", icon: PieChart });
+  if (isManager && canViewManagedProfit) tabs.push({ key: "overview", label: "Tổng quan", icon: PieChart });
+  if (!hasReport && canClose) tabs.push({ key: "lock", label: "Chốt tháng", icon: Lock });
   if (canSeeOwnShare) tabs.push({ key: "my", label: "Của tôi", icon: CircleUserRound });
   if (canSeeOwnAdvance) tabs.push({ key: "advance", label: "Tạm ứng", icon: HandCoins });
   if (myManager && tabs.length > 0) tabs.push({ key: "salary", label: "Lương", icon: Wallet });
@@ -107,12 +117,21 @@ export default function ProfitHubMobile({
   const defaultTab: TabKey = canSeeOwnShare ? "my" : tabs[0]?.key ?? "report";
   const [tabRaw, setTabRaw] = usePersistedState<TabKey>("flt:profit-hub-mb:tab", defaultTab);
   // `?tab=` thắng tab đã nhớ cho tới khi người dùng tự bấm tab khác.
-  const [urlTab, setUrlTab] = useState<TabKey | null>(() => (requestedTab ? TAB_FROM_PARAM[requestedTab] ?? null : null));
+  const [followUrl, setFollowUrl] = useState(true);
+  useEffect(() => setFollowUrl(true), [requestedTab]);
+  const openClose = requestedTab === "lock" && canClose;
+  const urlTab = followUrl && requestedTab ? (openClose ? closeTab : TAB_FROM_PARAM[requestedTab]) : null;
   const setTab = (key: TabKey) => {
-    setUrlTab(null);
+    setFollowUrl(false);
     setTabRaw(key);
   };
   const tab = [urlTab, tabRaw].find((key): key is TabKey => !!key && tabs.some((t) => t.key === key)) ?? defaultTab;
+  // Giữ nháp sau lần mở đầu, không tải bảng chốt trước khi vào tab.
+  const [visitedClose, setVisitedClose] = useState(false);
+  useEffect(() => {
+    if (canClose && tab === closeTab) setVisitedClose(true);
+  }, [canClose, tab, closeTab]);
+  const showReport = hasReport && tab === "report";
 
   // Năm của 2 tab tổng-quan/của-tôi hoisted lên shell để hiện pill "Năm …" trên header.
   const [oYear, setOYear] = useState(currentYear());
@@ -129,10 +148,20 @@ export default function ProfitHubMobile({
 
   return (
     <MobileShell>
-      {tab === "report" && tabs.length > 0 && !managerOnly ? (
-        // Tab BC Thu Chi: component tự render header (pill tháng/toà/lọc) + body cuộn.
-        <ProfitDistributionMobile onBack={goBack} />
-      ) : (
+      {hasReport && (showReport || (visitedClose && canClose)) && (
+        <div className={showReport ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"}>
+          <ProfitDistributionMobile onBack={goBack} closeOrganizations={closeOrganizations} openClose={openClose} />
+        </div>
+      )}
+      {!hasReport && canClose && (tab === "lock" || visitedClose) && (
+        <div className={tab === "lock" ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"}>
+          <MobileHeader onBack={goBack} title="Chốt lợi nhuận tháng" />
+          <div className="ph !m-0 !min-h-0 w-full flex-1 overflow-auto p-3 [&_.ph-card__foot]:flex-wrap">
+            <ProfitLockTab organizations={closeOrganizations} />
+          </div>
+        </div>
+      )}
+      {!showReport && tab !== "lock" && (
         <>
           <MobileHeader
             onBack={goBack}

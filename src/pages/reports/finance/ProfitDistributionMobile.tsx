@@ -1,10 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ChevronLeft, ChevronRight, CalendarDays, SlidersHorizontal, Building2, X, Check,
   BarChart3, Plus, Settings2,
 } from "lucide-react";
-import { useBuildings } from "@/hooks/useBuildings";
 import { usePersistedState } from "@/hooks/usePersistedState";
 import type { IncomeExpenseFilters } from "@/hooks/useIncomeExpenses";
 import { useProfitCashReport } from "@/hooks/useProfitCashReport";
@@ -15,7 +14,7 @@ import { useProfitPendingReturns } from "@/hooks/useProfitPendingReturns";
 import { profitRowInvoiceIds, withPendingReturns, type ReturnRow } from "@/lib/profitPendingReturns";
 import { PendingReturnLabel } from "@/components/reports/PendingReturnLabel";
 import { useUiPrefBool, useSetUiPreference } from "@/hooks/useUiPreferences";
-import { useHiddenInReportTypes, useIncomeExpenseTypes } from "@/hooks/useIncomeExpenseTypes";
+import { useHiddenInReportTypes } from "@/hooks/useIncomeExpenseTypes";
 import { useVacantRoomNotes } from "@/hooks/useReports";
 import { useInvoiceAmountParts } from "@/hooks/useInvoiceAmountParts";
 import { categorySharesOf, invoiceAdjustmentsText } from "@/lib/invoiceAmountParts";
@@ -35,41 +34,25 @@ import { formatPeriod } from "@/lib/monthPeriod";
 import {
   FIXED_EXPENSE_CATEGORIES,
   expenseRankOf,
-  findTypeForFixedCategory,
 } from "@/lib/fixedExpenseCategories";
 import PaymentsSummaryDialog from "@/components/invoices/PaymentsSummaryDialog";
-import InvoiceDetailModal from "@/components/invoices/InvoiceDetailModal";
-import IncomeExpenseForm, {
-  type IncomeExpensePrefill,
-} from "@/components/income-expenses/IncomeExpenseForm";
 import MissingExpenseSettingsDialog from "@/components/reports/MissingExpenseSettingsDialog";
-import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { canUse } from "@/lib/permissionPages";
-import { toast } from "sonner";
 import ProfitVerificationBar from "@/components/reports/ProfitVerificationBar";
 import { ihomeLineTitle, pendingBuildingIdsOf, useIhomeProfitLine } from "@/hooks/useIhomeProfitLine";
-import { useOrganization } from "@/contexts/OrganizationContext";
-import { orgBuildingsOf, profitScopeIds } from "@/lib/profitReportScope";
+import { useProfitReportChecks, useProfitReportClose, useProfitReportScope, type ReportProps } from "./ProfitReportClose";
+import { useProfitReportActions } from "./useProfitReportActions";
 import ProfitAlertsMobile from "@/components/reports/ProfitAlertsMobile";
 import { useProfitPostLockReport } from "@/hooks/useProfitPostLock";
 import {
   activeRoomNoteText,
-  computeProfitReportChecks,
   endedUnsettledNoteText,
   pendingRoomNoteText,
-  fixedFeePrefillAmount,
   summarizeRoomNotes,
-  type FixedFeeCell,
-  type ProfitCheckBuilding,
 } from "@/lib/profitReportChecks";
 import { pendingVoucherLabel } from "@/lib/profitVerification";
-import { useFeeConfigMatrix } from "@/hooks/useFeeConfigMatrix";
-import { useLandlordIhomeProfit } from "@/hooks/useLandlordSettlement";
 import { MobileHeader, fmtShort } from "@/components/shareholders/profitMobileShared";
 import { format, startOfMonth, endOfMonth } from "date-fns";
-
-// Chạm khoản chi → hộp phiếu của Thu chi (adapter, xem file; nhánh bottom-sheet của chính hộp đó) — chỉ tải khi mở.
-const ProfitVoucherViewer = lazy(() => import("@/components/reports/ProfitVoucherViewer"));
 
 type Side = "income" | "expense";
 
@@ -101,6 +84,7 @@ interface MRow extends ReturnRow {
   desc: string;
   debtInvoiceMonth?: number;
   building: string;
+  buildingId?: string | null;
   room: string | null;
   roomId?: string | null;
   type: string;
@@ -144,11 +128,14 @@ const compareRoom = (a: string | null, b: string | null): number => {
 
 const LIST_LIMIT = 2000;
 
-export default function ProfitDistributionMobile({ onBack }: { onBack?: () => void }) {
+export default function ProfitDistributionMobile({
+  onBack, closeOrganizations = [], openClose = false,
+}: ReportProps & { onBack?: () => void }) {
   const navigate = useNavigate();
   const now = new Date();
   const [ym, setYm] = usePersistedState("flt:rpt-profit-dist-mb:ym", { m: now.getMonth() + 1, y: now.getFullYear() });
-  const [buildingIds, setBuildingIds] = usePersistedState<string[]>("flt:rpt-profit-dist-mb:buildingIds", []);
+  const scope = useProfitReportScope("flt:rpt-profit-dist-mb:buildingIds", closeOrganizations);
+  const { selectedOrganizationId, perms, buildings, singleBuilding, buildingIds, setBuildingIds, scopeIds, scopeReady } = scope;
   const [side, setSide] = usePersistedState<"income" | "expense">("flt:rpt-profit-dist-mb:side", "income");
   const [accrualMode, setAccrualMode] = usePersistedState("flt:rpt-profit-dist-mb:accrualMode", true);
   const [pnlOnly, setPnlOnly] = usePersistedState("flt:rpt-profit-dist-mb:pnlOnly", true); // false ⇒ gồm khoản cọc/không KQKD
@@ -158,8 +145,6 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   const [hasVerifyIssue, setHasVerifyIssue] = useState(false);
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [detailInvoiceId, setDetailInvoiceId] = useState<string | null>(null);
-  // Tap TÊN dòng → modal chi tiết hoá đơn; tap chỗ khác trên thẻ → "Các lần thanh toán".
-  const [invoiceModal, setInvoiceModal] = useState<{ id: string; title: string } | null>(null);
 
   const hideSpecialTypes = useUiPrefBool("pd_hideSpecialTypes", false);
   const hideStatCards = useUiPrefBool("pd_hideStatCards", false);
@@ -171,16 +156,6 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   const ymStr = `${ym.y}-${String(ym.m).padStart(2, "0")}`;
   const monthLabel = `${String(ym.m).padStart(2, "0")}/${ym.y}`;
 
-  // Chỉ toà của CÔNG TY đang chọn (siêu quản trị thấy toà mọi công ty qua RLS — để trống bộ lọc là cộng
-  // lẫn số công ty khác). Mọi truy vấn nhận danh sách toà cụ thể (scopeIds) — đồng bộ desktop.
-  const { data: allBuildings = [], isSuccess: buildingsLoaded } = useBuildings({ includeVirtual: true });
-  const { selectedOrganizationId } = useOrganization();
-  const buildings = useMemo(
-    () => orgBuildingsOf(allBuildings as { id: string; organization_id?: string | null }[], selectedOrganizationId),
-    [allBuildings, selectedOrganizationId],
-  );
-  const scopeReady = buildingsLoaded && !!selectedOrganizationId;
-  const scopeIds = useMemo(() => profitScopeIds(buildings, buildingIds), [buildings, buildingIds]);
   const { data: specialTypes = [] } = useHiddenInReportTypes();
   const specialTypeIds = useMemo(() => new Set(specialTypes.map((t) => t.id)), [specialTypes]);
   const specialTypeNames = useMemo(
@@ -216,7 +191,8 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   );
   const { data: detailInvoice } = useInvoice(detailInvoiceId ?? undefined);
   // Phòng trống / thiếu hoá đơn trong tháng (cột Thu) — cùng hook desktop.
-  const { data: vacantNotes, isError: vacantNotesError } = useVacantRoomNotes(scopeIds, endDate, scopeReady, { includeEndedContracts: true });
+  const rooms = useVacantRoomNotes(scopeIds, endDate, scopeReady, { includeEndedContracts: true });
+  const { data: vacantNotes, isError: vacantNotesError } = rooms;
   // Mốc đếm số ngày trống: tháng cũ chốt theo cuối tháng, tháng hiện tại tới hôm nay.
   const todayStr = format(new Date(), "yyyy-MM-dd");
   const vacancyRefDate = endDate < todayStr ? endDate : todayStr;
@@ -266,6 +242,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
         const base = {
           desc: r.voucherName ?? "",
           debtInvoiceMonth: r.debtInvoiceMonth,
+          buildingId: r.buildingId,
           building: r.buildingName || "—",
           room: r.roomName ?? null,
           roomId: r.roomId ?? null,
@@ -285,6 +262,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
         const kqkd = Number(r.kqkd_amount ?? r.total_amount) || 0;
         const base = {
           desc: r.name ?? "",
+          buildingId: r.building_id,
           building: r.building_name ?? r.building?.name ?? "—",
           room: r.room_name ?? r.room?.name ?? null,
           roomId: r.room_id ?? null,
@@ -473,9 +451,10 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
     () => profitRowInvoiceIds(incomeRows),
     [incomeRows],
   );
-  const { data: reportInvoices } = useProfitReportInvoices(
+  const invoices = useProfitReportInvoices(
     accrualMode ? { organizationId: scopeReady ? selectedOrganizationId : null, month: ymStr } : { invoiceIds },
   );
+  const reportInvoices = invoices.data;
   const invoiceTotals = reportInvoices?.totals;
   const firstInvoiceDetails = reportInvoices?.firstDetails;
   const rentPeriods = reportInvoices?.rentPeriods;
@@ -497,10 +476,11 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
         .map((r) => ({ key: r.key, invoiceId: r.invoiceId!, amount: r.amount, voucherIds: r.voucherIds! })),
     [shownIncomeRows],
   );
+  const parts = useInvoiceAmountParts(partsRequests, !loading);
   const {
     data: incomeParts, isError: partsError, refetch: retryParts,
     isPlaceholderData: partsPlaceholder, isFetching: partsFetching,
-  } = useInvoiceAmountParts(partsRequests, !loading);
+  } = parts;
   // "Theo hạng mục" của danh sách đang xem (chỉ để hiển thị tỷ trọng). Tính cả hai bên để ô tích bên kia cũng tự
   // bỏ hạng mục không còn khi đổi tháng/toà.
   const incomeCats = useMemo(
@@ -538,69 +518,16 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
     setCatPick((p) => ({ ...p, [s]: NO_CATEGORIES }));
   };
 
-  // Chạm khoản chi → hộp phiếu của Thu chi (ProfitVoucherViewer).
-  const [voucherView, setVoucherView] = useState<string | null>(null);
-  const closeVoucherView = useCallback(() => setVoucherView(null), []);
-
-  // Toà đang lọc (đúng 1 toà) — đọc has_elevator + hidden_fixed_expenses cho placeholder.
-  const singleBuilding = useMemo(
-    () => (buildingIds.length === 1 ? (buildings as any[]).find((b) => b.id === buildingIds[0]) ?? null : null),
-    [buildings, buildingIds],
-  );
-
-  const { data: perms } = useMyPermissions();
-  const canCreate = canUse(perms, "income_expenses", "create");
-  const canEditBuildings = canUse(perms, "buildings", "edit");
-  // chạm khoản chi mở phiếu: chỉ người xem được Thu chi (đồng bộ desktop)
-  const canViewVoucher = canUse(perms, "income_expenses", "view");
-  // tải cho mọi người: bộ dò chi cố định khớp hạng mục theo khoá fee_category (đồng bộ desktop)
-  const { data: expenseTypes = [] } = useIncomeExpenseTypes("expense");
-  const [expenseFormOpen, setExpenseFormOpen] = useState(false);
-  const [expensePrefill, setExpensePrefill] = useState<IncomeExpensePrefill | undefined>();
+  const canEditBuildings = !!singleBuilding && canUse(perms, "buildings", "edit", singleBuilding.id);
   const [missingCfgOpen, setMissingCfgOpen] = useState(false);
-  const openCreateExpense = () => {
-    setExpensePrefill({
-      building_id: singleBuilding && !singleBuilding.is_virtual ? singleBuilding.id : undefined,
-      period: { start_date: startDate, end_date: endDate },
-    });
-    setExpenseFormOpen(true);
-  };
-  const openCreateMissingExpense = (r: MRow) => {
-    const type = findTypeForFixedCategory(expenseTypes, r.fixedRank ?? -1);
-    if (!type)
-      toast.info(`Không tìm thấy loại chi khớp "${r.type}" — chọn hạng mục thủ công trong form`);
-    setExpensePrefill({
-      building_id: singleBuilding?.id,
-      period: { start_date: startDate, end_date: endDate },
-      items: type
-        ? [{ income_expense_type_id: type.id, type_name: type.name, quantity: 1, unit_price: 0 }]
-        : undefined,
-    });
-    setExpenseFormOpen(true);
-  };
+  const actions = useProfitReportActions(scope, startDate, endDate, pending);
+  const { canCreate, openCreateExpense, openCreateMissingExpense, openCreateFixedFee } = actions;
 
   // Bộ dò dùng chung (đồng bộ desktop): chi cố định thiếu/thiếu số/có thể trùng ở MỌI toà trong phạm
   // vi + phiếu chờ quá 30 ngày; chỉ chế độ phân bổ theo kỳ; toà vận hành cho chủ nhà bỏ tiền nhà.
   const checkFees = !loading && accrualMode;
-  const { data: feeRates, isError: feeRatesError } = useFeeConfigMatrix(undefined, { enabled: checkFees });
-  const checkMonth = checkFees ? `${ymStr}-01` : null;
-  const { data: landlordRows, isError: landlordError } = useLandlordIhomeProfit(checkMonth, checkMonth);
-  // Chưa biết toà nào vận hành cho chủ nhà thì chưa dò: thiếu danh sách đó, tiền nhà của toà vận hành bị báo thiếu oan.
-  const profitChecks = useMemo(
-    () =>
-      !accrualMode || !accrual || !feeRates || !landlordRows
-        ? null
-        : computeProfitReportChecks({
-            rows: accrual.rows,
-            buildings: buildings as ProfitCheckBuilding[],
-            feeRates,
-            expenseTypes,
-            scopeBuildingIds: scopeIds,
-            skipRentBuildingIds: landlordRows?.map((r) => r.building_id),
-            today: todayStr,
-          }),
-    [accrualMode, accrual, feeRates, buildings, expenseTypes, scopeIds, landlordRows, todayStr],
-  );
+  const checks = useProfitReportChecks(scope, { period: startDate, today: todayStr, loading, checkFees, accrual });
+  const { profitChecks, fees, landlord } = checks;
   const roomSummary = useMemo(
     () => vacantNotes ? summarizeRoomNotes(vacantNotes, { month: ymStr, pending }) : null,
     [vacantNotes, ymStr, pending],
@@ -615,19 +542,6 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
     out.push(...postLock.warnings);
     return out;
   }, [profitChecks, postLock.warnings]);
-  const openCreateFixedFee = (cell: FixedFeeCell) => {
-    const rank = FIXED_EXPENSE_CATEGORIES.findIndex((c) => c.key === cell.key);
-    const type = findTypeForFixedCategory(expenseTypes, rank);
-    if (!type) toast.info(`Không tìm thấy loại chi khớp "${cell.label}" — chọn hạng mục thủ công trong form`);
-    setExpensePrefill({
-      building_id: cell.buildingId,
-      period: { start_date: startDate, end_date: endDate },
-      items: type
-        ? [{ income_expense_type_id: type.id, type_name: type.name, quantity: 1, unit_price: fixedFeePrefillAmount(cell) }]
-        : undefined,
-    });
-    setExpenseFormOpen(true);
-  };
 
   // Placeholder "chưa có phiếu" khi lọc đúng 1 toà thật — lấy từ bộ dò chung (như desktop).
   const displayExpenseRows = useMemo(() => {
@@ -704,7 +618,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   const sideCount = side === "income" ? nInc : nExp;
 
   const toggleBuilding = (id: string) =>
-    setBuildingIds((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+    setBuildingIds(p => scope.invalidFilter ? [id] : p.includes(id) ? p.filter(x => x !== id) : [...p, id]);
   // công tắc "ẩn hạng mục đặc biệt" cũng là một bộ lọc đang bật — đếm vào huy hiệu
   const modeCount = (!pnlOnly ? 1 : 0) + (accrualMode ? 0 : 1) + (hideSpecialTypes ? 1 : 0);
   const profitPos = displayDiff >= 0;
@@ -731,10 +645,10 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   // Dải cảnh báo chưa được nói "không có gì" khi bộ dò còn chờ dữ liệu; lỗi tải thì báo "chưa kiểm tra được".
   const alertsChecking = loading
     || (scopeReady && !vacantNotes && !vacantNotesError)
-    || (accrualMode && ((!feeRates && !feeRatesError) || (!landlordRows && !landlordError)));
+    || (accrualMode && ((!fees.data && !fees.isError) || (!landlord.data && !landlord.isError)));
   // Chỉ báo khi lỗi mà CHƯA có dữ liệu — tải lại nền lỗi nhưng còn số cũ thì bộ dò vẫn chạy trên số đó.
   const alertsUnchecked: string[] = [];
-  if (accrualMode && ((feeRatesError && !feeRates) || (landlordError && !landlordRows)))
+  if (accrualMode && (fees.isError || landlord.isError || scope.types.isError))
     alertsUnchecked.push("chi cố định và phiếu chờ lâu");
   if (vacantNotesError && !vacantNotes) alertsUnchecked.push("phòng và hoá đơn");
   const showIhomeLine = ihomeLine.kind === "ready" || ihomeLine.kind === "other-basis" || ihomeLine.kind === "error";
@@ -800,13 +714,14 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
 
     // chạm thẻ hoá đơn là xem hoá đơn luôn (chủ nhắn 26/10/2026); chạm số tiền xem các lần thu; chạm khoản chi thật
     // mở phiếu của Thu chi (chủ chốt 28/10/2026)
-    const voucherId = !isIncome && !r.isNote && canViewVoucher ? r.voucherIds?.[0] ?? null : null;
+    const canViewInvoice = !!r.invoiceId && actions.canViewInvoice(r.buildingId);
+    const voucherId = !isIncome && !r.isNote && actions.canViewVoucher(r.buildingId) ? r.voucherIds?.[0] ?? null : null;
     const onTap = r.isMissingExpense
       ? (canCreate ? () => openCreateMissingExpense(r) : undefined)
-      : r.invoiceId
-        ? () => setInvoiceModal({ id: r.invoiceId!, title: displayDescription(r) + (r.room ? ` — ${r.room}` : "") })
+      : canViewInvoice
+        ? () => actions.openInvoice(r.invoiceId!, [r.buildingId!], displayDescription(r) + (r.room ? ` — ${r.room}` : ""))
         : voucherId
-          ? () => setVoucherView(voucherId)
+          ? () => actions.openVoucher(voucherId, [r.buildingId!])
           : undefined;
 
     return (
@@ -837,7 +752,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
             <span
               className="font-mono font-bold text-[13px] leading-6 tracking-[-0.3px] whitespace-nowrap"
               style={{ color: amtColor }}
-              onClick={r.invoiceId && !r.isNote ? (e) => { e.stopPropagation(); setDetailInvoiceId(r.invoiceId); } : undefined}
+              onClick={canViewInvoice && !r.isNote ? (e) => { e.stopPropagation(); setDetailInvoiceId(r.invoiceId); } : undefined}
             >
               {r.isNote ? "—" : fmtShort(r.amount)}
             </span>
@@ -929,16 +844,20 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   // HIỆN khi có lệch VÀ user bấm chấm đỏ (hoặc đang ẩn dải thống kê → hiện thẳng).
   const showVerify = hasVerifyIssue && (verifyOpen || hideStatCards);
 
-  const reportError = accrualMode ? accrualError : cashError;
+  const reportError = accrualMode ? accrualError || (!loading && !accrual) : cashError || (!loading && (!cash || !stats));
+  const close = useProfitReportClose({
+    scope, period: startDate, openClose, mobile: true, loading, reportError, postLockError: postLock.isError, checks, actions,
+    partialView: !accrualMode || !pnlOnly || hideSpecialTypes || view.active,
+    sources: { invoices, rooms, returns, parts },
+  });
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col">
+    <div className="flex-1 min-h-0 min-w-0 flex flex-col">
       <MobileHeader onBack={onBack ?? (() => navigate(-1))} right={headerRight} />
 
       <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden [&::-webkit-scrollbar]:hidden">
         <div className="mx-auto w-full max-w-[480px] px-3.5 pt-3 pb-2 flex flex-col gap-2.5">
-          {side === "income" && returns.isError && <p role="alert">Chưa tải được trạng thái trả phòng chờ quyết toán.</p>}
-          {reportError ? (
+          {scope.scopeIssue ?? (reportError ? (
             <div role="alert" className="rounded-lg border border-destructive/30 p-4">
               <p>Chưa tải đủ chi tiết phiếu. Chưa thể hiển thị số liệu báo cáo.</p>
               <button className="mt-3 rounded border px-4 py-2" onClick={() => void (accrualMode ? retryAccrual() : retryCash())}>Thử lại</button>
@@ -989,6 +908,10 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
             </div>
           )}
 
+          {close.control}
+          {close.content}
+          {side === "income" && returns.isError && <p role="alert">Chưa tải được trạng thái trả phòng chờ quyết toán.</p>}
+
           {/* MỘT dải cảnh báo thay cho chip chi cố định / phòng, thẻ hoa hồng, thẻ phát sinh sau chốt (chủ yêu cầu
               05/12/2026: gom lại, cần thì bấm vào xem). Chạm dải mở tấm liệt kê theo nhóm + chi tiết từng mục. */}
           <ProfitAlertsMobile
@@ -1012,7 +935,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
 
           {/* B5: thanh kiểm chứng — ẩn mặc định, chỉ hiện khi có lệch + bấm chấm đỏ.
               Luôn mount (display:none) để tự tính trạng thái lệch. */}
-          <div className={showVerify ? "" : "hidden"}>
+          <div id="ph-verify" className={showVerify ? "" : "hidden target:block"}>
             {/* buildingIds: luôn là toà cụ thể của CÔNG TY đang chọn (scopeIds), tránh RPC
                 kiểm chứng quét cả org khác (V2-PRE-1, đồng bộ desktop). */}
             <ProfitVerificationBar
@@ -1144,7 +1067,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
           <div className="pt-2 border-t border-[#efece4] text-[11px] font-semibold text-[#8d8678] leading-relaxed">
             Tổng {nInc + nExp} khoản · {accrualMode ? "ghi nhận theo kỳ áp dụng (phân bổ)" : "ghi nhận theo ngày phiếu"}
           </div>
-          </>}
+          </>)}
         </div>
       </div>
 
@@ -1200,10 +1123,10 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
                   </button>
                 </div>
                 <div className="flex gap-[7px] flex-wrap mt-3">
-                  {(buildings as any[]).map((b) => {
-                    const on = buildingIds.includes(b.id);
+                  {buildings.map(b => {
+                    const on = !scope.invalidFilter && buildingIds.includes(b.id);
                     return (
-                      <button key={b.id} onClick={() => toggleBuilding(b.id)}
+                      <button key={b.id} aria-pressed={on} onClick={() => toggleBuilding(b.id)}
                         className={`text-[11.5px] font-bold px-3 py-1.5 rounded-full border ${
                           on ? "border-[#1f7a52] bg-[#e8f3ec] text-[#1a6645]" : "border-[#e7e3da] bg-white text-[#514c42]"
                         }`}>
@@ -1251,7 +1174,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
                     title="Dải thống kê" desc="Doanh thu · Chi phí · Lợi nhuận" />
                 </div>
                 <div className="flex gap-[9px] mt-[18px]">
-                  <button onClick={() => { setBuildingIds([]); setPnlOnly(true); setAccrualMode(true); }}
+                  <button onClick={() => { if (!scope.invalidFilter) setBuildingIds([]); setPnlOnly(true); setAccrualMode(true); }}
                     className="flex-1 border border-[#e7e3da] bg-[#faf8f4] text-[#514c42] font-extrabold text-[13px] py-3 rounded-xl">
                     Đặt lại
                   </button>
@@ -1273,37 +1196,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
         invoice={detailInvoice ?? null}
       />
 
-      {/* Tap TÊN dòng → chi tiết hoá đơn full-screen (như trang /invoices) */}
-      <InvoiceDetailModal
-        invoiceId={invoiceModal?.id ?? null}
-        title={invoiceModal?.title}
-        open={!!invoiceModal}
-        onOpenChange={(v) => { if (!v) setInvoiceModal(null); }}
-      />
-
-      {/* Nút + / tap thẻ vàng "chưa có phiếu" → tạo phiếu chi (kỳ item = tháng đang xem) */}
-      <IncomeExpenseForm
-        open={expenseFormOpen}
-        onOpenChange={(v) => {
-          setExpenseFormOpen(v);
-          if (!v) setExpensePrefill(undefined);
-        }}
-        voucher={null}
-        defaultType="EXPENSE"
-        defaultPrefill={expensePrefill}
-      />
-
-      {/* Chạm khoản chi → hộp phiếu + Sửa (phiếu chờ duyệt) / Bổ sung chứng từ của Thu chi */}
-      {voucherView && (
-        <Suspense fallback={null}>
-          <ProfitVoucherViewer
-            key={voucherView}
-            voucherId={voucherView}
-            organizationId={selectedOrganizationId ?? null}
-            onClose={closeVoucherView}
-          />
-        </Suspense>
-      )}
+      {actions.dialogs}
 
       {/* Bánh răng → tắt/bật cảnh báo "chưa có phiếu" theo toà */}
       <MissingExpenseSettingsDialog

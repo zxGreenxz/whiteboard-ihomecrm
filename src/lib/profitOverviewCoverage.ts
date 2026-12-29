@@ -5,18 +5,17 @@ import type { LandlordIhomeProfitRow } from './landlordSettlement';
 // đợt rà 21/10 (F18/F20/F21). Hàm thuần: trang truyền dữ liệu đã tải, nhận về số.
 //
 // 1. PHỦ CHỐT Tháng × Toà (F20): mỗi ô là ĐÃ CHỐT / CHỐT NHƯNG NGUỒN ĐÃ ĐỔI /
-//    CHƯA CHỐT / KHÔNG PHÁT SINH, cộng "LN chưa chốt (ước tính, trước chia)".
+//    CHƯA CHỐT / KHÔNG PHÁT SINH. Toà vận hành chỉ hiện trạng thái quyết toán riêng.
 // 2. BĂNG ĐỐI CHIẾU (F18): "Đã chốt N toà·tháng: LN chốt X · LN hiện tại Y · lệch Z"
 //    và dòng "Chi phí chung ở toà ảo — không vào chia LN".
-// 3. PHÂN RÃ LN ĐÃ CHỐT (F21): lương điều hành · phần cổ đông · giữ lại công ty theo
+// 3. PHÂN RÃ LN ĐÃ CHỐT (F21): lương điều hành · phần cổ đông · góp theo nhà · giữ lại theo
 //    cách xử lý (disposition) · chuyển kỳ sau · chưa chọn.
 // 4. PHẦN CỦA QUẢN LÝ ĐÃ XOÁ (F21): allocation còn mà quản lý đã xoá — CHỈ HIỆN,
 //    không quyết đã trả hay huỷ (việc của chủ).
 //
 // CƠ SỞ của mọi số "hiện tại" = fa_monthly_pnl_accrual — cũng là nguồn mà
 // profit_close_preview_v2 dùng để tính computed_profit lúc chốt: DỒN TÍCH theo kỳ
-// phân bổ, CHỈ phiếu ĐÃ DUYỆT, CHỈ KQKD, TRƯỚC lương điều hành và trước chia cổ đông,
-// toà vận hành cho chủ nhà tính CẢ toà (chưa trừ phần chủ nhà). "LN chốt" đem so là
+// phân bổ, chỉ KQKD, trước lương điều hành và trước chia cổ đông. "LN chốt" đem so là
 // computed_profit (LN nguồn lúc chốt, CHƯA gồm điều chỉnh tay) để hai vế cùng cơ sở;
 // điều chỉnh tay báo riêng. Toà ảo không vào ô nào — chỉ vào dòng chi phí chung.
 //
@@ -29,6 +28,7 @@ export const COVERAGE_TOLERANCE = 1;
 /** Một dòng profit_monthly (useProfitMonthly) — chỉ các trường bộ đối chiếu đọc. */
 export interface CoverageSnapshotRow {
   building_id: string;
+  organization_id?: string | null;
   /** 'YYYY-MM-01' */
   period_month: string;
   status: 'DRAFT' | 'LOCKED';
@@ -55,23 +55,23 @@ export interface CoverageBuilding {
   name: string;
 }
 
-export type CoverageStatus = 'LOCKED' | 'LOCKED_CHANGED' | 'OPEN' | 'EMPTY';
-
-export interface CoverageCell {
+export type CoverageCell = {
   month: number;
   buildingId: string;
-  status: CoverageStatus;
   /** LN nguồn lúc chốt (computed_profit) — chỉ ô đã chốt. */
   lockedSource: number | null;
   /** LN chốt gồm điều chỉnh tay (adjusted_profit) — chỉ ô đã chốt. */
   lockedAdjusted: number | null;
-  /** LN hiện tại cùng cơ sở; 0 khi toà không phát sinh trong tháng. */
-  currentNet: number;
   /** currentNet − lockedSource — chỉ ô đã chốt. */
   delta: number | null;
   /** Ô đã chốt mà cột is_stale đang bật (máy chủ đánh dấu). */
   staleFlag: boolean;
-}
+} & (
+  | { status: 'LOCKED' | 'LOCKED_CHANGED' | 'OPEN' | 'EMPTY'; currentNet: number }
+  | { status: 'SETTLED' | 'UNSETTLED'; currentNet: null }
+);
+
+export type CoverageStatus = CoverageCell['status'];
 
 export interface CoverageMonthSummary {
   month: number;
@@ -80,6 +80,9 @@ export interface CoverageMonthSummary {
   changed: number;
   open: number;
   empty: number;
+  /** Toà vận hành hiển thị riêng theo tháng trên điện thoại. */
+  settledNames: string[];
+  unsettledNames: string[];
   /** Σ LN hiện tại của ô chưa chốt. */
   openNet: number;
   /** Σ LN hiện tại của toà ảo trong tháng (chi phí chung). */
@@ -87,6 +90,8 @@ export interface CoverageMonthSummary {
   /** Tháng có dòng toà ảo trả về. */
   hasVirtual: boolean;
 }
+
+export const jointBuildingCount = (m: CoverageMonthSummary): number => m.locked + m.open + m.empty;
 
 export interface ProfitCoverage {
   months: number[];
@@ -158,6 +163,7 @@ export const buildProfitCoverage = (input: {
   /** profit_monthly đã lọc theo công ty. */
   snapshots: readonly CoverageSnapshotRow[];
   accrual: readonly CoverageAccrualRow[];
+  settlements: readonly Pick<LandlordIhomeProfitRow, 'building_id' | 'period_month' | 'status'>[];
   tolerance?: number;
 }): ProfitCoverage => {
   const tol = input.tolerance ?? COVERAGE_TOLERANCE;
@@ -200,6 +206,13 @@ export const buildProfitCoverage = (input: {
     if (s.status === 'LOCKED' && !names.has(s.building_id)) names.set(s.building_id, DELETED_BUILDING_NAME);
   }
 
+  // Nguồn quyết toán có thể trả nhiều công ty. Chỉ đánh dấu những ô đã thuộc phạm vi báo cáo.
+  const settlements = new Map<string, LandlordIhomeProfitRow['status']>();
+  for (const row of input.settlements) {
+    const m = inScope(row.period_month);
+    if (m != null && names.has(row.building_id)) settlements.set(coverageCellKey(m, row.building_id), row.status);
+  }
+
   const buildings = [...names.entries()]
     .map(([id, name]) => ({ id, name }))
     .sort((a, b) => compareVi(a.name, b.name) || compareVi(a.id, b.id));
@@ -222,12 +235,32 @@ export const buildProfitCoverage = (input: {
       changed: 0,
       open: 0,
       empty: 0,
+      settledNames: [],
+      unsettledNames: [],
       openNet: 0,
       virtualNet: virtualByMonth.get(m) ?? 0,
       hasVirtual: virtualByMonth.has(m),
     };
     for (const b of buildings) {
       const key = coverageCellKey(m, b.id);
+      // Nhà vận hành quyết toán riêng, kể cả khi còn bản chốt chung của chính kỳ này.
+      const settlement = settlements.get(key);
+      if (settlement) {
+        const closed = settlement === 'CLOSED';
+        if (closed) sum.settledNames.push(b.name);
+        else sum.unsettledNames.push(b.name);
+        cells[key] = {
+          month: m,
+          buildingId: b.id,
+          status: closed ? 'SETTLED' : 'UNSETTLED',
+          lockedSource: null,
+          lockedAdjusted: null,
+          currentNet: null,
+          delta: null,
+          staleFlag: false,
+        };
+        continue;
+      }
       const cur = net.get(key);
       const currentNet = cur?.net ?? 0;
       const snap = snaps.get(key);
@@ -329,10 +362,10 @@ export const splitOpenNetByMonthEnd = (
 // ───────────────────────────── chữ hiển thị (desktop + mobile) ─────────────────────────────
 
 export const COVERAGE_BASIS_NOTE =
-  'Cơ sở: dồn tích theo kỳ phân bổ · phiếu đã chi, đã thu; từ 12/2026 gồm cả phiếu chưa chi · chỉ KQKD · trước lương điều hành và trước chia · bỏ toà ảo · công ty đang chọn. Cùng nguồn với màn Chốt LN.';
+  'Cơ sở: dồn tích theo kỳ phân bổ · phiếu đã chi, đã thu; từ 12/2026 gồm cả phiếu chưa chi · chỉ KQKD · trước lương điều hành và trước chia · bỏ toà ảo · công ty đang chọn. Nhà vận hành quyết toán riêng và không tính vào chốt LN chung.';
 
 export const COVERAGE_OPEN_NOTE =
-  'Ước tính trước chia: chưa trừ lương điều hành, chưa trừ phần chủ nhà của toà vận hành, chưa gồm phiếu chờ thu, chưa dò thiếu chi cố định.';
+  'Số ước tính chưa trừ lương điều hành, chưa gồm phiếu chờ thu và chưa kiểm tra chi phí cố định còn thiếu.';
 
 /** Số có dấu: +1.000 / −1.000 / 0 (dấu trừ thật, không gạch nối). */
 export const signedAmount = (n: number, fmt: (v: number) => string): string =>
@@ -340,6 +373,8 @@ export const signedAmount = (n: number, fmt: (v: number) => string): string =>
 
 export const coverageCellTitle = (cell: CoverageCell, buildingName: string, fmt: (v: number) => string): string => {
   const head = `${buildingName} · T${cell.month}`;
+  if (cell.status === 'SETTLED') return `${head} · Đã quyết toán vận hành`;
+  if (cell.status === 'UNSETTLED') return `${head} · Chưa quyết toán vận hành`;
   if (cell.status === 'LOCKED') return `${head}: đã chốt · LN chốt ${fmt(cell.lockedSource ?? 0)}`;
   if (cell.status === 'LOCKED_CHANGED') {
     return (
@@ -357,13 +392,21 @@ export const coverageSummaryLines = (
   c: ProfitCoverage,
   ctx: { year: number; today: { year: number; month: number }; singleMonth: boolean },
   fmt: (v: number) => string,
-): { reconcile: string; reconcileSub: string; open: string; virtual: string | null } => {
+): { reconcile: string; reconcileSub: string; open: string | null; settlement: string | null; virtual: string | null } => {
+  const joint = c.byMonth.reduce((n, m) => n + jointBuildingCount(m), 0);
+  const settled = c.byMonth.reduce((n, m) => n + m.settledNames.length, 0);
+  const unsettled = c.byMonth.reduce((n, m) => n + m.unsettledNames.length, 0);
+  const settlement = settled + unsettled > 0
+    ? `Vận hành cho chủ nhà (${ctx.singleMonth ? 'toà' : 'toà·tháng'}) · Đã quyết toán ${settled} · Chưa quyết toán ${unsettled}`
+    : null;
   const reconcile =
     c.lockedCount > 0
       ? `Đã chốt ${
-          ctx.singleMonth ? `${c.lockedCount}/${c.buildings.length} toà` : `${c.lockedCount} toà·tháng (${c.lockedBuildingCount} toà)`
+          ctx.singleMonth ? `${c.lockedCount}/${joint} toà` : `${c.lockedCount} toà·tháng (${c.lockedBuildingCount} toà)`
         }: LN chốt ${fmt(c.lockedSource)} · LN hiện tại ${fmt(c.lockedCurrent)} · lệch ${signedAmount(c.lockedDelta, fmt)}`
-      : 'Chưa có toà nào đã chốt trong phạm vi đang xem.';
+      : joint === 0 && settlement
+        ? 'Tất cả các toà trong kỳ đều quyết toán riêng.'
+        : 'Chưa có toà nào đã chốt trong phạm vi đang xem.';
   const subParts: string[] = [];
   if (c.lockedCount > 0) subParts.push('LN chốt = LN nguồn lúc chốt, chưa gồm điều chỉnh tay');
   if (c.adjustmentTotal !== 0) subParts.push(`điều chỉnh tay khi chốt ${signedAmount(c.adjustmentTotal, fmt)}`);
@@ -377,7 +420,7 @@ export const coverageSummaryLines = (
   const virtual = c.hasVirtual
     ? `Chi phí chung ở toà ảo — không vào chia LN: ${signedAmount(c.virtualNet, fmt)} (LN ròng toà ảo, cùng cơ sở)`
     : null;
-  return { reconcile, reconcileSub: subParts.join(' · '), open, virtual };
+  return { reconcile, reconcileSub: subParts.join(' · '), open: joint ? open : null, settlement, virtual };
 };
 
 // ───────────────────────────── phân rã LN đã chốt (F21) ─────────────────────────────
@@ -465,21 +508,21 @@ export const splitLockedProfit = (
 export const lockedSplitTitle = (s: LockedProfitSplit, fmt: (v: number) => string): string =>
   `LN đã chốt ${fmt(s.adjusted)} = lương điều hành ${fmt(s.managementSalary)}` +
   ` + phần cổ đông lúc chốt ${fmt(s.shareholderAllocated)}` +
-  (s.housePool ? ` + góp vào quỹ công ty ${fmt(s.housePool)}` : '') +
-  ` + giữ lại công ty ${fmt(s.retained + s.legacyRetained)}` +
+  (s.housePool ? ` + góp theo nhà ${fmt(s.housePool)}` : '') +
+  ` + lợi nhuận giữ lại ${fmt(s.retained + s.legacyRetained)}` +
   (s.heldForLandlord ? ` + giữ hộ chủ nhà ${fmt(s.heldForLandlord)}` : '') +
   ` + chuyển kỳ sau ${fmt(s.carryForward)}` +
   (s.undecided !== 0 ? ` + chưa chọn cách xử lý ${fmt(s.undecided)}` : '') +
   (Math.abs(s.unexplained) >= COVERAGE_TOLERANCE ? ` · còn lệch ${signedAmount(s.unexplained, fmt)} chưa giải thích` : '');
 
-/** Dòng phụ của KPI "Giữ lại công ty". */
+/** Dòng phụ của KPI lợi nhuận giữ lại. */
 export const retainedKpiSub = (s: LockedProfitSplit, fmt: (v: number) => string): string => {
   const parts: string[] = [];
   if (s.heldForLandlord) parts.push(`Giữ hộ chủ nhà ${fmt(s.heldForLandlord)}`);
   if (s.legacyRetained !== 0) parts.push(`gồm ${fmt(s.legacyRetained)} chốt kiểu cũ`);
   if (s.carryForward !== 0) parts.push(`chuyển kỳ sau ${fmt(s.carryForward)}`);
   if (s.undecided !== 0) parts.push(`chưa chọn ${fmt(s.undecided)}`);
-  return parts.length > 0 ? parts.join(' · ') : 'phần LN đã chốt không chia cổ đông';
+  return parts.length > 0 ? parts.join(' · ') : 'phần còn lại sau lương điều hành và phân bổ cho cổ đông';
 };
 
 // Ghi chú cũ "chi lợi nhuận qua app đang tắt" đã bỏ (Đợt 2): trang lợi nhuận báo theo trạng thái sổ

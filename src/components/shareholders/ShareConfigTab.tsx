@@ -1,5 +1,5 @@
 import { QueryRegion } from "@/components/errors/QueryRegion";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ProfitHubSlot } from "@/pages/reports/finance/ProfitHubShell";
 import {
@@ -13,8 +13,13 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Pencil, Trash2, KeyRound, AlertTriangle } from "lucide-react";
+import { useOrganization } from "@/contexts/OrganizationContext";
+import { currentMonthVN } from "@/lib/collect";
+import { canUse } from "@/lib/permissionCheck";
 import { formatCurrency } from "@/lib/utils";
 import { useBuildings } from "@/hooks/useBuildings";
+import { useLandlordIhomeProfit } from "@/hooks/useLandlordSettlement";
+import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { useAdminUsers } from "@/hooks/useAdminUsers";
 import {
   useShareholders,
@@ -26,27 +31,63 @@ import {
   useProfitManagers,
   useManagerSalaries,
   useDeleteProfitManager,
+  type ManagerSalaryRule,
   type ProfitManager,
 } from "@/hooks/useProfitManagers";
 import ShareholderForm from "./ShareholderForm";
 import ProfitManagerForm from "./ProfitManagerForm";
+import { shareConfigSummary } from "./shareConfigSummary";
+import { periodToLabel } from "./shareholderUtils";
+
+const rateFormat = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
+const percent = (value: number) => `${rateFormat.format(value)}%`;
 
 export default function ShareConfigTab() {
+  const { selectedOrganizationId, organization } = useOrganization();
+  const { data: permissions } = useMyPermissions();
+  if (!selectedOrganizationId) return <div className="ph-empty">Chọn công ty để xem tỷ lệ cổ đông.</div>;
+  const canManage = (id?: string) => canUse(permissions, "shareholder_profit", "manage_shareholders", id);
+  if (!canManage()) return null;
+  return (
+    <CompanyShareConfig
+      key={selectedOrganizationId}
+      organizationId={selectedOrganizationId}
+      companyName={organization?.id === selectedOrganizationId ? organization.name : undefined}
+      canManage={canManage}
+    />
+  );
+}
+
+function CompanyShareConfig({ organizationId, companyName, canManage }: {
+  organizationId: string;
+  companyName?: string;
+  canManage: (buildingId: string) => boolean;
+}) {
   const shareholdersQuery = useShareholders();
-  const { data: shareholders = [] } = shareholdersQuery;
   const buildingsQuery = useBuildings();
-  const { data: buildings = [] } = buildingsQuery;
   const sharesQuery = useBuildingShareholders();
-  const { data: shares = [] } = sharesQuery;
   const usersQuery = useAdminUsers();
   const { data: users = [] } = usersQuery;
   const deleteSh = useDeleteShareholder();
 
   const managersQuery = useProfitManagers();
-  const { data: managers = [] } = managersQuery;
   const salaryRulesQuery = useManagerSalaries();
-  const { data: salaryRules = [] } = salaryRulesQuery;
   const deleteMgr = useDeleteProfitManager();
+  const period = `${currentMonthVN()}-01`;
+  const landlordQuery = useLandlordIhomeProfit(period, period);
+  const modelReady = !landlordQuery.isError && !landlordQuery.isFetching && !landlordQuery.isPlaceholderData;
+  const operatedIds = modelReady && landlordQuery.data
+    ? new Set(landlordQuery.data.filter(row => row.period_month === period).map(row => row.building_id))
+    : undefined;
+  const config = shareConfigSummary({
+    organizationId, operatedIds,
+    buildings: (buildingsQuery.data ?? []).filter(b => canManage(b.id)),
+    shareholders: shareholdersQuery.data ?? [],
+    shares: sharesQuery.data ?? [],
+    managers: managersQuery.data ?? [],
+    rules: salaryRulesQuery.data ?? [],
+  });
+  const { shareholders, managers, sharesByShareholder, rulesByManager } = config;
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Shareholder | null>(null);
@@ -56,52 +97,19 @@ export default function ShareConfigTab() {
   const [editingMgr, setEditingMgr] = useState<ProfitManager | null>(null);
   const [deleteMgrId, setDeleteMgrId] = useState<string | null>(null);
 
-  const buildingName = (id: string) => buildings.find((b: any) => b.id === id)?.name ?? "—";
+  const buildingName = (id: string) =>
+    `${config.buildingNames.get(id) ?? "—"}${operatedIds?.has(id) ? " · Vận hành hộ" : ""}`;
   const userEmail = (uid: string | null) =>
     uid ? users.find((u) => u.id === uid)?.email ?? users.find((u) => u.id === uid)?.full_name ?? "—" : null;
 
-  const sharesByShareholder = useMemo(() => {
-    const m = new Map<string, { building_id: string; percent: number }[]>();
-    for (const s of shares) {
-      const arr = m.get(s.shareholder_id) ?? [];
-      arr.push({ building_id: s.building_id, percent: s.percent });
-      m.set(s.shareholder_id, arr);
-    }
-    return m;
-  }, [shares]);
-
-  const rulesByManager = useMemo(() => {
-    const m = new Map<string, typeof salaryRules>();
-    for (const r of salaryRules) {
-      const arr = m.get(r.manager_id) ?? [];
-      arr.push(r);
-      m.set(r.manager_id, arr);
-    }
-    return m;
-  }, [salaryRules]);
-
   // Mô tả gọn 1 quy tắc lương: hình thức + cơ sở + giá trị + số nhà.
-  const ruleLabel = (r: (typeof salaryRules)[number]): string => {
+  const ruleLabel = (r: ManagerSalaryRule): string => {
     const basis = r.basis === "PER_BUILDING" ? "mỗi nhà" : "tổng nhóm";
-    const value = r.form === "FIXED" ? formatCurrency(r.amount) : `${r.percent}% LN`;
+    const value = r.form === "FIXED" ? formatCurrency(r.amount) : `${percent(r.percent)} LN`;
     return `${value} · ${basis} · ${r.building_ids.length} nhà`;
   };
 
-  // KPI hero: đếm cổ đông/quản lý + toà đã gán đủ 100% (cảnh báo toà còn hở).
   const linkedShareholders = shareholders.filter((s) => s.auth_user_id).length;
-  const buildingsWithShare = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const s of shares) m.set(s.building_id, (m.get(s.building_id) ?? 0) + s.percent);
-    return m;
-  }, [shares]);
-  const fullyAssigned = [...buildingsWithShare.values()].filter((p) => Math.abs(p - 100) < 0.005).length;
-  // Tòa lệch 100%: thiếu → "còn X% chưa gán", dư → "vượt X%" (đừng in số âm).
-  const partial = [...buildingsWithShare.entries()]
-    .filter(([, p]) => Math.abs(p - 100) >= 0.005)
-    .map(([bid, p]) => {
-      const gap = Math.round(Math.abs(100 - p) * 100) / 100;
-      return `${buildingName(bid)} ${p}% — ${p < 100 ? `còn ${gap}% chưa gán` : `vượt ${gap}%`}`;
-    });
 
   return (
     <QueryRegion label="lợi nhuận và cấu hình phân bổ" queries={[shareholdersQuery, buildingsQuery, sharesQuery, usersQuery, managersQuery, salaryRulesQuery]} skeleton="table" rows={6}>
@@ -116,32 +124,60 @@ export default function ShareConfigTab() {
         <div className="ph-kpi ph-kpi--flex">
           <div className="ph-kpi__label">Quản lý điều hành</div>
           <div className="ph-kpi__value">{managers.length}</div>
-          <div className="ph-kpi__sub">{salaryRules.length} quy tắc lương đang áp dụng</div>
+          <div className="ph-kpi__sub">{config.activeRuleCount} quy tắc lương đang áp dụng</div>
         </div>
         <div className="ph-kpi__div" />
         <div className="ph-kpi ph-kpi--flex">
           <div className="ph-kpi__label">Tòa nhà</div>
-          <div className="ph-kpi__value">{buildings.length}</div>
-          <div className="ph-kpi__sub">{buildingsWithShare.size} tòa đã gán cổ đông</div>
+          <div className="ph-kpi__value">{config.rows.length}</div>
+          <div className="ph-kpi__sub">
+            {operatedIds ? `${config.eligible} chia cổ đông · ${config.rows.length - config.eligible} vận hành hộ` : "Chưa rõ mô hình vận hành"}
+          </div>
         </div>
         <div className="ph-kpi__div" />
         <div className="ph-kpi ph-kpi--flex">
           <div className="ph-kpi__label">Tỷ lệ gán đủ 100%</div>
-          <div className="ph-kpi__value ph-kpi__value--mint">
-            {fullyAssigned}/{buildingsWithShare.size} tòa
+          <div className={`ph-kpi__value ${config.over ? "ph-kpi__value--peach" : "ph-kpi__value--mint"}`}>
+            {config.eligible ? `${config.full}/${config.eligible} tòa` : "—"}
           </div>
-          {partial.length > 0 ? (
-            <div className="ph-kpi__sub ph-kpi__sub--gold" title={partial.join(" · ")}>
-              {partial[0]}
-              {partial.length > 1 ? ` (+${partial.length - 1})` : ""}
+          {config.eligible ? (
+            <div className={`ph-kpi__sub ${config.over ? "ph-kpi__sub--peach" : ""}`}>
+              {config.under} tòa giữ lại · {config.over} tòa vượt 100%
             </div>
           ) : (
-            <div className="ph-kpi__sub ph-kpi__sub--mint">Mọi tòa đã gán đủ</div>
+            <div className="ph-kpi__sub">{operatedIds ? "Không có tòa chia cổ đông" : "Chưa thể đối chiếu"}</div>
           )}
         </div>
       </ProfitHubSlot>
 
       <div className="ph-stack">
+      <div className="ph-card">
+        <div className="ph-card__head">
+          <div>
+            <div className="ph-card__title">
+              Tổng tỷ lệ theo tòa · {periodToLabel(period)}{companyName && ` · ${companyName}`}
+            </div>
+            <p className="ph-card__note">
+              Chỉ cộng tỷ lệ của cổ đông còn hiệu lực. Sau khi trừ lương điều hành, công ty giữ lại phần chưa chia.
+              Ở nhà có quy tắc gom, tỷ lệ đã gán gồm cả phần góp theo nhà. Phần chênh dù chỉ 1% vẫn giữ lại, không chuyển vào quỹ chung.
+            </p>
+          </div>
+          {landlordQuery.isError ? (
+            <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+              Chưa tải được mô hình vận hành nên chưa thể đối chiếu tỷ lệ và nhóm lương.
+              <Button type="button" variant="outline" size="sm" onClick={() => void landlordQuery.refetch()}>Tải lại</Button>
+            </div>
+          ) : !operatedIds && <p role="status" className="ph-card__note">Đang kiểm tra mô hình vận hành…</p>}
+          {config.over > 0 && (
+            <p role="alert" className="flex items-center gap-2 text-sm font-semibold text-destructive">
+              <AlertTriangle className="h-4 w-4" />
+              {config.over} tòa vượt 100%. Giảm tỷ lệ ở các tòa này trước khi chốt lợi nhuận.
+            </p>
+          )}
+        </div>
+        <BuildingShareTable rows={config.rows} />
+      </div>
+
       <div className="ph-card">
         <div className="ph-card__head">
           <div className="ph-card__title">Cổ đông &amp; tỷ lệ theo tòa</div>
@@ -162,6 +198,7 @@ export default function ShareConfigTab() {
                   <div className="ph-person__top">
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div className="ph-person__name">{s.name}</div>
+                      {!s.is_active && <div className="ph-rule__meta">Ngừng áp dụng · Không tính vào tổng tỷ lệ</div>}
                       {s.auth_user_id ? (
                         <div className="ph-person__meta ph-person__meta--ok">
                           <KeyRound className="h-3 w-3" /> {userEmail(s.auth_user_id)}
@@ -191,12 +228,12 @@ export default function ShareConfigTab() {
                   </div>
 
                   {rows.length === 0 ? (
-                    <div className="ph-rule__meta" style={{ marginTop: 10 }}>Chưa gán tòa nào.</div>
+                    <div className="ph-rule__meta" style={{ marginTop: 10 }}>Chưa gán tòa nào trong phạm vi đang xem.</div>
                   ) : (
                     <div className="ph-chipset">
                       {rows.map((r) => (
                         <span key={r.building_id} className="ph-pct">
-                          {buildingName(r.building_id)} <b>{r.percent}%</b>
+                          {buildingName(r.building_id)} <b>{percent(r.percent)}</b>
                         </span>
                       ))}
                     </div>
@@ -234,6 +271,7 @@ export default function ShareConfigTab() {
                   <div className="ph-person__top">
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div className="ph-person__name">{m.name}</div>
+                      {!m.is_active && <div className="ph-rule__meta">Ngừng áp dụng</div>}
                       {m.auth_user_id ? (
                         <div className="ph-person__meta ph-person__meta--ok">
                           <KeyRound className="h-3 w-3" /> {userEmail(m.auth_user_id)}
@@ -263,21 +301,23 @@ export default function ShareConfigTab() {
                   </div>
 
                   {rows.length === 0 ? (
-                    <div className="ph-rule__meta" style={{ marginTop: 10 }}>Chưa có quy tắc lương.</div>
+                    <div className="ph-rule__meta" style={{ marginTop: 10 }}>Chưa có quy tắc lương trong phạm vi đang xem.</div>
                   ) : (
                     rows.map((r) => (
                       <div key={r.id} className="ph-rule">
                         <div className="ph-rule__name">
                           {r.label || (r.form === "FIXED" ? "Tiền thực" : "Phần trăm")}
                         </div>
-                        <div className="ph-rule__meta">{ruleLabel(r)}</div>
+                        <div className="ph-rule__meta">{ruleLabel(r)}{!r.is_active && " · Ngừng áp dụng"}</div>
+                        {r.mixedModels && (
+                          <p role="alert" className="mt-1 text-xs font-semibold text-amber-800">
+                            Nhóm lương gồm cả nhà chia cổ đông và nhà vận hành hộ. Kiểm tra lại các nhà trong nhóm trước khi chốt.
+                          </p>
+                        )}
                         <div className="ph-rule__tags">
-                          {r.building_ids.slice(0, 6).map((bid) => (
+                          {r.building_ids.map((bid) => (
                             <span key={bid} className="ph-rule__tag">{buildingName(bid)}</span>
                           ))}
-                          {r.building_ids.length > 6 && (
-                            <span className="ph-rule__tag">+{r.building_ids.length - 6}</span>
-                          )}
                         </div>
                       </div>
                     ))
@@ -337,5 +377,41 @@ export default function ShareConfigTab() {
       </AlertDialog>
     </>
     </QueryRegion>
+  );
+}
+
+function closingEffect(operated: boolean | undefined, total: number) {
+  if (operated === undefined) return "Chưa rõ mô hình";
+  if (operated) return "Vận hành hộ · Quyết toán riêng, không chia cổ đông. Cấu hình vẫn được giữ.";
+  if (total > 100) return <strong className="bad">Vượt {percent(total - 100)} · Không thể chốt</strong>;
+  if (total < 100) return `Giữ lại ${percent(100 - total)}`;
+  return <span className="pos">Đủ 100%</span>;
+}
+
+function BuildingShareTable({ rows }: { rows: ReturnType<typeof shareConfigSummary>["rows"] }) {
+  if (!rows.length) return <div className="ph-empty">Chưa có tòa nhà trong phạm vi đang xem.</div>;
+  return (
+    <div className="ph-tbl__scroll max-h-80">
+      <table className="ph-tbl" aria-label="Tổng tỷ lệ theo tòa">
+        <thead className="sticky top-0 bg-white">
+          <tr>
+            <th>Tòa nhà</th>
+            <th>Cổ đông còn hiệu lực</th>
+            <th className="num">Tổng đã gán</th>
+            <th>Khi chốt tháng</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ id, name, holders, total, operated }) => (
+            <tr key={id}>
+              <td className="name">{name}</td>
+              <td>{holders.map(h => `${h.name} ${percent(h.percent)}`).join(" · ") || "Chưa gán"}</td>
+              <td className="num strong">{percent(total)}</td>
+              <td>{closingEffect(operated, total)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

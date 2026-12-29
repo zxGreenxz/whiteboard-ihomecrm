@@ -17,12 +17,9 @@ import { currentYear } from "./shareholderUtils";
 import { useMyShareholder, useShareholders } from "@/hooks/useShareholders";
 import { useBuildings } from "@/hooks/useBuildings";
 import { useProfitOverviewCoverage } from "@/hooks/useProfitOverviewCoverage";
-import { useLockedProfitSplit } from "@/hooks/useLockedProfitSplit";
-import {
-  lockedSplitTitle,
-  retainedKpiSub,
-  splitOpenNetByMonthEnd,
-} from "@/lib/profitOverviewCoverage";
+import { useOverviewLockedProfit } from "@/hooks/useLockedProfitSplit";
+import { ProfitRetainedFund } from "./ProfitRetainedFund";
+import { lockedSplitTitle, splitOpenNetByMonthEnd } from "@/lib/profitOverviewCoverage";
 import { ProfitCoverageCard } from "./ProfitCoverageCard";
 import {
   useProfitMonthly,
@@ -66,7 +63,8 @@ export default function ProfitOverviewTab() {
   const [markerFor, setMarkerFor] = useState<ProfitLedgerMarkerSubject | null>(null);
   const [selfAdvanceOpen, setSelfAdvanceOpen] = useState(false);
 
-  const { data: perms } = useMyPermissions();
+  const permissions = useMyPermissions();
+  const { data: perms } = permissions;
   const canDistribute = canUse(perms, "shareholder_profit", "distribute");
   const canPayManager = canUse(perms, "shareholder_profit", "pay_manager");
   // Chủ đồng thời là cổ đông của ĐÚNG công ty đang xem và có quyền tạm ứng ⇒ nút "Chi tạm ứng cho tôi" (cùng điều
@@ -83,7 +81,6 @@ export default function ProfitOverviewTab() {
   const buildingsQuery = useBuildings();
   const { data: buildings = [] } = buildingsQuery;
   const profitMonthlyQuery = useProfitMonthly();
-  const { data: profitMonthly = [] } = profitMonthlyQuery;
   const allocationsQuery = useProfitAllocations();
   const { data: allocations = [] } = allocationsQuery;
   // Cách tính cũ (phiếu chi theo cổ đông) — số đầu trang khi sổ tổng còn đang xem thử.
@@ -223,12 +220,12 @@ export default function ProfitOverviewTab() {
     lastSettledThroughMonth: positions?.find((p) => p.shareholder_id === row.shareholder_id)?.last_settled_through_month ?? null,
   });
 
-  // ---- Rà 21/10 (F21): LN đã chốt đi về đâu — CHỈ HIỆN ----
-  // Cơ sở: snapshot profit_monthly LOCKED, luỹ kế, cùng phạm vi với "Tổng LN đã chốt".
-  const { lockedSplit, splitMessage } = useLockedProfitSplit(profitMonthly);
-
-  // ---- Rà 21/10 (F18/F20): phủ chốt Tháng × Toà + LN chưa chốt + đối chiếu LN chốt ↔ hiện tại ----
-  const coverageData = useProfitOverviewCoverage(year, month === ALL ? null : Number(month), profitMonthly);
+  // KPI luỹ kế chỉ đọc các bản chốt hiện hành của công ty, đã loại tòa vận hành theo tháng.
+  const { profitMonthly, lockedSplit, retained, fundRows, splitMessage } = useOverviewLockedProfit(
+    profitMonthlyQuery, selectedOrganizationId, permissions.isError || permissions.isPlaceholderData ? undefined : perms
+  );
+  const monthFilter = month === ALL ? null : Number(month);
+  const coverageData = useProfitOverviewCoverage(year, monthFilter, profitMonthlyQuery.data);
 
   const totals = useMemo(() => {
     // Tổng LN đã chốt = toàn bộ LN doanh nghiệp đã khoá (KHÔNG theo cổ đông — là gốc trước chia).
@@ -266,7 +263,7 @@ export default function ProfitOverviewTab() {
   const monthsToShow =
     month === ALL ? Array.from({ length: 12 }, (_, i) => i + 1) : [Number(month)];
   const grandTotal = allocYear.reduce((s, a) => s + a.amount, 0);
-  const payRatio = totals.lockedProfit > 0 ? Math.round((totals.accrued / totals.lockedProfit) * 100) : null;
+  const payRatio = lockedSplit && totals.lockedProfit > 0 ? Math.round((totals.accrued / totals.lockedProfit) * 100) : null;
 
   return (
     <QueryRegion label="lợi nhuận và cấu hình phân bổ" queries={[shareholdersQuery, buildingsQuery, profitMonthlyQuery, allocationsQuery, distributionsQuery]} skeleton="table" rows={6}>
@@ -275,11 +272,11 @@ export default function ProfitOverviewTab() {
         {/* Lưới đều (U3, 18/11): 6 cột khi khung đủ rộng, 3 × 2 khi không; nhãn mọi ô thẳng hàng. Vạch ngăn do CSS vẽ. */}
         <div className="ph-kpi-grid" data-testid="owner-kpi-grid">
         <div className="ph-kpi-grid__in">
-        <div className="ph-kpi ph-kpi--flex" title={splitMessage ?? lockedSplitTitle(lockedSplit, formatCurrency)}>
+        <div className="ph-kpi ph-kpi--flex" title={lockedSplit ? lockedSplitTitle(lockedSplit, formatCurrency) : undefined}>
           <div className="ph-kpi__label">Tổng LN đã chốt (luỹ kế)</div>
-          <div className="ph-kpi__value">{formatCurrency(totals.lockedProfit)}</div>
-          <div className="ph-kpi__sub">trước chia cổ đông · chỉ tháng-toà đã chốt</div>
-          {coverageData.coverage && (
+          <div className="ph-kpi__value">{lockedSplit ? formatCurrency(totals.lockedProfit) : "—"}</div>
+          <div className="ph-kpi__sub">{splitMessage ?? "trước chia cổ đông · đã loại tòa vận hành"}</div>
+          {lockedSplit && coverageData.coverage && (
             <div className="ph-kpi__sub ph-kpi__sub--gold">
               LN chưa chốt {month === ALL ? `năm ${year}` : `T${month}/${year}`}: ≈
               {formatCurrency(
@@ -398,12 +395,12 @@ export default function ProfitOverviewTab() {
             </div>
           </>
         )}
-        <div className="ph-kpi ph-kpi--flex" title={splitMessage ?? lockedSplitTitle(lockedSplit, formatCurrency)}>
-          <div className="ph-kpi__label">Giữ lại công ty (luỹ kế)</div>
-          <div className="ph-kpi__value">
-            {splitMessage ? '—' : formatCurrency(lockedSplit.retained + lockedSplit.legacyRetained)}
+        <div className="ph-kpi ph-kpi--flex">
+          <div className="ph-kpi__label">Quỹ lợi nhuận (luỹ kế)</div>
+          <div className={`ph-kpi__value${retained !== null && retained < 0 ? " ph-kpi__value--peach" : ""}`}>
+            {retained === null ? "—" : formatCurrency(retained)}
           </div>
-          <div className="ph-kpi__sub">{splitMessage ?? retainedKpiSub(lockedSplit, formatCurrency)}</div>
+          <div className="ph-kpi__sub">{splitMessage ?? "lợi nhuận giữ lại sau phân bổ"}</div>
         </div>
         </div>
         </div>
@@ -463,9 +460,8 @@ export default function ProfitOverviewTab() {
           )}
         </div>
 
-        {/* Rà 21/10 F18/F20: tháng-toà nào đã chốt / chưa chốt / chốt nhưng nguồn đã đổi,
-            LN chưa chốt (ước tính) và băng đối chiếu LN chốt ↔ hiện tại. */}
-        <ProfitCoverageCard data={coverageData} year={year} monthFilter={month === ALL ? null : Number(month)} />
+        {fundRows && <ProfitRetainedFund rows={fundRows} buildings={buildings} year={year} monthFilter={monthFilter} />}
+        <ProfitCoverageCard data={coverageData} year={year} monthFilter={monthFilter} />
 
         {/* Biểu đồ (số ĐƯỢC CHIA cho cổ đông) */}
         <div className="ph-grid-2">

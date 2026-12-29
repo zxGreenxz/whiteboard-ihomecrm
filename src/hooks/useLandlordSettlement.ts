@@ -185,7 +185,10 @@ export const useLandlordSettlementPublic = (token: string, month: string | null)
 
 function useInvalidateLandlord() {
   const qc = useQueryClient();
-  return () => qc.invalidateQueries({ queryKey: landlordSettlementKeys.all });
+  return () => Promise.all([
+    qc.invalidateQueries({ queryKey: landlordSettlementKeys.all }),
+    qc.invalidateQueries({ queryKey: ['profit-close-preview'] }),
+  ]);
 }
 
 export function useSetLandlordMonthVisible() {

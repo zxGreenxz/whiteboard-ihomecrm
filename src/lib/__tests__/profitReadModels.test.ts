@@ -76,7 +76,7 @@ describe('profitReadModels — chốt kiểu cũ LEGACY_RETAINED_UNALLOCATED (N-
 
   it('readProfitPreview đọc được bản chụp hiện hành chốt kiểu cũ', () => {
     const preview = readProfitPreview({
-      organization_id: ORG, period_month: '2026-05-01', source_hash: HASH, is_locked: true, is_stale: false,
+      organization_id: ORG, period_month: '2026-05-01', source_hash: HASH, is_locked: true, is_stale: false, settlement_buildings: [], blocking_vouchers: [],
       buildings: [{
         building_id: BUILDING, building_name: 'Toà mẫu', source_revenue: 1500000, source_expense: 500000, computed_profit: 1000000,
         adjustment_amount: 0, management_salary: 0, distributable_profit: 1000000, shareholder_percent_total: 90,
@@ -89,6 +89,25 @@ describe('profitReadModels — chốt kiểu cũ LEGACY_RETAINED_UNALLOCATED (N-
     }, ORG, '2026-05-01');
     expect(preview.rows[0].unallocated_disposition).toBe('LEGACY_RETAINED_UNALLOCATED');
     expect(preview.rows[0].current_snapshot?.unallocated_disposition).toBe('LEGACY_RETAINED_UNALLOCATED');
+  });
+
+  it('đọc tách tỷ lệ góp theo nhà và tỷ lệ chia trực tiếp', () => {
+    const input = {
+      organization_id: ORG, period_month: '2026-12-01', source_hash: HASH, settlement_buildings: [], blocking_vouchers: [],
+      buildings: [{
+        building_id: BUILDING, building_name: 'Nhà thử', source_revenue: 1000, source_expense: 0, computed_profit: 1000,
+        adjustment_amount: 0, management_salary: 0, distributable_profit: 1000, shareholder_percent_total: 11,
+        house_pool_percent: 88, house_pool_amount: 880, shareholder_allocated_amount: 110, unallocated_profit: 10,
+        unallocated_disposition: null, unallocated_disposition_reason: null,
+        building_source_hash: HASH, current_is_stale: false, current_stale_reason: null, current_status: null,
+        shareholder_allocations: [], manager_allocations: [], current_snapshot: null,
+      }],
+    };
+    expect(readProfitPreview(input, ORG, input.period_month).rows[0]).toMatchObject({
+      house_pool_percent: 88, shareholder_percent_total: 11, unallocated_profit: 10,
+    });
+    input.buildings[0].house_pool_percent = 110;
+    expect(() => readProfitPreview(input, ORG, input.period_month)).toThrow();
   });
 
   it('giá trị lạ khác vẫn bị chặn (không nới thành chấp nhận mọi chuỗi)', () => {
@@ -104,5 +123,22 @@ describe('profitReadModels — chốt kiểu cũ LEGACY_RETAINED_UNALLOCATED (N-
     expect(unallocatedDispositionLabel('RETAINED_EARNINGS')).toBe('Giữ lại lợi nhuận');
     expect(unallocatedDispositionLabel('CARRY_FORWARD')).toBe('Chuyển kỳ sau');
     expect(unallocatedDispositionLabel(null)).toBe('Chưa chọn');
+  });
+});
+
+describe('phân luồng bản xem trước chốt tháng', () => {
+  const input = { organization_id: ORG, period_month: '2026-05-01', source_hash: HASH,
+    settlement_buildings: [{building_id:BUILDING, building_name:'Nhà vận hành', closed:true}],
+    blocking_vouchers: [], buildings: [] };
+  it('chỉ có nhà quyết toán vẫn đọc được', () => {
+    expect(readProfitPreview(input,ORG,input.period_month).rows).toEqual([]);
+  });
+  it.each([
+    {settlement_buildings:undefined},
+    {blocking_vouchers:undefined},
+    {settlement_buildings:[...input.settlement_buildings,...input.settlement_buildings]},
+    {blocking_vouchers:[{building_id:BUILDING,type:'INCOME',voucher_id:null,code:null}]},
+  ])('từ chối thiếu phạm vi hoặc phiếu ngoài phạm vi', patch => {
+    expect(()=>readProfitPreview({...input,...patch}, ORG,input.period_month)).toThrow();
   });
 });

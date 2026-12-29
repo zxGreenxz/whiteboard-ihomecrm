@@ -21,9 +21,16 @@ export default function ProfitManagerSelfView({ me }: { me: ProfitManager }) {
   const [year, setYear] = useState(currentYear());
   const [month, setMonth] = useState<string>(ALL);
   const allocationsQuery = useProfitManagerAllocations();
-  const { data: allocations = [] } = allocationsQuery; // RLS: chỉ của mình
   const payoutsQuery = useManagerSalaryPayouts();
-  const { data: payouts = [] } = payoutsQuery; // RLS: chỉ của mình
+  // Người kiêm quản trị có thể đọc cả lương và phiếu chi của quản lý khác.
+  const allocations = useMemo(
+    () => (allocationsQuery.data ?? []).filter((a) => a.manager_id === me.id),
+    [allocationsQuery.data, me.id]
+  );
+  const payouts = useMemo(
+    () => (payoutsQuery.data ?? []).filter((p) => p.manager_id === me.id),
+    [payoutsQuery.data, me.id]
+  );
   // Tên tòa qua RPC riêng (vai lợi-nhuận không còn quyền đọc bảng buildings).
   const buildingsQuery = useMyShareBuildings();
   const { data: buildings = [] } = buildingsQuery;
@@ -76,7 +83,6 @@ export default function ProfitManagerSelfView({ me }: { me: ProfitManager }) {
 
   const scopeNames = byBuilding.map((b) => b.name).slice(0, 3).join(" · ");
   const years = [currentYear() + 1, currentYear(), currentYear() - 1, currentYear() - 2];
-  const paidTotal = payouts.reduce((s, p) => s + p.total_amount, 0);
 
   return (
     <QueryRegion label="lợi nhuận và cấu hình phân bổ" queries={[allocationsQuery, payoutsQuery, buildingsQuery]} skeleton="table" rows={6}>
@@ -178,7 +184,7 @@ export default function ProfitManagerSelfView({ me }: { me: ProfitManager }) {
             <div className="ph-card__foot">
               <b>Tổng đã trả (luỹ kế)</b>
               <b style={{ fontVariantNumeric: "tabular-nums", color: "var(--ph-amber-d)" }}>
-                {formatCurrency(paidTotal)}
+                {formatCurrency(summary.paid)}
               </b>
             </div>
           )}

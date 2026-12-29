@@ -37,6 +37,7 @@ export interface MonthlyBuildingProfit {
 }
 
 export interface ProfitMonthly {
+  organization_id?: string | null;
   house_pool_amount?: number;
   id: string;
   user_id: string;
@@ -77,6 +78,7 @@ export interface ProfitCloseSnapshot {
 
 export interface ProfitClosePreviewRow {
   house_pool_amount?: number;
+  house_pool_percent?: number;
   building_id: string;
   building_name: string;
   revenue: number;
@@ -108,7 +110,16 @@ export interface ProfitClosePreviewRow {
   current_snapshot: ProfitCloseSnapshot | null;
 }
 
+export interface ProfitBlockingVoucher {
+  building_id: string;
+  voucher_id: string | null;
+  code: string | null;
+  type: "INCOME" | "EXPENSE";
+}
+
 export interface ProfitClosePreview {
+  blocking_vouchers: ProfitBlockingVoucher[];
+  settlement_buildings: { building_id: string; building_name: string; closed: boolean }[];
   organization_id: string;
   period_month: string;
   source_hash: string;
