@@ -533,6 +533,12 @@
       "tu": "20261226132500_doi_soat_chuyen_khoan_bo_do.sql",
       "thongDiep": "relation \"app_private.bank_settings\" does not exist",
       "why": "Restore Drill 52522479565 trên PostgreSQL 17.6, PR #831. Bản dựng từ schema rỗng thiếu public.phieu_thu_chi_v1 nên 20261226132500 lùi cả giao dịch, gồm bảng bank_settings ở dòng 16. Khối đầu của bản ghép giờ bill dừng khi khoá bảng này, trước khi thêm cột. Trên Supabase TEST có bảng gốc đã kiểm tra chạy lại, xác nhận và hoàn tác ghép. Bản áp dụng chính thức có biên nhận 20261229101856."
+    },
+    "20261229155010_doi_soat_bill_nen.sql": {
+      "kyVong": "cascade",
+      "tu": "20261226132500_doi_soat_chuyen_khoan_bo_do.sql",
+      "thongDiep": "function app_private.bank_rec_guard_v1() does not exist",
+      "why": "Diễn tập PostgreSQL 17.10 trên 2636907b8. Schema dựng lại thiếu public.phieu_thu_chi_v1 nên tệp 20261226132500 hoàn tác cả hàm bảo vệ được tạo ở dòng 171. Dòng 18 khi gắn trigger cho hàng chờ máy đọc dừng vì thiếu đúng hàm này. Trên cụm tạm có đủ DDL gốc đã kiểm áp lại và sáu đột biến. Trên Supabase TEST, tiến trình máy chủ ghép đúng hai ảnh cùng tiền khác giờ sau khi đăng xuất và không tạo thêm khoản thu."
     }
   }
 }
