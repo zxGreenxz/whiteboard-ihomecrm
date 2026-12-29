@@ -627,8 +627,11 @@ export function bankMessage(payload: Record<string, unknown>): { body: string; t
   // Khoản vào ghi “Từ: tên - số TK”. Mã của bên nhận trên báo nợ đôi khi có thêm một gạch.
   const party = change[1] === '+' ? /^tu: ([a-z. ]{3,100}) - \d{7,18}$/ : /^den: ([a-z. ]{3,100}) - -?\d{5,18}$/;
   const name = party.exec(fields[3])?.[1];
+  // “Phi” và “Thanh Toàn” có thể là thành phần họ tên sau khi bỏ dấu.
   if (!name || !/^[a-z]+\.?(?: +[a-z]+\.?)+$/.test(name)
-    || /\b(?:phi|gd|giao dich|vnd|ghi no|bao no|tien ra|thanh toan)\b/.test(name)) return { body };
+    || /^(?:phi|thanh toan)\b|\b(?:gd|giao dich|vnd|ghi no|bao no|tien ra|thu phi|phi dich vu|phi chuyen)\b/.test(name)) {
+    return { body };
+  }
   const original = body.split('|');
   if (!/ - -?\d+$/.test(original[3])) return { body };
   original[3] = original[3].replace(/ - -?\d+$/, '');

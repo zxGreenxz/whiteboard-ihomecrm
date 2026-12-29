@@ -82,12 +82,34 @@ Deno.test('MB chỉ bổ sung tên từ người chuyển hợp lệ khi nội d
   }
 });
 
+Deno.test('MB không nhầm thành phần họ tên với nhãn phí hoặc thanh toán', async () => {
+  for (const name of ['NGUYEN PHI LONG', 'NGUYỄN VĂN PHI', 'LE THANH TOAN']) {
+    const event = mb(mbBody('Từ: ' + name + ' - 0123456789').replace('NGUYEN VAN A CK P305', 'P305'));
+    const result = await normalize(event);
+    assert('observation' in result, name);
+    assert.equal(result.observation.amount, '345678');
+    assert.equal(result.observation.direction, 'in');
+  }
+});
+
+Deno.test('MB vẫn nhận tiền chuyển hộ nhưng không đoán người nộp từ tên chủ tài khoản', async () => {
+  for (const note of ['CHUYEN HO TRAN THI B P201', 'NGUYEN VAN A CK HO P201', 'Nộp thay tiền phòng 201', 'NOP HO TRAN THI B P201']) {
+    const event = mb(mbBody('Tu: NGUYEN VAN A - 0123456789').replace('NGUYEN VAN A CK P305', note));
+    const result = await normalize(event);
+    assert('observation' in result, note);
+    assert.equal(result.observation.payerName, null);
+    assert.equal(result.observation.roomCode, '201');
+  }
+});
+
 Deno.test('MB không bỏ dấu trừ của phí, giao dịch khác hoặc số ngoài mẫu đối tác', async () => {
   const body = mbBody('Tu: NGUYEN VAN A - 0123456789');
   for (const event of [
     mb(mbBody('Tu: NGUYEN VAN A - 7654321 VND')),
     mb(mbBody('Tu: NGUYEN VAN A - 7,654,321')),
     mb(mbBody('Tu: PHI GIAO DICH - 7654321')),
+    mb(mbBody('Tu: THU PHI DICH VU - 7654321')),
+    mb(mbBody('Tu: THANH TOAN - 7654321')),
     mb(mbBody('Tu: NGUYEN VAN A - -7654321')),
     mb(mbBody('Den: NGUYEN VAN A - 7654321')),
     mb(mbBody('Tu: NGUYEN VAN A - 12345')),

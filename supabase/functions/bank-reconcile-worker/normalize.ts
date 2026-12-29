@@ -99,9 +99,12 @@ export async function normalize(event: JsonObject): Promise<Result> {
   const refType = ref
     ? (ref[1].startsWith('ma g') ? 'transaction' : ref[1] === 'trace' ? 'trace' : 'reference')
     : null;
-  // Có thể chuyển hộ. Ưu tiên tên trong nội dung. Chỉ dùng toàn bộ tên hợp lệ từ trường Từ của MB.
+  // Khi chuyển hộ, tên chủ tài khoản có thể trỏ tới một hợp đồng khác.
   const sender = message.transferFrom;
-  const payerName = payer(summary.description) ?? (sender && payer(sender) === sender ? sender : null);
+  const onBehalf = sender && /\b(?:chuyen(?: khoan)?|ck|tra|nop|gui|dong|thanh toan|tt)(?: tien)? (?:ho|thay|gium|dum|giup)\b/
+    .test(fold(summary.description ?? '').replace(/[^a-z0-9]+/g, ' '));
+  // Chỉ bổ sung tên nguyên vẹn đã qua kiểm tra, không suy ra từ một phần tên trên tài khoản.
+  const payerName = onBehalf ? null : payer(summary.description) ?? (sender && payer(sender) === sender ? sender : null);
   return {
     observation: {
       channel,
