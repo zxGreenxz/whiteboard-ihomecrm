@@ -198,7 +198,7 @@ export async function createMaterialVoucherOnce<T extends { id: string }>(input:
   const { row: header, replayed: headerReplayed, prior } = created;
   const id = header.id;
   // Mã đầu phiếu vẫn tính là đang gửi tới khi các dòng được xác nhận: mỗi đường ra bên dưới ghi đúng một bước dừng.
-  const step = (now: 'removing' | 'lost' | 'refused' | 'part' | 'known' | 'told') => recordStep(headerTable, userId, organizationId, { id, matchKeys: input.matchKeys }, now);
+  const step = (now: 'removing' | 'removed' | 'lost' | 'part' | 'known' | 'told') => recordStep(headerTable, userId, organizationId, { id, matchKeys: input.matchKeys }, now);
   if (!input.items.length) { step('known'); return { header, replayed: prior && headerReplayed, linesFromRead: false }; }
   const headerRow = header as unknown as VoucherRow;
   const name = voucherLabel(input.noun, headerRow);
@@ -246,7 +246,7 @@ export async function createMaterialVoucherOnce<T extends { id: string }>(input:
       answered = !error || isConfirmedFinancialRejection(error);
     } catch { /* Gỡ hỏng: phiếu rỗng còn lại; lần bấm sau dùng lại đúng phiếu này. */ }
     if (removed) {
-      step('refused');
+      step('removed');
       throw new FinancialWorkflowError('Dòng vật tư bị từ chối; phiếu tạm đã gỡ. Giữ bản nháp, kiểm tra lỗi trước khi thử lại.', 'failure', [], failure);
     }
     // Có trả lời mà không gỡ được thì phiếu rỗng còn nguyên, bấm lại dùng được ngay. Mất trả lời thì lệnh gỡ còn có thể tới trễ.

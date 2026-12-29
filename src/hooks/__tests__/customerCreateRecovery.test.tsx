@@ -349,6 +349,27 @@ describe('tạo khách: đổi loại khách hoặc thêm ảnh giữa hai lần
   });
 });
 
+// Codex soát lượt 7 (29/12/2026): tổ chức và cá nhân trùng tên, trùng SĐT là hai khách khác nhau.
+it('đang tạo tổ chức thì form khác vừa tạo xong cá nhân trùng tên, trùng SĐT: tạo luôn tổ chức, không báo nhầm khách đó là của lần trước', async () => {
+  const mutate = create();
+  const lose = async (input: Record<string, unknown>) => {
+    io.server.failNext('customers', 'insert', 'drop-before');
+    io.server.failNext('customers', 'read', 'drop-before');
+    await expect(mutate(input)).rejects.toMatchObject({ outcome: 'unknown' });
+  };
+  const person = { full_name: 'Khách An', phone: '0900000002', customer_type: 'INDIVIDUAL' };
+  await lose({ ...person, phone: '0900000001', entryKey: 'form-1' });
+  await lose({ ...person, full_name: 'Khách Bình', entryKey: 'form-2' });
+  const company = { ...person, customer_type: 'ORGANIZATION', entryKey: 'form-3' };
+  io.server.failNext('customers', 'read', 'drop-before');
+  io.server.failNext('customers', 'read', 'drop-before');
+  await expect(mutate(company)).rejects.toMatchObject({ outcome: 'unknown' });
+  waitItOut();
+  await mutate({ ...person, entryKey: 'form-4' });
+  await expect(mutate(company)).resolves.toMatchObject({ replayed: false });
+  expect(io.server.rows.customers.map(row => row.customer_type)).toEqual(['INDIVIDUAL', 'ORGANIZATION']);
+});
+
 describe('tạo khách: mã đã có trên máy chủ (review lượt 1)', () => {
   it('khách của lần gửi chưa rõ đã bị xoá: lần bấm sau tạo lại bằng mã MỚI, không báo «đã tạo»', async () => {
     const mutate = create();

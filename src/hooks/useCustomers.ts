@@ -268,12 +268,12 @@ export const useCreateCustomer = (options: {silent?:boolean} = {}) => {
       const {vehicles,...customerData}=formData;
       vehicles?.forEach(vehicle=>validatedVehicleType(vehicle.vehicle_type));
       const payload=withOrg({...customerData,user_id:user.id,status_v2:'WALK_IN'} as Record<string,unknown>,selectedOrganizationId);
-      const person={name:customerData.full_name,phone:customerData.phone,idNumber:customerData.id_number};
+      const person={name:customerData.full_name,phone:customerData.phone,idNumber:customerData.id_number,type:customerData.customer_type};
       if(!clientId)await checkLegacyCustomerPending(personMatchKeys(person));
       // Chưa rõ kết quả thì báo «bấm lại» và không khoá form, như các màn tạo khác: lần bấm sau gửi lại đúng mã này.
       const {row,replayed}=await repeatableWrite('tạo khách hàng',()=>createWithClientMemory<Customer&{id:string}>({
         table:'customers',userId:user.id,organizationId:payload.organization_id,payload,person,clientId,entryKey,
-        personOf:row=>({name:row.full_name,phone:row.phone,idNumber:row.id_number}),
+        personOf:row=>({name:row.full_name,phone:row.phone,idNumber:row.id_number,type:row.customer_type}),
         operation:'tạo khách hàng',describe:row=>`Khách hàng ${String(row.full_name ?? '')}`.trim(),
         alreadyNote:vehicles?.length?'Xe nhập ở lần này chưa được lưu; thêm xe trong trang khách.':undefined,
       }));

@@ -22,7 +22,7 @@ interface Options {
   initialCredit?: number;
   invoiceId?: string;
   kind?: 'MONTHLY' | 'SETTLEMENT';
-  /** Lần lưu này là của việc nào (lập hoá đơn: hợp đồng và tháng). Mỗi việc giữ mã yêu cầu riêng; không truyền thì cả form là một việc. */
+  /** Lần lưu này là của việc nào (lập hoá đơn: hợp đồng). Mỗi việc giữ mã yêu cầu riêng; không truyền thì cả form là một việc. */
   target?: string;
 }
 

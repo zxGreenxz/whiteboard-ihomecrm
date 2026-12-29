@@ -105,12 +105,15 @@ export function memoryMatchKeys(fields: { name?: unknown; phone?: unknown; idNum
   return name && !keys.includes(`n:${name}`) ? [...keys, `n:${name}`] : keys;
 }
 
-/** Cùng một người theo các trường nhận dạng: tên chuẩn hoá, SĐT (chữ số), số giấy tờ (trường nào có ở cả hai bên). */
-export function samePerson(a: { name?: unknown; phone?: unknown; idNumber?: unknown }, b: { name?: unknown; phone?: unknown; idNumber?: unknown }): boolean {
-  const same = (x: string, y: string) => !x || !y || x === y;
+/** Trường nhận dạng một khách. `type`: cá nhân hay tổ chức. */
+export interface PersonFields { name?: unknown; phone?: unknown; idNumber?: unknown; type?: unknown }
+
+/** Cùng một khách theo các trường nhận dạng: tên chuẩn hoá, rồi loại khách, SĐT (chữ số), số giấy tờ (trường nào có ở cả hai bên). */
+export function samePerson(a: PersonFields, b: PersonFields): boolean {
+  const same = (x: unknown, y: unknown) => !x || !y || x === y;
   const idA = typeof a.idNumber === 'string' ? a.idNumber.trim() : '';
   const idB = typeof b.idNumber === 'string' ? b.idNumber.trim() : '';
-  return normalizeVietnameseName(a.name) === normalizeVietnameseName(b.name) && same(digits(a.phone), digits(b.phone)) && same(idA, idB);
+  return normalizeVietnameseName(a.name) === normalizeVietnameseName(b.name) && same(a.type, b.type) && same(digits(a.phone), digits(b.phone)) && same(idA, idB);
 }
 
 const memoryKey = (table: ClientCreateTable, userId: string, organizationId: string) => `${table}|${userId}|${organizationId}`;
@@ -224,14 +227,16 @@ async function takeClientId<T extends Row>({ table, userId, organizationId, oper
 /**
  * Ghi lại một bước của một lần gửi. Trả lại mã với mọi khoá, mọi dấu nội dung của các lần đã gửi nó. `sent` là bắt đầu; các bước sau là lúc
  * dừng, mỗi lần gửi đúng một bước:
- * - `lost`: chưa rõ kết quả. `refused`: máy chủ từ chối rõ, hoặc thứ vừa ghi đã được gỡ. `part`: chắc chắn phần đầu còn đó mà chưa có phần con.
+ * - `lost`: chưa rõ kết quả. `refused`: máy chủ từ chối rõ. `part`: chắc chắn phần đầu còn đó mà chưa có phần con.
+ * - `removed`: đã gỡ phần đầu. Bỏ hẳn mã, kể cả khi phần con của lần trước còn trên đường: phần đầu không còn thì khoá ngoại chặn nó, còn dùng
+ *   lại mã thì nó dính vào bản ghi mới (dòng nhập kho cũ thành dòng xuất).
  * - `known`: đã rõ cả bản ghi (đã ghi, hoặc đã báo người dùng), lần tạo sau không dùng lại mã này.
  * - `told`: đã báo người dùng là phần đầu bản ghi khác thứ lần này đang tạo, còn phần con thì chưa rõ. Chỉ lần nhập này thôi dùng mã đó.
  * Riêng `removing` là lúc sắp gửi lệnh gỡ, lần gửi vẫn chưa dừng.
  * Các lần lưu chồng nhau có thể gửi chung một mã, nên chỉ quên mã khi không lần nào còn đang gửi hay chưa rõ: máy chủ từ chối lần này không
  * nói gì về lần kia.
  */
-export function recordStep(table: ClientCreateTable, userId: string, organizationId: string, sent: SentId, step: 'sent' | 'removing' | 'lost' | 'refused' | 'part' | 'known' | 'told'): SentId {
+export function recordStep(table: ClientCreateTable, userId: string, organizationId: string, sent: SentId, step: 'sent' | 'removing' | 'removed' | 'lost' | 'refused' | 'part' | 'known' | 'told'): SentId {
   const key = memoryKey(table, userId, organizationId);
   const live = liveEntries(unconfirmed.get(key));
   const old = live.find(item => item.id === sent.id);
@@ -240,14 +245,12 @@ export function recordStep(table: ClientCreateTable, userId: string, organizatio
   const matchKeys = step === 'told' ? (old?.matchKeys ?? []).filter(item => !sent.matchKeys.includes(item)) : both(old?.matchKeys, sent.matchKeys);
   const prints = both(old?.prints, sent.prints);
   const sending = Math.max(0, (old?.sending ?? 0) + (step === 'sent' ? 1 : step === 'removing' ? 0 : -1));
-  const lost = step === 'lost' || step === 'part' || (step !== 'known' && !!old?.lost);
+  const lost = step === 'lost' || step === 'part' || (step !== 'known' && step !== 'removed' && !!old?.lost);
   const known = step === 'known', written = known || !!old?.written;
   const removing = step === 'removing' || (step === 'lost' && !!old?.removing);
   const entry: UnconfirmedCreate = { id, matchKeys, prints, sending, lost, known, written, removing, at: Date.now() };
   for (const watch of watches) {
-    if (watch.key === key) watch.entries = [...watch.entries.filter(item => item.id !== id), entry];
-    // Bản ghi vừa bị gỡ: điều đã đọc về nó hết đúng, phải hỏi lại.
-    if (step === 'refused' && old?.removing) watch.answers.delete(id);
+    if (watch.key === key) watch.entries = [...watch.entries.filter(item => item.id !== id), ...step === 'removed' ? [] : [entry]];
   }
   // Không có khoá thì lần sau không nhận ra được: khỏi nhớ.
   const kept = matchKeys.length && (sending || lost) ? [entry] : [];
@@ -416,11 +419,11 @@ export interface CreateWithMemoryInput {
   organizationId: string;
   payload: Record<string, unknown>;
   /** Trường nhận dạng của bản ghi đang tạo, để so với dòng đọc lại và để chọn lại mã. */
-  person: { name?: unknown; phone?: unknown; idNumber?: unknown };
+  person: PersonFields;
   /** Dấu của một lần nhập trên form: sửa cả tên lẫn SĐT giữa hai lần bấm vẫn là cùng một khách đang nhập. */
   entryKey?: string;
   /** Đọc trường nhận dạng từ một dòng của bảng. */
-  personOf: (row: Record<string, unknown>) => { name?: unknown; phone?: unknown; idNumber?: unknown };
+  personOf: (row: Record<string, unknown>) => PersonFields;
   operation: string;
   /** Tên hiển thị trong câu báo khi lần trước đã ghi với thông tin khác. */
   describe: (row: Record<string, unknown>) => string;

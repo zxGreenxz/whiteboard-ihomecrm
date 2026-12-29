@@ -63,12 +63,12 @@ function rejectNextInsert(table: string, error: { code: string; message: string 
     return { ...real, insert: () => { io.intercept = undefined; return { select: async () => ({ data: null, error }) }; } };
   };
 }
-/** Ngay trước lệnh chèn kế tiếp vào `table`, lệnh cũ (đúng các dòng đã gửi lần trước) tới máy chủ trễ và được ghi. */
-function lateArrivalBeforeNextInsert(table: string, late: Row[]) {
+/** Ngay trước lệnh chèn kế tiếp vào `table`, lệnh cũ (đúng các dòng đã gửi lần trước) tới máy chủ trễ; `accepted` (khoá ngoại) cho dòng nào thì dòng đó được ghi. */
+function lateArrivalBeforeNextInsert(table: string, late: Row[], accepted: (row: Row) => boolean = () => true) {
   io.intercept = name => {
     if (name !== table) return undefined;
     const real = io.server.from(name) as Record<string, unknown> & { insert: (value: unknown) => unknown };
-    return { ...real, insert: (value: unknown) => { io.intercept = undefined; io.server.rows[table] = [...rows(table), ...late.map(row => ({ ...row }))]; return real.insert(value); } };
+    return { ...real, insert: (value: unknown) => { io.intercept = undefined; io.server.rows[table] = [...rows(table), ...late.filter(accepted).map(row => ({ ...row }))]; return real.insert(value); } };
   };
 }
 /** Máy chủ vừa đọc xong dòng của phiếu `parentId` mà câu trả lời chưa về tới máy thì `arrive` xảy ra. */
@@ -615,6 +615,20 @@ describe('tạo phiếu kiểm kê IN/OUT (material-adjustment, khoá create)', 
     await createAdjustment()(adjustment);
     expect(stock('m-1')).toBe(13);
     expect(pendingKeys()).toEqual([]);
+  });
+
+  // Codex soát lượt 7 (29/12/2026): dùng lại mã của phiếu đã gỡ cho phiếu khác chiều thì dòng nhập cũ tới trễ thành dòng xuất.
+  it('dòng nhập còn trên đường, bấm lại bị từ chối nên phiếu tạm đã gỡ, đổi thành xuất: dòng nhập tới trễ không dính vào phiếu xuất', async () => {
+    io.server.failNext('material_adjustment_items', 'insert', 'drop-before');
+    expectRetryable(await createAdjustment()(adjustment).catch(failure => failure));
+    const late = lastPayload('material_adjustment_items');
+    rejectNextInsert('material_adjustment_items', { code: '40001', message: 'could not serialize access' });
+    await expect(createAdjustment()(adjustment)).rejects.toMatchObject({ message: expect.stringContaining('phiếu tạm đã gỡ') });
+    lateArrivalBeforeNextInsert('material_adjustment_items', late, row => headers().some(header => header.id === row.adjustment_id));
+    await createAdjustment()({ ...adjustment, type: 'OUT', items: [{ material_id: 'm-1', quantity: 5 }] });
+    expect(headers().map(row => row.type)).toEqual(['OUT']);
+    expect(rows('material_adjustment_items').map(row => row.quantity)).toEqual([5]);
+    expect(stock('m-1')).toBe(5);
   });
 });
 
