@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "bb75e885b0ca34489ae542469b75f6ed3246114d",
+  "fleetTree": "f7c521fc5e2926e821388ac495e746975bdac799",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "bb75e885b0ca34489ae542469b75f6ed3246114d",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "d1189f75c2ed0388b8003677b31c319378a3e55360210d2a64728edc0d200664",
+  "runner": {
+    "node": "v24.18.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "17c89a26-e19d-4035-9a08-c07862d7cbaa",
+  "startedAt": "2026-12-29T09:59:53.792Z",
+  "completedAt": "2026-12-29T10:01:45.006Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/meter-reading-filters.spec.ts",
+      "tests": 2,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}
