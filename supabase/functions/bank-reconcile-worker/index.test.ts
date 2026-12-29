@@ -357,6 +357,68 @@ Deno.test('Loại giao dịch từ chối và tiền cộng di động, giữ gh
   }
 });
 
+Deno.test('Loại thông báo nhận quà trước khi tìm tài khoản, kể cả ngưỡng ghi bằng VND', async () => {
+  for (const [title, body] of [
+    ['🎁 Tặng đến 20 cổ phiếu!', 'Nhận 2 cổ phiếu\nGiao dịch 15 triệu - Nhận thêm 18 cổ phiếu\nTham gia ngay!'],
+    ['Tặng bạn cổ phiếu', 'Mở mới tặng 3 cổ phiếu, giao dịch 7 triệu tặng thêm 12 cổ phiếu\nMỞ TÀI KHOẢN ngay'],
+    ['MB', 'Nhan 2 co phieu, giao dich 7.000.000 VND tang them 5 co phieu'],
+    ['Biến động số dư', 'Nhận quà khi giao dịch 500.000 VND. Tham gia ngay!'],
+    ['Nhận thưởng', 'Giao dịch +800.000 VND để nhận thêm 2 cổ phiếu'],
+    ['MB', 'Nhận tới 20 cổ phiếu khi giao dịch 15 triệu trở lên'],
+    ['Tặng tới 20 cổ phiếu', 'Giao dịch 15 triệu trở lên'],
+    ['MB', 'Nhận 2 CP MBB khi giao dịch 15 triệu trong tháng 12'],
+    ['MB', 'Nhận lên tới 20 cổ phiếu khi giao dịch 15.000.000 VND trở lên'],
+    ['MB', 'Nhận 2 CP MBB khi giao dịch 15.000.000 VND trong tháng 12'],
+  ]) {
+    const event = { event: 'notification.received', packageName: 'com.mbmobile', title, body };
+    assert.deepEqual(await normalize(event), { reason: 'excluded' }, body);
+    assert.equal(reconciliationFields(title + '\n' + body).credit, null, body);
+  }
+  const posted = await normalize(sms('Ghi có +120.000 VND | ND: Nhận quà khi giao dịch 15 triệu. Tham gia ngay!'));
+  assert('observation' in posted);
+  assert.equal(posted.observation.amount, '120000');
+  assert.equal(posted.observation.tail4, null);
+  const footer = await normalize(sms('Ghi có TK ****5678 +120000 VND. Giao dịch 900.000 VND nhận 7 cổ phiếu.'));
+  assert('observation' in footer);
+  assert.equal(footer.observation.amount, '120000');
+  assert.equal(footer.observation.tail4, '5678');
+  const reward = await normalize({ event: 'notification.received', packageName: 'com.mbmobile',
+    title: 'Bạn đã nhận thưởng!', body: 'TK ****5678 +120.000 VND. SD: 880.000 VND' });
+  assert('observation' in reward);
+  assert.equal(reward.observation.amount, '120000');
+  assert.equal(reward.observation.tail4, '5678');
+  assert.equal(reward.balance, 880000);
+  const small = await normalize(sms('TK ****5678 | GD: +500 LAN TRA TIEN | SD: 880000 VND'));
+  assert('observation' in small);
+  assert.equal(small.observation.amount, '500');
+  assert.equal((await normalize(sms('TK ****5678 +120000 VND. Giao dịch +900.000 VND nhận 7 cổ phiếu.')) as
+    { reason: string }).reason, 'ambiguous');
+});
+
+Deno.test('Tên người sau số tiền không làm mất khoản thứ hai, tiền phí không trở thành báo có', async () => {
+  for (const body of [
+    'TK ****5678 | Ghi có 120000 TRIEU VAN AN CHUYEN TIEN | Phí 5000 VND | SD: 880000 VND',
+    'TK ****5678 +120000 VND | Ghi có 900000 LAN NGUYEN CK',
+    'TK ****5678 | GD: 500 TRIEU VAN AN CK | Ghi có 900000 LAN NGUYEN CK',
+    'TK ****5678 | GD: 500 LAN | Ghi có 900000 NGAN TRA TIEN PHONG',
+  ]) {
+    assert.equal(reconciliationFields(body).multipleTransfers, true, body);
+    const result = await normalize(sms(body));
+    assert('reason' in result && result.reason === 'ambiguous', body);
+  }
+  for (const [title, body] of [
+    ['Bạn đã nhận thưởng!', 'Ghi có TK ****5678 +120.000 VND'],
+    ['MB', 'TK ****5678 | Số dư tăng 120.000 VND khi giao dịch thành công. SD: 880000 VND'],
+    ['MB', 'TK ****5678 | Ghi có 120000 NGAN TRA TIEN PHONG | SD: 880000 LAN TRA TIEN PHONG'],
+  ]) {
+    const result = await normalize({ event: 'notification.received', packageName: 'com.mbmobile', title, body });
+    assert('observation' in result, body);
+    assert.equal(result.observation.amount, '120000', body);
+    assert.equal(result.observation.tail4, '5678', body);
+    if (body.includes('SD:')) assert.equal(result.balance, 880000, body);
+  }
+});
+
 Deno.test('tiêu đề báo biến động trên tài khoản và dòng giao dịch riêng giữ đúng tài khoản', async () => {
   for (const title of ['Biến động số dư TK 1234567890', 'Thay đổi số dư tài khoản 1234567890']) {
     for (const line of ['GD: +500.000 VND. SD: 880.000 VND', 'Ghi có +500.000 VND. SD: 880.000 VND']) {
