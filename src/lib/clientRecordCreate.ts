@@ -177,7 +177,8 @@ async function takeClientId<T extends Row>({ table, userId, organizationId, oper
   const stopped = [...watches].find(item => item.press === press && item.stopped);
   if (stopped) watches.delete(stopped);
   let entries = pendingMatches(key, matchKeys, stopped?.entries);
-  if (entries.length < 2 && !entries[0]?.removing) return take(entries[0]);
+  // Mã mà lần lưu khác vừa ghi xong thì phải hỏi, dù chỉ khớp mình nó: có thể là thứ khác trùng tên.
+  if (entries.length < 2 && !entries[0]?.removing && !entries[0]?.known) return take(entries[0]);
 
   const inMemory = (id: string) => unconfirmed.get(key)?.find(item => item.id === id);
   // `late` xét TRƯỚC khi hỏi: lệnh cũ tới nơi trong lúc đang đọc thì kết quả đọc không có nó, dù đọc xong thì nó đã quá hạn.

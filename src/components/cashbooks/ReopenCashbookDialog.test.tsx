@@ -79,10 +79,13 @@ describe('cashbook reopening form', () => {
   // không khoá nút; bản nháp lý do vẫn giữ để lần bấm sau gửi lại đúng nội dung.
   it('keeps the draft after an unknown result and lets the next press reconcile instead of locking the button', async () => {
     h.save.mockRejectedValueOnce(new FinancialWorkflowError('Cần đối chiếu lịch sử mở khóa.', 'unknown', []));
+    const scroll = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scroll;
     show();
     fireEvent.change(screen.getByLabelText(/Lý do mở khóa/), { target: { value: 'Kiểm tra phiếu bị ghi nhầm' } });
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận mở khóa' }));
     await screen.findByText(/Cần đối chiếu lịch sử mở khóa/);
+    expect(scroll.mock.contexts).toEqual([screen.getByRole('alert')]);
     expect((screen.getByLabelText(/Lý do mở khóa/) as HTMLTextAreaElement).value).toBe('Kiểm tra phiếu bị ghi nhầm');
     expect(screen.getByRole('button', { name: 'Xác nhận mở khóa' }).hasAttribute('disabled')).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận mở khóa' }));

@@ -32,6 +32,8 @@ interface CustomerFormProps {
   defaultValues?: Partial<CustomerFormData>;
   onSubmit: (data: CustomerFormData) => unknown | Promise<unknown>;
   isSubmitting: boolean;
+  /** Khách đã tạo, còn phần khác phải đối chiếu: khoá form mà không nói «Đang lưu…». */
+  locked?: boolean;
 }
 
 /**
@@ -39,7 +41,7 @@ interface CustomerFormProps {
  * Main form with React Hook Form + Zod resolver.
  * Sections: Hình ảnh, Thông tin chung, Địa chỉ, Thông tin khác, Thông tin xe.
  */
-export default function CustomerForm({ defaultValues, onSubmit, isSubmitting }: CustomerFormProps) {
+export default function CustomerForm({ defaultValues, onSubmit, isSubmitting, locked = false }: CustomerFormProps) {
   const queryClient = useQueryClient();
   // Mặt trước và mặt sau có thể đang tải đồng thời.
   const [pendingImages, setPendingImages] = useState(0);
@@ -61,7 +63,7 @@ export default function CustomerForm({ defaultValues, onSubmit, isSubmitting }: 
   });
 
   const submit = async (data: CustomerFormData) => {
-    if (submitting.current || blocked || isSubmitting || pendingImages > 0) return;
+    if (submitting.current || blocked || locked || isSubmitting || pendingImages > 0) return;
     submitting.current = true; setSaving(true); form.clearErrors('root.server');
     try { await onSubmit(data); }
     catch (error) {
@@ -178,7 +180,7 @@ export default function CustomerForm({ defaultValues, onSubmit, isSubmitting }: 
     <Form {...form}>
             <form onSubmit={form.handleSubmit(submit, errors => {void focusFirstError(errors);})} className="space-y-6">
         {form.formState.errors.root?.server?.message && <p role="alert" className="rounded border border-destructive p-3 text-sm text-destructive">{form.formState.errors.root.server.message}</p>}
-        <fieldset disabled={isSubmitting || saving || blocked} className="space-y-3 md:space-y-6 max-md:min-w-0">
+        <fieldset disabled={isSubmitting || saving || blocked || locked} className="space-y-3 md:space-y-6 max-md:min-w-0">
         {/* Toggle Cá nhân / Tổ chức */}
         <div className="bg-white rounded-lg border p-3 md:p-4">
           <div className="flex gap-2 max-md:[&>button]:flex-1 max-md:[&>button]:min-h-11">
@@ -364,7 +366,7 @@ export default function CustomerForm({ defaultValues, onSubmit, isSubmitting }: 
 
         {/* Submit */}
         <div className="flex justify-end gap-3">
-          <Button type="submit" disabled={isSubmitting || saving || blocked || pendingImages > 0} className="bg-green-600 hover:bg-green-700">
+          <Button type="submit" disabled={isSubmitting || saving || blocked || locked || pendingImages > 0} className="bg-green-600 hover:bg-green-700">
             {isSubmitting ? 'Đang lưu...' : 'Lưu'}
           </Button>
         </div>

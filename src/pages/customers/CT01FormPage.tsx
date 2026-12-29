@@ -1,4 +1,5 @@
 import { recordWriteBlocked, recordWriteMessage } from '@/lib/recordWriteOutcome';
+import { scrollToNotice } from '@/lib/formErrors';
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
@@ -102,12 +103,13 @@ function CustomerCT01({ id }: { id: string }) {
         </CardHeader>
         <CardContent>
           {customerQuery.isError && <p role="alert" className="mb-3 text-sm text-amber-800">Chưa tải lại được hồ sơ khách nên tạm chưa lưu được. Chữ đang điền vẫn giữ. <Button type="button" variant="link" className="h-auto p-0" onClick={() => void customerQuery.refetch()}>Tải lại hồ sơ</Button></p>}
-          {failure && <p role="alert" className="mb-3 text-sm text-destructive">{failure}</p>}
+          {failure && <p key={failure} ref={blocked ? scrollToNotice : undefined} role="alert" className="mb-3 text-sm text-destructive">{failure}</p>}
           <CT01Form
             key={savedCount}
             customer={customer}
             onSubmit={handleSubmitAndPrint}
-            isLoading={createDeclaration.isPending || blocked}
+            isLoading={createDeclaration.isPending}
+            locked={blocked}
             submitDisabled={customerQuery.isError}
           />
         </CardContent>

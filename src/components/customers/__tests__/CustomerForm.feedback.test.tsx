@@ -21,6 +21,12 @@ it('chưa rõ kết quả mà gửi lại an toàn: báo rõ, giữ chữ đã n
  expect((screen.getByLabelText('full_name') as HTMLInputElement).value).toBe('An');
  fireEvent.click(screen.getByRole('button',{name:'Lưu'}));await waitFor(()=>expect(submit).toHaveBeenCalledTimes(2));
 });
+it('khách đã tạo mà phần xe chưa xong: khoá form, không gửi lại và không nói đang lưu',async()=>{
+ const submit=vi.fn();render(<CustomerForm onSubmit={submit} isSubmitting={false} locked defaultValues={{full_name:'An',phone:'0900000000'}}/>);
+ const save=screen.getByRole('button',{name:'Lưu'}) as HTMLButtonElement;
+ expect(save.disabled).toBe(true);expect(screen.getByLabelText('full_name').matches(':disabled')).toBe(true);
+ fireEvent.submit(document.querySelector('form')!);await new Promise(resolve=>setTimeout(resolve,50));expect(submit).not.toHaveBeenCalled();
+});
 it('does not leak raw server text and supports correcting known field errors',async()=>{
  const submit=vi.fn().mockRejectedValueOnce({code:'42501',message:'raw SQL internal'}).mockResolvedValue(undefined);
  render(<CustomerForm onSubmit={submit} isSubmitting={false} defaultValues={{full_name:'An',phone:'0900000000'}}/>);

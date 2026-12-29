@@ -193,6 +193,29 @@ describe("công tắc bật, việc máy giao có bước", () => {
     expect(await screen.findByText("Đã hoàn thành công việc")).toBeTruthy();
   });
 
+  it.each(["có bước", "không chia bước"])("mất mạng lúc gửi hoàn thành (việc %s): câu báo được kéo vào tầm mắt, không cộng thưởng", async (kind) => {
+    const lost = { message: "TypeError: Load failed", details: "", hint: "", code: "" };
+    const scroll = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scroll;
+    const answer = h.rpc.getMockImplementation()!;
+    h.rpc.mockImplementation(async (fn: string) => fn === "complete_job_v1" ? { data: null, error: lost } : answer(fn));
+    h.complete.mockRejectedValue(lost);
+    h.facts = kind === "có bước"
+      ? { ...h.facts, job_type: { system_key: "bao_sale", steps: null, photo_required: false } }
+      : { ...h.facts, source_kind: "SELF", job_type: null };
+    open();
+    if (kind === "có bước") fireEvent.click(await screen.findByRole("button", { name: "Xác nhận xong" }));
+    else {
+      fireEvent.click(await screen.findByText("Chụp ảnh & hoàn thành"));
+      fireEvent.click(screen.getByText("Dùng ảnh thử"));
+    }
+    const notice = await screen.findByRole("alert");
+    expect(notice.textContent).toMatch(/Chưa xác nhận/);
+    expect(scroll.mock.contexts).toEqual([notice]);
+    expect(h.bonus).not.toHaveBeenCalled();
+    expect(h.tick).not.toHaveBeenCalled();
+  });
+
   it("PT409: báo câu máy chủ và đọc lại việc, không cộng thưởng", async () => {
     h.facts = { ...h.facts, job_type: { system_key: "bao_sale", steps: null, photo_required: false } };
     h.rpc.mockImplementation(async (fn: string) => {

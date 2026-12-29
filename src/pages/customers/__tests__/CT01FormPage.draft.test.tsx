@@ -76,6 +76,25 @@ it.each([
   expect(toCT01FormData(io.printed.at(-1) as CT01FormValues)).toEqual(io.save.mock.calls[1][0].data);
 });
 
+it('chưa rõ đã lưu tờ khai chưa: giữ chữ vừa gõ, kéo câu báo vào tầm mắt, khoá form mà không nói đang xử lý', async () => {
+  const first = slowSave();
+  const scroll = vi.fn();
+  HTMLElement.prototype.scrollIntoView = scroll;
+  const { rerender } = render(<CT01FormPage />);
+  type('Công an phường A');
+  fireEvent.click(saveButton());
+  await screen.findByText('Đang xử lý...');
+  await first.fail(new FinancialWorkflowError('Chưa xác nhận tờ khai.', 'unknown', [{ id: 'ct01-1', label: 'Tờ khai cần đối chiếu' }]));
+  await waitFor(() => expect(saveButton().disabled).toBe(true));
+  expect(scroll.mock.contexts).toEqual([document.querySelector('p[role="alert"]')]);
+  expect(authority().matches(':disabled')).toBe(true);
+  // Hồ sơ khách đọc lại xong cũng không điền đè lên tờ khai đang phải đối chiếu.
+  io.query = { data: { ...an, phone: '0900000009' }, isError: false };
+  rerender(<CT01FormPage />);
+  expect(authority().value).toBe('Công an phường A');
+  expect(io.save).toHaveBeenCalledTimes(1);
+});
+
 it('lưu xong thì tờ khai trở về theo hồ sơ khách: lỡ bấm lưu lần nữa không tạo tờ thứ hai y hệt', async () => {
   io.save.mockResolvedValue({ id: 'ct01-1' });
   render(<CT01FormPage />);

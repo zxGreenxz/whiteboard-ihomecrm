@@ -349,25 +349,61 @@ describe('tạo khách: đổi loại khách hoặc thêm ảnh giữa hai lần
   });
 });
 
-// Codex soát lượt 7 (29/12/2026): tổ chức và cá nhân trùng tên, trùng SĐT là hai khách khác nhau.
-it('đang tạo tổ chức thì form khác vừa tạo xong cá nhân trùng tên, trùng SĐT: tạo luôn tổ chức, không báo nhầm khách đó là của lần trước', async () => {
-  const mutate = create();
-  const lose = async (input: Record<string, unknown>) => {
+// Codex soát lượt 7 và 8 (29/12/2026): tổ chức và cá nhân trùng tên, trùng SĐT là hai khách khác nhau.
+describe('tạo khách: cá nhân và tổ chức trùng thông tin', () => {
+  const lose = async (mutate: CreateFn, input: Record<string, unknown>) => {
     io.server.failNext('customers', 'insert', 'drop-before');
     io.server.failNext('customers', 'read', 'drop-before');
     await expect(mutate(input)).rejects.toMatchObject({ outcome: 'unknown' });
   };
-  const person = { full_name: 'Khách An', phone: '0900000002', customer_type: 'INDIVIDUAL' };
-  await lose({ ...person, phone: '0900000001', entryKey: 'form-1' });
-  await lose({ ...person, full_name: 'Khách Bình', entryKey: 'form-2' });
-  const company = { ...person, customer_type: 'ORGANIZATION', entryKey: 'form-3' };
-  io.server.failNext('customers', 'read', 'drop-before');
-  io.server.failNext('customers', 'read', 'drop-before');
-  await expect(mutate(company)).rejects.toMatchObject({ outcome: 'unknown' });
-  waitItOut();
-  await mutate({ ...person, entryKey: 'form-4' });
-  await expect(mutate(company)).resolves.toMatchObject({ replayed: false });
-  expect(io.server.rows.customers.map(row => row.customer_type)).toEqual(['INDIVIDUAL', 'ORGANIZATION']);
+  /** Lệnh chèn khách kế tiếp: máy chủ ghi xong mà câu trả lời còn treo, tới khi gọi hàm trả về. */
+  const holdNextReply = () => {
+    let release = () => {};
+    const arrived = new Promise<void>(resolve => { release = resolve; });
+    const from = io.server.from;
+    io.server.from = table => {
+      const query = from(table) as Record<string, unknown> & { insert: (value: unknown) => { select: () => { single: () => Promise<unknown> } } };
+      if (table !== 'customers') return query;
+      return { ...query, insert: (value: unknown) => {
+        io.server.from = from;
+        const reply = query.insert(value).select().single();
+        return { select: () => ({ single: async () => { await arrived; return reply; } }) };
+      } };
+    };
+    return () => release();
+  };
+  const types = () => io.server.rows.customers.map(row => row.customer_type);
+
+  it('cá nhân trùng SĐT vừa lưu xong, rồi sửa tên tổ chức thành đúng tên người đó: tạo luôn tổ chức, không nhận nhầm người đó', async () => {
+    const mutate = create();
+    await lose(mutate, { ...an, customer_type: 'INDIVIDUAL', entryKey: 'form-1' });
+    const answer = holdNextReply();
+    const person = mutate({ ...binh, customer_type: 'INDIVIDUAL', entryKey: 'form-2' });
+    await vi.waitFor(() => expect(io.server.rows.customers).toHaveLength(1));
+    const company = { ...binh, customer_type: 'ORGANIZATION', entryKey: 'form-3' };
+    io.server.failNext('customers', 'read', 'drop-before');
+    io.server.failNext('customers', 'read', 'drop-before');
+    await expect(mutate({ ...company, full_name: an.full_name })).rejects.toMatchObject({ outcome: 'unknown' });
+    answer();
+    await person;
+    await expect(mutate(company)).resolves.toMatchObject({ replayed: false });
+    expect(types()).toEqual(['INDIVIDUAL', 'ORGANIZATION']);
+  });
+
+  it('đang tạo tổ chức thì form khác vừa tạo xong cá nhân trùng tên, trùng SĐT: tạo luôn tổ chức, không báo nhầm khách đó là của lần trước', async () => {
+    const mutate = create();
+    const person = { full_name: 'Khách An', phone: '0900000002', customer_type: 'INDIVIDUAL' };
+    await lose(mutate, { ...person, phone: '0900000001', entryKey: 'form-1' });
+    await lose(mutate, { ...person, full_name: 'Khách Bình', entryKey: 'form-2' });
+    const company = { ...person, customer_type: 'ORGANIZATION', entryKey: 'form-3' };
+    io.server.failNext('customers', 'read', 'drop-before');
+    io.server.failNext('customers', 'read', 'drop-before');
+    await expect(mutate(company)).rejects.toMatchObject({ outcome: 'unknown' });
+    waitItOut();
+    await mutate({ ...person, entryKey: 'form-4' });
+    await expect(mutate(company)).resolves.toMatchObject({ replayed: false });
+    expect(types()).toEqual(['INDIVIDUAL', 'ORGANIZATION']);
+  });
 });
 
 describe('tạo khách: mã đã có trên máy chủ (review lượt 1)', () => {

@@ -8,6 +8,7 @@ import {
   useUpdateCustomer,
 } from '@/hooks/useCustomers';
 import { useVehicles } from '@/hooks/useVehicles';
+import { scrollToNotice } from '@/lib/formErrors';
 import type { CustomerFormData } from '@/types/customer';
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -144,7 +145,7 @@ export default function CustomerFormPage() {
       icon={isEdit ? Pencil : UserPlus}
     >
       {partialCustomer && (
-        <div role="alert" className="mb-4 rounded border border-amber-500 bg-amber-50 p-4 text-sm text-amber-900">
+        <div ref={partialLocked ? scrollToNotice : undefined} role="alert" className="mb-4 rounded border border-amber-500 bg-amber-50 p-4 text-sm text-amber-900">
           Đã {partialCustomer.action === 'create' ? 'tạo' : 'cập nhật'} khách hàng {partialCustomer.name} (ID {partialCustomer.id}), nhưng đồng bộ phương tiện chưa hoàn tất.
           {partialCustomer.action === 'create'
             ? <> Đối chiếu danh sách xe trước khi lưu lại. <Link className="underline" to={`/customers/${partialCustomer.id}/edit`}>Mở khách hàng để kiểm tra xe</Link>.</>
@@ -154,7 +155,8 @@ export default function CustomerFormPage() {
       <CustomerForm
         defaultValues={defaultValues}
         onSubmit={handleSubmit}
-        isSubmitting={isSubmitting || partialLocked}
+        isSubmitting={isSubmitting}
+        locked={partialLocked}
       />
     </MainLayout>
   );

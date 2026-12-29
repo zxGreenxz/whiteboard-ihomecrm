@@ -82,7 +82,10 @@ it('keeps error visible and preserves retry key for unchanged request; changed n
   for (let count = 1; count <= 2; count++) {
     fireEvent.click(screen.getByRole('button', { name: 'Lưu điều chỉnh' }));
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(count));
-    await screen.findByRole('alert');
+    // Câu báo nằm cuối form, dưới tầm mắt điện thoại: lần hỏng nào cũng kéo nó vào giữa màn.
+    const notice = await screen.findByRole('alert');
+    const pulled = vi.mocked(HTMLElement.prototype.scrollIntoView).mock.contexts;
+    expect(pulled).toHaveLength(count); expect(pulled[count - 1]).toBe(notice);
   }
   expect(mocks.save.mock.calls[0]?.[0].idempotencyKey).toBe(mocks.save.mock.calls[1]?.[0].idempotencyKey);
   fireEvent.change(screen.getByLabelText('Ghi chú'), { target: { value: 'Khác' } });

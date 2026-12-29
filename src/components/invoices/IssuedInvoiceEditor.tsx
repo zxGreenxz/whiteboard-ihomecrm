@@ -26,6 +26,7 @@ import {
   type InvoiceEntryValues,
 } from '@/lib/invoiceEntry';
 import { getInvoiceEditMode } from '@/lib/invoiceUtils';
+import { scrollToNotice } from '@/lib/formErrors';
 import type { InvoiceWithRelations } from '@/types/invoice';
 import { InvoiceEntryShell } from './invoice-entry/InvoiceEntryShell';
 import { useInvoiceEntry } from './invoice-entry/useInvoiceEntry';
@@ -170,7 +171,7 @@ export default function IssuedInvoiceEditor({ invoice, onOpenChange }: Props) {
       }}
       validationError={firstEntryError(errors) ?? reconcileBlocker}
       notice={error && (
-        <div role="alert" className="space-y-2 rounded-[9px] border border-red-300 bg-red-50 p-3 text-sm text-red-800">
+        <div key={error.message} ref={scrollToNotice} role="alert" className="space-y-2 rounded-[9px] border border-red-300 bg-red-50 p-3 text-sm text-red-800">
           <p>{error.message}</p>
           <div className="flex flex-wrap gap-2">
             {error instanceof InvoiceAdjustmentError && error.showPaymentHistory && (

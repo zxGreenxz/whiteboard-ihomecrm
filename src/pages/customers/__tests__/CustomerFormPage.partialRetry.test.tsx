@@ -9,11 +9,11 @@ vi.mock('@/components/layout/MainLayout', () => ({ default: ({ children }: { chi
 vi.mock('@/components/loading/LoadingState', () => ({ LoadingState: () => null }));
 vi.mock('@/components/errors/QueryRegion', () => ({ refetchStartedSources: vi.fn() }));
 vi.mock('@/components/customers/CustomerForm', () => ({
-  default: ({ onSubmit, isSubmitting }: { onSubmit: (data: unknown) => unknown; isSubmitting: boolean }) => (
-    <button type="button" disabled={isSubmitting} onClick={() => {
+  default: ({ onSubmit, isSubmitting, locked }: { onSubmit: (data: unknown) => unknown; isSubmitting: boolean; locked: boolean }) => (
+    <button type="button" disabled={isSubmitting || locked} onClick={() => {
       // Form thật bắt lỗi lưu để hiện câu báo; ở đây chỉ cần không để lỗi trôi ra ngoài bài thử.
       void Promise.resolve(onSubmit({ full_name: 'An', vehicles: [{ vehicle_type: 'CAR', license_plate: '51F-222.22' }] })).catch(() => {});
-    }}>Lưu</button>
+    }}>{isSubmitting ? 'Đang lưu...' : 'Lưu'}</button>
   ),
 }));
 vi.mock('@/hooks/useCustomers', () => ({
@@ -66,9 +66,12 @@ it('chưa rõ đã tạo khách hay chưa: bấm lại trên cùng trang mang c�
 it('tạo khách, xe chưa xong: form vẫn khoá (lưu lại sẽ tạo khách thứ hai)', async () => {
   io.params = {};
   io.create.mockResolvedValueOnce({ customer: { id: 'c9', full_name: 'Bình' }, vehicleError: vehicleError() });
+  const scroll = vi.fn();
+  HTMLElement.prototype.scrollIntoView = scroll;
   render(<CustomerFormPage />);
   fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
   await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('c9'));
+  expect(scroll.mock.contexts).toEqual([screen.getByRole('alert')]);
   expect((screen.getByRole('button', { name: 'Lưu' }) as HTMLButtonElement).disabled).toBe(true);
   expect(io.create).toHaveBeenCalledTimes(1);
 });

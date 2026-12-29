@@ -53,6 +53,16 @@ it('marks the invoices table as locally written so the hub collapses its echo', 
   __resetLocalWriteEchoForTest();
   unmount(); client.clear();
 });
+// Form tự hiện lý do ngay trong hộp: hộp báo chung chỉ nói «chưa xác định được nguyên nhân» và che nút lưu.
+it('leaves a failed adjustment to the form instead of the generic pop-up', async () => {
+  boundary.adjust.mockRejectedValue(new Error('Chưa xác nhận được kết quả lưu.'));
+  const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const { result, unmount } = renderHook(useAdjustInvoice, { wrapper });
+  await act(async () => { await expect(result.current.mutateAsync({ invoiceId: 'inv' } as AdjustInvoiceInput)).rejects.toThrow('Chưa xác nhận'); });
+  expect(client.getMutationCache().getAll().map(entry => entry.meta)).toEqual([{ handlesFeedback: true }]);
+  unmount(); client.clear();
+});
 it('invalidates warm invoice history after review so the confirmation appears there', async () => {
   boundary.review.mockResolvedValue({ id: 'rev', review_status: 'CHECKED' });
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity }, mutations: { retry: false } } });

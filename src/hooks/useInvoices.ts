@@ -90,6 +90,8 @@ export const useAdjustInvoice = () => {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   return useMutation<InvoiceAdjustment, Error, AdjustInvoiceInput>({
+    // Form Điều chỉnh tự hiện lý do; hộp báo chung chỉ nói «chưa xác định được nguyên nhân».
+    meta: { handlesFeedback: true },
     mutationFn: adjustInvoice,
     onSuccess: (adjustment, variables) => {
       // Theo ĐÚNG hoá đơn vừa sửa: màn đang mở phải đổi ngay, không đợi debounce

@@ -13,6 +13,8 @@ interface Props {
   onEntered: (s: string | null) => void;
   onConfirm: () => void;
   confirming?: boolean;
+  /** Chưa được thu tiếp (lần trước chưa rõ kết quả, chưa đọc được công nợ): khoá nút mà không nói «Đang ghi…». */
+  locked?: boolean;
   /** Giữ phần dư thành "nợ khách" (trừ kỳ sau) thay vì thối lại. */
   keepAsCredit: boolean;
   onKeepAsCreditChange: (v: boolean) => void;
@@ -39,6 +41,7 @@ export function CollectKeypad({
   onEntered,
   onConfirm,
   confirming,
+  locked,
   keepAsCredit,
   onKeepAsCreditChange,
   canCredit,
@@ -93,7 +96,7 @@ export function CollectKeypad({
         <div className="pf-change kp-change">
           <div className="pf-change-row">
             <span>{credit ? 'Giữ nợ khách' : 'Tiền thối'}</span>
-            {credit ? <b>{fmtFull(overpay)}</b> : <ChangeAmountInput value={actualChange} onChange={onChangeAmount} disabled={confirming} />}
+            {credit ? <b>{fmtFull(overpay)}</b> : <ChangeAmountInput value={actualChange} onChange={onChangeAmount} disabled={confirming || locked} />}
           </div>
           {canCredit && overpay > 0 && (
             <label className="pf-credit">
@@ -138,7 +141,7 @@ export function CollectKeypad({
       <button
         type="button"
         className={'kp-confirm' + (isFull ? ' full' : '')}
-        disabled={enteredVal <= 0 || confirming || !!error}
+        disabled={enteredVal <= 0 || confirming || locked || !!error}
         onClick={onConfirm}
       >
         {confirming

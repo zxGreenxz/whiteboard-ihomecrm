@@ -62,8 +62,10 @@ it('mất mạng lúc kiểm tra lần bấm trước: nói rõ là chưa kiểm
   fireEvent.click(save);
   await waitFor(() => expect(api.update).toHaveBeenCalledTimes(1));
   api.read.mockRejectedValueOnce(Object.assign(new Error('Chưa xác minh được kết quả lần lưu trước.'), { cause: { message: 'TypeError: Load failed', code: '' } }));
+  const scroll = vi.fn();
+  HTMLElement.prototype.scrollIntoView = scroll;
   fireEvent.click(save);
-  expect(await screen.findByText('Mất kết nối lúc kiểm tra lần bấm trước. Kiểm tra mạng rồi bấm lại.')).toBeTruthy();
+  expect(scroll.mock.contexts).toEqual([await screen.findByText('Mất kết nối lúc kiểm tra lần bấm trước. Kiểm tra mạng rồi bấm lại.')]);
   expect(save).toHaveProperty('disabled', false);
   fireEvent.click(save);
   await waitFor(() => expect(api.update).toHaveBeenCalledTimes(2));

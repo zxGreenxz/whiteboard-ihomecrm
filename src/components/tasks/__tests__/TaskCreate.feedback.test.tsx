@@ -31,6 +31,20 @@ it.each(['vp','chung'])('gõ mã %s tạo được việc ở Kho Văn Phòng Ch
  await waitFor(()=>expect(m.create).toHaveBeenCalledWith(expect.objectContaining({building_id:'kho-vp',room_id:null})));
 });
 
+it('mất mạng lúc tạo việc: câu báo được kéo vào tầm mắt và chưa cho bấm tạo lần nữa',async()=>{
+ m.create.mockRejectedValue({message:'TypeError: Load failed',details:'',hint:'',code:''});
+ const scroll=vi.fn();HTMLElement.prototype.scrollIntoView=scroll;
+ render(<TaskCreateDialog open onOpenChange={vi.fn()} onSuccess={vi.fn()}/>);
+ fireEvent.change(screen.getByRole('textbox',{name:/Mô tả nhanh/}),{target:{value:'tn vp sửa bóng đèn'}});
+ const save=screen.getByRole('button',{name:'Lưu'});
+ fireEvent.click(save);
+ const notice=await screen.findByRole('alert');
+ expect(notice.textContent).toMatch(/Chưa xác nhận/);
+ expect(scroll.mock.contexts).toEqual([notice]);
+ fireEvent.click(save);
+ expect(m.create).toHaveBeenCalledTimes(1);
+});
+
 it('ô chọn tay không nhận loại máy sinh chưa bật; loại nhận lại vẫn chọn được như cũ',async()=>{
  m.create.mockResolvedValue({id:'job-2'});
  render(<TaskCreateDialog open onOpenChange={vi.fn()} onSuccess={vi.fn()}/>);

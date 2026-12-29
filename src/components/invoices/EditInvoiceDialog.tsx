@@ -2,6 +2,7 @@ import { previousMonths, type DebtByMonth } from '@/lib/contractCollection';
 import { useContractDebts } from '@/hooks/useContractDebts';
 import { representativeName } from '@/lib/invoiceRepresentative';
 import {invoiceFailureMessage,InvoicePartialError} from '@/lib/invoiceFeedback';
+import {scrollToNotice} from '@/lib/formErrors';
 import {voucherOutcomeUnknown} from '@/lib/voucherFeedback';
 import { useEffect, useMemo, useState } from 'react';
 import { useForm, type Resolver } from 'react-hook-form';
@@ -274,7 +275,7 @@ const DraftInvoiceEditor = ({ open, onOpenChange, invoice }: EditInvoiceDialogPr
           Chưa tải được nợ của các tháng trước. Giữ nguyên nguồn nợ đã lưu.{' '}
           <button type="button" className="underline" onClick={() => void contractDebts.retry()}>Thử lại</button>
         </p>}
-        {submitError&&<p role="alert" className="text-destructive">{submitError}</p>}
+        {submitError&&<p key={submitError} ref={scrollToNotice} role="alert" className="text-destructive">{submitError}</p>}
       </>}
       onResetAll={() => { support.resetParts(); reset(decomposed.values); }}
       onCancel={() => onOpenChange(false)}
