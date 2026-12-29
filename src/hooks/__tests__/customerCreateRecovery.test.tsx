@@ -404,6 +404,27 @@ describe('tạo khách: cá nhân và tổ chức trùng thông tin', () => {
     await expect(mutate(company)).resolves.toMatchObject({ replayed: false });
     expect(types()).toEqual(['INDIVIDUAL', 'ORGANIZATION']);
   });
+
+  it('hai form lưu cùng một cá nhân, một lần xong, một lần mất mạng: form tổ chức tạo được ngay, form cá nhân lưu lại vẫn ra đúng người đó', async () => {
+    const mutate = create();
+    const person = { ...binh, customer_type: 'INDIVIDUAL' };
+    const firstReply = holdNextReply();
+    const first = mutate({ ...person, entryKey: 'form-1' });
+    await vi.waitFor(() => expect(io.server.rows.customers).toHaveLength(1));
+    const secondReply = holdNextReply();
+    io.server.failNext('customers', 'insert', 'drop-before');
+    const second = mutate({ ...person, entryKey: 'form-2' });
+    await vi.waitFor(() => expect(customerInserts()).toHaveLength(2));
+    expect(customerInserts()[1].id).toBe(customerInserts()[0].id);
+    firstReply();
+    const { customer } = await first;
+    io.server.failNext('customers', 'read', 'drop-before');
+    secondReply();
+    await expect(second).rejects.toMatchObject({ outcome: 'unknown' });
+    await expect(mutate({ ...binh, customer_type: 'ORGANIZATION', entryKey: 'form-3' })).resolves.toMatchObject({ replayed: false });
+    await expect(mutate({ ...person, entryKey: 'form-2' })).resolves.toMatchObject({ replayed: true, customer: { id: customer.id } });
+    expect(types()).toEqual(['INDIVIDUAL', 'ORGANIZATION']);
+  });
 });
 
 describe('tạo khách: mã đã có trên máy chủ (review lượt 1)', () => {

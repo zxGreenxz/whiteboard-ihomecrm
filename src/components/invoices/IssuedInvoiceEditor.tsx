@@ -1,8 +1,9 @@
 import { readIssuedInvoice } from './readIssuedInvoice';
 import { representativeName } from '@/lib/invoiceRepresentative';
-import { lazy, Suspense, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { toast } from 'sonner';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { useAdjustInvoice, useInvoice, useInvoiceAdjustmentBuild } from '@/hooks/useInvoices';
@@ -57,10 +58,14 @@ function openSnapshot(invoice: InvoiceWithRelations) {
 export default function IssuedInvoiceEditor({ invoice, onOpenChange }: Props) {
   const [opened, setOpened] = useState(() => openSnapshot(invoice));
   const [error, setError] = useState<Error | null>(null);
+  /** Mỗi lần hỏng một số mới, để câu báo giống hệt lần trước vẫn được kéo vào tầm mắt. */
+  const [failures, setFailures] = useState(0);
   const [busy, setBusy] = useState(false);
   const [paymentsOpen, setPaymentsOpen] = useState(false);
   const [stale, setStale] = useState(false);
   const inFlight = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const retryKey = useRef(createAdjustmentRetryKey());
   const mutation = useAdjustInvoice();
   const { refetch } = useInvoice(invoice.id);
@@ -103,6 +108,11 @@ export default function IssuedInvoiceEditor({ invoice, onOpenChange }: Props) {
     };
   }, [entry, snapshot]);
 
+  const fail = (cause: unknown) => {
+    setError(cause instanceof Error ? cause : new InvoiceAdjustmentError({}));
+    setFailures(count => count + 1);
+  };
+
   const submit = handleSubmit(async (data) => {
     if (inFlight.current || stale || !build.data) return;
     inFlight.current = true; setBusy(true); setError(null);
@@ -117,7 +127,10 @@ export default function IssuedInvoiceEditor({ invoice, onOpenChange }: Props) {
       await mutation.mutateAsync({ ...request, idempotencyKey: retryKey.current(request) });
       onOpenChange(false);
     } catch (cause) {
-      setError(cause instanceof Error ? cause : new InvoiceAdjustmentError({}));
+      fail(cause);
+      // Xoay máy giữa lúc lưu thì trang dựng lại và form này không còn: báo bằng hộp nổi.
+      if (!mounted.current) toast.error(`Chưa lưu xong điều chỉnh hoá đơn ${opened.invoice.invoice_number || opened.invoice.id.slice(0, 8)}`,
+        { description: 'Mở lại hoá đơn, xem phiên bản mới nhất rồi mới điều chỉnh tiếp.' });
       if ((cause instanceof InvoiceAdjustmentError && cause.kind === 'conflict') || cause instanceof AdjustmentKeptLineMissingError) setStale(true);
     } finally { inFlight.current = false; setBusy(false); }
   });
@@ -132,7 +145,7 @@ export default function IssuedInvoiceEditor({ invoice, onOpenChange }: Props) {
       const fresh = openSnapshot(result.invoice);
       setOpened(fresh); reset({ ...fresh.entry.values, reason: '' }); setError(null); setStale(false);
       retryKey.current = createAdjustmentRetryKey();
-    } catch (cause) { setError(cause instanceof Error ? cause : new InvoiceAdjustmentError({})); }
+    } catch (cause) { fail(cause); }
     finally { inFlight.current = false; setBusy(false); }
   };
 
@@ -171,7 +184,7 @@ export default function IssuedInvoiceEditor({ invoice, onOpenChange }: Props) {
       }}
       validationError={firstEntryError(errors) ?? reconcileBlocker}
       notice={error && (
-        <div key={error.message} ref={scrollToNotice} role="alert" className="space-y-2 rounded-[9px] border border-red-300 bg-red-50 p-3 text-sm text-red-800">
+        <div key={failures} ref={scrollToNotice} role="alert" className="space-y-2 rounded-[9px] border border-red-300 bg-red-50 p-3 text-sm text-red-800">
           <p>{error.message}</p>
           <div className="flex flex-wrap gap-2">
             {error instanceof InvoiceAdjustmentError && error.showPaymentHistory && (

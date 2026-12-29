@@ -216,7 +216,7 @@ beforeEach(() => { vi.spyOn(Date, 'now').mockImplementation(() => now); });
 afterEach(() => { vi.restoreAllMocks(); });
 
 /** Hạt ngoài dải 1–1.500 từng lộ ca hiếm hơn: mỗi hạt giữ một hàng rào mà dải đó chưa chạm tới. */
-const RARE_SEEDS = [2_934, 3_318, 32_062, 50_745];
+const RARE_SEEDS = [2_934, 3_318, 32_062, 50_745, 6_236_625];
 
 it.each([['khách', customer], ['tài sản', asset], ['phiếu kiểm kê', voucher]] as [string, Kind<unknown>][])('%s: hơn 1.500 tình huống lưu chồng nhau, không tình huống nào ra hai bản hay báo xong sai', async (_name, kind) => {
   for (const seed of [...Array.from({ length: 1_500 }, (_, index) => index + 1), ...RARE_SEEDS]) {

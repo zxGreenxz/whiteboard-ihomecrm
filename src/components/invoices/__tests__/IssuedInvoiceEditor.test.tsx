@@ -5,12 +5,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import type { InvoiceWithRelations } from '@/types/invoice';
 import IssuedInvoiceEditor from '../IssuedInvoiceEditor';
 import { InvoiceAdjustmentError } from '@/lib/invoiceAdjustmentRpc';
-const mocks = vi.hoisted(() => ({ save: vi.fn(), refetch: vi.fn(), defaults: vi.fn(), build: vi.fn() }));
+const mocks = vi.hoisted(() => ({ toast: vi.fn(), save: vi.fn(), refetch: vi.fn(), defaults: vi.fn(), build: vi.fn() }));
 vi.mock('@/hooks/useInvoices', () => ({ useAdjustInvoice: () => ({ mutateAsync: mocks.save, isPending: false }), useInvoice: () => ({ refetch: mocks.refetch }),
   useInvoiceAdjustmentBuild: mocks.build }));
 vi.mock('@/hooks/useBuildingServices', () => ({ useBuildingServices: mocks.defaults }));
 vi.mock('../PaymentsSummaryDialog', () => ({ default: ({ open }: { open: boolean }) => open ? <div>Hoàn tác khoản thu</div> : null }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { error: mocks.toast } }));
 const invoice = { id: 'dddd0000-0000-4000-8000-000000000101', status: 'APPROVED', paid_amount: 0, adjustment_revision: 2, updated_at: '2026-09-12T10:00:00Z', total_amount: 2000, discount_amount: 0, notes: 'Cũ', invoice_items: [{ id: 'dddd0000-0000-4000-8000-000000000111', service_id: null, type: 'OTHER', accounting_class: 'DEPOSIT', description: 'Cọc', unit_price: 2000, quantity: 2, coefficient: 0.5, amount: 2000, sort_order: 4, previous_reading: 0, current_reading: 0, from_date: '2026-09-01', to_date: '2026-09-12' }] } as InvoiceWithRelations;
 // Kết quả của hàm dùng chung invoice_adjustment_build_v1 (máy chủ quyết dạng dòng giữ nguyên + lý do chặn); mặc định = dòng đã lưu.
 const serverBuild = (inv: InvoiceWithRelations, extra: Record<string, unknown> = {}) => ({ invoiceId: inv.id, blockers: [],
@@ -93,6 +94,27 @@ it('keeps error visible and preserves retry key for unchanged request; changed n
   await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(3));
   expect(mocks.save.mock.calls[2]?.[0].idempotencyKey).not.toBe(mocks.save.mock.calls[0]?.[0].idempotencyKey);
   expect(close).not.toHaveBeenCalled();
+  expect(mocks.toast).not.toHaveBeenCalled();
+});
+it('hai lần hỏng liền nhau cùng một câu, máy báo ngay: lần nào cũng kéo câu báo vào tầm mắt', async () => {
+  render(<IssuedInvoiceEditor invoice={invoice} onOpenChange={() => {}} />); fillReason();
+  for (let count = 1; count <= 2; count++) {
+    mocks.save.mockImplementationOnce(() => { throw new InvoiceAdjustmentError({}); });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu điều chỉnh' }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(count));
+    await screen.findByRole('alert');
+    await waitFor(() => expect(vi.mocked(HTMLElement.prototype.scrollIntoView).mock.contexts).toHaveLength(count));
+  }
+});
+it('xoay máy lúc đang lưu nên form bị dựng lại, rồi lần lưu hỏng: báo bằng hộp nổi, nói rõ hoá đơn nào và phải xem gì', async () => {
+  let fail: (error: Error) => void = () => {};
+  mocks.save.mockReturnValue(new Promise((_resolve, reject) => { fail = reject; }));
+  const view = render(<IssuedInvoiceEditor invoice={{ ...invoice, invoice_number: 'HD-11' }} onOpenChange={() => {}} />); fillReason();
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu điều chỉnh' }));
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
+  view.unmount();
+  fail(new InvoiceAdjustmentError({}));
+  await waitFor(() => expect(mocks.toast).toHaveBeenCalledExactlyOnceWith('Chưa lưu xong điều chỉnh hoá đơn HD-11', { description: 'Mở lại hoá đơn, xem phiên bản mới nhất rồi mới điều chỉnh tiếp.' }));
 });
 it.each(['40001', 'PT409'])('%s: refetch does not change edited snapshot; explicit conflict reload resets both document and token', async code => {
   mocks.save.mockRejectedValueOnce(new InvoiceAdjustmentError({ code }));

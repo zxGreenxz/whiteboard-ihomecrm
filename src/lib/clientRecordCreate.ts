@@ -177,8 +177,11 @@ async function takeClientId<T extends Row>({ table, userId, organizationId, oper
   const stopped = [...watches].find(item => item.press === press && item.stopped);
   if (stopped) watches.delete(stopped);
   let entries = pendingMatches(key, matchKeys, stopped?.entries);
-  // Mã mà lần lưu khác vừa ghi xong thì phải hỏi, dù chỉ khớp mình nó: có thể là thứ khác trùng tên.
-  if (entries.length < 2 && !entries[0]?.removing && !entries[0]?.known) return take(entries[0]);
+  const isOwn = (entry: UnconfirmedCreate) => entry.matchKeys.some(item => isEntryKey(item) && matchKeys.includes(item));
+  // Lần lưu khác đã ghi xong mã này và đã báo người dùng. Mã còn chung với một lần mất mạng thì chỉ chắc được vậy khi lần nhập này có dấu riêng.
+  const toldOthers = (entry: UnconfirmedCreate) => entry.known || (entry.written && matchKeys.some(isEntryKey) && !isOwn(entry));
+  // Mã như thế thì phải hỏi, dù chỉ khớp mình nó: có thể là thứ khác trùng tên.
+  if (entries.length < 2 && !entries[0]?.removing && !(entries[0] && toldOthers(entries[0]))) return take(entries[0]);
 
   const inMemory = (id: string) => unconfirmed.get(key)?.find(item => item.id === id);
   // `late` xét TRƯỚC khi hỏi: lệnh cũ tới nơi trong lúc đang đọc thì kết quả đọc không có nó, dù đọc xong thì nó đã quá hạn.
@@ -204,17 +207,19 @@ async function takeClientId<T extends Row>({ table, userId, organizationId, oper
     const checked = entries.map(entry => {
       const sending = !!inMemory(entry.id)?.sending;
       const answer = answers.get(entry.id);
-      return { entry, sending, state: answer?.state, late: sending || !!answer?.late, own: entry.matchKeys.some(item => isEntryKey(item) && matchKeys.includes(item)) };
+      // Lúc hỏi còn lệnh gỡ trên đường thì câu trả lời không chắc, kể cả khi lần lưu khác vừa gửi lại mã đó.
+      const removing = entry.removing || !!answer?.asked?.removing;
+      return { entry, sending, removing, state: answer?.state, late: sending || !!answer?.late, own: isOwn(entry) };
     });
     const pick = (state: SavedMatch | 'missing' | 'unreadable', own = false) => checked.find(item => item.state === state && (item.own || !own));
-    const known = pick(false, true) ?? pick('unreadable', true) ?? pick(true) ?? pick('unreadable') ?? checked.find(item => item.state === false && !item.entry.known);
+    const known = pick(false, true) ?? pick('unreadable', true) ?? pick(true) ?? pick('unreadable') ?? checked.find(item => item.state === false && !toldOthers(item.entry));
     if (known?.state === 'unreadable') throw unknownOutcome(operation, known.entry.id, undefined);
     const landing = checked.filter(item => item.late && (item.state === 'missing' || item.state === 'part'));
     // Nhận bản ghi của lần khác trong khi lệnh của CHÍNH lần nhập này còn trên đường thì bản ghi của nó tới sau mà không ai được báo.
     const accept = !!known && !(known.state === true && landing.some(item => item.own));
     const open = pick('part') ? 'part' : 'missing';
     const racing = landing.filter(item => item.sending || item.state === open);
-    if (checked.some(item => item.entry.removing && item.late) || (!accept && (known || racing.length > 1))) {
+    if (checked.some(item => item.removing && item.late) || (!accept && (known || racing.length > 1))) {
       throw new FinancialWorkflowError(`Chưa ${operation}: lần lưu trước vừa mất kết nối và có thể còn đang tới máy chủ. Chưa gửi thêm gì để khỏi tạo trùng. Đợi khoảng 2 phút rồi bấm lưu lại.`, 'failure', []);
     }
     watches.delete(watch);

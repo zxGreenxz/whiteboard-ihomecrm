@@ -336,11 +336,11 @@ describe('nhiều lần gửi chưa rõ cùng khớp', () => {
 
   describe('hai lần gửi chung một mã', () => {
     /** Hai lần bấm liền nhau, lệnh nào cũng còn treo. */
-    const together = async () => {
+    const together = async (first = asset('Máy giặt'), second = first) => {
       forgetUnconfirmedCreates();
       const [one, two] = [gate(), gate()];
       io.beforeInsert = [one.wait, two.wait];
-      const a = createRecordOnce(asset('Máy giặt')), b = createRecordOnce(asset('Máy giặt'));
+      const a = createRecordOnce(first), b = createRecordOnce(second);
       for (const run of [a, b]) run.catch(() => {});
       await vi.waitFor(() => expect(io.ids).toHaveLength(2));
       return { one, two, a, b };
@@ -354,6 +354,21 @@ describe('nhiều lần gửi chưa rõ cùng khớp', () => {
       await expect(b).rejects.toMatchObject({ outcome: 'unknown' });
       await expect(createRecordOnce(asset('Máy giặt'))).resolves.toMatchObject({ replayed: true });
       expect(new Set(io.ids).size).toBe(1);
+      expect(io.rows).toHaveLength(1);
+    });
+    it.each([
+      ['form có dấu riêng', washer('d:a'), washer('d:b')],
+      ['bảng không có dấu riêng', asset('Máy giặt'), asset('Máy giặt')],
+    ])('lần khác ghi xong mà lần nhập này mất phản hồi, %s: bấm lại thì gửi luôn mã đó, không phải hỏi thêm một lượt', async (_name, first, second) => {
+      const { one, two, a, b } = await together(first, second);
+      one.open(); await a;
+      io.modes = ['drop-before']; io.readFails = 1;
+      two.open();
+      await expect(b).rejects.toMatchObject({ outcome: 'unknown' });
+      const read = vi.fn();
+      io.afterRead = [read, read];
+      await expect(createRecordOnce(second)).resolves.toMatchObject({ replayed: true });
+      expect(read).toHaveBeenCalledOnce();
       expect(io.rows).toHaveLength(1);
     });
     it('một lần đứt từ lâu mà lần kia còn treo: mã đó vẫn có thể tới, mã khác vừa đứt thì phải đợi', async () => {
@@ -428,6 +443,19 @@ describe('nhiều lần gửi chưa rõ cùng khớp', () => {
       later(3);
       await expect(createRecordOnce(own())).resolves.toMatchObject({ clientId: 'cu', replayed: true });
       expect(io.rows).toHaveLength(1);
+    });
+
+    // Mô phỏng ngẫu nhiên 29/12/2026: gửi lại mã thì dấu «đang gỡ» mất, nhưng bản đã đọc lúc lệnh gỡ còn trên đường thì vẫn có thể biến mất.
+    it.each([
+      ['lệnh gỡ còn trên đường lúc hỏi, rồi lần khác gửi lại đúng mã đó', ['sent', 'removing', 'lost'], ['sent']],
+      ['lần khác bắt đầu gỡ đúng mã đó', ['sent', 'lost'], ['sent', 'removing']],
+    ] as const)('trong khi đang hỏi, %s: dặn đợi, không tin bản vừa đọc', async (_name, before, during) => {
+      const run = (steps: readonly ('sent' | 'removing' | 'lost')[]) => { for (const step of steps) recordStep('assets', 'u1', 'o1', { id: 'nhap', matchKeys: ['d:nhap'] }, step); };
+      lost('cu', 'moi'); later(3);
+      saved('nhap', 'Tủ lạnh'); run(before);
+      io.afterRead = [() => { run(during); io.rows = []; }];
+      await expect(createRecordOnce(own())).rejects.toMatchObject(mustWait);
+      expect(io.ids).toEqual([]);
     });
 
     it('phải đợi, trong lúc đó lần lưu khác nhận xong bản ghi kia và quên mã: bấm lại vẫn nhận ra nó, không ra bản thứ hai', async () => {
