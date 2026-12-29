@@ -473,7 +473,13 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
               ...(signedIn || path.startsWith('/functions') ? { authorization: 'Bearer ' + token } : {}) } });
           return { status: response.status, body: await response.json().catch(() => null) };
         }, { api, path, body, signedIn });
-      const ask = (browser: Page, x: unknown, signedIn = true) => post(browser, '/rest/v1/rpc/bank_rec_ai_v1', { o: org, x }, signedIn);
+      // Lịch mỗi phút của máy chủ ghi lại mốc kiểm nguồn. Trúng lúc đang hỏi thì máy chủ trả PT409, app mời thử lại;
+      // ở đây hỏi lại đúng một lần. Lời từ chối vì quyền là 403 nên không bị che.
+      const ask = async (browser: Page, x: unknown, signedIn = true) => {
+        const once = () => post(browser, '/rest/v1/rpc/bank_rec_ai_v1', { o: org, x }, signedIn);
+        const answer = await once();
+        return answer.status === 409 && answer.body?.code === 'PT409' ? once() : answer;
+      };
       // Ảnh trắng 16×16 lấy từ Canvas của Chromium rồi qua cleanJpeg như màn gửi ảnh. Không có chữ hay dữ liệu.
       const image = 'data:image/jpeg;base64,' +
         '/9j/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkF' +
