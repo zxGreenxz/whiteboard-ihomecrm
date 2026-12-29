@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { EventEmitter, once } from 'node:events';
-import { connectPipes, isolated, verifiedHeader } from './private_bridge.mjs';
+import { configEnvironment, connectPipes, isolated, verifiedHeader } from './private_bridge.mjs';
 
 const server = 'host.example.invalid';
 const config = 'hostname ' + server + '\nuser test\nport 2200\n';
@@ -18,6 +18,16 @@ test('the local alias must match all three documented fields before starting SSH
   assert.throws(() => verifiedHeader(config, ''));
   assert.deepEqual(isolated({ TEMP: 'tmp', NODE_OPTIONS: 'bogus', GH_TOKEN: 'fixture', PATH: 'untrusted' }),
     { TEMP: 'tmp' });
+});
+
+test('only the Windows OpenSSH configuration check receives ProgramData', () => {
+  const source = { SystemRoot: 'system', ProgramData: 'common data', TEMP: 'tmp',
+    PATH: 'untrusted', NODE_OPTIONS: 'untrusted', GH_TOKEN: 'fixture', PYTHONPATH: 'untrusted' };
+  const worker = isolated(source);
+  assert.deepEqual(configEnvironment(source), { SystemRoot: 'system', TEMP: 'tmp', ProgramData: 'common data' });
+  assert.deepEqual(worker, { SystemRoot: 'system', TEMP: 'tmp' });
+  assert.deepEqual(isolated(source), worker);
+  assert.deepEqual(configEnvironment({ TEMP: 'tmp' }), { TEMP: 'tmp' });
 });
 
 test('the child sees one header and one request, and gets EOF when the GUI cancels', async () => {
