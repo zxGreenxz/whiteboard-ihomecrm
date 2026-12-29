@@ -57,8 +57,12 @@ type Result = { reason: string; senderRule?: string } | { observation: JsonObjec
 // Ngày "tính đến" của số dư và giờ trong lời nhắn không phải giờ ngân hàng.
 async function acbEmail(event: JsonObject, senderRule: string): Promise<Result> {
   const skip = { reason: 'excluded' };
+  // Cả hai bộ đọc chung chỉ kiểm tra 3.000 ký tự đầu. Không xử lý thư
+  // dài hơn vì phần sau có thể chứa cảnh báo hủy hoặc giao dịch thứ hai.
+  if (typeof event.body !== 'string' || typeof event.subject !== 'string' ||
+      event.body.length + event.subject.length + 1 > 3000) return skip;
   const summary = summarizeInbox(event);
-  if (!summary || summary.bank !== 'ACB' || typeof event.body !== 'string' || event.body.length > 8192 ||
+  if (!summary || summary.bank !== 'ACB' ||
       !/^(?:[^@<>]*<mailalert@acb\.com\.vn>|mailalert@acb\.com\.vn)$/i.test(String(event.from).trim())) return skip;
   const body = event.body.normalize('NFC').replaceAll('\r\n', '\n');
   // Đọc hai bản bằng nhãn độc lập. Không lấy số tài khoản trong lời nhắn,

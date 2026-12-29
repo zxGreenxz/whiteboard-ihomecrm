@@ -67,6 +67,8 @@ Deno.test('ACB Gmail · loại giao dịch thiếu căn cứ, hai phần không 
     template + '\nGhi nợ -300,000 VND',
     template + '\nDebit *-400,000.00 VND*',
     template + '\nPending',
+    template + '\n' + 'x'.repeat(3100) + '\nGiao dịch thất bại',
+    template + '\n' + 'x'.repeat(3100) + '\nGhi nợ -350,000 VND',
   ]) {
     assert('reason' in await normalize(email(bad)), 'unexpected decision for ' + bad.slice(-47));
   }
