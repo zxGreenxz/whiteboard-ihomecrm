@@ -80,7 +80,7 @@ const NUMBER = /([+-]\s?)?(\d[\d.,]*\d|\d)/g;
 const UNIT_AFTER = /^\s?(?:vnd|dong|d)(?![a-z0-9])/;
 // “Giao dịch 15 triệu” là một ngưỡng, không thể đọc thành 15 đồng chỉ vì có nhãn.
 // Không nối sang dòng nội dung tiếp theo (“LAN CHUYEN KHOAN”).
-const OTHER_QUANTITY = /^[ \t]+(?:trieu|nghin|ngan|ty|luot|lan|co phieu|diem thuong)\b(?=[ \t]*(?:$|[^a-z0-9 \t]|(?:dong|vnd|de|nhan|tang)\b))/;
+const OTHER_QUANTITY = /^[ \t]+(?:trieu|nghin|ngan(?! hang)|ty|luot|lan|co phieu|diem thuong)\b/;
 const UNIT_BEFORE = /(?<![a-z])vnd\)?\s?:?\s?$/;
 const FOREIGN_AFTER = rx(`^\\s?(?:${FOREIGN})(?![a-z])`);
 const FOREIGN_BEFORE = rx(`(?:${LB}(?:${FOREIGN})|[$€£¥])\\s?$`);
@@ -145,8 +145,9 @@ const AIRTIME_CREDIT = /\b(?:duoc|da|vua) cong(?:\s*[:=])?(?:\s*\+)?\s*\d[\d.,]*
 // Sau khi bỏ dấu, “tặng” và “tăng” đều thành “tang”. Chỉ chặn cụm mời nhận quà,
 // không dựa riêng vào chữ “nhận”, “tặng” hoặc “cổ phiếu” trong lời nhắn.
 const REWARD_OFFER = rx(
-  '\\b(?:(?:tham gia|mo (?:tai khoan|tk)) ngay|(?:nhan|(?<!so du )tang)(?: (?:ban|them|ngay|den|toi da)){0,2} ' +
+  '\\b(?:(?:tham gia|mo (?:tai khoan|tk)) ngay|(?:nhan|(?<!so du )tang)(?: (?:ban|them|ngay|toi da|(?:len )?(?:den|toi))){0,2} ' +
   '(?:(?:\\d[\\d.,]* )?(?:co phieu|luot quay|diem thuong|phan qua|qua (?:khi|tri gia)|thuong)' +
+  '|\\d[\\d.,]* cp' +
   '|[+-]?\\d[\\d.,]* ?(?:vnd|dong|d|₫) (?:khi|cho(?: moi)?) (?:giao dich|mo (?:tai khoan|tk)|thanh toan|chi tieu|gioi thieu)))\\b',
 );
 const POSTED = /\b(?:bao co|bao no|ghi co|ghi no|so du tang|so du giam|tien vao|tien ra)\b/;
@@ -373,7 +374,8 @@ function scanMoney(f: string): Money[] {
   const transfers = found.filter(m => !m.balance);
   if (transfers.length === 1) {
     const [m] = transfers;
-    if (m.label && !m.unit && !m.grouped && m.value < 1000 && OTHER_QUANTITY.test(f.slice(m.end, m.end + 48))
+    if (m.label && !m.unit && !m.grouped && m.value < 1000 && OTHER_QUANTITY.test(f.slice(m.end, m.end + 32))
+      && !(m.sign && (found.some(x => x.balance) || hasAccountSignal(f)))
       && /\b(?:gd|giao dich)\s*[:=]?\s*$/.test(f.slice(Math.max(0, m.start - 32), m.start))) return found.filter(m => m.balance);
   }
   return found;

@@ -580,6 +580,11 @@ Deno.test('Không coi điều kiện nhận quà là tiền vào dù ngân hàng
   ['MB', 'Tặng 60.000 VND khi giao dịch 800.000 VND'],
   ['MB', 'Giao dịch 800.000 VND nhận thưởng 60.000 VND'],
   ['MB', 'Giao dịch 3 lần để nhận thưởng'],
+  ['MB', 'Nhận tới 20 cổ phiếu khi giao dịch 15 triệu trở lên'],
+  ['Tặng tới 20 cổ phiếu', 'Giao dịch 15 triệu trở lên'],
+  ['MB', 'Nhận 2 CP MBB khi giao dịch 15 triệu trong tháng 12'],
+  ['MB', 'Nhận lên tới 20 cổ phiếu khi giao dịch 15.000.000 VND trở lên'],
+  ['MB', 'Nhận 2 CP MBB khi giao dịch 15.000.000 VND trong tháng 12'],
  ];
  for (const [title, body] of offers) {
   for (const payload of [notif('com.mbmobile','MB',title,body), sms('MB',title+'\n'+body),
@@ -590,7 +595,8 @@ Deno.test('Không coi điều kiện nhận quà là tiền vào dù ngân hàng
 });
 
 Deno.test('Không đọc phần số trước chữ triệu hay số lượt thành số đồng', () => {
- for (const text of ['Giao dịch 15 triệu', 'Giao dich 2,5 trieu dong', 'GD: 4 lượt', 'Giao dịch 2 cổ phiếu']) {
+ for (const text of ['Giao dịch 15 triệu', 'Giao dich 2,5 trieu dong', 'GD: 4 lượt', 'Giao dịch 2 cổ phiếu',
+  'Giao dịch 15 triệu trở lên', 'Giao dịch 15 triệu trong tháng 12', 'Giao dich 9 trieu moi tuan']) {
   assert.equal(summarizeBankPayload(sms('MB',text)),null,text);
  }
 });
@@ -631,6 +637,8 @@ Deno.test('Giữ báo có, báo nợ khi lời nhắn hay chân thư nhắc tớ
  assert.equal(reward?.amount,120000);
  assert.equal(reward?.direction,'in');
  assert.equal(reward?.balance,880000);
+ const small = summarizeBankPayload(sms('MB','TK ****5678 | GD: +500 LAN TRA TIEN | SD: 880000 VND'));
+ assert.equal(small?.amount,500);
  for (const body of ['GD: +120000\nLAN CHUYEN KHOAN', 'GD: +120000 LAN CK', 'GD: +120000 NGAN CK',
   'Ghi có 120000 LAN CK', 'Ghi có 120000 NGAN CHUYEN KHOAN', 'Ghi có 120000 TRIEU CHUYEN TIEN',
   'GD: +120.000 VND\nTham gia ngay!',

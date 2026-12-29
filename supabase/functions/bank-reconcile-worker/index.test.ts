@@ -364,6 +364,11 @@ Deno.test('Loại thông báo nhận quà trước khi tìm tài khoản, kể c
     ['MB', 'Nhan 2 co phieu, giao dich 7.000.000 VND tang them 5 co phieu'],
     ['Biến động số dư', 'Nhận quà khi giao dịch 500.000 VND. Tham gia ngay!'],
     ['Nhận thưởng', 'Giao dịch +800.000 VND để nhận thêm 2 cổ phiếu'],
+    ['MB', 'Nhận tới 20 cổ phiếu khi giao dịch 15 triệu trở lên'],
+    ['Tặng tới 20 cổ phiếu', 'Giao dịch 15 triệu trở lên'],
+    ['MB', 'Nhận 2 CP MBB khi giao dịch 15 triệu trong tháng 12'],
+    ['MB', 'Nhận lên tới 20 cổ phiếu khi giao dịch 15.000.000 VND trở lên'],
+    ['MB', 'Nhận 2 CP MBB khi giao dịch 15.000.000 VND trong tháng 12'],
   ]) {
     const event = { event: 'notification.received', packageName: 'com.mbmobile', title, body };
     assert.deepEqual(await normalize(event), { reason: 'excluded' }, body);
@@ -383,6 +388,9 @@ Deno.test('Loại thông báo nhận quà trước khi tìm tài khoản, kể c
   assert.equal(reward.observation.amount, '120000');
   assert.equal(reward.observation.tail4, '5678');
   assert.equal(reward.balance, 880000);
+  const small = await normalize(sms('TK ****5678 | GD: +500 LAN TRA TIEN | SD: 880000 VND'));
+  assert('observation' in small);
+  assert.equal(small.observation.amount, '500');
   assert.equal((await normalize(sms('TK ****5678 +120000 VND. Giao dịch +900.000 VND nhận 7 cổ phiếu.')) as
     { reason: string }).reason, 'ambiguous');
 });
