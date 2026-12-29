@@ -32,13 +32,13 @@ function monthLabel(value: string) {
 
 function buildMonths(selected: string) {
   const [year, month] = vnTodayISO().split("-").map(Number);
-  const out: { value: string; label: string }[] = [];
+  const out: string[] = [];
   for (let i = 0; i < 12; i++) {
     const value = new Date(Date.UTC(year, month - 1 - i, 1)).toISOString().slice(0, 7);
-    out.push({ value, label: monthLabel(value) });
+    out.push(value);
   }
   // Có thể chuyển từ máy tính với kỳ cũ hơn 12 tháng hoặc đã bỏ lọc tháng.
-  if (selected && !out.some(m => m.value === selected)) out.push({ value: selected, label: monthLabel(selected) });
+  if (selected && !out.includes(selected)) out.push(selected);
   return out;
 }
 
@@ -128,10 +128,9 @@ export default function MeterReadingsMobilePage() {
             <div className="cm-filterbar">
               <select className="cm-select" aria-label="Tháng" value={filters.month} onChange={(e) => patch({ month: e.target.value })}>
                 <option value="">Tất cả tháng</option>
-                {months.map((m) => (
-                  <option key={m.value} value={m.value}>
-                    {m.label}
-                  </option>
+                {/* Giữ đủ bốn chữ số của năm khi ô chọn chỉ rộng nửa màn hình. */}
+                {months.map(value => (
+                  <option key={value} value={value}>{value.slice(5, 7)}/{value.slice(0, 4)}</option>
                 ))}
               </select>
               {buildingsQuery.isError && <div role="alert" className="text-sm text-red-700">Không tải được danh sách tòa nhà. <button type="button" onClick={() => void buildingsQuery.refetch()}>Tải lại tòa nhà</button></div>}
