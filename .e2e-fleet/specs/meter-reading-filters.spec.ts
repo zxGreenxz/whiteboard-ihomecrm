@@ -81,7 +81,19 @@ for (const role of ['testchu', 'testquanly'] as const) {
     await expect(codes).toHaveText(matching.map(r => r.reading_code));
     await expect(page.getByRole('combobox', { name: 'Phòng', exact: true })).toHaveText(sample.room_name.trim());
 
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize({ width: 375, height: 812 });
+    const phoneMonth = page.getByLabel('Tháng', { exact: true });
+    await expect(phoneMonth).toHaveValue(period);
+    await expect(phoneMonth.locator('option:checked')).toHaveText(period.split('-').reverse().join('/'));
+    const clipped = await phoneMonth.evaluate(async (select: HTMLSelectElement) => {
+      await document.fonts.ready;
+      const style = getComputedStyle(select);
+      const ctx = document.createElement('canvas').getContext('2d')!;
+      ctx.font = [style.fontWeight, style.fontSize, style.fontFamily].join(' ');
+      const available = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      return ctx.measureText(select.selectedOptions[0].text).width > available;
+    });
+    expect(clipped, 'Ô chọn tháng phải hiện đủ năm ở chiều rộng 375 px').toBe(false);
     await expect(page.getByLabel('Phòng', { exact: true })).toHaveValue(sample.room_name.trim());
     await expect(page.getByLabel('Loại công tơ', { exact: true })).toHaveValue(sample.meter_type);
     await expect(page.locator('.mtr-room')).toHaveText(matching.map(r => r.room_name));
