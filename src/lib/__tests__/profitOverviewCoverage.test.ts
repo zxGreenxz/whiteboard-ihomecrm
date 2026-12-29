@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   COVERAGE_TOLERANCE,
-  DELETED_BUILDING_NAME,
   buildProfitCoverage,
   coverageCellKey,
   coverageCellTitle,
   coverageMonths,
   coverageSummaryLines,
+  jointBuildingCount,
   lockedSplitTitle,
   retainedKpiSub,
   signedAmount,
@@ -68,6 +68,7 @@ describe('buildProfitCoverage — trạng thái ô', () => {
     year: 2026,
     months: [7, 8],
     buildings: B,
+    settlements: [],
   };
 
   it('đã chốt khớp nguồn / chốt nhưng nguồn đổi / chưa chốt / không phát sinh', () => {
@@ -94,6 +95,48 @@ describe('buildProfitCoverage — trạng thái ô', () => {
     expect(c.openNet).toBe(700_000);
     const t7 = c.byMonth.find((m) => m.month === 7);
     expect(t7).toMatchObject({ locked: 2, changed: 1, open: 1, empty: 0, openNet: 300_000 });
+  });
+
+  it('tách nhà vận hành đúng kỳ, kể cả bản chốt cũ bị gộp, đã mở khoá hoặc chưa phát sinh', () => {
+    const c = buildProfitCoverage({
+      ...base,
+      settlements: [
+        { building_id: 'b-a', period_month: '2026-08-01', status: 'OPEN' },
+        { building_id: 'b-b', period_month: '2026-07-01', status: 'CLOSED' },
+        { building_id: 'b-b', period_month: '2026-08-01', status: 'OPEN' },
+        { building_id: 'b-c', period_month: '2025-07-01', status: 'OPEN' },
+        { building_id: 'b-c', period_month: '2026-09-01', status: 'CLOSED' },
+        { building_id: 'outside', period_month: '2026-08-01', status: 'CLOSED' },
+      ],
+      snapshots: [
+        snap(7, 'b-a', 100, { adjusted_profit: 110 }),
+        snap(8, 'b-a', 900, { is_stale: true, adjusted_profit: 950 }),
+        snap(7, 'b-b', 800, { status: 'DRAFT' }),
+      ],
+      accrual: [
+        acc(7, 'b-a', 100), acc(8, 'b-a', 910), acc(7, 'b-b', -800),
+        acc(7, 'b-c', 20), acc(8, 'b-c', 30), acc(8, 'v', -5, { is_virtual: true }),
+      ],
+    });
+
+    expect(c.buildings).toEqual(B);
+    expect(c.cells[coverageCellKey(7, 'b-a')].status).toBe('LOCKED');
+    expect(c.cells[coverageCellKey(8, 'b-a')]).toMatchObject({
+      status: 'UNSETTLED', lockedSource: null, lockedAdjusted: null, currentNet: null, delta: null, staleFlag: false,
+    });
+    expect(c.cells[coverageCellKey(7, 'b-b')].status).toBe('SETTLED');
+    expect(c.cells[coverageCellKey(8, 'b-b')].status).toBe('UNSETTLED');
+    expect(c).toMatchObject({
+      lockedCount: 1, lockedBuildingCount: 1, changedCount: 0, openCount: 2, openNet: 50,
+      lockedSource: 100, lockedAdjusted: 110, lockedCurrent: 100, lockedDelta: 0, adjustmentTotal: 10, virtualNet: -5,
+    });
+    expect(c.byMonth.map(jointBuildingCount)).toEqual([2, 1]);
+    expect(c.byMonth[0]).toMatchObject({ settledNames: ['Toà B'], unsettledNames: [], empty: 0 });
+    expect(c.byMonth[1]).toMatchObject({ settledNames: [], unsettledNames: ['Toà A', 'Toà B'], empty: 0 });
+    const today = { year: 2026, month: 8 };
+    expect(splitOpenNetByMonthEnd(c, 2026, today)).toEqual({ ended: 20, endedOpen: 1, running: 30, runningMonth: 8 });
+    expect(coverageSummaryLines(c, { year: 2026, today, singleMonth: false }, fmt).settlement)
+      .toContain('Đã quyết toán 1 · Chưa quyết toán 2');
   });
 
   it('chênh dưới 1 đồng vẫn là khớp; đúng 1 đồng là đổi nguồn (ngưỡng nghiêm ngặt)', () => {
@@ -172,20 +215,30 @@ describe('buildProfitCoverage — trạng thái ô', () => {
     expect(c.byMonth).toHaveLength(1);
   });
 
-  it('dòng chốt của toà không còn trong danh sách ⇒ thêm cột "Toà đã xoá"', () => {
-    const c = buildProfitCoverage({ ...base, months: [7], snapshots: [snap(7, 'b-gone', 10)], accrual: [] });
-    expect(c.buildings.find((b) => b.id === 'b-gone')?.name).toBe(DELETED_BUILDING_NAME);
-    expect(c.lockedCount).toBe(1);
+  it('tách kỳ chốt ngoài danh mục khỏi số tiền và mẫu số, chỉ báo kỳ chưa xác minh', () => {
+    const c = buildProfitCoverage({
+      ...base, months: [7], snapshots: [snap(7, 'b-gone', 10), snap(8, 'b-gone', 50)],
+      accrual: [acc(7, 'b-gone', 80)],
+    });
+    expect(c.buildings).toEqual(B);
+    expect(c).toMatchObject({ lockedCount: 0, lockedSource: 0, lockedAdjusted: 0, openNet: 0 });
+    expect(c.unverifiedNote).toMatch(/1 kỳ chốt .*07\/2026.*chưa xác minh/);
+    expect(jointBuildingCount(c.byMonth[0])).toBe(3);
   });
 
-  it('trùng dòng cùng toà × kỳ thì ưu tiên LOCKED', () => {
+  it.each([false, true])('bản DRAFT mới hơn loại LOCKED cũ, kể cả khi đảo thứ tự %s', reverse => {
+    const snapshots = [
+      snap(7, 'b-a', 10, { revision_number: 1 }),
+      snap(7, 'b-a', 20, { revision_number: 2, status: 'DRAFT' }),
+      snap(7, 'b-b', 10, { locked_at: '2026-08-01T00:00:00Z' }),
+      snap(7, 'b-b', 20, { updated_at: '2026-08-02T00:00:00Z', status: 'DRAFT' }),
+      snap(7, 'b-c', 10), snap(7, 'b-c', 20, { status: 'DRAFT' }),
+    ];
     const c = buildProfitCoverage({
-      ...base,
-      months: [7],
-      snapshots: [snap(7, 'b-a', 10, { status: 'DRAFT' }), snap(7, 'b-a', 10)],
-      accrual: [acc(7, 'b-a', 10)],
+      ...base, months: [7], snapshots: reverse ? snapshots.reverse() : snapshots, accrual: [acc(7, 'b-a', 30)],
     });
-    expect(c.cells[coverageCellKey(7, 'b-a')]?.status).toBe('LOCKED');
+    expect(c.cells[coverageCellKey(7, 'b-a')]?.status).toBe('OPEN');
+    expect(c).toMatchObject({ lockedCount: 0, lockedSource: 0, openCount: 3, openNet: 30 });
   });
 });
 
@@ -195,6 +248,7 @@ describe('LN chưa chốt: tháng đã hết vs tháng đang chạy', () => {
       year: 2026,
       months: [9, 10],
       buildings: B,
+      settlements: [],
       snapshots: [],
       accrual: [acc(9, 'b-a', 600_000), acc(10, 'b-a', 200_000)],
     });
@@ -214,6 +268,7 @@ describe('chữ hiển thị', () => {
     year: 2026,
     months: [7],
     buildings: B,
+    settlements: [],
     snapshots: [snap(7, 'b-a', 100, { adjusted_profit: 90 })],
     accrual: [acc(7, 'b-a', 150), acc(7, 'b-b', 40), acc(7, 'v', -5, { is_virtual: true })],
   });
@@ -231,7 +286,7 @@ describe('chữ hiển thị', () => {
   it('cả năm ghi toà·tháng; chưa chốt gì thì nói rõ', () => {
     const lines = coverageSummaryLines(c, { year: 2026, today: { year: 2026, month: 10 }, singleMonth: false }, fmt);
     expect(lines.reconcile.startsWith('Đã chốt 1 toà·tháng (1 toà)')).toBe(true);
-    const none = buildProfitCoverage({ year: 2026, months: [7], buildings: B, snapshots: [], accrual: [] });
+    const none = buildProfitCoverage({ year: 2026, months: [7], buildings: B, snapshots: [], accrual: [], settlements: [] });
     expect(coverageSummaryLines(none, { year: 2026, today: { year: 2026, month: 10 }, singleMonth: false }, fmt).reconcile).toBe(
       'Chưa có toà nào đã chốt trong phạm vi đang xem.',
     );
@@ -308,7 +363,7 @@ describe('splitLockedProfit (F21)', () => {
     });
     expect(retainedKpiSub(s, fmt)).toBe('gồm 200 chốt kiểu cũ · chuyển kỳ sau 50 · chưa chọn 20');
     expect(lockedSplitTitle(s, fmt)).toBe(
-      'LN đã chốt 1370 = lương điều hành 100 + phần cổ đông lúc chốt 600 + giữ lại công ty 600 + chuyển kỳ sau 50 + chưa chọn cách xử lý 20',
+      'LN đã chốt 1370 = lương điều hành 100 + phần cổ đông lúc chốt 600 + lợi nhuận giữ lại 600 + chuyển kỳ sau 50 + chưa chọn cách xử lý 20',
     );
   });
 
@@ -317,14 +372,15 @@ describe('splitLockedProfit (F21)', () => {
       shareholder_allocated_amount: profit * 0.11, house_pool_amount: profit * 0.88, unallocated_profit: profit * 0.01,
       unallocated_disposition: 'RETAINED_EARNINGS' }]);
     expect(s.unexplained).toBe(0);
-    expect(lockedSplitTitle(s, fmt)).toContain('góp vào quỹ công ty');
+    expect(lockedSplitTitle(s, fmt)).toContain(`góp theo nhà ${profit * 0.88}`);
+    expect(lockedSplitTitle(s, fmt)).not.toMatch(/quỹ chung|quỹ công ty|công ty được hưởng|giữ lại công ty/i);
   });
 
   it('snapshot không cộng đủ thì tooltip nói còn lệch', () => {
     const s = splitLockedProfit([{ status: 'LOCKED', adjusted_profit: 100, management_salary: 10, shareholder_allocated_amount: 50 }]);
     expect(s.unexplained).toBe(40);
     expect(lockedSplitTitle(s, fmt)).toContain('còn lệch +40 chưa giải thích');
-    expect(retainedKpiSub(s, fmt)).toBe('phần LN đã chốt không chia cổ đông');
+    expect(retainedKpiSub(s, fmt)).toBe('phần còn lại sau lương điều hành và phân bổ cho cổ đông');
   });
 });
 // Quản lý đã xoá còn số: từ Đợt 2 lấy thẳng từ sổ lương điều hành (E10 giữ người đã xoá còn số dư

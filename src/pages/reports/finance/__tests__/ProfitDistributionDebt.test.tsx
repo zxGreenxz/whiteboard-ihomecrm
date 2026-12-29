@@ -51,7 +51,11 @@ vi.mock('@/hooks/useProfitPendingReturns', () => ({ useProfitPendingReturns: () 
 vi.mock('@/hooks/useInvoices', () => ({ useInvoice: () => ({}) }));
 vi.mock('@/hooks/useFeeConfigMatrix', () => ({ useFeeConfigMatrix: () => ({}) }));
 vi.mock('@/hooks/useProfitCashReport', () => ({ useProfitCashReport: () => ({ stats: {} }) }));
-vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({}) }));
+vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: {
+  reports_finance: { profit_distribution: true }, shareholder_profit: { view_building_totals: true },
+} }) }));
+vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn() }) }));
+vi.mock('@/components/shareholders/ProfitLockTab', () => ({ default: () => null }));
 vi.mock('@/hooks/useFinancialAnalysis', () => ({ useFaMonthlyPnl: () => ({ data: data.empty }) }));
 vi.mock('@/hooks/useLandlordSettlement', () => ({ useLandlordIhomeProfit: () => ({ data: data.empty }) }));
 vi.mock('@/hooks/useUiPreferences', () => ({

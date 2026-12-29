@@ -539,6 +539,12 @@
       "tu": "20261226132500_doi_soat_chuyen_khoan_bo_do.sql",
       "thongDiep": "function app_private.bank_rec_guard_v1() does not exist",
       "why": "Diễn tập PostgreSQL 17.10 trên 2636907b8. Schema dựng lại thiếu public.phieu_thu_chi_v1 nên tệp 20261226132500 hoàn tác cả hàm bảo vệ được tạo ở dòng 171. Dòng 18 khi gắn trigger cho hàng chờ máy đọc dừng vì thiếu đúng hàm này. Trên cụm tạm có đủ DDL gốc đã kiểm áp lại và sáu đột biến. Trên Supabase TEST, tiến trình máy chủ ghép đúng hai ảnh cùng tiền khác giờ sau khi đăng xuất và không tạo thêm khoản thu."
+    },
+    "20261229170336_tach_toa_van_hanh_khoi_chot_loi_nhuan.sql": {
+      "kyVong": "cascade",
+      "tu": "20261226132617_invoice_collection_profit_month.sql",
+      "thongDiep": "Thân hàm app_private.guard_profit_month_lock_pending_v1() đã đổi",
+      "why": "Restore Drill 52588193372 trên SHA 4a02362ab của PR #832. Trên baseline không có dữ liệu, 20261226132617 dừng đúng kỳ vọng tại hermes_pnl_pending_v1 (dòng 95) và lùi giao dịch. Bước đổi guard_profit_month_lock_pending_v1 từ b6467cd6… sang 0d031fe8… (dòng 145) chưa được áp dụng. Dòng 54 của bản chốt tháng cần đúng phiên bản 0d031fe8… nên từ chối chạy. Đã xác minh cả 8 thân hàm đích trên TEST và production, giữ nguyên kiểm tra phiên bản của migration."
     }
   }
 }

@@ -4,12 +4,9 @@ import { HandCoins, Plus } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { colorAt } from "./shareholderUtils";
 import { useMyShareholder, useShareholders } from "@/hooks/useShareholders";
-import { useBuildings } from "@/hooks/useBuildings";
 import { useProfitOverviewCoverage } from "@/hooks/useProfitOverviewCoverage";
-import { useLockedProfitSplit } from "@/hooks/useLockedProfitSplit";
-import {
-  retainedKpiSub,
-} from "@/lib/profitOverviewCoverage";
+import { allocationsForLocks, useOverviewLockedProfit } from "@/hooks/useLockedProfitSplit";
+import { ProfitRetainedFund } from "./ProfitRetainedFund";
 import { ProfitCoverageMobile } from "./ProfitCoverageCard";
 import {
   useProfitMonthly,
@@ -40,7 +37,7 @@ import {
   UNPAID_NEGATIVE_NOTE,
 } from "@/lib/profitLedger/positionView";
 import { profitLedgerRouteState } from "@/lib/profitLedger/route";
-import { ownerSelfAdvanceSubject, selfAdvanceBlockedNote } from "@/lib/profitLedger/selfView";
+import { ownerSelfAdvanceSubject, selfAdvanceBlockedNote, shareholderOrganizationId } from "@/lib/profitLedger/selfView";
 import ProfitDistributeDialog from "./ProfitDistributeDialog";
 import { SharedFundEntry } from "./SharedFundEntry";
 import ProfitSelfAdvanceDialog from "./ProfitSelfAdvanceDialog";
@@ -81,7 +78,8 @@ export default function ProfitOverviewMobile({
   const [markerFor, setMarkerFor] = useState<ProfitLedgerMarkerSubject | null>(null);
   const [selfAdvanceOpen, setSelfAdvanceOpen] = useState(false);
 
-  const { data: perms } = useMyPermissions();
+  const permissions = useMyPermissions();
+  const { data: perms } = permissions;
   const canDistribute = canUse(perms, "shareholder_profit", "distribute");
   const canPayManager = canUse(perms, "shareholder_profit", "pay_manager");
   // Tỷ lệ % của cổ đông chỉ hiện khi được cấp quyền xem tỷ lệ.
@@ -95,13 +93,20 @@ export default function ProfitOverviewMobile({
   );
 
   const shareholdersQuery = useShareholders();
-  const { data: shareholders = [] } = shareholdersQuery;
-  const buildingsQuery = useBuildings();
-  const { data: buildings = [] } = buildingsQuery;
+  const shareholders = useMemo(
+    () => (shareholdersQuery.data ?? []).filter(s => selectedOrganizationId && shareholderOrganizationId(s) === selectedOrganizationId),
+    [shareholdersQuery.data, selectedOrganizationId]
+  );
   const profitMonthlyQuery = useProfitMonthly();
-  const { data: profitMonthly = [] } = profitMonthlyQuery;
+  const { buildingsQuery, profitMonthly, lockedSplit, retained, fundRows, splitMessage } = useOverviewLockedProfit(
+    profitMonthlyQuery, selectedOrganizationId, permissions.isError || permissions.isPlaceholderData ? undefined : perms
+  );
+  const { data: buildings = [] } = buildingsQuery;
   const allocationsQuery = useProfitAllocations();
-  const { data: allocations = [] } = allocationsQuery;
+  const allocations = useMemo(
+    () => allocationsForLocks(allocationsQuery.data ?? [], profitMonthly),
+    [allocationsQuery.data, profitMonthly]
+  );
   // Cách tính cũ (phiếu chi theo cổ đông) — số đầu trang khi sổ tổng còn đang xem thử.
   const distributionsQuery = useShareholderDistributions();
   const { data: distributions = [] } = distributionsQuery;
@@ -200,21 +205,16 @@ export default function ProfitOverviewMobile({
     [allocYear]
   );
 
-  // Rà 21/10 (F21): LN đã chốt đi về đâu — CHỈ HIỆN (đồng bộ desktop).
-  const { lockedSplit, splitMessage } = useLockedProfitSplit(profitMonthly);
-  // Rà 21/10 (F18/F20): phủ chốt theo tháng + LN chưa chốt (ước tính) + đối chiếu.
-  const coverageData = useProfitOverviewCoverage(year, month === ALL ? null : Number(month), profitMonthly);
+  const monthFilter = month === ALL ? null : Number(month);
+  const coverageData = useProfitOverviewCoverage(year, monthFilter, profitMonthlyQuery.data);
 
   const totals = useMemo(() => {
-    const lockedProfit = profitMonthly
-      .filter((p) => p.status === "LOCKED")
-      .reduce((s, p) => s + p.adjusted_profit, 0);
     const allocF = allocActive.filter((a) => shId === ALL || a.shareholder_id === shId);
     const distF = distActive.filter((d) => shId === ALL || d.shareholder_id === shId);
     const accrued = allocF.reduce((s, a) => s + a.amount, 0);
     const paid = distF.reduce((s, d) => s + d.total_amount, 0);
-    return { lockedProfit, accrued, paid, remaining: accrued - paid };
-  }, [profitMonthly, allocActive, distActive, shId]);
+    return { accrued, paid, remaining: accrued - paid };
+  }, [allocActive, distActive, shId]);
 
   const shName = shId === ALL ? null : shareholders.find((s) => s.id === shId)?.name ?? null;
   const scopeLabel = `năm ${year}${shName ? ` · ${shName}` : ""}`;
@@ -263,8 +263,8 @@ export default function ProfitOverviewMobile({
       <div className="grid grid-cols-2 gap-2">
         <div className={`${CARD} px-3 py-2.5`}>
           <div className={kpiLabel}>Tổng LN đã chốt (luỹ kế)</div>
-          <div className={`${kpiVal} text-[#2b5aa0]`}>{fmtShort(totals.lockedProfit)}</div>
-          <div className={kpiSub}>Trước chia cổ đông</div>
+          <div className={`${kpiVal} text-[#2b5aa0]`}>{lockedSplit ? fmtShort(lockedSplit.adjusted) : "—"}</div>
+          <div className={kpiSub}>{splitMessage ?? "Trước chia · đã loại tòa vận hành"}</div>
         </div>
         {/* Được chia / Đã chi / Còn phải trả CÙNG GỐC: sổ tổng chạy ⇒ cả ba đọc E1 (sau mốc);
             còn xem thử ⇒ cả ba theo cách tính cũ. */}
@@ -278,8 +278,8 @@ export default function ProfitOverviewMobile({
           ) : kpiMode === "LEGACY" ? (
             <>
               <div className={kpiLabel}>{shName ? `Được chia · ${shName}` : "Tổng được chia cổ đông"}</div>
-              <div className={`${kpiVal} text-[#0e7a47]`}>{fmtShort(totals.accrued)}</div>
-              <div className={kpiSub}>Luỹ kế đã chốt</div>
+              <div className={`${kpiVal} text-[#0e7a47]`}>{lockedSplit ? fmtShort(totals.accrued) : "—"}</div>
+              <div className={kpiSub}>{lockedSplit ? "Luỹ kế đã chốt" : splitMessage}</div>
             </>
           ) : (
             <>
@@ -336,9 +336,9 @@ export default function ProfitOverviewMobile({
             <div className={`${CARD} px-3 py-2.5`} data-testid="kpi-remaining">
               <div className={kpiLabel}>Còn phải trả</div>
               <div className={`${kpiVal} ${totals.remaining < 0 ? "text-[#d6453f]" : "text-[#1b1813]"}`}>
-                {fmtShort(totals.remaining)}
+                {lockedSplit ? fmtShort(totals.remaining) : "—"}
               </div>
-              <div className={kpiSub}>Cách tính cũ (được chia − đã ứng)</div>
+              <div className={kpiSub}>{lockedSplit ? "Cách tính cũ (được chia − đã ứng)" : splitMessage}</div>
             </div>
           </>
         ) : (
@@ -361,9 +361,11 @@ export default function ProfitOverviewMobile({
         )}
         {/* Sổ tổng chạy: sáu ô xếp đủ ba hàng đôi; các chế độ khác còn năm ô nên ô cuối trải hai cột. */}
         <div className={`${CARD} px-3 py-2.5 ${kpiMode === "LEDGER" ? "" : "col-span-2"}`}>
-          <div className={kpiLabel}>Giữ lại công ty (luỹ kế)</div>
-          <div className={`${kpiVal} text-[#1b1813]`}>{splitMessage ? '—' : fmtShort(lockedSplit.retained + lockedSplit.legacyRetained)}</div>
-          <div className={kpiSub}>{splitMessage ?? retainedKpiSub(lockedSplit, fmtShort)}</div>
+          <div className={kpiLabel}>Quỹ lợi nhuận (luỹ kế)</div>
+          <div className={`${kpiVal} ${retained !== null && retained < 0 ? "text-[#d6453f]" : "text-[#1b1813]"}`}>
+            {retained === null ? "—" : fmtShort(retained)}
+          </div>
+          <div className={kpiSub}>{splitMessage ?? "Lợi nhuận giữ lại sau phân bổ"}</div>
         </div>
       </div>
       <ProfitLedgerRouteBanner route={ledger?.route} className="-mt-1 text-[11px]" />
@@ -386,8 +388,8 @@ export default function ProfitOverviewMobile({
       {/* Năm + chip tháng */}
       <YearMonthRow year={year} month={month} onYearShift={shiftYear} onMonthChange={setMonth} />
 
-      {/* Rà 21/10 F18/F20: tình trạng chốt theo tháng × toà (bản thu gọn) */}
-      <ProfitCoverageMobile data={coverageData} year={year} monthFilter={month === ALL ? null : Number(month)} />
+      {fundRows && <ProfitRetainedFund rows={fundRows} buildings={buildings} year={year} monthFilter={monthFilter} />}
+      <ProfitCoverageMobile data={coverageData} year={year} monthFilter={monthFilter} />
 
       {/* Chip cổ đông */}
       <div className="flex gap-1.5 overflow-x-auto [&::-webkit-scrollbar]:hidden">
@@ -399,6 +401,7 @@ export default function ProfitOverviewMobile({
         ))}
       </div>
 
+      {!lockedSplit ? <p className="text-xs text-slate-600">{splitMessage}</p> : <>
       {/* LN được chia theo tháng */}
       <div className={`${CARD} px-3 py-3`}>
         <div className="flex items-baseline gap-1.5">
@@ -457,6 +460,8 @@ export default function ProfitOverviewMobile({
           </p>
         )}
       </div>
+
+      </>}
 
       {/* Sổ tổng theo cổ đông (E1): mỗi cổ đông một thẻ; bấm thẻ mở sổ chi tiết từ dưới lên. */}
       <div className={`${CARD} overflow-hidden`} data-testid="shareholder-ledger-card">

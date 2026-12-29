@@ -10,11 +10,21 @@ describe('phản hồi lợi nhuận',()=>{
   expect(profitActionErrorMessage({message:'PROFIT_SOURCE_CONFLICT current snapshots do not match expected hash'},'chốt lợi nhuận')).toContain('thay đổi');
   expect(profitActionErrorMessage({message:'relation private_table does not exist'},'chốt lợi nhuận')).not.toContain('private_table');
  });
- it('câu chặn chốt của máy chủ hiện nguyên văn, kể cả câu nêu phiếu chi đang cần rà',()=>{
+ it('không hiện mã phiếu từ trigger, kể cả khi phiếu chi đang cần rà',()=>{
   for (const cau of [
    'Còn 2 phiếu chờ duyệt trong tháng 11/2026 của toà A: PC1, PC2 — duyệt hoặc huỷ trước khi chốt.',
    'Còn 1 phiếu chờ duyệt trong tháng 12/2026 của toà A: PC3 (phiếu chi đang cần rà) — duyệt hoặc huỷ trước khi chốt.',
-  ]) expect(profitActionErrorMessage({message:cau},'chốt lợi nhuận')).toBe(cau);
+  ]) {
+   const message = profitActionErrorMessage({code:'55000',message:cau},'chốt lợi nhuận');
+   expect(message).toContain('Còn phiếu chờ duyệt');
+   expect(message).not.toMatch(/PC\d|toà A/);
+  }
+ });
+ it('giữ nguyên hướng dẫn chuyển sang Quyết toán vận hành khi máy chủ chặn mở hoặc đặt lại',()=>{
+  const message='Nhà vận hành hộ trong kỳ chỉ xử lý tại Quyết toán vận hành.';
+  for(const action of ['mở khóa lợi nhuận','đặt lại lợi nhuận']) {
+   expect(profitActionErrorMessage({code:'55000',message}, action)).toBe(message);
+  }
  });
  it('kết quả rỗng hoặc sai số lượng không thành công',()=>{
   expect(()=>readProfitActionResult(null,2)).toThrow();

@@ -30,6 +30,7 @@ import {
 const ORG = "dddd0000-0000-4000-8000-000000000001";
 const B1 = "bbbb0000-0000-4000-8000-000000000001";
 const B2 = "bbbb0000-0000-4000-8000-000000000002";
+const STATE_HASH = "a".repeat(32);
 const LY_DO = "Sửa phiếu PC2607001 nhập sai số tiền";
 
 function dungHook() {
@@ -46,6 +47,7 @@ const dauVao = (over: Partial<UnlockProfitMonthInput> = {}): UnlockProfitMonthIn
   organizationId: ORG,
   periodMonth: "2026-07-01",
   buildingIds: [B1],
+  expectedStateHash: STATE_HASH,
   reason: LY_DO,
   ...over,
 });
@@ -82,9 +84,8 @@ describe("useUnlockProfitMonth — mở khoá có lý do qua profit_unlock_v2", 
       p_reason: LY_DO,
       p_idempotency_key: expect.stringMatching(/^profit-unlock-[0-9a-f-]{36}$/),
       p_building_ids: [B1, B2],
+      p_expected_source_hash: "state:" + STATE_HASH,
     });
-    // Không gửi CAS source hash: mỗi nhà một hash, một hash chung là chắc lệch.
-    expect(thamSo).not.toHaveProperty("p_expected_source_hash");
     expect(ketQua).toEqual({ run_id: "run-1", affected_buildings: 2, idempotent_replay: false });
 
     const loiBao = String(state.toastSuccess.mock.calls[0]?.[0] ?? "");
@@ -132,6 +133,10 @@ describe("useUnlockProfitMonth — mở khoá có lý do qua profit_unlock_v2", 
   });
 
   const thieuDauVao: Array<[string, Partial<UnlockProfitMonthInput>, string]> = [
+    ["thiếu hash", { expectedStateHash: undefined }, "mã trạng thái tháng"],
+    ["hash thiếu ký tự", { expectedStateHash: STATE_HASH.slice(1) }, "mã trạng thái tháng"],
+    ["hash sai định dạng", { expectedStateHash: "z".repeat(32) }, "mã trạng thái tháng"],
+    ["hash đã có tiền tố", { expectedStateHash: "state:" + STATE_HASH }, "mã trạng thái tháng"],
     ["thiếu tổ chức", { organizationId: "" }, "Không xác định được tổ chức"],
     ["không có nhà nào", { buildingIds: [] }, "Không có toà nào đang khoá để mở"],
     ["kỳ không phải ngày đầu tháng", { periodMonth: "2026-07-15" }, "Kỳ mở khoá phải là ngày đầu tháng"],
@@ -142,6 +147,20 @@ describe("useUnlockProfitMonth — mở khoá có lý do qua profit_unlock_v2", 
       await expect(result.current.mutateAsync(dauVao(over))).rejects.toThrow(loi);
     });
     expect(state.goiHam).not.toHaveBeenCalled();
+  });
+
+  it("PROFIT_SOURCE_CONFLICT khi nhà được chốt lại yêu cầu tải lại, không lộ hash hay tự gửi lại", async () => {
+    state.goiHam.mockResolvedValue({ data: null, error: {
+      code: "40001", message: "PROFIT_SOURCE_CONFLICT expected " + STATE_HASH,
+    } });
+    const { result } = dungHook();
+    await act(async () => {
+      await expect(result.current.mutateAsync(dauVao())).rejects.toMatchObject({ outcome: "failure" });
+    });
+    expect(state.goiHam).toHaveBeenCalledTimes(1);
+    expect(state.toastSuccess).not.toHaveBeenCalled();
+    expect(state.toastError).toHaveBeenCalledWith(expect.stringMatching(/thay đổi.*Tải lại.*mở khoá/));
+    expect(state.toastError.mock.calls[0][0]).not.toContain(STATE_HASH);
   });
 
   it("lỗi máy chủ đã biết được nói bằng tiếng Việt", async () => {

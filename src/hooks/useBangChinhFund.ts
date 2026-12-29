@@ -150,6 +150,7 @@ export interface MeterFact {
   type: string;
   buildingId: string;
   roomId: string | null;
+  installationDate?: string | null;
 }
 export interface ReadingFact {
   meterId: string;
@@ -169,9 +170,9 @@ export function useMonthMeters(organizationId: string, buildingIds: readonly str
     meta: inline('công tơ chưa ghi'),
     queryFn: async (): Promise<{ meters: MeterFact[]; readings: ReadingFact[] }> => {
       const [meters, readings] = await Promise.all([
-        fetchAllRows<{ id: string; meter_type: string; building_id: string; room_id: string | null }>((first, last) => supabase
+        fetchAllRows<{ id: string; meter_type: string; building_id: string; room_id: string | null; installation_date: string | null }>((first, last) => supabase
           .from('meters')
-          .select('id, meter_type, building_id, room_id')
+          .select('id, meter_type, building_id, room_id, installation_date')
           .eq('organization_id', organizationId)
           .in('building_id', ids)
           .eq('status', 'ACTIVE')
@@ -191,7 +192,9 @@ export function useMonthMeters(organizationId: string, buildingIds: readonly str
       ]);
       if (!meters || !readings) throw new Error('Chưa đọc đủ công tơ và chỉ số.');
       return {
-        meters: meters.map((row) => ({ id: row.id, type: row.meter_type, buildingId: row.building_id, roomId: row.room_id })),
+        meters: meters.map((row) => ({
+          id: row.id, type: row.meter_type, buildingId: row.building_id, roomId: row.room_id, installationDate: row.installation_date,
+        })),
         readings: readings.map((row) => ({ meterId: row.meter_id, day: vnTodayISO(new Date(row.created_at)) })),
       };
     },

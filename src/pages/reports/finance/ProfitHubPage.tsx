@@ -2,7 +2,7 @@ import { QueryRegion } from "@/components/errors/QueryRegion";
 import ShareholderForecast from "@/components/shareholders/ShareholderForecast";
 import { useForecastManagerScope } from "@/hooks/useShareholderForecast";
 import { LoadingState } from "@/components/loading/LoadingState";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import MainLayout from "@/components/layout/MainLayout";
 import ProfitHubShell, { ProfitHubTabPanel } from "@/pages/reports/finance/ProfitHubShell";
@@ -11,6 +11,7 @@ import { canUse } from "@/lib/permissionPages";
 import { useMyShareholder } from "@/hooks/useShareholders";
 import { useMyProfitManager } from "@/hooks/useProfitManagers";
 import { useBuildings } from "@/hooks/useBuildings";
+import { useOrganization } from "@/contexts/OrganizationContext";
 import ProfitDistributionContent from "@/pages/reports/finance/ProfitDistributionReport";
 import ProfitHubMobile, { ProfitMobileBoot } from "@/pages/reports/finance/ProfitHubMobile";
 import { usePhoneViewport } from "@/hooks/use-mobile";
@@ -36,18 +37,23 @@ import { useProfitCloseOrganizations } from "@/hooks/useShareholderProfit";
  */
 export default function ProfitHubPage() {
   const [searchParams] = useSearchParams();
+  const { selectedOrganizationId, isError: organizationError } = useOrganization();
   const permissionQuery = useMyPermissions();
-  const {data:perms,isLoading:permsLoading}=permissionQuery;
+  const perms = permissionQuery.isError || organizationError || !selectedOrganizationId ? undefined : permissionQuery.data;
+  const permsLoading = permissionQuery.isLoading;
   const shareholderQuery = useMyShareholder();
   const {data:me,isLoading:meLoading}=shareholderQuery;
   const managerQuery = useMyProfitManager();
   const {data:myManager,isLoading:mgrLoading}=managerQuery;
   const closeOrganizationsQuery = useProfitCloseOrganizations();
-  const {
-    data: profitCloseOrganizations = [],
-    isLoading: profitCloseOrganizationsLoading,
-  } = closeOrganizationsQuery;
-  const accessQueries = [permissionQuery,shareholderQuery,managerQuery,closeOrganizationsQuery];
+  const profitCloseOrganizationsLoading = closeOrganizationsQuery.isLoading;
+  // Quyền chốt được trả về cho nhiều công ty, còn quyền xem chỉ thuộc công ty đang chọn.
+  const profitCloseOrganizations = !perms || closeOrganizationsQuery.isError ? [] :
+    (closeOrganizationsQuery.data ?? []).filter(o =>
+      o.organization_id === selectedOrganizationId && (o.can_lock || o.can_unlock));
+  // Không dùng lại quyền cũ khi lần kiểm tra mới nhất bị lỗi, kể cả lỗi mạng.
+  const accessQueries = [permissionQuery, shareholderQuery, managerQuery, closeOrganizationsQuery]
+    .map(query => query.isError ? { ...query, data: undefined } : query);
   const phone = usePhoneViewport();
 
   // hermes-parity:begin shareholder-profit — Hermes chép vùng này, xem infra/hermes-broker/web-parity.json
@@ -80,23 +86,31 @@ export default function ProfitHubPage() {
   const canSeeOwnAdvance = !!me && canAdvanceOwn && !isManager && !canSeeOwnShare;
   const selfAccess = { canViewPercent, canViewBuildingTotals, canAdvanceOwn };
 
-  // Q9 (chủ chốt 11/10/2026): "Chốt LN tháng", "Cổ đông & tỷ lệ" hiện THEO QUYỀN,
-  // "Lương của tôi" luôn hiện với quản lý điều hành — bỏ cơ chế nhấp 3 lần vào logo.
+  // Người chỉ có quyền chốt/mở khoá vẫn dùng được màn chốt độc lập, không cấp thêm quyền xem báo cáo.
+  const hasReport = canReport && canViewBuildingTotals;
+  const canClose = canLock || canUnlock;
+  const requestedTab = searchParams.get("tab");
+  const openInReport = hasReport && canClose && requestedTab === "lock";
   const tabs: { value: string; label: string; node: ReactNode; keepMounted?: boolean }[] = [];
   // Tab tự-xem của cổ đông-partner ĐỨNG ĐẦU (mặc định) — xem [[canSeeOwnShare]].
   if (canSeeOwnShare && me) tabs.push({ value: "my-overview", label: "Tổng quan", node: <ShareholderSelfView me={me} {...selfAccess} /> });
   if (canSeeOwnAdvance && me) tabs.push({ value: "my-advance", label: "Tạm ứng LN", node: <ShareholderAdvanceTab me={me} /> });
   // Đợt 2: tab doanh thu / chi phí toà cần thêm quyền xem số toà (cổ đông chỉ thấy tiền của mình).
-  if (canReport && canViewBuildingTotals) tabs.push({ value: "report", label: "BC Doanh Thu Chi Phí", node: <ProfitDistributionContent /> });
+  if (hasReport) tabs.push({
+    value: "report",
+    label: "BC Doanh Thu Chi Phí",
+    node: <ProfitDistributionContent key={selectedOrganizationId} closeOrganizations={profitCloseOrganizations} openClose={openInReport} />,
+    keepMounted: canClose,
+  });
   const canSeeForecast = canReport && canViewBuildingTotals && Boolean(me || (canManageShareholders &&
     (perms?.__superadmin || (needsManagerScope && !forecastManagerScope.isError && forecastManagerScope.data))));
   if (canSeeForecast) tabs.push({ value: "forecast", label: "Dự kiến", node: <ShareholderForecast /> });
   if (isManager) {
     if (canViewManagedProfit) tabs.push({ value: "overview", label: "Tổng quan", node: <CompanyFinanceOverview><ProfitOverviewTab /></CompanyFinanceOverview> });
-    if (canLock || canUnlock) tabs.push({
+    if (canClose && !hasReport) tabs.push({
       value: "lock",
       label: "Chốt LN tháng",
-      node: <ProfitLockTab organizations={profitCloseOrganizations} />,
+      node: <ProfitLockTab key={selectedOrganizationId} organizations={profitCloseOrganizations} />,
       // Nháp chốt (điều chỉnh, lý do, vùng chọn) không được mất khi ghé tab khác.
       keepMounted: true,
     });
@@ -110,15 +124,16 @@ export default function ProfitHubPage() {
   const visibleTabs = tabs;
   // Tab đang mở — tự rơi về tab đầu khi danh sách đổi (quyền tải xong) để không kẹt
   // ở value không còn tồn tại. Mở trang bằng `?tab=` thì bắt đầu ở tab đó (nếu người xem có).
-  const requestedTab = searchParams.get("tab");
   // Tab báo cáo phải có danh sách toà mới hỏi được số ⇒ sắp mở thẳng tab đó thì xin danh sách NGAY, song song với phần hồ sơ còn lại,
   // thay vì chờ dựng xong tab. Cùng khoá cache nên tab không hỏi lại. Cổ đông mở vào phần của mình thì không xin thừa.
-  const opensOnReport = requestedTab ? requestedTab === "report" : isManager || (!meLoading && !canSeeOwnShare && !canSeeOwnAdvance);
+  const opensOnReport = requestedTab ? requestedTab === "report" || openInReport : isManager || (!meLoading && !canSeeOwnShare && !canSeeOwnAdvance);
   useBuildings({ includeVirtual: true, enabled: canReport && canViewBuildingTotals && opensOnReport });
-  const [tabValue, setTabValue] = useState<string | null>(requestedTab);
+  const [tabValue, setTabValue] = useState<string | null>(null);
+  useEffect(() => setTabValue(null), [requestedTab, selectedOrganizationId]);
+  const preferredTab = tabValue ?? (openInReport ? "report" : requestedTab);
   const activeTab =
-    tabValue && visibleTabs.some((t) => t.value === tabValue)
-      ? tabValue
+    preferredTab && visibleTabs.some((t) => t.value === preferredTab)
+      ? preferredTab
       : visibleTabs[0]?.value;
 
   // Chờ cả perms + me + manager trước khi dựng tab để thứ tự tab (và tab mặc định)
@@ -132,8 +147,11 @@ export default function ProfitHubPage() {
     return (
       <QueryRegion label="quyền xem và hồ sơ lợi nhuận" queries={accessQueries} loading={<ProfitMobileBoot />}>
       <ProfitHubMobile
+        key={selectedOrganizationId}
         canReport={canReport}
-        isManager={isManager && canViewManagedProfit}
+        isManager={isManager}
+        canViewManagedProfit={canViewManagedProfit}
+        closeOrganizations={profitCloseOrganizations}
         me={me ?? null}
         myManager={myManager ?? null}
         canViewBuildingTotals={canViewBuildingTotals}
@@ -151,7 +169,7 @@ export default function ProfitHubPage() {
       <QueryRegion label="quyền xem và hồ sơ lợi nhuận" queries={accessQueries} skeleton="cards" rows={4}>
       <ProfitHubShell
         // Chờ đủ quyền rồi mới dựng thanh tab — nếu không tab sẽ "mọc" dần theo
-        // từng query (vd "Chốt LN tháng" chỉ có sau khi profitCloseOrganizations về).
+        // từng query của các quyền xem báo cáo, chốt tháng và quản lý cổ đông.
         tabs={
           loading ? [] : visibleTabs.map((t) => ({ value: t.value, label: t.label }))
         }
