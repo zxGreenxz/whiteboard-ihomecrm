@@ -220,6 +220,8 @@ it('điện thoại giữ lọc từ máy tính, đổi phòng, loại, trạng 
   });
   await check('A03', 'B03');
   expect((screen.getByLabelText('Phòng') as HTMLSelectElement).value).toBe('L03');
+  expect((screen.getByLabelText('Tháng') as HTMLSelectElement).selectedOptions[0].text).toBe('12/2026');
+  expect(document.querySelector('.mtitle')?.textContent).toContain('Tháng 12/2026');
   fireEvent.change(screen.getByLabelText('Loại công tơ'), { target: { value: '' } });
   await check('A03', 'AW', 'B03');
   fireEvent.click(screen.getByRole('button', { name: 'Chưa duyệt' }));
