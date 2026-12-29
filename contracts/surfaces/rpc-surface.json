@@ -9,13 +9,13 @@
     ]
   },
   "counts": {
-    "calledRpcs": 469,
+    "calledRpcs": 470,
     "byRisk": {
-      "normal": 374,
+      "normal": 375,
       "financial": 94,
       "infrastructure": 1
     },
-    "securityDefiner": 434
+    "securityDefiner": 435
   },
   "missingOnServer": [],
   "rpcs": {
@@ -3713,6 +3713,26 @@
       ],
       "callers": [
         "src/hooks/useLandlordSettlement.ts"
+      ],
+      "risk": "normal"
+    },
+    "landlord_ihome_profit_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_from date, p_to date",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useLockedProfitSplit.ts"
       ],
       "risk": "normal"
     },
