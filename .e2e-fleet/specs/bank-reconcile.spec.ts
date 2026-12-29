@@ -15,7 +15,22 @@ const rpc = (page: Page, name: string) => page.waitForResponse(r =>
 const tab = (page: Page) => page.getByRole('tab', { name: 'Đối soát', exact: true });
 
 async function single(page: Page, invoice: string, amount: number) {
-  await page.goto('/invoices/' + invoice);
+  // Hóa đơn có thể tải được trong khi quan hệ với các dòng phiếu trên TEST
+  // còn thiếu. Kiểm đúng phản hồi của màn hình trước khi thử ghi nhận tiền.
+  const [vouchers] = await Promise.all([
+    page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return response.request().method() === 'GET' && url.pathname === '/rest/v1/income_expenses'
+        && url.searchParams.get('invoice_id') === 'eq.' + invoice
+        && !!url.searchParams.get('select')?.includes('income_expense_items(');
+    }),
+    page.goto('/invoices/' + invoice),
+  ]);
+  const rows = await vouchers.json();
+  const errorCode = typeof rows?.code === 'string' && /^PGRST\d{3}$/.test(rows.code) ? rows.code : '';
+  expect(vouchers.status(), 'Không tải được phiếu của hóa đơn TEST ' + errorCode).toBe(200);
+  expect(Array.isArray(rows) && rows.every(row => Array.isArray(row?.items)),
+    'Thiếu danh sách phiếu hoặc dòng chi tiết trong phản hồi TEST').toBe(true);
   await page.getByRole('button', { name: 'Ghi nhận thanh toán' }).click();
   const dialog = page.getByRole('dialog').filter({ hasText: 'Ghi nhận thanh toán' });
   // Một dòng thu thì hộp không đánh số «Thanh toán #1».
