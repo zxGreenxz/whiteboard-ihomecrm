@@ -78,6 +78,9 @@ const TAIL = '\\s*(?:\\(vnd\\))?\\s*[:=]?\\s*$';
 const FOREIGN = 'usd|eur|jpy|gbp|aud|sgd|cny|krw|thb|hkd|cad|chf';
 const NUMBER = /([+-]\s?)?(\d[\d.,]*\d|\d)/g;
 const UNIT_AFTER = /^\s?(?:vnd|dong|d)(?![a-z0-9])/;
+// “Giao dịch 15 triệu” là một ngưỡng, không thể đọc thành 15 đồng chỉ vì có nhãn.
+// Không nối sang dòng nội dung tiếp theo (“LAN CHUYEN KHOAN”).
+const OTHER_QUANTITY = /^[ \t]+(?:trieu|nghin|ngan(?! hang)|ty|luot|lan|co phieu|diem thuong)\b/;
 const UNIT_BEFORE = /(?<![a-z])vnd\)?\s?:?\s?$/;
 const FOREIGN_AFTER = rx(`^\\s?(?:${FOREIGN})(?![a-z])`);
 const FOREIGN_BEFORE = rx(`(?:${LB}(?:${FOREIGN})|[$€£¥])\\s?$`);
@@ -139,9 +142,35 @@ const UNPOSTED = /\b(?:that bai|khong thanh cong|dang (?:xu ly|cho)|cho (?:duyet
 const DECLINED = /\b(?:(?:trang thai|tinh trang)(?: (?:giao dich|gd))?|giao dich|gd)\b(?:\s*[:=-])?\s*(?:da )?(?:(?:bi )?tu choi|bi huy|chua thanh cong|khong duoc (?:chap nhan|phe duyet))\b/;
 const AIRTIME_BALANCE = /\bso du (?:tai khoan )?thue bao\b/;
 const AIRTIME_CREDIT = /\b(?:duoc|da|vua) cong(?:\s*[:=])?(?:\s*\+)?\s*\d[\d.,]*\s*(?:vnd|dong|d|₫)\s+vao (?:tai khoan|tk) (?:di dong|dien thoai|thue bao)\b/;
+// Sau khi bỏ dấu, “tặng” và “tăng” đều thành “tang”. Chỉ chặn cụm mời nhận quà,
+// không dựa riêng vào chữ “nhận”, “tặng” hoặc “cổ phiếu” trong lời nhắn.
+const REWARD_OFFER = rx(
+  '\\b(?:(?:tham gia|mo (?:tai khoan|tk)) ngay|(?:nhan|tang)(?: (?:ban|them|ngay|den|toi da)){0,2} ' +
+  '(?:(?:\\d[\\d.,]* )?(?:co phieu|luot quay|diem thuong|phan qua|qua (?:khi|tri gia)|thuong)' +
+  '|[+-]?\\d[\\d.,]* ?(?:vnd|dong|d|₫) (?:khi|cho(?: moi)?) (?:giao dich|mo (?:tai khoan|tk)|thanh toan|chi tieu|gioi thieu)))\\b',
+);
+
+function rewardOffer(plain: string): boolean {
+  const offer = REWARD_OFFER.exec(plain.replace(/\s+/g, ' '));
+  if (!offer) return false;
+  // Chân thư có thể mời nhận quà sau một giao dịch đã báo có hoặc báo nợ.
+  const before = offer.input.slice(0, offer.index);
+  const money = scanMoney(balanceText(before, 'money'));
+  const posted = /\b(?:bao co|bao no|ghi co|ghi no|so du tang|so du giam|tien vao|tien ra)\b/.test(before)
+    || /\b(?:gd|giao dich) ?[:=] ?[+-] ?\d/.test(before);
+  const account = hasAccountSignal(accountText(before) ?? '');
+  const balance = money.some(m => m.balance);
+  if (money.some(m => !m.balance && (posted || balance || (account && m.sign)))) return false;
+  // Tiêu đề “Đã nhận thưởng” cũng có thể đi cùng bút toán thật ở phần thân.
+  // Dấu + trong lời mời chưa đủ. Cần có cả số dư sau giao dịch.
+  const after = offer.input.slice(offer.index + offer[0].length);
+  const rest = scanMoney(balanceText(after, 'money'));
+  return !(rest.some(m => m.balance) && rest.some(m => !m.balance && m.sign));
+}
 
 function excludedTransfer(plain: string): boolean {
-  return UNPOSTED.test(plain) || DECLINED.test(plain) || AIRTIME_BALANCE.test(plain) || AIRTIME_CREDIT.test(plain);
+  return UNPOSTED.test(plain) || DECLINED.test(plain) || AIRTIME_BALANCE.test(plain) || AIRTIME_CREDIT.test(plain)
+    || rewardOffer(plain);
 }
 
 // --- Thời gian ---
@@ -315,7 +344,7 @@ function scanMoney(f: string): Money[] {
     const prev = f[start - 1] ?? '', prev2 = f[start - 2] ?? '';
     // Số dính chữ/ký hiệu là một phần mã (FT…, MBVCB.…, xxxx5847) hoặc ngày giờ.
     if (/[a-z0-9_*•/@#%&]/.test(prev) || (prev === ':' && /\d/.test(prev2)) || (prev === '.' && /[a-z0-9]/.test(prev2))) continue;
-    const after = f.slice(end, end + 8);
+    const after = f.slice(end, end + 32);
     if (/^[/:-]\d|^[*•_@]/.test(after) || FOREIGN_AFTER.test(after)) continue;
     const unitAfter = UNIT_AFTER.exec(after);
     if (!unitAfter && /^[a-z]/.test(after)) continue;
@@ -328,9 +357,19 @@ function scanMoney(f: string): Money[] {
     const label = !balance && AMOUNT_LABEL.test(before);
     const unit = unitAfter !== null || UNIT_BEFORE.test(before);
     const sign = signText.trim();
-    const strong = balance || label || (sign !== '' && (parsed.grouped || unit || digits.length >= 4));
+    const monetary = parsed.grouped || unit || digits.length >= 4;
+    const signed = sign !== '' && monetary;
+    // “LAN CK”, “NGAN CHUYEN TIEN” có thể là lời nhắn sau số tiền.
+    if (!signed && OTHER_QUANTITY.test(after) && !(monetary && /^[ \t]+\w+ (?:ck|chuyen|thanh toan)\b/.test(after))) continue;
+    const strong = balance || label || signed;
     if (!strong && !unit) continue;
     if (unitAfter) end += unitAfter[0].length;
+    // Một tin có thể kèm điều kiện nhận quà sau số tiền thật. Không để ngưỡng này
+    // lấn át số tiền có dấu hoặc tạo thêm một giao dịch cho bộ đối soát.
+    if (!sign && /\b(?:giao dich|chi tieu|thanh toan)(?: tu)?[ \t]+$/.test(before)) {
+      const next = f.slice(end, end + 120).replace(/^[ \t]*(?:[,–—-][ \t]*)?(?:de )?/, '');
+      if (REWARD_OFFER.exec(next)?.index === 0) continue;
+    }
     found.push({ start, end, value: parsed.value, sign, unit, label, grouped: parsed.grouped, balance, weak: !strong });
   }
   return found;

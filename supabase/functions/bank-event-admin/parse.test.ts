@@ -567,6 +567,62 @@ Deno.test('tiêu đề báo số dư chung không biến quảng cáo thành ti�
  }
 });
 
+Deno.test('Không coi điều kiện nhận quà là tiền vào dù ngân hàng gửi thông báo', () => {
+ const offers = [
+  ['🎁 Tặng đến 20 cổ phiếu!', '📲 Mở app - Nhận 2 cổ phiếu\n💸 Giao dịch 15 triệu - Nhận thêm 18 cổ phiếu\n👉 Tham gia ngay!'],
+  ['🔥 Tặng bạn cổ phiếu', '✅ Mở mới tặng 3 cổ phiếu, giao dịch 7 triệu tặng thêm 12 cổ phiếu\n🚀 MỞ TÀI KHOẢN ngay'],
+  ['Biến động số dư', 'Nhan 2 co phieu, giao dich 7.000.000 VND tang them 5 co phieu'],
+  ['MB', 'Nhận quà khi giao dịch 500.000 VND. Tham gia ngay!'],
+  ['MB', 'Nhận ngay 60.000đ khi giao dịch 800.000 VND'],
+  ['MB', 'Nhận ngay 60.000đ cho mỗi giao dịch 800.000 VND'],
+  ['MB', 'Nhận ngay quà trị giá 60.000 VND khi giao dịch 800.000 VND'],
+  ['Nhận thưởng', 'Giao dịch +800.000 VND để nhận thêm 2 cổ phiếu'],
+  ['MB', 'Tặng 60.000 VND khi giao dịch 800.000 VND'],
+  ['MB', 'Giao dịch 800.000 VND nhận thưởng 60.000 VND'],
+  ['MB', 'Giao dịch 3 lần để nhận thưởng'],
+ ];
+ for (const [title, body] of offers) {
+  for (const payload of [notif('com.mbmobile','MB',title,body), sms('MB',title+'\n'+body),
+   email('news@mbbank.com.vn',title,body.normalize('NFD'))]) {
+   assert.equal(summarizeBankPayload(payload),null,body);
+  }
+ }
+});
+
+Deno.test('Không đọc phần số trước chữ triệu hay số lượt thành số đồng', () => {
+ for (const text of ['Giao dịch 15 triệu', 'Giao dich 2,5 trieu dong', 'GD: 4 lượt', 'Giao dịch 2 cổ phiếu']) {
+  assert.equal(summarizeBankPayload(sms('MB',text)),null,text);
+ }
+});
+
+Deno.test('Giữ báo có, báo nợ khi lời nhắn hay chân thư nhắc tới quà', () => {
+ for (const sign of ['+', '-']) {
+  const note = 'Tặng bạn cổ phiếu. Mở tài khoản ngay';
+  const tx = 'TK 0xxx5847|GD: '+sign+'120.000 VND|SD: 880.000 VND|ND: '+note;
+  const s = summarizeBankPayload(notif('com.mbmobile','MB','Biến động số dư',tx));
+  assert.equal(s?.direction,sign === '+' ? 'in' : 'out');
+  assert.equal(s?.amount,120000);
+  assert.equal(s?.description,note);
+ }
+ const letter = 'Ghi có +120.000 VND. SD: 880.000 VND\nTặng bạn cổ phiếu. Tham gia ngay!';
+ const s = summarizeBankPayload(email('alert@mbbank.com.vn','Thông báo',letter));
+ assert.equal(s?.direction,'in');
+ assert.equal(s?.amount,120000);
+ const reward = summarizeBankPayload(notif('com.mbmobile','MB','Bạn đã nhận thưởng!',
+  'TK ****5678 +120.000 VND. SD: 880.000 VND'));
+ assert.equal(reward?.amount,120000);
+ assert.equal(reward?.direction,'in');
+ assert.equal(reward?.balance,880000);
+ for (const body of ['GD: +120000\nLAN CHUYEN KHOAN', 'GD: +120000 LAN CK', 'GD: +120000 NGAN CK',
+  'Ghi có 120000 LAN CK', 'Ghi có 120000 NGAN CHUYEN KHOAN', 'Ghi có 120000 TRIEU CHUYEN TIEN',
+  'GD: +120.000 VND\nTham gia ngay!',
+  'Ghi có TK ****5678 +120000 VND. Giao dịch 900.000 VND nhận 7 cổ phiếu. Tham gia ngay!']) {
+  const posted = summarizeBankPayload(sms('MB',body));
+  assert.equal(posted?.amount,120000,body);
+  assert.equal(posted?.direction,'in',body);
+ }
+});
+
 Deno.test('biến động trên tài khoản ghi ở tiêu đề và tiền ở dòng sau',()=>{
  for(const title of ['Biến động số dư TK 1234567890','Thay đổi số dư tài khoản 1234567890']){
   for(const body of ['GD: +500.000 VND. SD: 880.000 VND','Ghi có +500.000 VND. SD: 880.000 VND']){
