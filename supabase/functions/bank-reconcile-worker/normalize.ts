@@ -1,4 +1,4 @@
-import { bankSender, fold, reconciliationFields, summarizeBankPayload } from '../_shared/bank-events-parse.ts';
+import { bankMessage, bankSender, fold, reconciliationFields, summarizeBankPayload } from '../_shared/bank-events-parse.ts';
 import { JsonObject, sha256 } from '../_shared/bank-events.ts';
 
 // Cùng quy tắc với bank_rec_payer_v1. Không lấy tên bên phải động từ (có thể là người nhận).
@@ -63,7 +63,9 @@ export async function normalize(event: JsonObject): Promise<Result> {
   const senderRule = senderOf(event, channel);
   const bankCode = bankSender(channel, senderRule);
   if (!bankCode || !/^[a-z0-9._ -]{1,128}$/.test(senderRule)) return { reason: 'sender' };
-  const text = [event.title ?? event.subject, event.body].filter(Boolean).join('\n').normalize('NFC');
+  const message = bankMessage(event);
+  if (message === null) return { reason: 'excluded' };
+  const text = [event.title ?? event.subject, message.body].filter(Boolean).join('\n').normalize('NFC');
   const { plain, blocked, accounts, bankAt, seconds, balance, balanceLabel, hasMoney, multipleTransfers, credit } =
     reconciliationFields(text);
   if (
@@ -97,6 +99,9 @@ export async function normalize(event: JsonObject): Promise<Result> {
   const refType = ref
     ? (ref[1].startsWith('ma g') ? 'transaction' : ref[1] === 'trace' ? 'trace' : 'reference')
     : null;
+  // Có thể chuyển hộ. Ưu tiên tên trong nội dung. Chỉ dùng toàn bộ tên hợp lệ từ trường Từ của MB.
+  const sender = message.transferFrom;
+  const payerName = payer(summary.description) ?? (sender && payer(sender) === sender ? sender : null);
   return {
     observation: {
       channel,
@@ -108,7 +113,7 @@ export async function normalize(event: JsonObject): Promise<Result> {
       amount: String(summary.amount),
       bankAt,
       precision: bankAt ? (seconds ? 'second' : 'minute') : 'device',
-      payerName: payer(summary.description),
+      payerName,
       roomCode: roomCode(summary.description),
       balanceLabel,
       refType,
