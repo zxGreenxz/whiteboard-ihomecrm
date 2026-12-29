@@ -101,8 +101,10 @@ export async function normalize(event: JsonObject): Promise<Result> {
     : null;
   // Khi chuyển hộ, tên chủ tài khoản có thể trỏ tới một hợp đồng khác.
   const sender = message.transferFrom;
-  const onBehalf = sender && /\b(?:chuyen(?: khoan)?|ck|tra|nop|gui|dong|thanh toan|tt)(?: tien)? (?:ho|thay|gium|dum|giup)\b/
-    .test(fold(summary.description ?? '').replace(/[^a-z0-9]+/g, ' '));
+  // Cho phép cụm chỉ khoản thu xen giữa động từ và "hộ", ví dụ "nộp tiền phòng hộ".
+  const onBehalf = sender &&
+    /\b(?:chuyen(?: khoan)?|ck|tra|nop|gui|dong|thanh toan|tt)(?: (?:tien|thue|phong|tro|nha|coc|dien|nuoc|phi|dich vu|hoa don)){0,5} (?:ho|thay|gium|dum|giup)\b/
+      .test(fold(summary.description ?? '').replace(/[^a-z0-9]+/g, ' '));
   // Chỉ bổ sung tên nguyên vẹn đã qua kiểm tra, không suy ra từ một phần tên trên tài khoản.
   const payerName = onBehalf ? null : payer(summary.description) ?? (sender && payer(sender) === sender ? sender : null);
   return {

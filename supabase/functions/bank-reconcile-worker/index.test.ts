@@ -93,7 +93,10 @@ Deno.test('MB không nhầm thành phần họ tên với nhãn phí hoặc than
 });
 
 Deno.test('MB vẫn nhận tiền chuyển hộ nhưng không đoán người nộp từ tên chủ tài khoản', async () => {
-  for (const note of ['CHUYEN HO TRAN THI B P201', 'NGUYEN VAN A CK HO P201', 'Nộp thay tiền phòng 201', 'NOP HO TRAN THI B P201']) {
+  for (const note of [
+    'CHUYEN HO TRAN THI B P201', 'NGUYEN VAN A CK HO P201', 'Nộp thay tiền phòng 201', 'NOP HO TRAN THI B P201',
+    'NGUYEN VAN A nộp tiền phòng hộ P201', 'Thanh toán tiền thuê nhà thay P201', 'Đóng tiền điện nước giùm P201',
+  ]) {
     const event = mb(mbBody('Tu: NGUYEN VAN A - 0123456789').replace('NGUYEN VAN A CK P305', note));
     const result = await normalize(event);
     assert('observation' in result, note);
