@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-29T16:12:00.432Z",
+  "generatedAt": "2026-12-29T17:06:50.902Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1188,
-    "unknown": 92,
+    "ledger-applied": 1189,
+    "unknown": 91,
     "catalog-proven": 210,
     "superseded": 15
   },
@@ -17139,14 +17139,9 @@
       "name": "doi_soat_bill_nen",
       "scheme": "timestamp14",
       "sha256": "0553122f7e9e4ff8e9bc4d7f2099a53a1db1c84532282cf28b75c972373781fd",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "table:app_private.bank_bill_scans",
-        "function:app_private.bank_rec_bill_worker_access_v1",
-        "function:app_private.bank_rec_bill_groups_for_v1",
-        "function:app_private.bank_rec_bill_choose_v1",
-        "function:app_private.bank_rec_bill_worker_post_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-29T17:06:27.208Z|bien-nhan-backup"
       ]
     },
     {
