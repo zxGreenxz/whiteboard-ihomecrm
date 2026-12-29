@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "5e1a6df90eac4e3426ebcb4a0d6b09b36b5baf2e",
+  "fleetTree": "5c014e39642eaeb645bd23dfb94ddce7c54970b6",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "5e1a6df90eac4e3426ebcb4a0d6b09b36b5baf2e",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "2073ec30597902e0b2654b4abcde025556a31f9f23944287bd1aa7efa446da81",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "e4bac119-2498-464e-b15a-abf2f6cc485f",
+  "startedAt": "2026-12-29T09:05:55.448Z",
+  "completedAt": "2026-12-29T09:08:36.229Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/bank-reconcile.spec.ts",
+      "tests": 1,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

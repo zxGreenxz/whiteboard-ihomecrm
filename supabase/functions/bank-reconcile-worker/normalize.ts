@@ -1,4 +1,4 @@
-import { bankSender, fold, reconciliationFields, summarizeBankPayload } from '../_shared/bank-events-parse.ts';
+import { bankMessage, bankSender, fold, reconciliationFields, summarizeBankPayload } from '../_shared/bank-events-parse.ts';
 import { JsonObject, sha256 } from '../_shared/bank-events.ts';
 
 // Cùng quy tắc với bank_rec_payer_v1. Không lấy tên bên phải động từ (có thể là người nhận).
@@ -63,7 +63,9 @@ export async function normalize(event: JsonObject): Promise<Result> {
   const senderRule = senderOf(event, channel);
   const bankCode = bankSender(channel, senderRule);
   if (!bankCode || !/^[a-z0-9._ -]{1,128}$/.test(senderRule)) return { reason: 'sender' };
-  const text = [event.title ?? event.subject, event.body].filter(Boolean).join('\n').normalize('NFC');
+  const message = bankMessage(event);
+  if (message === null) return { reason: 'excluded' };
+  const text = [event.title ?? event.subject, message.body].filter(Boolean).join('\n').normalize('NFC');
   const { plain, blocked, accounts, bankAt, seconds, balance, balanceLabel, hasMoney, multipleTransfers, credit } =
     reconciliationFields(text);
   if (
@@ -97,6 +99,14 @@ export async function normalize(event: JsonObject): Promise<Result> {
   const refType = ref
     ? (ref[1].startsWith('ma g') ? 'transaction' : ref[1] === 'trace' ? 'trace' : 'reference')
     : null;
+  // Khi chuyển hộ, tên chủ tài khoản có thể trỏ tới một hợp đồng khác.
+  const sender = message.transferFrom;
+  // Cho phép cụm chỉ khoản thu xen giữa động từ và "hộ", ví dụ "nộp tiền phòng hộ".
+  const onBehalf = sender &&
+    /\b(?:chuyen(?: khoan)?|ck|tra|nop|gui|dong|thanh toan|tt)(?: (?:tien|thue|phong|tro|nha|coc|dien|nuoc|phi|dich vu|hoa don)){0,5} (?:ho|thay|gium|dum|giup)\b/
+      .test(fold(summary.description ?? '').replace(/[^a-z0-9]+/g, ' '));
+  // Chỉ bổ sung tên nguyên vẹn đã qua kiểm tra, không suy ra từ một phần tên trên tài khoản.
+  const payerName = onBehalf ? null : payer(summary.description) ?? (sender && payer(sender) === sender ? sender : null);
   return {
     observation: {
       channel,
@@ -108,7 +118,7 @@ export async function normalize(event: JsonObject): Promise<Result> {
       amount: String(summary.amount),
       bankAt,
       precision: bankAt ? (seconds ? 'second' : 'minute') : 'device',
-      payerName: payer(summary.description),
+      payerName,
       roomCode: roomCode(summary.description),
       balanceLabel,
       refType,

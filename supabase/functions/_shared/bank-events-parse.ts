@@ -601,6 +601,44 @@ function clip(text: string): string {
   return t.slice(0, c >= 0xd800 && c <= 0xdbff ? MAX_TEXT - 1 : MAX_TEXT);
 }
 
+// MB gửi xác nhận tại quầy riêng với tin trừ tiền. Không đếm lại số tiền trên xác nhận.
+function mbCounterNotice(title: string, body: string): boolean {
+  if (title === 'den luot giao dich') return /^moi ban den quay giao dich \d{1,3} de duoc phuc vu[.!]?$/.test(body);
+  if (title !== 'rut tien tai quay') return false;
+  const notice = /^ban da nhan du (?:\d{1,3}(?:,\d{3})+|\d+) vnd tu tk \d{6,32} tai ([a-z0-9 .,/()-]{1,250}) luc \d{2}:\d{2}:\d{2} ngay \d{2}\/\d{2}\/\d{4}\.?$/.exec(body);
+  return !!notice && !/\b(?:gd|ghi co|bao co|tien vao|ghi no|bao no|tien ra|giao dich|vnd)\b/.test(notice[1]);
+}
+
+// Cả hộp tin và đối soát đọc cùng phần thân. null là thông báo phục vụ tại quầy.
+// Giữ nguyên tin gốc để kiểm tra lại. Chỉ tách số tài khoản của đối tác trong mẫu MB có đủ các trường.
+export function bankMessage(payload: Record<string, unknown>): { body: string; transferFrom?: string } | null {
+  const body = str(payload.body);
+  if (payload.event !== 'notification.received' || str(payload.packageName).trim().toLowerCase() !== 'com.mbmobile'
+    || body.length > MAX_TEXT) return { body };
+  const title = fold(str(payload.title)).trim();
+  const plain = fold(body).trim();
+  if (mbCounterNotice(title, plain)) return null;
+  if (title !== 'thong bao bien dong so du') return { body };
+  const fields = plain.split('|', 6);
+  if (fields.length !== 5 || !/^tk \d{1,12}[x*]{2,}\d{3,4}$/.test(fields[0]) || !/^nd:/.test(fields[4])) return { body };
+  const change = /^gd: *([+-])(?:\d{1,3}(?:,\d{3})+|\d+)vnd \d\d\/\d\d\/\d\d \d\d:\d\d *$/.exec(fields[1]);
+  if (!change || !timestamp(fields[1]) || !/^sd: *(?:\d{1,3}(?:,\d{3})+|\d+)vnd$/.test(fields[2])) return { body };
+
+  // Khoản vào ghi “Từ: tên - số TK”. Mã của bên nhận trên báo nợ đôi khi có thêm một gạch.
+  const party = change[1] === '+' ? /^tu: ([a-z. ]{3,100}) - \d{7,18}$/ : /^den: ([a-z. ]{3,100}) - -?\d{5,18}$/;
+  const name = party.exec(fields[3])?.[1];
+  // “Phi” và “Thanh Toàn” có thể là thành phần họ tên sau khi bỏ dấu.
+  if (!name || !/^[a-z]+\.?(?: +[a-z]+\.?)+$/.test(name)
+    || /^(?:phi|thanh toan)\b|\b(?:gd|giao dich|vnd|ghi no|bao no|tien ra|thu phi|phi dich vu|phi chuyen)\b/.test(name)) {
+    return { body };
+  }
+  const original = body.split('|');
+  if (!/ - -?\d+$/.test(original[3])) return { body };
+  original[3] = original[3].replace(/ - -?\d+$/, '');
+  const transferFrom = change[1] === '+' ? name.replace(/ +/g, ' ').toUpperCase() : undefined;
+  return { body: original.join('|'), transferFrom };
+}
+
 /** payload là JSON đã giải mã của một sự kiện. Trả null nếu KHÔNG phải tin biến động số dư. */
 export function summarizeBankPayload(payload: Record<string, unknown>): BankSummary | null {
   // Không bao giờ ném, kể cả với payload lạ (Proxy, getter…): lỗi coi như không phải tin biến động.
@@ -613,7 +651,9 @@ export function summarizeBankPayload(payload: Record<string, unknown>): BankSumm
 
 function summarize(payload: Record<string, unknown>): BankSummary | null {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
-  const event = str(payload.event), body = str(payload.body);
+  const event = str(payload.event), message = bankMessage(payload);
+  if (message === null) return null;
+  const { body } = message;
   let parts: string[], findBank: () => string | null;
   if (event === 'sms.received') {
     parts = [body];
