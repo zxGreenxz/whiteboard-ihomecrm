@@ -119,8 +119,9 @@ def main():
     with paramiko.SSHClient() as ssh:
         ssh.load_host_keys(str(Path.home() / ".ssh" / "known_hosts"))
         ssh.set_missing_host_key_policy(paramiko.RejectPolicy())
+        # Paramiko 5 removed the GSS options. Earlier versions already default them to False.
         ssh.connect(login[0], port=login[1], username=login[2], password=login[3],
-                    allow_agent=False, look_for_keys=False, gss_auth=False, gss_kex=False,
+                    allow_agent=False, look_for_keys=False,
                     timeout=12, banner_timeout=15, auth_timeout=15)
         login.clear()
         output(exchange(ssh, cmd, output, cancelled))
