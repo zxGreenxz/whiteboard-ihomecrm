@@ -17,7 +17,8 @@
 //   vào trình duyệt, không chặn gì: tải lại trang là quên.
 //
 // HAI LẦN LƯU CHỒNG NHAU trong một tab (đóng form khi lệnh cũ còn treo rồi lưu lại) dùng chung bộ nhớ này. Chỗ nào chọn mã thì chọn và
-//   nhớ liền một mạch, không `await` ở giữa; điều gì đã hỏi máy chủ thì chỉ dùng khi bộ nhớ về mã đó chưa đổi từ lúc hỏi.
+//   nhớ liền một mạch, không `await` ở giữa; điều gì đã hỏi máy chủ thì chỉ dùng khi bộ nhớ về mã đó chưa đổi từ lúc hỏi. Người dùng sửa
+//   hay xoá trong danh sách thì bộ nhớ này không biết, nên bản ghi sắp dùng phải là thứ đọc SAU CÙNG.
 //
 // NẠP TĨNH, cùng màn hình (28/12/2026)
 //   Trước đây phần này nạp lúc bấm Lưu. Mất mạng đúng lúc đó thì trang tự tải lại (`vite:preloadError`) và chữ đang gõ mất; chặn
@@ -132,12 +133,13 @@ const isEntryKey = (key: string) => key.startsWith('e:') || key.startsWith('d:')
 
 /**
  * Các lần gửi chưa rõ có khoá trùng với lần tạo này: của chính form này trước, rồi trùng nhiều khoá hơn, rồi mới hơn. `before`: các mã
- * lần bấm này đã xét từ trước, giữ lại cả khi lần lưu khác vừa gửi xong và quên chúng.
+ * lần bấm này đã xét từ trước, giữ lại cả khi lần lưu khác vừa gửi xong và quên chúng. Không ai đổi gì thì hỏi lại vẫn phải ra đúng thứ tự cũ:
+ * hai bản giống hệt nhau mà đổi chỗ thì `takeClientId` đọc lại bản này rồi bản kia mãi.
  */
 function pendingMatches(key: string, matchKeys: readonly string[], before?: readonly UnconfirmedCreate[]): UnconfirmedCreate[] {
-  const live = liveEntries(unconfirmed.get(key)).filter(entry => !entry.known);
+  const live = liveEntries(unconfirmed.get(key)).filter(entry => !entry.known).reverse();
   const score = (entry: UnconfirmedCreate) => entry.matchKeys.reduce((sum, item) => sum + (!matchKeys.includes(item) ? 0 : isEntryKey(item) ? 100 : 1), 0);
-  return [...liveEntries(before).filter(old => !live.some(entry => entry.id === old.id)), ...live].reverse()
+  return [...live, ...liveEntries(before).filter(old => !live.some(entry => entry.id === old.id))]
     .filter(entry => score(entry) > 0).sort((a, b) => score(b) - score(a));
 }
 
@@ -163,7 +165,8 @@ const mayStillLand = ({ at }: UnconfirmedCreate) => Math.abs(Date.now() - at) < 
  *
  * NHIỀU lần gửi trước cùng khớp (khoá được gộp qua các lần sửa nên có thể giao nhau) thì phải hỏi máy chủ hết các mã đó rồi mới chọn, vì
  * khoá chính chỉ chặn được bản ghi thứ hai của ĐÚNG mã sắp gửi. Trong lúc hỏi mà lần lưu khác đổi một mã thì hỏi lại mã đó, không bao giờ
- * dùng câu trả lời cũ. Riêng mã chưa ai ghi xong mà đang được lần khác gửi thì khỏi hỏi lại, coi như lần đó sắp ghi. Rồi chọn:
+ * dùng câu trả lời cũ. Riêng mã chưa ai ghi xong mà đang được lần khác gửi thì khỏi hỏi lại, coi như lần đó sắp ghi. Đọc thấy bản ghi sắp
+ * dùng rồi mà còn phải đợi mã khác thì đọc lại đúng nó rồi xét lại từ đầu. Rồi chọn:
  * - bản ghi đã có thì theo nó, khỏi gửi, thứ tự: mã của chính lần nhập này đã ghi thứ KHÁC (người dùng được báo bản ghi ấy trước), mã đã ghi
  *   đúng thứ đang tạo, mã khác đã ghi thứ khác. Còn mã chưa đọc được mà nó có thể đứng trước trong thứ tự này thì dừng, chưa gửi gì. Lần lưu
  *   khác vừa ghi xong thứ khác và đã báo người dùng thì không tính;
@@ -195,36 +198,40 @@ async function takeClientId<T extends Row>({ table, userId, organizationId, oper
   const watch: Watch = { key, press, entries, stopped: false };
   watches.add(watch);
   try {
-    for (let next = entries; next.length; next = entries.filter(mustAsk)) {
-      await Promise.all(next.map(async asked => {
+    for (let next = entries; ;) {
+      const asking = next;
+      await Promise.all(asking.map(async asked => {
         // Xét TRƯỚC khi hỏi: lệnh cũ tới nơi trong lúc đang đọc thì kết quả đọc không có nó, dù đọc xong thì nó đã quá hạn.
         const late = (asked.sending > 0 || asked.lost) && mayStillLand(asked);
         const read = await readRecordById<T>(table, asked.id);
         answers.set(asked.id, read.state !== 'found' ? { asked, late, state: read.state } : { asked, late, row: read.row, state: isDeleted(read.row) ? 'deleted' : await isSaved(read.row) });
       }));
       entries = watch.entries = pendingMatches(key, matchKeys, watch.entries);
+      next = entries.filter(mustAsk);
+      if (next.length) continue;
+      // Từ đây tới lúc nhớ mã được chọn không có bước chờ nào.
+      const checked = entries.map(entry => {
+        const answer = isFresh(entry) ? answers.get(entry.id) : undefined;
+        const late = entry.sending > 0 || !!answer?.late;
+        const gone = answer?.state === 'missing' && entry.written;
+        return { entry, row: answer?.row, state: gone ? 'deleted' as const : answer?.state ?? 'missing', late, unsettled: late && (entry.removing || gone), own: isOwn(entry) };
+      });
+      const pick = (state: SavedMatch | 'missing' | 'unreadable', own = false) => checked.find(item => item.state === state && (item.own || !own));
+      const known = pick(false, true) ?? pick('unreadable', true) ?? pick(true) ?? pick('unreadable') ?? checked.find(item => item.state === false && !toldOthers(item.entry));
+      if (known?.state === 'unreadable') throw unknownOutcome(operation, known.entry.id, undefined);
+      const landing = checked.filter(item => item.late && (item.state === 'missing' || item.state === 'part'));
+      // Nhận bản ghi của lần khác trong khi lệnh của CHÍNH lần nhập này còn trên đường thì bản ghi của nó tới sau mà không ai được báo.
+      const accept = !!known && !(known.state === true && landing.some(item => item.own));
+      const open = pick('part') ? 'part' : 'missing';
+      const racing = landing.filter(item => item.entry.sending || item.state === open);
+      if (checked.some(item => item.unsettled) || (!accept && (known || racing.length > 1))) {
+        throw new FinancialWorkflowError(`Chưa ${operation}: lần lưu trước vừa mất kết nối và có thể còn đang tới máy chủ. Chưa gửi thêm gì để khỏi tạo trùng. Đợi khoảng 2 phút rồi bấm lưu lại.`, 'failure', []);
+      }
+      const chosen = accept ? known : racing[0] ?? pick(open);
+      if (chosen?.row && asking.some(item => item !== chosen.entry)) { next = [chosen.entry]; continue; }
+      watches.delete(watch);
+      return take(chosen?.entry, chosen?.row);
     }
-    // Từ đây tới lúc nhớ mã được chọn không có bước chờ nào.
-    const checked = entries.map(entry => {
-      const answer = isFresh(entry) ? answers.get(entry.id) : undefined;
-      const late = entry.sending > 0 || !!answer?.late;
-      const gone = answer?.state === 'missing' && entry.written;
-      return { entry, row: answer?.row, state: gone ? 'deleted' as const : answer?.state ?? 'missing', late, unsettled: late && (entry.removing || gone), own: isOwn(entry) };
-    });
-    const pick = (state: SavedMatch | 'missing' | 'unreadable', own = false) => checked.find(item => item.state === state && (item.own || !own));
-    const known = pick(false, true) ?? pick('unreadable', true) ?? pick(true) ?? pick('unreadable') ?? checked.find(item => item.state === false && !toldOthers(item.entry));
-    if (known?.state === 'unreadable') throw unknownOutcome(operation, known.entry.id, undefined);
-    const landing = checked.filter(item => item.late && (item.state === 'missing' || item.state === 'part'));
-    // Nhận bản ghi của lần khác trong khi lệnh của CHÍNH lần nhập này còn trên đường thì bản ghi của nó tới sau mà không ai được báo.
-    const accept = !!known && !(known.state === true && landing.some(item => item.own));
-    const open = pick('part') ? 'part' : 'missing';
-    const racing = landing.filter(item => item.entry.sending || item.state === open);
-    if (checked.some(item => item.unsettled) || (!accept && (known || racing.length > 1))) {
-      throw new FinancialWorkflowError(`Chưa ${operation}: lần lưu trước vừa mất kết nối và có thể còn đang tới máy chủ. Chưa gửi thêm gì để khỏi tạo trùng. Đợi khoảng 2 phút rồi bấm lưu lại.`, 'failure', []);
-    }
-    watches.delete(watch);
-    const chosen = accept ? known : racing[0] ?? pick(open);
-    return take(chosen?.entry, chosen?.row);
   } catch (error) {
     watch.stopped = true;
     throw error;
@@ -257,7 +264,7 @@ export function recordStep(table: ClientCreateTable, userId: string, organizatio
   const removing = step === 'removing' || (step === 'lost' && !!old?.removing);
   const entry: UnconfirmedCreate = { id, matchKeys, prints, sending, lost, known, written, removing, at: Date.now() };
   for (const watch of watches) {
-    if (watch.key === key) watch.entries = [...watch.entries.filter(item => item.id !== id), ...step === 'removed' ? [] : [entry]];
+    if (watch.key === key) watch.entries = [...step === 'removed' ? [] : [entry], ...watch.entries.filter(item => item.id !== id)];
   }
   // Không có khoá thì lần sau không nhận ra được: khỏi nhớ.
   const kept = matchKeys.length && (sending || lost) ? [entry] : [];

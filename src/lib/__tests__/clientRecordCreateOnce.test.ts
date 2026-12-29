@@ -459,6 +459,44 @@ describe('nhiều lần gửi chưa rõ cùng khớp', () => {
     expect(io.rows).toHaveLength(2);
   });
 
+  // Codex soát lượt 13 (29/12/2026): đọc thấy bản đó rồi còn phải đợi mã kia, trong lúc ấy người dùng mở danh sách sửa hay xoá đúng nó.
+  describe('đọc thấy bản đã lưu rồi còn đợi mã khác trả lời, trong lúc đó người dùng đổi nó trong danh sách', () => {
+    const press = (...during: (() => void)[]) => {
+      lost('cu', 'moi'); later(3); saved('moi', 'Máy giặt');
+      io.afterRead = [() => {}, ...during];
+      return createRecordOnce(asset('Máy giặt'));
+    };
+    const edit = (fields: Record<string, unknown>) => () => { io.rows = io.rows.map(row => ({ ...row, ...fields })); };
+    const again = () => { pending('cu', 'n:máy giặt'); recordStep('assets', 'u1', 'o1', { id: 'cu', matchKeys: [] }, 'refused'); };
+    it.each([
+      ['trong lượt hỏi đầu', [edit({ name: 'Tủ lạnh' })]],
+      ['trong lượt chỉ hỏi lại mã kia', [again, edit({ name: 'Tủ lạnh' })]],
+    ])('sửa thành thứ khác, %s: không báo là đã lưu, nêu mã để xem; bấm lại thì tạo', async (_name, during) => {
+      await expect(press(...during)).rejects.toMatchObject({ outcome: 'failure', recordIds: ['moi'] });
+      expect(io.ids).toEqual([]);
+      await expect(createRecordOnce(asset('Máy giặt'))).resolves.toMatchObject({ clientId: 'cu', replayed: false });
+    });
+    it('xoá: không báo là đã lưu, tạo lại bằng mã khác', async () => {
+      await expect(press(edit({ deleted_at: '2026-12-29T07:00:00Z' }))).resolves.toMatchObject({ clientId: 'cu', replayed: false });
+      expect(io.rows.filter(row => !row.deleted_at)).toEqual([expect.objectContaining({ id: 'cu', name: 'Máy giặt' })]);
+    });
+    it('hai bản giống hệt nhau cùng vừa được lưu xong: nhận một bản, không đọc lại bản này rồi bản kia mãi', async () => {
+      const settle = () => { for (const id of ['mot', 'hai']) { saved(id, 'Máy giặt'); pending(id, 'n:máy giặt'); forgetUnconfirmed('assets', 'u1', 'o1', id); } };
+      lost('cu', 'moi'); later(3);
+      const spare = Array.from({ length: 9 }, () => () => {});
+      // Hỏi quá nhiều thì cho mất mạng luôn, để vòng lặp không dừng thành phép thử đỏ chứ không treo máy.
+      io.afterRead = [settle, ...spare, () => { io.readFails = Infinity; }];
+      await expect(createRecordOnce(asset('Máy giặt'))).resolves.toMatchObject({ replayed: true });
+      // Hai mã đầu, hai mã vừa xuất hiện, rồi đọc lại đúng một bản.
+      expect(io.afterRead).toHaveLength(6);
+    });
+    it('không đổi gì mà lần đọc sau cùng hỏng: chưa rõ, chưa gửi gì', async () => {
+      await expect(press(() => { io.readFails = 1; })).rejects.toMatchObject({ outcome: 'unknown' });
+      expect(io.ids).toEqual([]);
+      await expect(createRecordOnce(asset('Máy giặt'))).resolves.toMatchObject({ clientId: 'moi', replayed: true });
+    });
+  });
+
   describe('mã của chính lần nhập này', () => {
     const own = (note = '') => ({ ...asset('Máy giặt', note), matchKeys: ['n:máy giặt', 'd:nhap'] });
     beforeEach(() => { pending('nhap', 'd:nhap', 'n:tủ lạnh'); });
@@ -475,6 +513,14 @@ describe('nhiều lần gửi chưa rõ cùng khớp', () => {
       io.readFails = 1;
       await expect(createRecordOnce(own())).rejects.toMatchObject({ outcome: 'unknown' });
       expect(io.ids).toEqual([]);
+    });
+
+    it('chưa đọc được, nhưng trong lúc hỏi thì lần khác đã gửi lại đúng mã đó: dùng chung, không bắt bấm lại', async () => {
+      lost('cu', 'moi', 'nhap'); later(3);
+      io.readFails = 1;
+      io.afterRead = [() => { pending('nhap', 'd:nhap'); }];
+      await expect(createRecordOnce(own())).resolves.toMatchObject({ clientId: 'nhap', replayed: false });
+      expect(io.rows).toHaveLength(1);
     });
 
     it('còn có thể tới trễ mà mã khác đã ghi đúng thứ này: dặn đợi; hết đường tới thì nhận mã kia', async () => {
@@ -529,9 +575,9 @@ describe('nhiều lần gửi chưa rõ cùng khớp', () => {
     });
 
     // Mô phỏng ngẫu nhiên, 29/12/2026: đọc thấy rồi mà vẫn gửi lại, đúng lúc người dùng vừa xoá nó, thì thành bản thứ hai của mã «cu».
-    it('đọc thấy mã đó đã ghi thứ khác, người dùng xoá ngay sau đó: chỉ báo, không dựng nó dậy; bấm lại nhận bản đúng', async () => {
+    it('đọc thấy mã đó đã ghi thứ khác, người dùng xoá ngay sau lần đọc cuối: chỉ báo, không dựng nó dậy; bấm lại nhận bản đúng', async () => {
       saved('nhap', 'Tủ lạnh'); saved('cu', 'Máy giặt');
-      io.afterRead = [() => {}, () => {}, () => { io.rows = io.rows.filter(row => row.id !== 'nhap'); }];
+      io.afterRead = [() => {}, () => {}, () => {}, () => { io.rows = io.rows.filter(row => row.id !== 'nhap'); }];
       await expect(createRecordOnce(own())).rejects.toMatchObject({ outcome: 'failure', recordIds: ['nhap'] });
       await expect(createRecordOnce(own())).resolves.toMatchObject({ clientId: 'cu', replayed: true });
       expect(io.ids).toEqual([]);

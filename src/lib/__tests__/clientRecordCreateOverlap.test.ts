@@ -2,8 +2,12 @@
 // Mô phỏng nhiều form trong cùng một tab lưu chồng nhau trên mạng chập chờn: lệnh không tới, tới mà mất phản hồi, tới trễ dưới 2 phút, bị từ chối
 // rõ. Mọi thứ rút từ hạt giống nên lần nào chạy cũng như nhau. Codex soát sáu lượt đều tìm ra thêm một thứ tự các bước làm tạo trùng mà test viết
 // tay chưa có, nên ở đây máy tự xếp thứ tự. Hỏng hạt nào thì câu lỗi in lại từng bước của hạt đó.
-// Để ngoài, vì có từ trước và trình duyệt không tự chặn được: phiếu tạm đã gỡ mà CẢ lệnh tạo đầu phiếu cũ LẪN lệnh ghi dòng cũ cùng tới trễ thì
-// phiếu đó hiện lại. Ở đây lệnh tạo đầu phiếu tới sau khi phiếu đã gỡ thì coi như không tới.
+// Để ngoài, vì có từ trước:
+// - phiếu tạm đã gỡ mà CẢ lệnh tạo đầu phiếu cũ LẪN lệnh ghi dòng cũ cùng tới trễ thì phiếu đó hiện lại, trình duyệt không tự chặn được. Ở đây
+//   lệnh tạo đầu phiếu tới sau khi phiếu đã gỡ thì coi như không tới;
+// - xoá hay sửa bản ghi đúng lúc còn lệnh về chính nó trên đường;
+// - khách, tài sản chưa form nào được báo đã lưu mà người dùng xoá trong danh sách, trong khi hai form cùng đang lưu lại nó: mỗi form tạo lại một bản.
+//   Ở đây bản chưa form nào được báo thì người dùng chỉ sửa, không xoá.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 type Row = Record<string, unknown>;
@@ -33,8 +37,10 @@ interface Kind<C> {
   hasLines?: boolean;
   /** Lệnh đọc hay treo hai tới bốn phút, lệnh gỡ hay mất phản hồi: ngay trong một lượt đọc, lần khác kịp gỡ phiếu, đợi đủ hai phút rồi gửi lại đúng mã đó. */
   slowReads?: boolean;
-  /** Bản vừa báo đã lưu hay bị người dùng xoá trong danh sách, trong khi form khác còn đang lưu đúng thứ đó. */
-  erased?: boolean;
+  /** Người dùng mở danh sách, xoá hay sửa một bản đang có, vừa được báo đã lưu hay chưa, trong khi các form còn đang lưu đúng thứ đó. */
+  touched?: boolean;
+  /** Xoá chỉ đánh dấu đã xoá, và sửa được trong danh sách. Không khai thì xoá là xoá hẳn. */
+  marksDeleted?: boolean;
   table: string;
   type: (random: Random) => C;
   edit: (content: C, random: Random) => C;
@@ -44,25 +50,25 @@ interface Kind<C> {
 const text = (value: unknown) => String(value ?? '');
 
 const customer: Kind<{ name: string; phone: string; idNumber: string; type: string }> = {
-  table: 'customers',
+  table: 'customers', marksDeleted: true,
   type: random => ({ name: oneOf(random, 'An', 'Bình'), phone: oneOf(random, '', '111111', '222222'), idNumber: oneOf(random, '', 'Z'), type: oneOf(random, 'cá nhân', 'cá nhân', 'tổ chức') }),
   edit: (content, random) => ({ ...content, ...oneOf<Partial<typeof content>>(random, { phone: '111111' }, { phone: '222222' }, { idNumber: 'Z' }, { name: 'Bình' }, { type: 'tổ chức' }) }),
   save: async (form, content) => (await createWithClientMemory<{ id: string }>({
     table: 'customers', userId: 'u1', organizationId: 'o1', payload: { ...content }, person: content, entryKey: form, operation: 'tạo khách',
     personOf: row => ({ name: row.name, phone: row.phone, idNumber: row.idNumber, type: row.type }), describe: row => `Khách ${text(row.name)}`,
   })).row,
-  stored: () => rows('customers').map(row => ({ id: text(row.id), content: { name: text(row.name), phone: text(row.phone), idNumber: text(row.idNumber), type: text(row.type) } })),
+  stored: () => rows('customers').filter(row => !row.deleted_at).map(row => ({ id: text(row.id), content: { name: text(row.name), phone: text(row.phone), idNumber: text(row.idNumber), type: text(row.type) } })),
 };
 
 const asset: Kind<{ name: string; notes: string }> = {
-  table: 'assets',
+  table: 'assets', marksDeleted: true,
   type: random => ({ name: oneOf(random, 'Quạt', 'Tủ'), notes: oneOf(random, '', 'cũ') }),
   edit: (content, random) => ({ ...content, ...oneOf<Partial<typeof content>>(random, { notes: '' }, { notes: 'cũ' }, { name: 'Tủ' }) }),
   save: async (_form, content) => (await createRecordOnce<{ id: string }>({
     table: 'assets', userId: 'u1', organizationId: 'o1', matchKeys: [`n:${content.name}`], payload: { ...content }, operation: 'tạo tài sản',
     sameAs: row => row.name === content.name && row.notes === content.notes, describe: row => `Tài sản ${text(row.name)}`,
   })).row,
-  stored: () => rows('assets').map(row => ({ id: text(row.id), content: { name: text(row.name), notes: text(row.notes) } })),
+  stored: () => rows('assets').filter(row => !row.deleted_at).map(row => ({ id: text(row.id), content: { name: text(row.name), notes: text(row.notes) } })),
 };
 
 /** Phiếu kiểm kê: chiều nhập hay xuất nằm ở đầu phiếu, số lượng ở dòng. Phiếu nhập, phiếu xuất đi cùng một đường. */
@@ -96,7 +102,7 @@ const slowVoucher: typeof voucher = {
   edit: ({ type, quantity }) => ({ type: type === 'IN' ? 'OUT' : 'IN', quantity }),
 };
 
-const erased = <C,>(kind: Kind<C>): Kind<C> => ({ ...kind, erased: true });
+const touched = <C,>(kind: Kind<C>): Kind<C> => ({ ...kind, touched: true });
 
 let now = 0;
 /** Cho mọi bước chờ đã xong chạy tiếp tới bước gọi máy chủ kế. */
@@ -194,38 +200,51 @@ async function play<C>(kind: Kind<C>, seed: number, log: string[]): Promise<stri
   /** Những nội dung người dùng đã được báo là có trên máy chủ: họ không nhập lại nữa. */
   let known: C[] = [];
   let reported: { id: string; content: C }[] = [];
-  /** Những bản người dùng đã xoá trong danh sách. */
-  const thrownAway: { id: string; content: C; at: number }[] = [];
   /** Mọi nội dung đã có người bấm lưu: thứ nằm trên máy chủ phải là một trong số đó, không phải đầu của bản này ghép với dòng của bản kia. */
   const typed: C[] = [];
   const first = kind.type(random);
+  /** Mã các bản đã có form được báo là đã lưu. */
+  const announced = new Set<string>();
+  async function touch(who: string, pick: () => string | undefined) {
+    let id = pick();
+    while (id && flying.get(id)) { await sleep(15); id = pick(); }
+    const before = kind.stored().filter(item => item.id === id);
+    if (!before.length) return;
+    if (kind.marksDeleted) {
+      const change = announced.has(before[0]?.id ?? '') && random() < 0.5 ? { deleted_at: new Date(now).toISOString() } : { name: `Tên mới ${crypto.randomUUID()}` };
+      note(`${who} sửa ${id} trong danh sách: ${JSON.stringify(change)}`);
+      tables = { ...tables, [kind.table]: rows(kind.table).map(row => (row.id === id ? { ...row, ...change } : row)) };
+    } else {
+      note(`${who} xoá ${id} trong danh sách`);
+      erase(kind.table, id);
+    }
+    typed.push(...kind.stored().filter(item => item.id === id).map(item => item.content));
+    reported = reported.filter(item => item.id !== id);
+    known = known.filter(item => !before.some(old => same(old.content, item)));
+  }
+  async function browse() {
+    for (let visit = 0; visit < 4; visit += 1) {
+      await sleep(random() * 120);
+      await touch('người xem', () => oneOf(random, ...kind.stored().map(item => item.id) as [string, ...string[]]));
+    }
+  }
   async function form(name: string) {
     await sleep(random() * (seed % 2 ? 15 : 200));
     let content = random() < 0.6 ? first : kind.type(random);
     for (let press = 1; press <= 7 && !known.some(item => same(item, content)); press += 1) {
-      const pressedAt = now;
       note(`${name} bấm lưu lần ${press}: ${JSON.stringify(content)}`);
       typed.push(content);
       try {
         const { id } = await kind.save(name, content);
         const saved = kind.stored().find(item => item.id === id);
         note(`${name} được báo xong: ${id}`);
-        // Đọc thấy bản đó rồi nó mới bị xoá, trong lúc còn đợi câu trả lời về mã khác.
-        if (!saved && thrownAway.some(item => item.id === id && item.at >= pressedAt && same(item.content, content))) return;
+        announced.add(id);
         if (!saved || !same(saved.content, content)) wrong.push(`báo xong mà trên máy chủ là ${JSON.stringify(saved)}`);
         else reported.push(saved);
         known.push(content);
-        if (kind.erased && random() < 0.6) {
+        if (kind.touched && random() < 0.6) {
           await sleep(random() * 60);
-          // Xoá đúng lúc form khác đang lưu chính bản đó thì lệnh của form ấy dựng nó lại: có từ trước, trình duyệt không tự chặn được.
-          while (flying.get(id)) await sleep(15);
-          const chosen = kind.stored().filter(item => item.id === id);
-          if (!chosen.length) return;
-          note(`${name} xoá ${id} trong danh sách`);
-          erase(kind.table, id);
-          thrownAway.push(...chosen.map(item => ({ ...item, at: now })));
-          reported = reported.filter(item => item.id !== id);
-          known = known.filter(item => !chosen.some(gone => same(gone.content, item)));
+          await touch(name, () => id);
         }
         return;
       } catch (error) {
@@ -242,8 +261,9 @@ async function play<C>(kind: Kind<C>, seed: number, log: string[]): Promise<stri
       }
     }
   }
-  const everyone = Promise.all(Array.from({ length: kind.slowReads ? 4 : 2 + Math.floor(random() * 3) }, (_, index) => form(`form ${index + 1}`)));
+  const everyone = Promise.all([...Array.from({ length: kind.slowReads ? 4 : 2 + Math.floor(random() * 3) }, (_, index) => form(`form ${index + 1}`)), kind.touched ? browse() : undefined]);
   for (await settle(); queue.length; await settle()) {
+    if (calls > 1_000) return ['hỏi máy chủ mãi không dừng'];
     const next = queue.reduce((soonest, item) => (item.at < soonest.at ? item : soonest));
     queue = queue.filter(item => item !== next);
     now = next.at;
@@ -261,7 +281,7 @@ beforeEach(() => { vi.spyOn(Date, 'now').mockImplementation(() => now); });
 afterEach(() => { vi.restoreAllMocks(); });
 
 it.each([['khách', customer], ['tài sản', asset], ['phiếu kiểm kê', voucher], ['phiếu kiểm kê, đọc chậm', slowVoucher],
-  ['khách, có người xoá', erased(customer)], ['tài sản, có người xoá', erased(asset)], ['phiếu kiểm kê, có người xoá', erased(voucher)], ['phiếu kiểm kê, đọc chậm, có người xoá', erased(slowVoucher)]] as [string, Kind<unknown>][])('%s: 1.500 tình huống lưu chồng nhau, không tình huống nào ra hai bản hay báo xong sai', async (_name, kind) => {
+  ['khách, có người sửa hay xoá', touched(customer)], ['tài sản, có người sửa hay xoá', touched(asset)], ['phiếu kiểm kê, có người xoá', touched(voucher)], ['phiếu kiểm kê, đọc chậm, có người xoá', touched(slowVoucher)]] as [string, Kind<unknown>][])('%s: 1.500 tình huống lưu chồng nhau, không tình huống nào ra hai bản hay báo xong sai', async (_name, kind) => {
   for (let seed = 1; seed <= 1_500; seed += 1) {
     const log: string[] = [];
     const wrong = await play(kind, seed, log);

@@ -297,6 +297,53 @@ describe('tạo khách: hai lần gửi còn chưa rõ có thông tin trùng nha
     expect(names()).toEqual(['Khách An', 'Khách Bình']);
   });
 
+  // Codex soát lượt 13 (29/12/2026): máy đọc thấy An rồi còn đợi trả lời về mã kia, trong lúc đó người dùng mở danh sách khách đổi đúng An.
+  describe('An đã ghi mà mất phản hồi; form 2 nhập lại An kèm xe, đang hỏi máy chủ thì An bị đổi trong danh sách khách', () => {
+    const withVehicle = { ...an, entryKey: 'form-2', vehicles: [{ vehicle_type: 'MOTORBIKE', vehicle_name: 'Vision', license_plate: '59A1-00001' }] };
+    const change = async (fields: Record<string, unknown>) => {
+      const mutate = create();
+      await lose(mutate, form1, 'drop-after');
+      await lose(mutate, form2('Khách Bình'), 'drop-before');
+      waitItOut();
+      const [saved, other] = customerInserts().map(row => row.id);
+      let answer = () => {};
+      const held = new Promise<void>(resolve => { answer = resolve; });
+      const from = io.server.from;
+      io.server.from = table => {
+        const query = from(table) as { eq: (column: string, value: unknown) => unknown; maybeSingle: () => Promise<unknown> };
+        const { eq, maybeSingle } = query;
+        let wanted: unknown;
+        query.eq = (column, value) => { wanted = value; return eq(column, value); };
+        query.maybeSingle = async () => { if (wanted === other) await held; return maybeSingle(); };
+        return query;
+      };
+      const saving = mutate(withVehicle);
+      saving.catch(() => {});
+      await new Promise(resolve => { setTimeout(resolve); });
+      Object.assign(io.server.rows.customers[0], fields);
+      answer();
+      return { saved, saving, again: () => mutate(withVehicle) };
+    };
+
+    it('sửa thành khách khác: xe của An không gắn vào khách đó; bấm lại mới tạo An kèm xe', async () => {
+      const { saved, saving, again } = await change({ full_name: 'Khách Chi', phone: '0900000003' });
+      await expect(saving).rejects.toMatchObject({ outcome: 'failure', recordIds: [saved] });
+      expect(io.server.rows.vehicles ?? []).toEqual([]);
+      const { customer } = await again();
+      expect(names()).toEqual(['Khách Chi', 'Khách An']);
+      expect(customer.id).not.toBe(saved);
+      expect(io.server.rows.vehicles).toMatchObject([{ customer_id: customer.id }]);
+    });
+
+    it('xoá: tạo An mới kèm xe, không báo khách đã xoá là đã có', async () => {
+      const { saved, saving } = await change({ deleted_at: '2026-12-29T07:00:00Z' });
+      const { customer, replayed } = await saving;
+      expect(replayed).toBe(false);
+      expect(customer.id).not.toBe(saved);
+      expect(io.server.rows.vehicles).toMatchObject([{ customer_id: customer.id }]);
+    });
+  });
+
   it('chưa hỏi được máy chủ mã nào đã ghi: không gửi lệnh tạo, không khoá form; có mạng bấm lại là nhận đúng khách', async () => {
     const mutate = create();
     await lose(mutate, { full_name: 'Khách Bình', entryKey: 'form-2' }, 'drop-before');
