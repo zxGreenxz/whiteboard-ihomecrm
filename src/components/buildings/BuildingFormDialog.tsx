@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { confirmedRecordId, recordWriteMessage, repeatableWrite } from '@/lib/recordWriteOutcome';
+import { readRecordById } from '@/lib/clientRecordCreate';
 import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -47,7 +48,7 @@ import { BuildingLegalOwnerFields } from './BuildingLegalOwnerFields';
 import BuildingOwnershipDocs from '@/components/residence/BuildingOwnershipDocs';
 import { useBuildingLegalOwnerForm } from '@/hooks/useBuildingLegalOwnerForm';
 import { FinancialAlreadyRecordedError, RepeatableWriteUnknownError } from '@/lib/financialWorkflowError';
-import { focusFirstError } from '@/lib/formErrors';
+import { focusFirstError, scrollToNotice } from '@/lib/formErrors';
 import { useBuildingSavePending } from '@/hooks/useBuildingSavePending';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import type { BuildingLegalOwner } from '@/lib/buildingLegalOwner';
@@ -241,7 +242,6 @@ export default function BuildingFormDialog({
       // mã, tạo tòa mới (không gắn chủ sở hữu, dịch vụ vào tòa đã xoá); đọc hỏng ⇒ chưa rõ, không ghi gì.
       const reuse = building ? null : savedId ?? remembered?.id ?? null;
       if (reuse) {
-        const { readRecordById } = await import('@/lib/clientRecordCreate');
         const read = await readRecordById<{ id: string; deleted_at?: string | null }>('buildings', reuse);
         if (read.state === 'unreadable') throw new RepeatableWriteUnknownError('kiểm tra tòa đã tạo ở lần lưu trước', undefined, [{ id: reuse, label: 'Tòa đã tạo, cần đối chiếu' }], 'Chưa đọc lại được tòa đã tạo nên chưa ghi gì thêm. Bấm Lưu lại để thử lần nữa.');
         if (read.state === 'found' && !read.row.deleted_at) { savedId = reuse; recovering = true; }
@@ -304,8 +304,8 @@ export default function BuildingFormDialog({
           <Form {...form}>
             <form onSubmit={form.handleSubmit(onSubmit, errors => { void focusFirstError(errors); })} className="space-y-4">
               {priorSave && <p role="alert" className="rounded border border-amber-500 p-3 text-sm">Một lần lưu tòa ở phiên bản trước của ứng dụng chưa được xác nhận đầy đủ{priorSave.ids.length>0?` (mã cần kiểm tra: ${priorSave.ids.join(', ')})`:''}. {priorSave.buildingId && <a className="underline" href={`/buildings/${priorSave.buildingId}`}>Mở tòa đã lưu</a>} Kiểm tra danh sách tòa trước khi tạo thêm; lần lưu này không bị chặn.</p>}
-              {form.formState.errors.root?.server?.message && <p role="alert" className="text-sm text-destructive">{form.formState.errors.root.server.message}</p>}
-              {partialMessage && <p role="alert" className="rounded-md border border-amber-500 p-3 text-sm">{partialMessage}</p>}
+              {form.formState.errors.root?.server?.message && <p key={form.formState.errors.root.server.message} ref={scrollToNotice} role="alert" className="text-sm text-destructive">{form.formState.errors.root.server.message}</p>}
+              {partialMessage && <p key={partialMessage} ref={scrollToNotice} role="alert" className="rounded-md border border-amber-500 p-3 text-sm">{partialMessage}</p>}
               {sourceBlocked && <div role="alert" className="rounded border border-destructive p-3 text-sm">Chưa tải đủ dịch vụ của tòa. Tải lại trước khi lưu.<Button type="button" variant="outline" onClick={() => {for(const query of sources)void query.refetch();}}>Tải lại dịch vụ</Button></div>}
               <fieldset disabled={isPending || sourceBlocked || !!createdBuildingId || !!updatedBuildingId} className="space-y-4">
               {/* Section 1: Thông tin cơ bản */}

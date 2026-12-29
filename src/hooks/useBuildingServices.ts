@@ -6,6 +6,7 @@ import { friendlyError } from "@/lib/friendlyError";
 import type { Tables } from "@/integrations/supabase/types";
 import { readRecord, readString } from "@/lib/accountProfitReadModels";
 import { FinancialWorkflowError, RepeatableWriteUnknownError } from "@/lib/financialWorkflowError";
+import { repeatableWrite } from "@/lib/recordWriteOutcome";
 
 type ServiceLinkReceipt = Pick<Tables<"building_services">, "id" | "building_id" | "service_id">;
 type SavedServiceReceipt = Pick<Tables<"building_services">, "id" | "building_id" | "service_id" | "is_active" | "unit_price_override">;
@@ -94,8 +95,6 @@ export const useUpsertBuildingServices = ({ silent = false }: { silent?: boolean
       buildingId: string;
       services: { service_id: string; is_active: boolean; unit_price_override: number | null }[];
     }) => {
-      // Chỉ cần lúc lưu: không kéo thêm module vào gói tải trang.
-      const { repeatableWrite } = await import("@/lib/recordWriteOutcome");
       const sent: BuildingServiceTarget[] = services.map(s => ({ service_id: s.service_id, is_active: s.is_active, unit_price_override: s.unit_price_override }));
       const savedIds = await repeatableWrite(BUILDING_SERVICES_OPERATION, async () => {
         const client = supabase as unknown as { rpc: ReplaceBuildingServicesRpc };

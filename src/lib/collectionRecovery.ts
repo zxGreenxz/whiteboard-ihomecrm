@@ -1,9 +1,14 @@
+import { beforeWrite } from './beforeWrite';
 import { findContractReceipt } from './contractCollectionRpc';
 import {supabase} from '@/integrations/supabase/client';
 import type {PendingCollection,CollectionScope} from './pendingCollection';
 export async function collectionScopeForInvoice(userId:string,invoiceId:string):Promise<CollectionScope>{
-  const {data,error}=await supabase.from('invoices').select('organization_id').eq('id',invoiceId).single();
-  if(error)throw error;
+  // Đọc trước khi gửi: mất mạng ở đây là chưa thu gì, hộp thu không khoá như lần thu chưa rõ kết quả.
+  const data=await beforeWrite('thu tiền',async()=>{
+    const {data:row,error}=await supabase.from('invoices').select('organization_id').eq('id',invoiceId).single();
+    if(error)throw error;
+    return row;
+  });
   if(!data?.organization_id)throw new Error('Chưa xác định được tổ chức của hoá đơn. Tải lại hoá đơn trước khi thu tiền.');
   return {userId,invoiceId,organizationId:data.organization_id};
 }

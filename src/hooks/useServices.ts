@@ -1,3 +1,4 @@
+import { createRecordOnce, normalizeVietnameseName, readRecordById } from '@/lib/clientRecordCreate';
 import { FinancialWorkflowError, RepeatableWriteUnknownError } from '@/lib/financialWorkflow';
 import { confirmedRecordId, confirmedRecordBatch, recordWriteMessage, repeatableWrite, settleZeroRowDelete } from '@/lib/recordWriteOutcome';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -115,7 +116,6 @@ const sentFieldsMatch=(saved:Record<string,unknown>,sent:Record<string,unknown>)
  * không tạo gì. Không nhớ theo tên nữa: đổi tên giữa hai lần bấm không âm thầm ra bản thứ hai vì hộp đã khoá ô tên.
  */
 async function createdStillThere<T extends {id:string}>(table:'services'|'service_quotas',id:string,operation:string):Promise<T|null>{
- const {readRecordById}=await import('@/lib/clientRecordCreate');
  const read=await readRecordById<T>(table,id);
  if(read.state==='unreadable')throw new RepeatableWriteUnknownError(operation,undefined,[{id,label:'Bản ghi đã tạo ở lần trước, cần đối chiếu'}],'Chưa đọc lại được bản ghi đã tạo ở lần bấm trước nên chưa ghi gì thêm. Bấm lại để thử lần nữa.');
  if(read.state==='missing')return null;
@@ -172,7 +172,6 @@ export const useCreateService=()=>{
   const payload=withOrg({...serviceData,user_id:user.id},selectedOrganizationId);
   const known=continueId?await createdStillThere<Service>('services',continueId,'kiểm tra dịch vụ đã tạo ở lần bấm trước'):null;
   const service=known??await repeatableWrite('tạo dịch vụ',async()=>{
-   const {createRecordOnce,normalizeVietnameseName}=await import('@/lib/clientRecordCreate');
    const {row}=await createRecordOnce<Service>({table:'services',userId:user.id,organizationId:payload.organization_id,matchKeys:[`n:${normalizeVietnameseName(params.name)}`],
     payload,operation:'tạo dịch vụ',sameAs:saved=>sentFieldsMatch(saved,payload),describe:saved=>`Dịch vụ ${String(saved.name)}`});
    return row;
@@ -305,7 +304,6 @@ export const useCreateServiceQuota=()=>{
   // Hộp gửi kèm mã định mức đã tạo ở lần bấm trước (bậc giá ghi dở): đọc lại đúng mã rồi mới làm tiếp (xem `createdStillThere`).
   const known=params.continueId?await createdStillThere<ServiceQuota>('service_quotas',params.continueId,'kiểm tra định mức đã tạo ở lần bấm trước'):null;
   const quota=known??await repeatableWrite('tạo định mức dịch vụ',async()=>{
-   const {createRecordOnce,normalizeVietnameseName}=await import('@/lib/clientRecordCreate');
    const {row}=await createRecordOnce<ServiceQuota>({table:'service_quotas',userId:user.id,organizationId:payload.organization_id,matchKeys:[`n:${normalizeVietnameseName(params.name)}`],
     payload,operation:'tạo định mức dịch vụ',sameAs:saved=>sentFieldsMatch(saved,payload),describe:saved=>`Định mức ${String(saved.name)}`});
    return row;

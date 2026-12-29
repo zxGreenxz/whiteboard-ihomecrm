@@ -1,8 +1,8 @@
 import { customerListArgs, parseCustomerList } from '@/lib/customerList';
+import { beforeWrite } from '@/lib/beforeWrite';
+import { createWithClientMemory, loadLegacyPendingExit, personMatchKeys } from '@/lib/clientRecordCreate';
 import { FinancialAlreadyRecordedError, FinancialWorkflowError, type CompletedFinancialStep } from '@/lib/financialWorkflow';
-import { confirmedRecordId, confirmedRecordBatch, recordWriteMessage, repeatableWrite } from '@/lib/recordWriteOutcome';
-// Nạp động: hai module của đợt 4 chỉ cần lúc tạo, nạp tĩnh từ nhiều trang làm Vite tách thành chunk dùng chung và
-// thêm tên chunk vào danh sách phụ thuộc của chunk entry (cửa bundle-inventory).
+import { confirmedRecordId, confirmedRecordBatch, recordWriteMessage, recordWriteNotice, repeatableWrite } from '@/lib/recordWriteOutcome';
 import type { FinancialPendingRecord } from '@/lib/financialPending';
 import { useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -218,8 +218,11 @@ export interface CreateCustomerResult {
   replayed?: boolean;
 }
 
-/** Đầu vào tạo khách. `clientId`: nơi gọi tự giữ mã khách cho từng dòng (nhập Excel), để gửi lại đúng mã đó. */
-export type CreateCustomerInput = CustomerFormData & { clientId?: string };
+/**
+ * Đầu vào tạo khách. `clientId`: nơi gọi tự giữ mã khách cho từng dòng (nhập Excel), để gửi lại đúng mã đó. `entryKey`: dấu
+ * của một lần nhập trên form (mỗi lần mở form một dấu), để sửa cả tên lẫn SĐT rồi bấm lại không ra khách thứ hai.
+ */
+export type CreateCustomerInput = CustomerFormData & { clientId?: string; entryKey?: string };
 
 /**
  * Dấu khoá chung của bản trước đợt 4 (`customer-create`/`create`, một dấu cho mọi khách mới): đọc một lần, tra
@@ -227,9 +230,9 @@ export type CreateCustomerInput = CustomerFormData & { clientId?: string };
  * giấy tờ; không có SĐT thì cùng tên) thì báo «có thể đã tạo» kèm mã và không tạo; lần bấm sau là lượt mới.
  */
 async function checkLegacyCustomerPending(matchKeys: readonly string[]): Promise<void> {
-  const {settleLegacyPending}=await import('@/lib/legacyPendingExit');
-  const {personMatchKeys}=await import('@/lib/clientRecordCreate');
-  const settled = await settleLegacyPending({namespace:'customer-create',businessKey:'create'}, (pending, context) => legacyCustomerCandidates(pending, context));
+  const exit=await loadLegacyPendingExit('customer-create','create');if(!exit)return;
+  const {settleLegacyPending}=exit;
+  const settled = await settleLegacyPending({namespace:'customer-create',businessKey:'create'}, (pending, context) => legacyCustomerCandidates(pending, context), {required:true});
   const match = settled?.verdict.find(candidate => personMatchKeys({name:candidate.full_name,phone:candidate.phone,idNumber:candidate.id_number}).some(key => matchKeys.includes(key)));
   if (match) throw new FinancialAlreadyRecordedError(`Có thể khách hàng ${match.full_name || ''} đã được tạo ở lần gửi trước bị kẹt (mã ${match.id}). Mở danh sách khách để kiểm tra; bấm lưu lại nếu vẫn muốn tạo thêm.`.replace(/\s+/g, ' '), [match.id]);
 }
@@ -260,20 +263,20 @@ export const useCreateCustomer = (options: {silent?:boolean} = {}) => {
     meta:{handlesFeedback:true},
     // Không còn khoá chung (đợt 4): mã khách do trình duyệt sinh, gửi lại cùng mã cho cùng khách; khoá chính của
     // `customers` chặn khách thứ hai. Một lần kẹt chỉ liên quan đúng khách đó.
-    mutationFn:async({clientId,...formData}:CreateCustomerInput):Promise<CreateCustomerResult>=>{
+    mutationFn:async({clientId,entryKey,...formData}:CreateCustomerInput):Promise<CreateCustomerResult>=>{
       const user=await getSessionUser(); if(!user)throw new Error('Not authenticated');
       const {vehicles,...customerData}=formData;
       vehicles?.forEach(vehicle=>validatedVehicleType(vehicle.vehicle_type));
       const payload=withOrg({...customerData,user_id:user.id,status_v2:'WALK_IN'} as Record<string,unknown>,selectedOrganizationId);
-      const person={name:customerData.full_name,phone:customerData.phone,idNumber:customerData.id_number};
-      const {createWithClientMemory,personMatchKeys}=await import('@/lib/clientRecordCreate');
+      const person={name:customerData.full_name,phone:customerData.phone,idNumber:customerData.id_number,type:customerData.customer_type};
       if(!clientId)await checkLegacyCustomerPending(personMatchKeys(person));
-      const {row,replayed}=await createWithClientMemory<Customer&{id:string}>({
-        table:'customers',userId:user.id,organizationId:payload.organization_id,payload,person,clientId,
-        personOf:row=>({name:row.full_name,phone:row.phone,idNumber:row.id_number}),
+      // Chưa rõ kết quả thì báo «bấm lại» và không khoá form, như các màn tạo khác: lần bấm sau gửi lại đúng mã này.
+      const {row,replayed}=await repeatableWrite('tạo khách hàng',()=>createWithClientMemory<Customer&{id:string}>({
+        table:'customers',userId:user.id,organizationId:payload.organization_id,payload,person,clientId,entryKey,
+        personOf:row=>({name:row.full_name,phone:row.phone,idNumber:row.id_number,type:row.customer_type}),
         operation:'tạo khách hàng',describe:row=>`Khách hàng ${String(row.full_name ?? '')}`.trim(),
         alreadyNote:vehicles?.length?'Xe nhập ở lần này chưa được lưu; thêm xe trong trang khách.':undefined,
-      });
+      }));
       const customer=row as Customer;
       if(!vehicles?.length)return {customer,replayed};
       // Khách đã có. Bước lưu xe hỏng thì báo «chưa lưu được xe» kèm mã khách, không giữ dấu nào: người dùng mở
@@ -302,7 +305,7 @@ export const useCreateCustomer = (options: {silent?:boolean} = {}) => {
         ? `Khách hàng ${result.customer.full_name || result.customer.id} đã có trên máy chủ (lần gửi trước hoặc lần gửi mất phản hồi đã tạo); không tạo thêm.`
         : `Đã tạo khách hàng ${result.customer.full_name || result.customer.id}`);
     },
-    onError:error=>{refresh();if(!options.silent)toast.error('Chưa tạo được khách hàng',{description:recordWriteMessage(error,'tạo khách hàng')});},
+    onError:error=>{refresh();if(!options.silent)toast.error(...recordWriteNotice(error, 'tạo khách hàng', 'Chưa tạo được khách hàng'));},
   });
 };
 
@@ -402,7 +405,7 @@ export const useUpdateCustomer = () => {
       if(result.vehicleError){toast.error(`Khách hàng ${result.customer.full_name || result.customer.id} đã cập nhật, phương tiện chưa hoàn tất.`,{description:recordWriteMessage(result.vehicleError,'đồng bộ phương tiện')});return;}
       toast.success(`Đã cập nhật khách hàng ${result.customer.full_name || result.customer.id}`);
     },
-    onError:error=>{refresh();toast.error('Chưa cập nhật được khách hàng',{description:recordWriteMessage(error,'cập nhật khách hàng')});},
+    onError:error=>{refresh();toast.error(...recordWriteNotice(error, 'cập nhật khách hàng', 'Chưa cập nhật được khách hàng'));},
   });
 };
 
@@ -436,28 +439,28 @@ export const useDeleteCustomer = () => {
     // Đọc trạng thái trước: khách đã xoá thì báo thành công, không gửi lần nữa; chưa xoá thì gửi. Hàm xoá trên máy chủ chỉ
     // xoá khách còn sống (khoá dòng), nên gửi lại sau một lần mất phản hồi không xoá hai lần, không đổi giờ xoá.
     mutationFn: async (id: string): Promise<DeleteCustomerResult> => {
-      const before = await readState(id);
+      // Ba lần đọc dưới đây đứng trước lệnh xoá: mất mạng ở đó là chưa gửi lệnh xoá nào.
+      const before = await beforeWrite('xoá khách hàng', () => readState(id));
       if (before?.deleted_at) { await forgetPrior(id); return { id, deleted_at: before.deleted_at, alreadyDeleted: true }; }
       // Khách đang có HĐ hiệu lực thì không được xoá. RPC soft_delete_customer
       // cũng chặn ở DB (migration 20260902042935) — đây là lớp báo sớm cho UI,
       // không phải hàng rào duy nhất.
-      const { data: links, error: linkError } = await supabase
-        .from("contract_customers")
-        .select("contract_id")
-        .eq("customer_id", id);
-      if (linkError) throw linkError;
+      const links = await beforeWrite('xoá khách hàng', async () => {
+        const { data, error } = await supabase.from("contract_customers").select("contract_id").eq("customer_id", id);
+        if (error) throw error;
+        return data;
+      });
       if (!Array.isArray(links) || links.some(link => typeof link.contract_id !== 'string' || !link.contract_id)) {
         throw new Error('Chưa tải đủ liên kết hợp đồng để kiểm tra điều kiện xoá khách hàng.');
       }
       const contractIds = links.map((link) => link.contract_id);
       if (contractIds.length > 0) {
-        const { data: active, error: activeError } = await supabase
-          .from("contracts")
-          .select("id")
-          .in("id", contractIds)
-          .in("status", ACTIVE_CONTRACT_STATUSES)
-          .is("deleted_at", null);
-        if (activeError) throw activeError;
+        const active = await beforeWrite('xoá khách hàng', async () => {
+          const { data, error } = await supabase.from("contracts").select("id")
+            .in("id", contractIds).in("status", ACTIVE_CONTRACT_STATUSES).is("deleted_at", null);
+          if (error) throw error;
+          return data;
+        });
         if (!Array.isArray(active) || active.some(contract => typeof contract.id !== 'string' || !contract.id)) {
           throw new Error('Chưa xác nhận đủ hợp đồng hiệu lực để kiểm tra điều kiện xoá khách hàng.');
         }
@@ -493,7 +496,7 @@ export const useDeleteCustomer = () => {
     onError: (error: any) => {
       queryClient.invalidateQueries({ queryKey: ['customers'] });
       if (error instanceof FinancialWorkflowError) {
-        toast.error('Chưa xác nhận xoá khách hàng', {description:recordWriteMessage(error, 'xoá khách hàng')});
+        toast.error(...recordWriteNotice(error, 'xoá khách hàng', 'Chưa xoá được khách hàng'));
         return;
       }
       const message: string = error?.message ?? "";
@@ -502,7 +505,7 @@ export const useDeleteCustomer = () => {
       } else if (error?.code === "23503") {
         toast.error("Dữ liệu liên quan không tồn tại");
       } else {
-        toast.error('Chưa xoá được khách hàng', {description:recordWriteMessage(error, 'xoá khách hàng')});
+        toast.error(...recordWriteNotice(error, 'xoá khách hàng', 'Chưa xoá được khách hàng'));
       }
       console.error("Error deleting customer:", error);
     },

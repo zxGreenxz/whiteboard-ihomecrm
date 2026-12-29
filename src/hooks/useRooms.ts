@@ -1,6 +1,7 @@
 import { manualStatusAllowed, type RoomVersion, type ActivityState } from '@/lib/roomActivity';
+import { createRecordOnce, normalizeVietnameseName } from '@/lib/clientRecordCreate';
 import { FinancialWorkflowError } from '@/lib/financialWorkflow';
-import { confirmedRecordId, recordWriteMessage, repeatableWrite } from '@/lib/recordWriteOutcome';
+import { confirmedRecordId, recordWriteNotice, repeatableWrite } from '@/lib/recordWriteOutcome';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
@@ -151,7 +152,6 @@ export const useCreateRoom = () => {
       if (!user) throw { code: 'PGRST301', message: 'Not authenticated' };
       const payload = withOrg(room, selectedOrganizationId);
       const created = await repeatableWrite('tạo căn hộ', async () => {
-        const { createRecordOnce, normalizeVietnameseName } = await import('@/lib/clientRecordCreate');
         const { row } = await createRecordOnce<Room>({
           table: 'rooms', userId: user.id, organizationId: payload.organization_id,
           matchKeys: [`b:${room.building_id}|n:${normalizeVietnameseName(room.name)}`],
@@ -165,7 +165,7 @@ export const useCreateRoom = () => {
       return created;
     },
     onSuccess: data => { refresh(); toast.success(`Đã tạo căn hộ ${data.name || data.id}`); },
-    onError: error => { refresh(); toast.error('Chưa tạo được căn hộ', {description:recordWriteMessage(error,'tạo căn hộ',{rules:duplicateRoomRules})}); },
+    onError: error => { refresh(); toast.error(...recordWriteNotice(error, 'tạo căn hộ', 'Chưa tạo được căn hộ', {rules:duplicateRoomRules})); },
   });
 };
 // Chỉ gửi trạng thái khi người dùng chủ động đổi. So khớp phiên bản ngay trong
@@ -208,7 +208,7 @@ export const useUpdateRoom = () => {
     mutationFn: ({id,updates,expected}: {id:string;updates:RoomUpdate;expected?:RoomVersion}) =>
       writeRoom(id, updates, expected, selectedOrganizationId),
     onSuccess: data => { refresh(); toast.success(`Đã cập nhật căn hộ ${data.name || data.id}`); },
-    onError: error => { refresh(); toast.error('Chưa cập nhật được căn hộ',{description:recordWriteMessage(error,'cập nhật căn hộ',{rules:duplicateRoomRules})}); },
+    onError: error => { refresh(); toast.error(...recordWriteNotice(error, 'cập nhật căn hộ', 'Chưa cập nhật được căn hộ', {rules:duplicateRoomRules})); },
   });
 };
 export const useDeleteRoom = () => {
@@ -223,7 +223,7 @@ export const useDeleteRoom = () => {
       return data;
     },
     onSuccess: data => { refresh(); toast.success(`Đã xóa căn hộ ${data.name || data.id}`); },
-    onError: error => { refresh(); toast.error('Chưa xóa được căn hộ',{description:recordWriteMessage(error,'xóa căn hộ')}); },
+    onError: error => { refresh(); toast.error(...recordWriteNotice(error, 'xóa căn hộ', 'Chưa xóa được căn hộ')); },
   });
 };
 export const useUpdateRoomStatus = () => {
@@ -236,6 +236,6 @@ export const useUpdateRoomStatus = () => {
       return writeRoom(expected.id, {status}, expected, selectedOrganizationId);
     },
     onSuccess: data => { refresh(); toast.success(`Đã đổi trạng thái căn hộ ${data.name || data.id}.`); },
-    onError: error => { refresh(); toast.error('Chưa đổi được trạng thái căn hộ',{description:recordWriteMessage(error,'đổi trạng thái căn hộ')}); },
+    onError: error => { refresh(); toast.error(...recordWriteNotice(error, 'đổi trạng thái căn hộ', 'Chưa đổi được trạng thái căn hộ')); },
   });
 };

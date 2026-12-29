@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { focusFirstError } from '@/lib/formErrors';
+import { focusFirstError, scrollToNotice } from '@/lib/formErrors';
 import { FinancialWorkflowError, RepeatableWriteUnknownError, workflowErrorMessage } from '@/lib/financialWorkflow';
 import { voucherOutcomeUnknown } from '@/lib/voucherFeedback';
 import { friendlyError, type FeedbackOptions } from '@/lib/friendlyError';
@@ -46,7 +46,7 @@ export function useOperationFormFeedback(operation: string, options: FeedbackOpt
       setBlocked(!runOptions.retryable && !(error instanceof RepeatableWriteUnknownError) && ((error instanceof FinancialWorkflowError && error.outcome !== 'failure') || voucherOutcomeUnknown(error)));
     } finally { pending.current = false; setSaving(false); }
   };
-  const notice = failure ? <div role="alert" className="m-3 rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800">
+  const notice = failure ? <div ref={scrollToNotice} role="alert" className="m-3 rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800">
     <p>{failure instanceof FinancialWorkflowError ? workflowErrorMessage(failure, operation) : (() => {const feedback = friendlyError(failure, `Chưa ${operation}.`, {financial: true, ...options, operation}); return `${feedback.title} ${feedback.description}`;})()}</p>
     {failure instanceof FinancialWorkflowError && failure.completed.length > 0 && <ul>{failure.completed.map((item, index) => <li key={index}>{item.label} — mã: {item.id}</li>)}</ul>}
   </div> : null;

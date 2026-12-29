@@ -2,9 +2,8 @@ import { feedbackRecordName } from '@/lib/feedbackRecordName';
 import {useOrganization} from '@/contexts/OrganizationContext';
 import {withOrg} from '@/lib/orgPayload';
 import { FinancialWorkflowError } from '@/lib/financialWorkflow';
-import { confirmedRecordId, recordWriteMessage, repeatableWrite, settleZeroRowDelete } from '@/lib/recordWriteOutcome';
-// Nạp động: hai module của đợt 4 chỉ cần lúc tạo, nạp tĩnh từ nhiều trang làm Vite tách thành chunk dùng chung và
-// thêm tên chunk vào danh sách phụ thuộc của chunk entry (cửa bundle-inventory).
+import { confirmedRecordId, recordWriteNotice, repeatableWrite, settleZeroRowDelete } from '@/lib/recordWriteOutcome';
+import { isUniqueViolation, loadLegacyPendingExit, normalizeVietnameseName } from '@/lib/clientRecordCreate';
 import { hasUnconfirmedResponse } from '@/lib/operationOutcome';
 import { useQuery, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -234,7 +233,7 @@ export const useHiddenInReportTypes = () => useIeTypeCatalog(hiddenInReport);
  * (công ty, chiều thu/chi, `normalize_income_expense_type_name(name)` = bỏ dấu, chữ thường, đ→d, gộp khoảng trắng).
  * `missing`: đọc được nhưng không thấy (RLS ẩn hạng mục hạn chế của người khác cũng là không thấy); `unreadable`: đọc hỏng.
  */
-async function findIncomeExpenseTypeByName(organizationId: string, side: 'income' | 'expense', name: string, normalizeVietnameseName: (value: unknown) => string): Promise<{ state: 'found'; row: IncomeExpenseType } | { state: 'missing' } | { state: 'unreadable' }> {
+async function findIncomeExpenseTypeByName(organizationId: string, side: 'income' | 'expense', name: string): Promise<{ state: 'found'; row: IncomeExpenseType } | { state: 'missing' } | { state: 'unreadable' }> {
   try {
     const { data, error } = await supabase.from('income_expense_types').select('*').eq('organization_id', organizationId);
     if (error || !Array.isArray(data)) return { state: 'unreadable' };
@@ -250,7 +249,7 @@ async function findIncomeExpenseTypeByName(organizationId: string, side: 'income
 // Tên loại (công ty, chiều, tên chuẩn hoá) có lần tạo chưa rõ kết quả trong tab này: lần bấm sau gặp trùng tên thì đó là
 // loại của chính lần gửi trước, trả lại loại đó. Không phải lần gửi lại thì trùng tên là lỗi của người dùng như cũ.
 const unconfirmedTypeNames = new Set<string>();
-const typeNameKey = (organizationId: string, side: string, name: string, normalizeVietnameseName: (value: unknown) => string) => `${organizationId}|${side}|${normalizeVietnameseName(name)}`;
+const typeNameKey = (organizationId: string, side: string, name: string) => `${organizationId}|${side}|${normalizeVietnameseName(name)}`;
 
 /**
  * Loại đã có này trả lại cho nơi gọi được không: không lưu trữ, không gộp, không chỉ hệ thống, không ẩn khỏi ô chọn; hạn
@@ -296,9 +295,10 @@ export const useCreateIncomeExpenseType = () => {
         },selectedOrganizationId);
       // Đợt 4: không còn khoá chung. Dấu khoá chung của bản trước chỉ được gỡ: tên loại là duy nhất trong công ty
       // nên mọi lần tạo sau đều tự đối chiếu được theo tên, không cần tra gì thêm cho dấu cũ.
-      const {isUniqueViolation,normalizeVietnameseName}=await import('@/lib/clientRecordCreate');
-      const {settleLegacyPending}=await import('@/lib/legacyPendingExit');
-      await settleLegacyPending({ namespace: 'income-expense-type-create', businessKey: 'create' }, async () => true);
+      try {
+        const exit = await loadLegacyPendingExit('income-expense-type-create', 'create');
+        if (exit) { const { settleLegacyPending } = exit; await settleLegacyPending({ namespace: 'income-expense-type-create', businessKey: 'create' }, async () => true); }
+      } catch { /* Chưa nạp được phần gỡ: dấu này không cần đối chiếu gì, lần tạo sau gỡ. */ }
       let response: { data: unknown; error: unknown };
       try {
         response = await supabase.from("income_expense_types" as any).insert(withOrg(payload, selectedOrganizationId)).select().single();
@@ -307,7 +307,7 @@ export const useCreateIncomeExpenseType = () => {
       }
       const { data, error } = response;
       const created = data as { id?: unknown; name?: unknown } | null;
-      const nameKey = typeNameKey(payload.organization_id, input.type, input.name, normalizeVietnameseName);
+      const nameKey = typeNameKey(payload.organization_id, input.type, input.name);
       if (!error && typeof created?.id === 'string' && created.id && created.name === input.name) {
         unconfirmedTypeNames.delete(nameKey);
         return data as IncomeExpenseType;
@@ -316,7 +316,7 @@ export const useCreateIncomeExpenseType = () => {
       // Máy chủ từ chối rõ vì lý do khác (quyền, cột lạ…): lỗi thật, không có gì để đối chiếu.
       if (error && !nameTaken && !hasUnconfirmedResponse(error)) throw error;
       // Trùng tên, hoặc chưa rõ kết quả: tra đúng loại theo ràng buộc duy nhất (công ty, chiều, tên chuẩn hoá).
-      const found = await findIncomeExpenseTypeByName(payload.organization_id, input.type, input.name, normalizeVietnameseName);
+      const found = await findIncomeExpenseTypeByName(payload.organization_id, input.type, input.name);
       if (found.state === 'found') {
         const existing = found.row;
         const retry = unconfirmedTypeNames.has(nameKey);
@@ -357,7 +357,7 @@ export const useCreateIncomeExpenseType = () => {
       invalidateIeTypesCache();
       queryClient.invalidateQueries({queryKey:['income-expense-types']});
       queryClient.invalidateQueries({queryKey:['income-expense-type-categories']});
-      if (error instanceof FinancialWorkflowError) { toast.error('Chưa tạo được loại thu chi', {description:recordWriteMessage(error, 'tạo loại thu chi')}); return; }
+      if (error instanceof FinancialWorkflowError) { toast.error(...recordWriteNotice(error, 'tạo loại thu chi', 'Chưa tạo được loại thu chi')); return; }
       const feedback = friendlyError(error, "Chưa tạo được loại thu chi", { operation: "tạo loại thu chi" });
       toast.error(feedback.title, { description: feedback.description });
       console.error("Error creating income expense type:", error);
@@ -416,7 +416,7 @@ export const useUpdateIncomeExpenseType = () => {
       invalidateIeTypesCache();
       queryClient.invalidateQueries({queryKey:['income-expense-types']});
       queryClient.invalidateQueries({queryKey:['income-expense-type-categories']});
-      if (error instanceof FinancialWorkflowError) { toast.error('Chưa cập nhật được loại thu chi', {description:recordWriteMessage(error, 'cập nhật loại thu chi')}); return; }
+      if (error instanceof FinancialWorkflowError) { toast.error(...recordWriteNotice(error, 'cập nhật loại thu chi', 'Chưa cập nhật được loại thu chi')); return; }
       const feedback = friendlyError(error, "Chưa cập nhật được loại thu chi", { operation: "cập nhật loại thu chi" });
       toast.error(feedback.title, { description: feedback.description });
       console.error("Error updating income expense type:", error);
@@ -486,7 +486,7 @@ export const useDeleteIncomeExpenseType = () => {
       invalidateIeTypesCache();
       queryClient.invalidateQueries({queryKey:['income-expense-types']});
       queryClient.invalidateQueries({queryKey:['income-expense-type-categories']});
-      if (error instanceof FinancialWorkflowError) { toast.error('Chưa xóa được loại thu chi', {description:recordWriteMessage(error, 'xóa loại thu chi')}); return; }
+      if (error instanceof FinancialWorkflowError) { toast.error(...recordWriteNotice(error, 'xóa loại thu chi', 'Chưa xóa được loại thu chi')); return; }
       const feedback = friendlyError(error, "Chưa xóa được loại thu chi", { operation: "xóa loại thu chi", rules: [{ message: "Không thể xoá loại thu chi đang được sử dụng bởi phiếu thu/chi", description: "Loại thu chi đang được dùng trong phiếu thu/chi. Kiểm tra phiếu liên quan trước khi xóa." }] });
       toast.error(feedback.title, { description: feedback.description });
       console.error("Error deleting income expense type:", error);

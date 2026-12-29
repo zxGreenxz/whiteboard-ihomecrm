@@ -6,6 +6,7 @@ import { Camera, CheckCircle2, Loader2, Trash2 } from "lucide-react";
 import JobCaptureCamera, { type JobCaptureBuilding, type JobCaptureResult } from "@/components/tasks/JobCaptureCamera";
 import { StorageImage } from "@/components/ui/storage-image";
 import { useCompleteJobV1 } from "@/hooks/staff-day/useJobRules";
+import { scrollToNotice } from "@/lib/formErrors";
 import { jobRuleReason } from "@/lib/friendlyError";
 import {
   jobPhotoPath,
@@ -104,7 +105,7 @@ export default function JobStepCapture({
   return (
     <div className="flex flex-col gap-3">
       {(moved || message) && (
-        <p role="alert" className="rounded-[10px] border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+        <p key={moved ? "moved" : message} ref={scrollToNotice} role="alert" className="rounded-[10px] border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           {moved ? "Việc vừa chuyển sang tòa khác. Hãy chụp lại ảnh tại tòa mới." : message}
         </p>
       )}

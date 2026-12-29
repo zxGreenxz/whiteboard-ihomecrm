@@ -308,13 +308,18 @@ describe('CollectDrawer — thu trùng', () => {
     expect(mocks.collect).not.toHaveBeenCalled();
     expect(document.body.textContent).not.toMatch(/RLS|bucket/);
   });
-  it('keeps an uncertain returned failure visible and blocks another collection',async()=>{
+  // 29/12/2026: ở bàn phím trên điện thoại, nút đứng mãi ở «Đang ghi…» còn câu báo nằm khuất phía trên.
+  it.each(['view','keypad'] as const)('kết quả thu chưa rõ (%s): câu báo được kéo vào tầm mắt, khoá nút mà không nói đang ghi',async mode=>{
     mocks.collect.mockResolvedValue({ok:[],failures:[{invoice_id:'inv',message:'Chưa xác nhận được kết quả thu tiền.',outcomeUnknown:true}]});
+    const scroll=vi.fn();HTMLElement.prototype.scrollIntoView=scroll;
     const onClose=vi.fn();
-    render(<CollectDrawer {...props} onClose={onClose}/>);
+    render(<CollectDrawer {...props} mode={mode} onClose={onClose}/>);
+    if(mode==='keypad')fireEvent.click(screen.getByRole('button',{name:'2'}));
     fireEvent.click(await nutThu());
-    expect(await screen.findByText(/Chưa xác nhận được kết quả thu tiền/)).toBeTruthy();
-    expect((screen.getByRole('button',{name:/^Thu /}) as HTMLButtonElement).disabled).toBe(true);
+    const notice=await screen.findByText(/Chưa xác nhận được kết quả thu tiền/);
+    expect(scroll.mock.contexts).toEqual([notice]);
+    await waitFor(()=>expect((screen.getByRole('button',{name:/^Thu /}) as HTMLButtonElement).disabled).toBe(true));
+    expect(screen.queryByText(/Đang ghi/)).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
   });
 });

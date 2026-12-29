@@ -5,7 +5,9 @@ import { useContractInvoiceRents } from '@/hooks/invoices/useContractInvoiceRent
 import {QueryRegion} from '@/components/errors/QueryRegion';
 import { InlineSkeleton } from '@/components/loading/LoadingState';
 import {InvoicePartialError,invoiceFailureMessage,invoiceLabel} from '@/lib/invoiceFeedback';
+import {scrollToNotice} from '@/lib/formErrors';
 import {voucherOutcomeUnknown} from '@/lib/voucherFeedback';
+import {beforeWrite,NotSentError} from '@/lib/beforeWrite';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { QuickElectricMeter } from '@/components/meters/MeterForm';
 import { useForm, type Path, type Resolver } from 'react-hook-form';
@@ -93,6 +95,30 @@ const SELECT_TRIGGER: Record<InvoiceEntryVariant, string> = {
   mobile: 'ien-in',
 };
 
+/** Chỉ số viết đúng như ô nhập hiện và nhận: ô đọc «1.200» thành 1,2 nên câu nhắc không chấm hàng nghìn. */
+const readingText = (value: number | null | undefined) => String(Number(value) || 0);
+
+/** Hoá đơn tháng đang có (chưa huỷ, chưa xoá) của một hợp đồng trong một kỳ. */
+async function readMonthlyInvoice(contractId: string, month: string): Promise<{ id: string; invoice_number: string | null } | null> {
+  const { data, error } = await (supabase
+    .from('invoices')
+    .select('id, invoice_number') as any)
+    .eq('contract_id', contractId)
+    .eq('billing_month', month)
+    .is('deleted_at', null)
+    .neq('status', 'CANCELLED')
+    // Hoá đơn THANH LÝ (kind SETTLEMENT) được phép chung tháng — không block.
+    .eq('kind', 'MONTHLY')
+    .limit(1)
+    .maybeSingle();
+  if(error) throw error;
+  return data ?? null;
+}
+const alreadyInvoiced = (where: string, invoice: { id: string; invoice_number: string | null }) =>
+  `${where} đã có hoá đơn ${invoice.invoice_number || invoice.id}. Lần bấm này chưa ghi thêm gì.`;
+/** Hộp đang khoá thì chỉ tải lại trang mới lập tiếp được: câu báo nào cũng phải nói ra. */
+const RELOAD_FOR_NEXT = 'Đối chiếu xong thì tải lại trang để lập hoá đơn khác.';
+
 /**
  * Tạo hoá đơn lẻ cho một hợp đồng — dùng bộ nhập liệu chung với "Sửa hoá đơn".
  * Giá trị nạp từ hợp đồng/đơn giá toà là "giá trị gốc" để đánh dấu ô đã đổi và
@@ -115,7 +141,10 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
   const createMutation = useCreateInvoice({silent:true});
   const [submitError,setSubmitError]=useState<string|null>(null);
   const [completedInvoiceId,setCompletedInvoiceId]=useState<string|null>(null);
+  // Đã gửi lệnh ghi (chỉ số hoặc hoá đơn) mà chưa xong trọn: cả hộp dừng tới khi đối chiếu xong và tải lại trang.
   const [reconcileRequired,setReconcileRequired]=useState(false);
+  /** Câu nói số cuối của lần dở dang đã vào sổ chỉ số chưa. */
+  const pendingReading = useRef('');
   const [meterError,setMeterError]=useState<string|null>(null);
   const [submitting, setSubmitting] = useState(false);
   const submitInFlight = useRef(false);
@@ -384,21 +413,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
     meta:{errorDisplay:"inline",label:"hoá đơn đã có trong kỳ"},
     queryKey: ['invoice-exists', watchedContractId, watchedBillingMonth],
     enabled: !!watchedContractId && /^\d{4}-\d{2}$/.test(watchedBillingMonth || ''),
-    queryFn: async () => {
-      const { data, error } = await (supabase
-        .from('invoices')
-        .select('id, invoice_number') as any)
-        .eq('contract_id', watchedContractId)
-        .eq('billing_month', watchedBillingMonth)
-        .is('deleted_at', null)
-        .neq('status', 'CANCELLED')
-        // Hoá đơn THANH LÝ (kind SETTLEMENT) được phép chung tháng — không block.
-        .eq('kind', 'MONTHLY')
-        .limit(1)
-        .maybeSingle();
-      if(error) throw error;
-      return data ?? null;
-    },
+    queryFn: () => readMonthlyInvoice(watchedContractId, watchedBillingMonth),
   });
   const {data:existingInvoice}=existingQuery;
 
@@ -516,7 +531,13 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
       return;
     }
     if (selectedContract?.id !== data.contract_id) return;
-    let readingSaved=false;
+    const where = `Phòng ${[buildingName, selectedContract.room?.name].filter(Boolean).join(' - ')}, hợp đồng ${selectedContract.contract_number || selectedContract.id.slice(0, 8)}, kỳ ${monthLabel(data.billing_month)}`;
+    // Có câu này là lệnh ghi chỉ số đã đi: đã vào sổ, hoặc chưa rõ vào chưa.
+    let readingNote = '';
+    // [A5] Lý do KHÔNG chốt được chỉ số. Cố ý KHÔNG toast ở đây: hoá đơn mãi
+    // tới dòng createMutation.mutate bên dưới mới được tạo, và nó vẫn có thể
+    // fail (unique billing_month / RLS). Báo ở đây là nói sai "đã tạo hoá đơn".
+    let readingWarn: string | null = null;
     try {
     const roomData = selectedContract.room;
     const buildingId = roomData?.building_id || '';
@@ -528,7 +549,10 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
       toast({ variant: 'destructive', title: 'Chưa tải được lịch hỗ trợ', description: 'Đợi lịch hỗ trợ của tháng đã chọn trước khi tạo hóa đơn.' });
       return;
     }
-    if (!confirmedZeroElectric && !reconcileRequired && !sourcesUnavailable && !support.hasPending) {
+    // Chỉ hỏi máy chủ xem lần trước đã lưu chưa, không ghi gì mới.
+    const readbackOnly = reconcileRequired || sourcesUnavailable || !!existingInvoice;
+    // Hỏi cả khi lần bấm trước chưa gửi được: giữa hai lần bấm số cuối có thể đã bị xoá hoặc sửa.
+    if (!confirmedZeroElectric && !readbackOnly) {
       const reason = zeroElectricReason({
         hasMeter: !!meterId,
         form: 'single',
@@ -545,7 +569,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
     }
     submitInFlight.current = true;
     setSubmitting(true);
-    setSubmitError(null);
+    if (!reconcileRequired) setSubmitError(null);
     const discountAmount = data.discount_amount || 0;
     const appliedCredit = invoiceCreditAfterPromotion(discountAmount, data.applied_credit || 0, promotion);
     const items = buildInvoiceItems(data, { transferPeriodRent: transferPrice, elecServiceId: pricing.elecServiceId, waterServiceId: pricing.waterServiceId,
@@ -559,15 +583,23 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
       previous_debt_sources: previousDebtBreakdown?.priorRows || data.previous_debt_overridden ? [] : debtSources, items,
     };
     try {
-      const prepared = await support.prepare(invoiceFormData, { readbackOnly: reconcileRequired || sourcesUnavailable });
+      const prepared = await support.prepare(invoiceFormData, { readbackOnly });
       if (prepared.saved) {
-        toast({ title: 'Đã tìm thấy hóa đơn đã lưu', description: `Hóa đơn ${prepared.saved.invoice_number || prepared.saved.id} — kỳ ${prepared.saved.billing_month}.` });
+        const cancelled = prepared.saved.status === 'CANCELLED';
+        const saved = `Hóa đơn ${prepared.saved.invoice_number || prepared.saved.id} — kỳ ${prepared.saved.billing_month}${cancelled ? ' (đã huỷ)' : ''}`;
+        toast({ title: 'Đã tìm thấy hóa đơn đã lưu', description: `${saved}.` });
+        // Vẫn khoá: có hoá đơn chưa có nghĩa là số cuối đã vào sổ, mà kỳ sau lấy số đầu từ sổ.
+        if (reconcileRequired) {
+          setCompletedInvoiceId(prepared.saved.id);
+          setSubmitError(`${saved}: lần trước đã lưu được${cancelled ? '' : ', không tạo lại'}. ${pendingReading.current}${RELOAD_FOR_NEXT}`);
+        }
         support.clear(); handleClose(); return;
       }
-      if (reconcileRequired || sourcesUnavailable) {
-        setSubmitError('Chưa xác minh được lần lưu trước hoặc dữ liệu nguồn. Đối chiếu trước khi lưu tiếp.');
-        return;
-      }
+      const unverified = 'Chưa xác minh được lần lưu trước hoặc dữ liệu nguồn. Đối chiếu trước khi lưu tiếp.';
+      // Đang khoá thì giữ câu nói lần trước đã ghi được gì.
+      if (reconcileRequired) { toast({ variant: 'destructive', title: 'Chưa thể tạo hóa đơn', description: unverified }); return; }
+      if (sourcesUnavailable) { setSubmitError(unverified); return; }
+      if (existingInvoice) { setSubmitError(alreadyInvoiced(where, existingInvoice)); return; }
       if (prepared.context) invoiceFormData.rent_support_context = prepared.context;
     } catch (error) {
       toast({ variant: 'destructive', title: 'Chưa thể tạo hóa đơn', description: (error as Error).message }); return;
@@ -582,31 +614,32 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
     // Lập lại cùng kỳ chỉ bỏ qua khi số cuối mới nhất đã khớp. Số đầu do trigger đặt lại.
     const consumption =
       (Number(data.current_reading) || 0) - (Number(data.prev_reading) || 0);
-    // [A5] Lý do KHÔNG chốt được chỉ số. Cố ý KHÔNG toast ở đây: hoá đơn mãi
-    // tới dòng createMutation.mutate bên dưới mới được tạo, và nó vẫn có thể
-    // fail (unique billing_month / RLS). Báo ở đây là nói sai "đã tạo hoá đơn".
-    let readingWarn: string | null = null;
     if (meterId && data.current_reading != null && consumption >= 0) {
-      const { data: existing, error:readingLookupError } = await supabase
-        .from('meter_readings')
-        .select('id, current_reading')
-        .eq('meter_id', meterId)
-        .eq('settlement_month', data.billing_month)
-        .or('reading_code.is.null,and(reading_code.not.like.CPH*,reading_code.not.like.TLY*)')
-        .is('deleted_at', null)
-        .order('created_at', { ascending: false })
-        .order('id', { ascending: false })
-        .limit(1);
-      if(readingLookupError) throw readingLookupError;
+      // Mới đọc, chưa ghi chỉ số cũng chưa tạo hoá đơn: mất mạng ở đây thì bấm lại được, không khoá để đối chiếu.
+      const existing = await beforeWrite('tạo hoá đơn', async () => {
+        const { data: rows, error } = await supabase
+          .from('meter_readings')
+          .select('id, current_reading')
+          .eq('meter_id', meterId)
+          .eq('settlement_month', data.billing_month)
+          .or('reading_code.is.null,and(reading_code.not.like.CPH*,reading_code.not.like.TLY*)')
+          .is('deleted_at', null)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .limit(1);
+        if (error) throw error;
+        return rows;
+      });
       const lastReading = existing?.[0]?.current_reading;
       if (lastReading == null || Number(lastReading) !== data.current_reading) {
         const user = await getSessionUser();
         if (!user) {
-          // Trước đây im lặng tuyệt đối. Nhánh này hoá đơn cũng sẽ fail
-          // (useCreateInvoice tự getSessionUser rồi throw 'Not authenticated'),
-          // nên toast không bao giờ chạy — vẫn ghi log để còn dấu vết.
-          throw new Error('Phiên đăng nhập đã hết hạn.');
+          // Hoá đơn cũng sẽ hỏng: dừng trước khi ghi chỉ số. Câu lỗi này được đổi thành «Đăng nhập lại để tiếp tục».
+          throw new Error('Not authenticated');
         } else {
+          // Hỏi lại ngay trước lệnh ghi: lần đọc lúc chọn hợp đồng có thể đã cũ, mà chỉ số ghi thêm cho kỳ đã có hoá đơn là số đầu sai của kỳ sau.
+          const taken = await beforeWrite('tạo hoá đơn', () => readMonthlyInvoice(data.contract_id, data.billing_month));
+          if (taken) { void existingQuery.refetch(); setSubmitError(alreadyInvoiced(where, taken)); return; }
           const { error: readingErr } = await supabase
             .from('meter_readings')
             .insert(withOrg({
@@ -624,12 +657,13 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
               recorded_by: user.id,
             } as any, selectedOrganizationId));
           if (readingErr) {
+            if (voucherOutcomeUnknown(readingErr)) readingNote = `Chưa rõ số cuối ${readingText(data.current_reading)} đã vào sổ chỉ số chưa. `;
             console.error('Ghi chỉ số điện thất bại:', readingErr);
             readingWarn = readingErr.code === '23514' && readingErr.message?.includes('meter_readings_current_gte_previous') &&
               lastReading != null && data.current_reading < Number(lastReading)
               ? `Số cuối ${data.current_reading} nhỏ hơn chỉ số ${lastReading} đã ghi trong kỳ.`
               : invoiceFailureMessage(readingErr, 'lưu chỉ số điện');
-          } else { readingSaved=true; }
+          } else { readingNote = `Đã ghi số cuối ${readingText(data.current_reading)} vào sổ chỉ số. `; }
         }
       }
     } else if (data.current_reading != null && Number(data.current_reading) > 0) {
@@ -646,15 +680,27 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
     if(readingWarn) {
       setCompletedInvoiceId(receipt.id);
       setReconcileRequired(true);
-      setSubmitError(`Đã tạo ${invoiceLabel(receipt)} nhưng chưa ghi xong chỉ số điện. ${readingWarn} Mở hoá đơn và sổ chỉ số để đối chiếu; không tạo lại hoá đơn.`);
+      setSubmitError(`Đã tạo ${invoiceLabel(receipt)} nhưng chưa ghi xong chỉ số điện. ${readingWarn} Mở hoá đơn và sổ chỉ số để đối chiếu; không tạo lại hoá đơn. ${RELOAD_FOR_NEXT}`);
       return;
     }
     toast({title:`Đã tạo ${invoiceLabel(receipt)}`,description:'Mở hoá đơn để xem trạng thái và số tiền phải thu.'});
     handleClose();
     } catch(error) {
-      if(error instanceof InvoicePartialError) setCompletedInvoiceId(error.invoiceId);
-      setSubmitError(`${readingSaved?'Đã ghi chỉ số điện. ':''}${invoiceFailureMessage(error,'tạo hoá đơn')}`);
-      if(readingSaved||error instanceof InvoicePartialError||voucherOutcomeUnknown(error)) setReconcileRequired(true);
+      const reason = readingNote && error instanceof NotSentError ? 'Chưa gửi lệnh tạo hoá đơn vì mất kết nối.' : invoiceFailureMessage(error, 'tạo hoá đơn');
+      const partial = error instanceof InvoicePartialError;
+      // Chưa gửi lệnh ghi nào, hoặc bị từ chối rõ: bấm lại được.
+      if (!readingNote && !partial && !voucherOutcomeUnknown(error)) { setSubmitError(reason); return; }
+      setReconcileRequired(true);
+      // Sổ từ chối rõ số cuối cũng phải nói: kỳ sau lấy số đầu từ sổ.
+      const noted = readingNote || (readingWarn ? `Chưa ghi được số cuối ${readingText(data.current_reading)} vào sổ chỉ số. ` : '');
+      pendingReading.current = noted;
+      if (partial) setCompletedInvoiceId(error.invoiceId);
+      // Mở lại hộp thì máy lấy số vừa ghi làm số đầu, nên câu nhắc nói luôn các số lần này đã nhập.
+      const amount = data.electric_overridden ? `tiền điện sửa tay ${(data.electric_amount || 0).toLocaleString('vi-VN')}đ` : '';
+      const typed = data.current_reading
+        ? ` Lần này đã nhập số đầu ${readingText(data.prev_reading)}, số cuối ${readingText(data.current_reading)}${amount && `, ${amount}`}: xem đúng công tơ và sổ chỉ số rồi mới nhập lại các số này.`
+        : amount && ` Lần này đã nhập ${amount}: lập lại thì nhập lại số này.`;
+      setSubmitError(`${where}: ${noted}${reason} ${partial ? RELOAD_FOR_NEXT : `Nếu kỳ này chưa có hoá đơn thì tải lại trang rồi lập lại.${typed}`}`);
     } finally {
       submitInFlight.current = false;
       setSubmitting(false);
@@ -817,7 +863,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
         {feeNotice && <p className="text-sm text-amber-800">{feeNotice}</p>}
         {support.checking && <InlineSkeleton label="hỗ trợ của tháng và các khoản thu" width="14rem" />}
         {meterError && <p role="alert" className="text-destructive">{meterError}</p>}
-        {submitError && <p role="alert" className="text-destructive">{submitError}</p>}
+        {submitError && <p key={submitError} ref={scrollToNotice} role="alert" className="text-destructive">{submitError}</p>}
         {completedInvoiceId && <a className="underline" href={`/invoices/${completedInvoiceId}`}>Mở hoá đơn đã lưu</a>}
       </>}
       onResetAll={() => { editedRent.current = false; editedServiceFee.current = false; support.resetParts(); reset({ ...baseline, contract_id: watchedContractId }); }}

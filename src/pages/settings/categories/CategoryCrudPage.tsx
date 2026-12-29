@@ -153,7 +153,7 @@ export default function CategoryCrudPage<T>({
       setDeleteDialogOpen(false);
       setDeletingId(null);
     } catch (cause) {
-      const feedback = friendlyError(cause, `Chưa xóa được ${title.toLocaleLowerCase('vi')}`);
+      const feedback = friendlyError(cause, `Chưa xóa được ${title.toLocaleLowerCase('vi')}`, {operation: `xóa ${title.toLocaleLowerCase('vi')}`});
       setDeleteError(`${feedback.title}. ${feedback.description}`);
     } finally { busy.current = false; setSaving(false); }
   };

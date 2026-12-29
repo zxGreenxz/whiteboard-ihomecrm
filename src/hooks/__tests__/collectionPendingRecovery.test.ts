@@ -7,7 +7,7 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import type {RecordPaymentRPCData} from '../useInvoicePayments';
 import type {BulkPaymentParams,BulkPaymentResult} from '../useBulkRecordPayment';
 
-const m=vi.hoisted(()=>({rpc:vi.fn(),group:vi.fn(),lookup:vi.fn(),invalidateQueries:vi.fn(),toast:vi.fn()}));
+const m=vi.hoisted(()=>({readError:{} as Record<string,unknown>,rpc:vi.fn(),group:vi.fn(),lookup:vi.fn(),invalidateQueries:vi.fn(),toast:vi.fn()}));
 vi.mock('@tanstack/react-query',()=>({useMutation:(options:unknown)=>options,useQueryClient:()=>({invalidateQueries:m.invalidateQueries})}));
 vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'actor'})}));
 vi.mock('@/lib/contractCollectionRpc', () => ({ findContractReceipt: m.group }));
@@ -17,8 +17,8 @@ vi.mock('@/integrations/supabase/client',()=>({supabase:{rpc:m.rpc,from:(table:s
  const q={
   select:()=>q,
   eq:(column:string,value:unknown)=>{filters[column]=value;return q;},
-  in:async()=>({data:[{id:'cash',is_virtual:false}],error:null}),
-  single:async()=>({data:{id:filters.id,organization_id:'org1',total_amount:1_000_000,paid_amount:0,contract_id:'contract',invoice_items:[]},error:null}),
+  in:async()=>m.readError[table]?{data:null,error:m.readError[table]}:{data:[{id:'cash',is_virtual:false}],error:null},
+  single:async()=>m.readError[table]?{data:null,error:m.readError[table]}:{data:{id:filters.id,organization_id:'org1',total_amount:1_000_000,paid_amount:0,contract_id:'contract',invoice_items:[]},error:null},
   maybeSingle:async()=>{if(table!=='invoice_payment_collections')throw new Error(`unexpected ${table}`);return m.lookup({...filters});},
  };
  return q;
@@ -46,7 +46,7 @@ const mountBulk=()=>renderHook(()=>useBulkRecordPayment());
 const runBulk=(hook:ReturnType<typeof mountBulk>,params:BulkPaymentParams)=>(hook.result.current as unknown as {mutationFn:(i:BulkPaymentParams)=>Promise<BulkPaymentResult>}).mutationFn(params);
 
 beforeEach(()=>{
- vi.clearAllMocks();localStorage.clear();m.rpc.mockReset();m.lookup.mockReset();
+ vi.clearAllMocks();localStorage.clear();m.rpc.mockReset();m.lookup.mockReset();m.readError={};
  m.lookup.mockResolvedValue({data:null,error:null});
  m.group.mockResolvedValue(null);
  m.rpc.mockImplementation((_fn:string,args:{p_invoice_id:string})=>Promise.resolve(okResponse(args.p_invoice_id)));
@@ -106,6 +106,33 @@ describe('hộp thu một hoá đơn',()=>{
  });
 });
 
+// 28/12/2026: mất mạng ở lần ĐỌC trước khi gửi bị khoá như một lần thu chưa rõ kết quả, dù chưa thu gì.
+describe('mất mạng trước khi gửi lệnh thu',()=>{
+ const lost={message:'TypeError: Load failed',details:'TypeError: Load failed',hint:'',code:''};
+ it('hộp thu một hoá đơn: nói chưa gửi, không để lại dấu, có mạng bấm lại là thu được',async()=>{
+  m.readError={invoices:lost};
+  await expect(runSingle(single('collect-first-key'))).rejects.toMatchObject({notSent:true,outcome:'failure',message:expect.stringContaining('Chưa gửi lệnh thu tiền')});
+  expect(m.rpc).not.toHaveBeenCalled();expect(marker('inv-a')).toBeNull();
+  m.readError={};
+  await expect(runSingle(single('collect-first-key'))).resolves.toMatchObject({collection_id:'col-inv-a'});
+  expect(m.rpc).toHaveBeenCalledTimes(1);
+ });
+ it.each(['invoices','accounts'])('thu hàng loạt và thu nhanh, hỏng lúc đọc %s: dòng đó nói chưa gửi, không bị khoá, lượt sau thu được',async table=>{
+  m.readError={[table]:lost};
+  const hook=mountBulk();
+  const first=await runBulk(hook,bulk(['inv-a']));
+  expect(first.failures).toEqual([expect.objectContaining({invoice_id:'inv-a',outcomeUnknown:false,message:expect.stringContaining('Chưa gửi lệnh thu tiền')})]);
+  expect(m.rpc).not.toHaveBeenCalled();expect(marker('inv-a')).toBeNull();
+  m.readError={};
+  expect((await runBulk(hook,bulk(['inv-a']))).ok).toEqual(['inv-a']);
+ });
+ it('mất mạng ở chính lệnh thu: dòng đó vẫn là chưa rõ và bị khoá',async()=>{
+  m.rpc.mockResolvedValueOnce({data:null,error:lost});
+  const result=await runBulk(mountBulk(),bulk(['inv-a']));
+  expect(result.failures).toEqual([expect.objectContaining({invoice_id:'inv-a',outcomeUnknown:true})]);
+  expect(marker('inv-a')).not.toBeNull();
+ });
+});
 describe('thu hàng loạt',()=>{
  it('đã ghi hai tờ rồi mất mạng, khôi phục bằng khoá cũ không gửi yêu cầu thu nữa',async()=>{
   m.rpc.mockRejectedValueOnce(new TypeError('Failed to fetch'));

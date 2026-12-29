@@ -42,6 +42,15 @@ describe('tạo loại thu chi', () => {
     expect(io.server.rows.income_expense_types).toHaveLength(1);
   });
 
+  // Dấu này không cần đối chiếu gì (tên loại là duy nhất), nên không gỡ được cũng không chặn.
+  it('còn dấu cũ mà mất mạng lúc nạp phần gỡ: vẫn tạo được loại, dấu để lần sau gỡ', async () => {
+    const key = seedLegacyPending({ namespace: 'income-expense-type-create', userId: 'actor', organizationId: 'org-a', businessKey: 'create' }, new Date(Date.now() - 10 * 60_000));
+    vi.doMock('@/lib/legacyPendingExit', () => { throw new TypeError('Importing a module script failed.'); });
+    try { await expect(create()({ name: 'Vệ sinh', type: 'expense' })).resolves.toMatchObject({ name: 'Vệ sinh' }); }
+    finally { vi.doUnmock('@/lib/legacyPendingExit'); }
+    expect(localStorage.getItem(key)).not.toBeNull();
+  });
+
   it('lệnh tới nhưng mất phản hồi: tra theo tên chuẩn hoá thấy loại vừa tạo, trả loại đó, không gửi lần hai', async () => {
     io.server.failNext('income_expense_types', 'insert', 'drop-after');
     const created = await create()({ name: 'Vệ sinh', type: 'expense' });

@@ -1,5 +1,6 @@
+import { createRecordOnce, normalizeVietnameseName } from '@/lib/clientRecordCreate';
 import { FinancialWorkflowError, RepeatableWriteUnknownError } from '@/lib/financialWorkflow';
-import { confirmedRecordId, recordWriteBlocked, recordWriteMessage, repeatableWrite, settleZeroRowDelete } from '@/lib/recordWriteOutcome';
+import { confirmedRecordId, recordWriteBlocked, recordWriteMessage, recordWriteNotice, repeatableWrite, settleZeroRowDelete } from '@/lib/recordWriteOutcome';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { getSessionUser } from "@/lib/authSession";
@@ -153,7 +154,6 @@ export const useCreateArea = () => {
 
       const payload = withOrg({ ...area, user_id: user.id }, selectedOrganizationId);
       const created = await repeatableWrite('tạo khu vực', async () => {
-        const { createRecordOnce, normalizeVietnameseName } = await import('@/lib/clientRecordCreate');
         const { row } = await createRecordOnce<Database["public"]["Tables"]["areas"]["Row"]>({
           table: 'areas', userId: user.id, organizationId: payload.organization_id,
           matchKeys: [`n:${normalizeVietnameseName(area.name)}`],
@@ -348,7 +348,7 @@ export const useDeleteArea = () => {
       if (error instanceof AreaDeletePartialError) {
         toast.error(error.softDeleted ? 'Khu vực mới xóa một phần' : 'Chưa xác nhận được kết quả xoá khu vực', { description: recordWriteMessage(error,'xoá khu vực') });
       } else if (error instanceof FinancialWorkflowError) {
-        toast.error('Chưa xóa được khu vực', { description: recordWriteMessage(error,'xoá khu vực') });
+        toast.error(...recordWriteNotice(error, 'xoá khu vực', 'Chưa xóa được khu vực'));
       } else if (typeof error === 'object' && error && 'message' in error && typeof error.message === 'string' && error.message.includes('AREA_IN_STAFF_SCOPE')) {
         toast.error('Khu vực đang được dùng làm phạm vi phân quyền nhân viên — gỡ phân quyền trước khi xoá.');
       } else {

@@ -1,8 +1,7 @@
 import {supabase} from '@/integrations/supabase/client';
 import {FinancialAlreadyRecordedError,FinancialWorkflowError,isConfirmedFinancialRejection} from './financialWorkflow';
 import {confirmedRecordId,recordWriteMessage} from './recordWriteOutcome';
-// Nạp động: hai module của đợt 4 chỉ cần lúc tạo, nạp tĩnh từ nhiều trang làm Vite tách thành chunk dùng chung và
-// thêm tên chunk vào danh sách phụ thuộc của chunk entry (cửa bundle-inventory).
+import {loadLegacyPendingExit,personMatchKeys} from './clientRecordCreate';
 import type {CustomerImportRow} from './customerExcelHelpers';
 export interface CustomerImportReport {
  successRows:{name:string;id:string}[];partialRows:{name:string;id:string;reason:string}[];unknownRows:{name:string;reason:string}[];failRows:{name:string;reason:string}[];
@@ -24,7 +23,8 @@ type LegacyCandidate={id:string;full_name:string|null;phone:string|null;id_numbe
  * bỏ qua kèm mã, không tự tạo lần nữa.
  */
 async function legacyImportCandidates():Promise<LegacyCandidate[]>{
- const {legacyWindow,settleLegacyPending}=await import('./legacyPendingExit');
+ const exit=await loadLegacyPendingExit('customer-import','batch');if(!exit)return [];
+ const {legacyWindow,settleLegacyPending}=exit;
  const settled=await settleLegacyPending({namespace:'customer-import',businessKey:'batch'},async(pending,context)=>{
   const {from,to}=legacyWindow(pending);
   const columns='id, full_name, phone, id_number, created_at';
@@ -32,13 +32,14 @@ async function legacyImportCandidates():Promise<LegacyCandidate[]>{
   if(error||!Array.isArray(data))throw error??new Error('Chưa đọc được khách quanh giờ kẹt.');
   const rows=[...data] as LegacyCandidate[];
   const known=pending.completedIds.filter(id=>!rows.some(row=>row.id===id));
-  if(known.length){
-   const {data:byId,error:byIdError}=await supabase.from('customers').select(columns).in('id',known).is('deleted_at',null);
+  // Từng nhóm 100 mã: danh sách dài làm địa chỉ vượt giới hạn của máy chủ, và lỗi đó lặp lại ở mọi lần bấm.
+  for(let start=0;start<known.length;start+=100){
+   const {data:byId,error:byIdError}=await supabase.from('customers').select(columns).in('id',known.slice(start,start+100)).is('deleted_at',null);
    if(byIdError||!Array.isArray(byId))throw byIdError??new Error('Chưa đọc được khách của dấu cũ.');
    rows.push(...(byId as LegacyCandidate[]));
   }
   return rows;
- });
+ },{required:true});
  return settled?.verdict??[];
 }
 
@@ -51,7 +52,6 @@ export async function importCustomerBatch(rows:CustomerImportRow[],steps:{create
  const result:CustomerImportReport={successRows:[],partialRows:[],unknownRows:[],failRows:[],skippedRows:[],retryRows:[]};
  // Mã khách của dòng giữ trên chính đối tượng dòng, để lần nhập lại cùng các dòng đó gửi lại đúng mã.
  for(const row of rows)row.client_id??=crypto.randomUUID();
- const {personMatchKeys}=await import('./clientRecordCreate');
  const legacy=await legacyImportCandidates();
  for(const [index,row] of rows.entries()){
   const keys=personMatchKeys({name:row.full_name,phone:row.phone,idNumber:row.id_number});

@@ -61,4 +61,12 @@ describe('nháp quyết toán ở biên RPC', () => {
     expect(exitSettlementDraftErrorMessage({ code: '42501' })).toContain('không có quyền');
     expect(exitSettlementDraftErrorMessage({ code: '22023' })).toContain('không hợp lệ');
   });
+  it('mất phản hồi: lưu nháp và bỏ nháp dặn khác nhau, không lời dặn nào bảo bỏ nháp lần nữa khi chưa xem', () => {
+    const lost = { message: 'TypeError: Load failed', details: '', hint: '', code: '' };
+    expect(exitSettlementDraftErrorMessage(lost)).toMatch(/^Chưa rõ đã lưu nháp hay chưa .*Bấm Lưu nháp lại; nếu máy hỏi ghi đè/);
+    expect(exitSettlementDraftErrorMessage(lost, 'discard')).toMatch(/^Chưa rõ đã bỏ bản nháp hay chưa .*còn bản nháp thì kiểm tra giờ và người lưu rồi mới bỏ\.$/);
+    for (const action of ['save', 'discard'] as const) expect(exitSettlementDraftErrorMessage(lost, action)).toContain('Số đang điền vẫn giữ trên màn hình');
+    // Lời từ chối rõ không đổi theo việc đang làm.
+    expect(exitSettlementDraftErrorMessage({ code: 'PT409' }, 'discard')).toBe(exitSettlementDraftErrorMessage({ code: 'PT409' }));
+  });
 });

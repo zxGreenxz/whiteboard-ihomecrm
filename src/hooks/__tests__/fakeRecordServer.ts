@@ -27,6 +27,8 @@ export interface FakeRecordServer {
    */
   writable: Record<string, (row: Row) => boolean>;
   rpcHandlers: Record<string, (args: Row) => Result>;
+  /** Danh sách `in` dài hơn mức này thì cổng trước máy chủ từ chối vì địa chỉ quá dài (HTTP 414), lỗi không kèm mã. */
+  longestList?: number;
   from: (table: string) => unknown;
   rpc: (name: string, args: Row) => Promise<Result>;
 }
@@ -85,6 +87,7 @@ export function fakeRecordServer(): FakeRecordServer {
     let limit: number | undefined;
     let offset = 0;
     let order: { column: string; ascending: boolean } | undefined;
+    let tooLong = false;
     const run = (shape: 'many' | 'single' | 'maybe'): Result => {
       if (mode === 'insert') {
         server.inserts.push({ table, payload: payload! });
@@ -121,6 +124,7 @@ export function fakeRecordServer(): FakeRecordServer {
       }
       const failure = takeFailure(`${table}:read`);
       if (failure) return { data: null, error: NETWORK_ERROR };
+      if (tooLong) return { data: null, error: { message: 'URI Too Long' } };
       const visible = server.visible[table] ?? (() => true);
       let found = tableRows(table).filter(row => visible(row) && filters.every(filter => filter(row)));
       if (order) {
@@ -141,7 +145,7 @@ export function fakeRecordServer(): FakeRecordServer {
       select: () => query,
       eq: (column: string, value: unknown) => { filters.push(row => row[column] === value); return query; },
       neq: (column: string, value: unknown) => { filters.push(row => row[column] !== value); return query; },
-      in: (column: string, values: unknown[]) => { filters.push(row => values.includes(row[column])); return query; },
+      in: (column: string, values: unknown[]) => { tooLong ||= values.length > (server.longestList ?? Infinity); filters.push(row => values.includes(row[column])); return query; },
       is: (column: string, value: unknown) => { filters.push(row => (row[column] ?? null) === value); return query; },
       not: (column: string, operator: string, value: unknown) => { if (operator === 'is' && value === null) filters.push(row => (row[column] ?? null) !== null); return query; },
       gte: (column: string, value: string) => { filters.push(row => String(row[column]) >= value); return query; },

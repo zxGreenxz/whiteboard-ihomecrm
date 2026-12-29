@@ -32,7 +32,8 @@ export function ReservationRefundDialog({ settlementId, amount, open, onOpenChan
   const [uncertain, setUncertain] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [attachmentsPending, setAttachmentsPending] = useState(false);
-  useEffect(() => { setSubmitError(null); setUncertain(false); }, [settlementId]);
+  // Mở lại hộp là bắt đầu lại. Khoản đã hoàn rồi thì máy chủ trả kết quả cũ, không chi lần hai.
+  useEffect(() => { setSubmitError(null); setUncertain(false); }, [open, settlementId]);
   const refundAttachments = form.watch("refundAttachments") ?? [];
   useEffect(() => {
     if (!open) return;

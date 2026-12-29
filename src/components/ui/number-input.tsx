@@ -9,11 +9,14 @@ function display(value?:number|null){return value!=null&&Number.isFinite(value)&
 export const NumberInput=React.forwardRef<HTMLInputElement,NumberInputProps>(function NumberInput(
  {value,onChange,onBlur,onFocus,allowDecimal=false,min,max,className,placeholder,...rest},ref){
  const [text,setText]=React.useState(()=>display(value));const [error,setError]=React.useState<string>();
- const [focused,setFocused]=React.useState(false);const lastEmitted=React.useRef<number>();
+ const [focused,setFocused]=React.useState(false);const lastEmitted=React.useRef(Number.NaN);
  const inputRef=React.useRef<HTMLInputElement|null>(null);const errorId=React.useId()+'-number-error';
  const setRef=React.useCallback((node:HTMLInputElement|null)=>{inputRef.current=node;if(typeof ref==='function')ref(node);else if(ref)ref.current=node;},[ref]);
  useInputDraftGuard(inputRef,error);
- React.useEffect(()=>{if(focused||error||Object.is(value,lastEmitted.current)||Number.isNaN(value))return;setText(display(value));},[value,focused]);
+ React.useEffect(()=>{if(focused||error||Object.is(value,lastEmitted.current)||Number.isNaN(value))return;
+  // Ô nay theo số nơi gọi đặt: quên số vừa gõ, không thì lần nơi gọi đặt lại đúng số đó ô vẫn đứng ở số cũ.
+  setText(display(value));lastEmitted.current=Number.NaN;
+ },[value,focused]);
  const handleChange=(event:React.ChangeEvent<HTMLInputElement>)=>{
   const raw=event.target.value;const normalized=raw.trim().replace(',','.');
   let message:string|undefined;const valid=normalized===''||(allowDecimal?/^-?(?:\d+(?:\.\d+)?|\.\d+)$/:/^-?\d+$/).test(normalized);

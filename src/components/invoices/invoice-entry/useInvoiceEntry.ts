@@ -4,6 +4,7 @@ import {
   computeEntryTotals,
   diffEntryValues,
   findDepositIndex,
+  roundReading,
   type EntryBaselineAmounts,
   type EntryCustomItem,
   type EntryDiff,
@@ -144,12 +145,12 @@ export function useInvoiceEntry<T extends InvoiceEntryValues>(
       setValue('water_overridden', false);
     },
     prev: (n) => {
-      setValue('prev_reading', n ?? 0, { shouldDirty: true });
+      setValue('prev_reading', roundReading(n ?? 0), { shouldDirty: true });
       setValue('prev_reading_overridden', true);
       setValue('electric_overridden', false);
     },
     curr: (n) => {
-      setValue('current_reading', n, { shouldDirty: true });
+      setValue('current_reading', n == null ? n : roundReading(n), { shouldDirty: true });
       setValue('electric_overridden', false);
     },
     electric: (n) => {

@@ -208,6 +208,15 @@ it('tạo tòa: lần trước đã ghi với thông tin khác thì báo mã tò
   expect(rowsOf('buildings')).toHaveLength(1);
 });
 
+it('tạo tòa: còn dấu cũ mà mất mạng lúc nạp phần gỡ thì tòa vẫn tạo xong, dấu để lần sau gỡ', async () => {
+  const key = seedOld('building-create', 'create');
+  vi.doMock('@/lib/legacyPendingExit', () => { throw new TypeError('Importing a module script failed.'); });
+  try { await mutationOf(renderHook(() => useCreateBuilding()).result.current)(buildingInput() as never); }
+  finally { vi.doUnmock('@/lib/legacyPendingExit'); }
+  expect(rowsOf('buildings')).toHaveLength(1);
+  expect(localStorage.getItem(key)).not.toBeNull();
+});
+
 const vehicleInput = () => ({ vehicle_type: 'MOTORBIKE', vehicle_name: 'Wave', color: 'Đen', license_plate: '59A-123.45', owner_name: 'Chủ xe', ticket_number: '', image_url: '' });
 threeScenarios('thêm xe (vehicle-create)', { table: 'vehicles', namespace: 'vehicle-create', businessKey: 'create', create: () => mutationOf(renderHook(() => useCreateVehicle()).result.current), input: vehicleInput });
 

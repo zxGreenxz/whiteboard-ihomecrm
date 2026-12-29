@@ -5,6 +5,7 @@ import { ContractAllocation } from '@/components/invoices/ContractAllocation';
 import type { TransferDraft } from '@/lib/bank-reconcile/transfer';
 import { useEffect, useRef, useState } from 'react';
 import { quickCollectFailureMessage } from '@/lib/quickCollectFeedback';
+import { scrollToNotice } from '@/lib/formErrors';
 import { voucherOutcomeUnknown } from '@/lib/voucherFeedback';
 import type { BulkPaymentResult } from '@/hooks/useBulkRecordPayment';
 import { toast } from 'sonner';
@@ -466,7 +467,8 @@ export function CollectDrawer({
       canCredit={!!invoice.contract_id}
       allowRounding={allowRounding}
       changeAccountName={changeAccountName}
-      confirming={isCollecting || checkingDup || writing || blocked}
+      confirming={isCollecting || checkingDup || writing}
+      locked={blocked}
       onConfirm={submitKeypad}
     />
   );
@@ -503,7 +505,7 @@ export function CollectDrawer({
         <div className={'sheet compact' + (show ? ' show' : '')}>
           <div className="sheet-grab" />
           <div className="sheet-scroll">
-            {failure && <p role="alert" className="pf-hint err">{failure}</p>}
+            {failure && <p key={failure} ref={scrollToNotice} role="alert" className="pf-hint err">{failure}</p>}
             <div className="qp-head">
               <div className="qp-room">{code}</div>
               <div className="qp-rem">
@@ -531,7 +533,7 @@ export function CollectDrawer({
       <div className={'sheet' + (show ? ' show' : '')}>
         <div className="sheet-grab" />
         <div className="sheet-scroll">
-          {failure && <p role="alert" className="pf-hint err">{failure}</p>}
+          {failure && <p key={failure} ref={scrollToNotice} role="alert" className="pf-hint err">{failure}</p>}
           {receiptError && <p role="alert" className="pf-hint err">{receiptError}</p>}
           <div className="is-head">
             <div>

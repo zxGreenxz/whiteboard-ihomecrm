@@ -6,6 +6,7 @@ import { useCollectionQuestion } from '@/hooks/useCollectionQuestion';
 import { focusFirstError } from '@/lib/formErrors';
 import { collectionFailureMessage } from '@/lib/collectionFeedback';
 import { PriorCollectionSettledError } from '@/lib/pendingCollection';
+import { NotSentError } from '@/lib/beforeWrite';
 import { voucherOutcomeUnknown } from '@/lib/voucherFeedback';
 import { useEffect, useState, useRef, useMemo } from 'react';
 import { useForm, useFieldArray, type Resolver, type FieldErrors } from 'react-hook-form';
@@ -138,13 +139,14 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice, debts, debtIssue, re
     request: RecordPaymentRPCData | null;
     // started = đã gọi RPC ghi tiền ít nhất 1 lần cho attempt này.
     started: boolean;
+    // Ảnh chứng từ đã tải lên cho attempt này: dựng lại yêu cầu thì dùng lại, không tải lần hai.
+    receiptImageUrl?: string | null;
   } | null>(null);
   // Thu trùng (đợt 1 sửa phiếu): hoá đơn vừa có khoản thu cùng tổng tiền trong 30
-  // phút ⇒ hỏi lại. `duplicateAckRef` = nội dung người dùng đã bấm "Vẫn thu tiếp".
+  // phút ⇒ hỏi lại. Lời đồng ý "Vẫn thu tiếp" chỉ đi theo đúng lần bấm đó.
   const [duplicateAsk, setDuplicateAsk, asking] = useCollectionQuestion<{ question: string; fingerprint: string; tender?: string }>();
   const amountAckRef = useRef<string | null>(null);
   const submittingRef = useRef(false);
-  const duplicateAckRef = useRef<string | null>(null);
 
   const {
     handleSubmit,
@@ -407,7 +409,6 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice, debts, debtIssue, re
     setCreditUserEdited(false);
     setUnlockedTkFieldIds(new Set());
     collectionAttemptRef.current = null;
-    duplicateAckRef.current = null;
     amountAckRef.current = null;
     setDuplicateAsk(null);
     onOpenChange(false);
@@ -442,7 +443,9 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice, debts, debtIssue, re
   const rejectField=(name:`payment_lines.${number}.account_id`|'change_account_id',message:string)=>{
     setError(name,{type:'manual',message});void focusFirstError({[name]:message},{root:formRef.current});
   };
-  const onSubmit = async (data: PaymentFormData) => {
+  /** `agreedTwice`: nội dung vừa được đồng ý «Vẫn thu tiếp». Không cất lại: lượt này không gửi được thì lần sau phải dò lại, vì trong lúc đó
+   *  người khác có thể vừa thu hoá đơn này. */
+  const onSubmit = async (data: PaymentFormData, agreedTwice?: string) => {
     if (isUploading || recordMutation.isPending || debtIssue || reconcileRequired || submittingRef.current) return;
     if (!invoice) return;
     const timing = startCollectionTiming('invoice');
@@ -577,7 +580,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice, debts, debtIssue, re
           return;
         }
       }
-      if (!retryingSameAttempt && duplicateAckRef.current !== fingerprint) {
+      if (!retryingSameAttempt && agreedTwice !== fingerprint) {
         let question: string | null = null;
         try {
           const recent = await fetchRecentInvoiceCollections([invoice.id]);
@@ -602,14 +605,14 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice, debts, debtIssue, re
       }
       const attempt = collectionAttemptRef.current!;
       if (!attempt.request) {
-        const receiptImageUrl = receiptImage ? await uploadReceiptToStorage(receiptImage, invoice.id) : null;
+        const receiptImageUrl = attempt.receiptImageUrl ??= receiptImage ? await uploadReceiptToStorage(receiptImage, invoice.id) : null;
         if (receiptImage) timing.receiptReady();
         const lastLineIndex = data.payment_lines.length - 1;
         attempt.request = {
           invoice_id: invoice.id,
           collection_date: data.payment_date,
           tenders: data.payment_lines.map((line, index) => ({
-            ...(index === 0 ? contractTender(debts, duplicateAckRef.current === fingerprint) : {}),
+            ...(index === 0 ? contractTender(debts, agreedTwice === fingerprint) : {}),
             payment_method: line.payment_method,
             gross_amount: line.amount,
             account_id: line.account_id,
@@ -654,7 +657,12 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice, debts, debtIssue, re
         request.tenders.some(t => t.payment_method === 'TK' || t.payment_method === 'TT'))));
     } catch (error) {
       console.error('Payment error:', error);
-      const started=!!collectionAttemptRef.current?.started;
+      const attempt = collectionAttemptRef.current;
+      const started = !!attempt?.started;
+      const notSent = error instanceof NotSentError;
+      // Mất mạng trước khi gửi: lượt này chưa thu gì nên sửa số tiền rồi bấm lại được, không phải tải lại hoá đơn. Yêu cầu dựng lại để
+      // không mang theo lời đồng ý «vẫn thu» cũ.
+      if (attempt && notSent) { attempt.started = false; attempt.request = null; }
       setSubmitError(started ? collectionFailureMessage(error) : 'Chưa gửi lệnh thu tiền. Kiểm tra kết nối và chứng từ đã chọn; dữ liệu đã nhập vẫn được giữ.');
       // Lần thu trước còn hiệu lực (đối chiếu kết luận đã ghi): khoá hộp như khi chưa rõ kết quả để không thu thêm.
       if (started && (voucherOutcomeUnknown(error) || (error instanceof PriorCollectionSettledError && !error.reversed))) setReconcileRequired(true);
@@ -823,7 +831,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice, debts, debtIssue, re
           </DialogDescription>
         </DialogHeader>
 
-        <form ref={formRef} onSubmit={handleSubmit(onSubmit, onInvalid)} className="group/record space-y-4">
+        <form ref={formRef} onSubmit={handleSubmit(data => onSubmit(data), onInvalid)} className="group/record space-y-4">
           {debtIssue && !reconcileRequired && <p role="status" className="text-sm text-amber-800">
             {debtIssue}
             {retryDebts && <button type="button" className="ml-2 underline" onClick={retryDebts}>Thử lại</button>}
@@ -1416,10 +1424,10 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice, debts, debtIssue, re
             <AlertDialogAction
               onClick={() => {
                 if (!asking || !duplicateAsk) return;
-                if (duplicateAsk.tender) amountAckRef.current = duplicateAsk.fingerprint;
-                else duplicateAckRef.current = duplicateAsk.fingerprint;
+                const { tender, fingerprint } = duplicateAsk;
+                if (tender) amountAckRef.current = fingerprint;
                 setDuplicateAsk(null);
-                void handleSubmit(onSubmit, onInvalid)();
+                void handleSubmit(data => onSubmit(data, tender ? undefined : fingerprint), onInvalid)();
               }}
             >
               {duplicateAsk?.tender ? `Đúng, khách đưa ${duplicateAsk.tender}` : 'Vẫn thu tiếp'}

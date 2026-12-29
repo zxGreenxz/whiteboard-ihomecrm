@@ -16,6 +16,7 @@ import { z } from "zod";
 
 import { supabase } from "@/integrations/supabase/client";
 import { rpcNullable } from "@/lib/rpcNullable";
+import { repeatableWrite } from '@/lib/recordWriteOutcome';
 
 export type ReceivingMethod = "TM" | "TK" | "TT";
 
@@ -139,7 +140,6 @@ export function useSetPersonalCashBook(memberName?: string) {
     // đóng/mở dòng lịch sử khi sổ khác sổ đang cài. Chạy lại cùng sổ cho cùng kết quả ⇒ không giữ dấu; chưa rõ thì báo và
     // cho chọn lại. Biên nhận sai thành viên / sai sổ vẫn KHÔNG phải thành công.
     mutationFn: async (input: { membershipId: string; accountId: string | null }) => {
-      const { repeatableWrite } = await import('@/lib/recordWriteOutcome');
       const data = await repeatableWrite("lưu sổ tiền mặt riêng", async () => {
         const { data, error } = await supabase.rpc("set_personal_cash_book_v1", {
           p_membership_id: input.membershipId,
@@ -176,7 +176,6 @@ export function useSetBuildingReceivingCashbooks(buildingName?: string) {
       defaultAccountId: string | null;
       extraAccountIds: string[];
     }) => {
-      const { repeatableWrite } = await import('@/lib/recordWriteOutcome');
       const data = await repeatableWrite("lưu sổ nhận tiền của tòa", async () => {
         const { data, error } = await supabase.rpc("set_building_receiving_cashbooks_v1", {
           p_building_id: input.buildingId,

@@ -1,3 +1,4 @@
+import { beforeWrite } from "@/lib/beforeWrite";
 import { salaryJobFeedback, salarySettingsErrorMessage } from "@/lib/salarySettingsFeedback";
 // Data layer cho OwnerDashboardV5 (/reports/coverage) — Phase 9A tách toàn bộ
 // query/mutation khỏi UI. GIỮ NGUYÊN query key + invalidation + hành vi (kể cả
@@ -304,9 +305,12 @@ export function useV5RunJob() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (job: string) => {
-      const { data: session , error: sourceError3 } = await supabase.auth.getSession();
-      if (sourceError3) throw sourceError3;
-      const token = session.session?.access_token;
+      // Lấy phiên đăng nhập trước khi gọi tác vụ: mất mạng ở đây là chưa chạy gì, nút không khoá.
+      const token = await beforeWrite("chạy tác vụ", async () => {
+        const { data, error } = await supabase.auth.getSession();
+        if (error) throw error;
+        return data.session?.access_token;
+      });
       if (!token) throw Object.assign(new Error("unauthorized"),{status:401});
       const res = await fetch(
         `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/salary-v5-jobs?job=${job}`,

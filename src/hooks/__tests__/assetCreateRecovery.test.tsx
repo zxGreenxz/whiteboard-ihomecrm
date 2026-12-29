@@ -4,6 +4,7 @@
 // gen_random_uuid()`, trigger BEFORE INSERT không đụng `new.id`, duy nhất chỉ khoá chính), lần bấm lại gửi ĐÚNG mã cũ nên
 // khoá chính chặn bản thứ hai. Kết quả chưa rõ báo rõ, không khoá form; dấu bản trước (khoá chung `create`) gỡ sau lần tạo.
 import { renderHook } from '@testing-library/react';
+import { toast } from 'sonner';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeRecordServer, seedLegacyPending, pendingKeys, type FakeRecordServer } from './fakeRecordServer';
 
@@ -52,6 +53,20 @@ beforeEach(() => {
   forgetUnconfirmedCreates();
   localStorage.clear();
   localStorage.setItem('ihomecrm.selectedOrganizationId', 'org-a');
+});
+
+it.each([
+  ['tài sản', useCreateAsset, 'tạo tài sản', 'Chưa tạo được tài sản', 'Chưa rõ đã tạo tài sản hay chưa'],
+  ['di chuyển tài sản', useCreateAssetMovement, 'ghi nhận di chuyển tài sản', 'Chưa ghi nhận được di chuyển tài sản', 'Chưa rõ đã ghi nhận di chuyển tài sản hay chưa'],
+  ['phiếu bảo trì', useCreateAssetMaintenance, 'tạo phiếu bảo trì', 'Chưa tạo được phiếu bảo trì', 'Chưa rõ đã tạo phiếu bảo trì hay chưa'],
+])('hộp báo %s: chưa rõ kết quả thì tiêu đề không khẳng định là chưa tạo được, bị từ chối thì có', (_label, hook, operation, refused, unknown) => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const { result } = renderHook(() => (hook as () => unknown)());
+  const { onError } = result.current as { onError: (error: unknown) => void };
+  onError(new RepeatableWriteUnknownError(operation, new TypeError('Load failed')));
+  expect(vi.mocked(toast.error).mock.lastCall?.[0]).toBe(unknown);
+  onError({ code: '23514', message: 'Số lượng phải lớn hơn 0' });
+  expect(vi.mocked(toast.error).mock.lastCall?.[0]).toBe(refused);
 });
 
 describe.each(KINDS)('tạo %s', (_label, kind) => {

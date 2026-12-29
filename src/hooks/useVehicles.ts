@@ -1,3 +1,4 @@
+import { createRecordOnce } from '@/lib/clientRecordCreate';
 import { confirmedRecordId, recordWriteMessage, repeatableWrite, settleZeroRowDelete } from '@/lib/recordWriteOutcome';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -254,7 +255,6 @@ export const useCreateVehicle = () => {
 
       const payload = withOrg({ ...formData, user_id: user.id } as Record<string, unknown>, selectedOrganizationId);
       const created = await repeatableWrite('thêm phương tiện', async () => {
-        const { createRecordOnce } = await import('@/lib/clientRecordCreate');
         const { row } = await createRecordOnce<Vehicle>({
           table: 'vehicles', userId: user.id, organizationId: payload.organization_id,
           matchKeys: [vehicleCreateKey(formData)],

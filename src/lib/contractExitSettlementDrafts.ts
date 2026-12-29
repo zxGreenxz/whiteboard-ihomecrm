@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Json } from '@/integrations/supabase/types';
 import { EXIT_KINDS } from '@/lib/contractExitCases';
+import { hasUnconfirmedResponse } from '@/lib/operationOutcome';
 
 // Nháp bước quyết toán của hồ sơ Chờ quyết toán (migration 20261030104546). Nháp chỉ giữ số người dùng TỰ ĐIỀN để
 // mở lại form; công nợ, cọc đã thu và chỉ số đã chốt bằng ảnh luôn đọc lại lúc mở. Đổi ý nghĩa trường ⇒ tăng `schema`.
@@ -96,12 +97,15 @@ export async function discardExitSettlementDraft(invoke: ExitSettlementDraftRpcI
   await call(invoke, 'discard_contract_exit_settlement_draft_v1', { p_organization_id: uuid.parse(organizationId),
     p_case_id: uuid.parse(input.caseId), p_expected_version: z.number().int().positive().parse(input.expectedVersion) });
 }
-export function exitSettlementDraftErrorMessage(error: unknown): string {
+export function exitSettlementDraftErrorMessage(error: unknown, action: 'save' | 'discard' = 'save'): string {
   if (error instanceof ExitSettlementDraftTooLargeError) return 'Nháp quá dài để lưu: rút gọn ghi chú, lý do đổi loại hoặc tên các khoản rồi lưu lại.';
   const code = (error as ExitSettlementDraftRpcError | null)?.code;
   if (code === 'PT409') return 'Bản nháp vừa được người khác lưu hoặc hồ sơ đã quyết toán. Tải lại để xem bản mới nhất.';
   if (code === '42501') return 'Bạn không có quyền quyết toán hồ sơ ở tòa nhà này.';
   if (code === '22023' || error instanceof z.ZodError) return 'Nội dung nháp không hợp lệ hoặc quá dài.';
+  if (hasUnconfirmedResponse(error)) return action === 'discard'
+    ? 'Chưa rõ đã bỏ bản nháp hay chưa vì mất kết nối hoặc máy chủ chưa trả lời. Số đang điền vẫn giữ trên màn hình. Xem khung bản nháp phía trên (có nút «Tải lại» thì bấm trước): còn bản nháp thì kiểm tra giờ và người lưu rồi mới bỏ.'
+    : 'Chưa rõ đã lưu nháp hay chưa vì mất kết nối hoặc máy chủ chưa trả lời. Số đang điền vẫn giữ trên màn hình. Phía trên có nút «Tải lại» thì bấm nút đó trước. Bấm Lưu nháp lại; nếu máy hỏi ghi đè, xem giờ và người lưu: có thể là bản bạn vừa lưu.';
   return (error as ExitSettlementDraftRpcError | null)?.message || 'Không lưu được bản nháp quyết toán.';
 }
 /** "10:45 30/10 bởi Tên" — ai lưu nháp, lúc nào. */

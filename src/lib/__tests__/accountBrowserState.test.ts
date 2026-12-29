@@ -144,6 +144,8 @@ const LOCAL_STORAGE_FILES: Record<string, LocalStorageRole> = {
   "src/lib/persistentFinancialWorkflow.ts": "nhat-ky-chong-ghi-trung",
   // Đọc công ty đang chọn để tìm dấu khoá chung bản trước để lại (đợt 4), gỡ nó qua kho dấu chung.
   "src/lib/legacyPendingExit.ts": "nhat-ky-chong-ghi-trung",
+  // Cũng đọc công ty đang chọn, để biết máy này còn dấu đó không trước khi nạp phần đối chiếu; không ghi gì.
+  "src/lib/clientRecordCreate.ts": "nhat-ky-chong-ghi-trung",
   "src/hooks/income-expenses/batch.ts": "nhat-ky-chong-ghi-trung",
   // Quét nền khi mở app (đợt 11): liệt kê khoá của kho dấu chung, đối chiếu chỉ đọc, gỡ dấu qua kho dấu chung; `forgetDeadIntentKeys`
   // dọn hai họ khoá «ý định» không còn ai đọc (gồm `ihome:template-default-intent:v1:*` của `templateDefaultIntent.ts` đã xoá).

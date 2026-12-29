@@ -7,6 +7,7 @@ import type { Material, MaterialAdjustment, MaterialAdjustmentItem } from '@/typ
 import { todayISO } from '@/lib/collect';
 import { FinancialAlreadyRecordedError, FinancialWorkflowError, RepeatableWriteUnknownError } from '@/lib/financialWorkflow';
 import { repeatableWrite } from '@/lib/recordWriteOutcome';
+import { forgetUnconfirmed, loadLegacyPendingExit, pickClientId } from '@/lib/clientRecordCreate';
 import { createMaterialVoucherOnce, materialVoucherFailureMessage, sameVoucherHeader, materialVoucherMatchKeys } from '@/lib/materialVoucherOutcome';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { withOrg, withOrgAll } from '@/lib/orgPayload';
@@ -62,14 +63,21 @@ export const useCreateMaterialAdjustment = () => {
         items: input.items, compare,
         buildLines: header => withOrgAll(input.items.map(row => ({ adjustment_id: header.id, material_id: row.material_id, quantity: row.quantity })), header.organization_id as string | null | undefined),
       }));
-      try { const { forgetLegacyPending } = await import('@/lib/legacyPendingExit'); await forgetLegacyPending({ namespace: 'material-adjustment', businessKey: 'create' }); }
-      catch { /* Dấu bản trước không còn chặn gì; gỡ hỏng thì lần tạo sau gỡ lại. */ }
+      await forgetOldMark();
       return { ...created.header, replayed: created.replayed };
     },
     onSuccess: adjustment => { refresh(); toast.success(adjustment.replayed ? `${adjustmentLabel(adjustment)} đã được lưu ở lần bấm trước; không ghi thêm.` : 'Đã tạo phiếu kiểm kê'); },
     onError: error => { refresh(); toast.error('Chưa hoàn tất tạo phiếu kiểm kê', { description: materialVoucherFailureMessage(error, 'tạo phiếu kiểm kê') }); },
   });
 };
+
+/** Gỡ dấu của bản trước. Kiểm kê nhiều vật tư gọi sau TỪNG dòng: máy không còn dấu thì không nạp gì, nên rớt mạng không làm trang tải lại giữa đợt. */
+async function forgetOldMark(): Promise<void> {
+  try {
+    const exit = await loadLegacyPendingExit('material-adjustment', 'create');
+    if (exit) { const { forgetLegacyPending } = exit; await forgetLegacyPending({ namespace: 'material-adjustment', businessKey: 'create' }); }
+  } catch { /* Dấu bản trước không còn chặn gì; gỡ hỏng thì lần sau gỡ lại. */ }
+}
 
 interface SetStockInput { material_id: string; target_quantity: number; reason?: string }
 /** Làm tròn số lượng tới 6 chữ số thập phân: phần chênh không mang sai số dấu phẩy động (0,3 − 0,1) lên máy chủ. */
@@ -104,9 +112,8 @@ async function setStockOnce(input: SetStockInput, userId: string, selectedOrgani
   const delta = roundQuantity(target - before);
   if (delta === 0) {
     // Tồn đã khớp (có thể nhờ lần bấm trước): không ghi gì; lần đặt tồn sau của vật tư này là lượt mới.
-    const memory = await import('@/lib/clientRecordCreate');
-    const prior = memory.pickClientId('material_adjustments', userId, organizationId, matchKeys);
-    if (prior.reused) memory.forgetUnconfirmed('material_adjustments', userId, organizationId, prior.id);
+    const prior = pickClientId('material_adjustments', userId, organizationId, matchKeys);
+    if (prior.reused) forgetUnconfirmed('material_adjustments', userId, organizationId, prior.id);
     return null;
   }
   const type = delta > 0 ? 'IN' : 'OUT';
@@ -145,8 +152,7 @@ export const useSetMaterialStock = (options: { silent?: boolean } = {}) => {
       const user = await getSessionUser();
       if (!user) throw new Error('Not authenticated');
       const result = await repeatableWrite('điều chỉnh tồn kho', () => setStockOnce(input, user.id, selectedOrganizationId));
-      try { const { forgetLegacyPending } = await import('@/lib/legacyPendingExit'); await forgetLegacyPending({ namespace: 'material-adjustment', businessKey: 'create' }); }
-      catch { /* Dấu bản trước không còn chặn gì; gỡ hỏng thì lần đặt tồn sau gỡ lại. */ }
+      await forgetOldMark();
       return result;
     },
     onSuccess: data => { refresh(); if (!options.silent) { if (data?.replayed) toast.success(`Tồn kho đã được cập nhật ở lần bấm trước (${adjustmentLabel(data)}); không ghi thêm.`); else if (data) toast.success('Đã cập nhật tồn kho theo kiểm kê'); else toast.info('Tồn đã khớp — không cần điều chỉnh'); } },

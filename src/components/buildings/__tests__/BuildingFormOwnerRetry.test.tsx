@@ -43,12 +43,14 @@ it('đổi cấu hình hoa hồng phải nhập lý do trước mọi bước gh
 it('retries a failed owner save against the created building without creating a duplicate',async()=>{
  io.create.mockResolvedValue({id:'created-once'});io.services.mockResolvedValue(undefined);io.load.mockResolvedValue(null);
  io.save.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+ const scroll=vi.fn();HTMLElement.prototype.scrollIntoView=scroll;
  const close=vi.fn();render(<BuildingFormDialog open onOpenChange={close}/>);
  fireEvent.change(screen.getByPlaceholderText('Nhập tên toà nhà'),{target:{value:'Fixture'}});
  fireEvent.click(screen.getByText('Địa chỉ thử'));
  fireEvent.change(screen.getByLabelText('Họ tên chủ sở hữu'),{target:{value:'Chủ đúng'}});
  fireEvent.click(screen.getByRole('button',{name:'Lưu'}));
  await screen.findByText(/Tòa nhà đã lưu với ID created-once. Lần lưu tiếp theo/);
+ expect(scroll.mock.contexts).toEqual([screen.getAllByRole('alert')[0]]);
  await waitFor(()=>expect(io.save).toHaveBeenCalledTimes(1));
  expect(close).not.toHaveBeenCalled();
  fireEvent.click(screen.getByRole('button',{name:'Lưu'}));
@@ -95,10 +97,12 @@ it('core unknown keeps the draft through close/reopen; the next Lưu re-sends th
  const {RepeatableWriteUnknownError}=await import('@/lib/financialWorkflow');
  io.create.mockRejectedValueOnce(new RepeatableWriteUnknownError('tạo tòa nhà',new TypeError('Failed to fetch'))).mockResolvedValueOnce({id:'created-once'});
  io.load.mockResolvedValue(null);io.save.mockResolvedValue(undefined);io.services.mockResolvedValue(undefined);
+ const scroll=vi.fn();HTMLElement.prototype.scrollIntoView=scroll;
  const close=vi.fn();const view=render(<BuildingFormDialog open onOpenChange={close}/>);
  fireEvent.change(screen.getByPlaceholderText('Nhập tên toà nhà'),{target:{value:'Tòa draft'}});fireEvent.click(screen.getByText('Địa chỉ thử'));
  fireEvent.change(screen.getByLabelText('Họ tên chủ sở hữu'),{target:{value:'Chủ đúng'}});fireEvent.click(screen.getByRole('button',{name:'Lưu'}));
  await waitFor(()=>expect(screen.getByRole('alert').textContent).toContain('Chưa xác nhận được kết quả tạo tòa nhà'));expect(close).not.toHaveBeenCalled();
+ expect(scroll.mock.contexts).toEqual([screen.getByRole('alert')]);
  view.rerender(<BuildingFormDialog open={false} onOpenChange={close}/>);view.rerender(<BuildingFormDialog open onOpenChange={close}/>);
  expect((screen.getByPlaceholderText('Nhập tên toà nhà') as HTMLInputElement).value).toBe('Tòa draft');
  expect((screen.getByRole('button',{name:'Lưu'}) as HTMLButtonElement).disabled).toBe(false);

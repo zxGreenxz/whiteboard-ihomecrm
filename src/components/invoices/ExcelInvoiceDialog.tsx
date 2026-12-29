@@ -30,6 +30,7 @@ import {
   type ExcelRowData,
   type SubmitContext,
 } from '@/lib/excelInvoiceRows';
+import { roundReading } from '@/lib/invoiceEntry';
 import {
   fetchExcelInvoiceSource,
   fetchPreviousDebtForContract,
@@ -633,7 +634,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
                               className="h-7 text-right pr-6"
                               allowDecimal
                               value={r.prev_reading}
-                              onChange={(v) => updateRow(i, { prev_reading: v ?? 0 })}
+                              onChange={(v) => updateRow(i, { prev_reading: roundReading(v ?? 0) })}
                             />
                             <Pencil className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-amber-600 pointer-events-none" />
                           </div>
@@ -676,7 +677,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
                         value={r.current_reading === '' ? null : r.current_reading}
                         onChange={(v) =>
                           updateRow(i, {
-                            current_reading: v,
+                            current_reading: roundReading(v),
                           })
                         }
                       />}

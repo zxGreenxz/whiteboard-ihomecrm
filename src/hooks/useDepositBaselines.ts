@@ -1,6 +1,7 @@
 // Mốc cọc và nợ Tâm theo toà (luật L7): nợ = mốc − cọc đang giữ. Mọi phép cộng nằm ở máy chủ
 // (app_private.coc_dang_giu_v1), web chỉ hiện. Ba RPC đều tự kiểm «chủ công ty».
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { repeatableWrite } from '@/lib/recordWriteOutcome';
 import { z } from 'zod';
 import { supabase } from '@/integrations/supabase/client';
 
@@ -93,7 +94,6 @@ export function useSetDepositBaseline(organizationId: string | null) {
     meta: { handlesFeedback: true },
     mutationFn: async (input: SetDepositBaselineInput) => {
       if (!organizationId) throw new Error('Chưa xác định được công ty đang chọn');
-      const { repeatableWrite } = await import('@/lib/recordWriteOutcome');
       return repeatableWrite('lưu mốc cọc', async () => {
         const { data, error } = await supabase.rpc('moc_coc_dat_v1', {
           p_organization_id: organizationId, p_building_id: input.buildingId, p_tracked: input.tracked,

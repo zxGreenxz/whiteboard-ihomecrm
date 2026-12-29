@@ -173,7 +173,8 @@ it('gom dư lớn vào một câu, sửa chưa ghi cả năm phòng, gửi lại
   fireEvent.click(await screen.findByRole('button', { name: /Ghi nhận 1 thanh toán/ }));
   await waitFor(() => expect(mocks.ghi).toHaveBeenCalledTimes(2));
   expect(mocks.ghi.mock.calls[1][0].items).toEqual([mocks.ghi.mock.calls[0][0].items[0]]);
-  expect(mocks.recent).toHaveBeenCalledOnce();
+  // Lần gửi lại vẫn dò khoản thu vừa có, vì người khác có thể đã thu xen giữa; không thấy trùng thì không hỏi gì.
+  expect(mocks.recent).toHaveBeenCalledTimes(2);
 });
 
 it('chuyển khoản ở toà chưa cài sổ: chặn, báo câu hướng dẫn, không ghi', async () => {
@@ -208,6 +209,45 @@ it('phòng vừa được thu cùng số tiền trong 30 phút: hỏi lại rồ
   fireEvent.click(screen.getByRole('button', { name: 'Vẫn thu tiếp' }));
   await waitFor(() => expect(mocks.ghi).toHaveBeenCalledTimes(1));
   expect(mocks.recent).toHaveBeenCalledTimes(1);
+});
+
+// 28/12/2026, Codex soát: mất mạng trước khi gửi thì dòng vẫn bấm lại được. Giữa hai lần bấm, người khác có thể vừa thu đúng số đó.
+const chuaGui = { ok: [], failures: [{ invoice_id: 'invoice', room_name: 'P101', message: 'Chưa gửi lệnh thu tiền: mất kết nối. Kiểm tra mạng rồi bấm lại.' }] };
+const hienVuaThu = () => ({
+  id: 'c1', invoice_id: 'invoice', status: 'ACTIVE', actor_id: 'x', gross_amount: 1_000_000,
+  created_at: new Date(Date.now() - 60_000).toISOString(), collector_name: 'Hiển',
+});
+const nutGhi = () => screen.getByRole('button', { name: /Ghi nhận 1 thanh toán/ });
+
+it('chưa gửi được vì mất mạng, trong lúc đó người khác thu cùng số tiền: bấm lại phải hỏi trước khi ghi', async () => {
+  mocks.ghi.mockResolvedValueOnce(chuaGui);
+  await nhapTien('TM', '1.000.000');
+  fireEvent.click(nutGhi());
+  expect((await screen.findAllByText(/Chưa gửi lệnh thu tiền/)).length).toBeGreaterThan(0);
+  mocks.recent.mockResolvedValue([hienVuaThu()]);
+  await waitFor(() => expect(nutGhi()).toHaveProperty('disabled', false));
+  fireEvent.click(nutGhi());
+  expect(await screen.findByText(/P101: 1\.000\.000 đ lúc \d\d:\d\d bởi Hiển/)).toBeTruthy();
+  expect(mocks.ghi).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Vẫn thu tiếp' }));
+  await waitFor(() => expect(mocks.ghi).toHaveBeenCalledTimes(2));
+  const [truoc, sau] = mocks.ghi.mock.calls.map(([input]) => input.items[0]);
+  expect(sau.idempotency_key).toBe(truoc.idempotency_key);
+  expect([truoc.duplicateConfirmed, sau.duplicateConfirmed]).toEqual([false, true]);
+});
+
+it('đã chọn «Vẫn thu tiếp» mà lần đó chưa gửi được: lần bấm sau dò và hỏi lại từ đầu', async () => {
+  mocks.ghi.mockResolvedValueOnce(chuaGui);
+  mocks.recent.mockResolvedValue([hienVuaThu()]);
+  await nhapTien('TM', '1.000.000');
+  fireEvent.click(nutGhi());
+  fireEvent.click(await screen.findByRole('button', { name: 'Vẫn thu tiếp' }));
+  await waitFor(() => expect(mocks.ghi).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(nutGhi()).toHaveProperty('disabled', false));
+  fireEvent.click(nutGhi());
+  expect(await screen.findByRole('button', { name: 'Vẫn thu tiếp' })).toBeTruthy();
+  expect(mocks.ghi).toHaveBeenCalledTimes(1);
+  expect(mocks.recent).toHaveBeenCalledTimes(2);
 });
 
 it('D08 kiểm tra khoản thu gần đây lỗi: giữ số tiền, không mời bỏ qua và chỉ tiếp sau lần đọc thành công', async () => {

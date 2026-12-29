@@ -597,6 +597,15 @@ export function diffEntryValues(v: InvoiceEntryValues, base: InvoiceEntryValues)
   };
 }
 
+/**
+ * Chỉ số điện theo đúng hai số lẻ máy chủ giữ: tiền, sổ chỉ số và phép so «đã ghi chưa» cùng dùng một số. Xét chữ số lẻ thứ ba
+ * trên chữ số đã gõ, vì nhân 100 thì 1201.975 thành 120197,4999…, còn 1500.0049999999999 thành 150000,5. Số quá nhỏ viết dạng 1e-7: ra 0.
+ */
+export const roundReading = (value: number): number => {
+  const digits = /^(\d+)\.(\d\d)(\d)\d*$/.exec(String(value));
+  return (digits ? Number(`${digits[1]}${digits[2]}`) + (Number(digits[3]) >= 5 ? 1 : 0) : Math.round(value * 100)) / 100;
+};
+
 export const formatVnd = (n: number): string =>
   new Intl.NumberFormat('vi-VN').format(Math.round(n || 0));
 export const formatVndSuffix = (n: number): string => `${formatVnd(n)} đ`;

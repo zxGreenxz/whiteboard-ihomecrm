@@ -7,6 +7,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useFormContext } from "react-hook-form";
@@ -207,6 +208,39 @@ describe("actual CCCD component lifecycle", () => {
     });
     expect(name.value).toBe("Manual");
     expect(b.writes).not.toHaveBeenCalled();
+  });
+  it("hộp tạo nhanh: đóng rồi mở lại còn nguyên chữ thì vẫn cùng một dấu; lưu xong mới sang dấu khác", async () => {
+    b.writes.mockRejectedValueOnce(new Error("Chưa rõ kết quả")).mockResolvedValue({ customer: { id: "khach-1" } });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const v = render(<CreateCustomerDialog open onOpenChange={vi.fn()} />, {
+      wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    });
+    const field = (name: string) => screen.getByRole("dialog").querySelector(`input[name="${name}"]`) as HTMLInputElement;
+    const fill = (name: string, phone: string) => {
+      fireEvent.change(field("full_name"), { target: { value: name } });
+      fireEvent.change(field("phone"), { target: { value: phone } });
+    };
+    const press = async (times: number) => {
+      fireEvent.submit(screen.getByRole("dialog").querySelector("form")!);
+      await waitFor(() => expect(b.writes).toHaveBeenCalledTimes(times));
+      await act(async () => { await Promise.resolve(); });
+    };
+    fill("An", "0900000001");
+    await press(1);
+    v.rerender(<CreateCustomerDialog open={false} onOpenChange={vi.fn()} />);
+    v.rerender(<CreateCustomerDialog open onOpenChange={vi.fn()} />);
+    // Chữ còn nguyên nên người dùng đang sửa tiếp đúng khách vừa nhập.
+    expect(field("full_name").value).toBe("An");
+    fill("Anh", "0900000009");
+    await press(2);
+    await waitFor(() => expect(field("full_name").value).toBe(""));
+    fill("Bình", "0900000002");
+    await press(3);
+    const [first, again, other] = b.writes.mock.calls.map(([input]) => (input as { entryKey?: unknown }).entryKey);
+    expect(first).toMatch(/\S/);
+    expect(again).toBe(first);
+    expect(other).toMatch(/\S/);
+    expect(other).not.toBe(first);
   });
   it("preserves manual fields during lookup and incomplete OCR", async () => {
     let resolve!: (value: Record<string, string>) => void;

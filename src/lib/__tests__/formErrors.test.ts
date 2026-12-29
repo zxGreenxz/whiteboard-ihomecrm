@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { focusFirstError, flattenFieldErrors } from '../formErrors';
+import { focusFirstError, flattenFieldErrors, scrollToNotice } from '../formErrors';
 
 afterEach(() => { document.body.innerHTML = ''; });
 describe('form error navigation', () => {
@@ -60,6 +60,16 @@ it('waits for the submitted fieldset to unlock before focusing a server error', 
   document.querySelector('fieldset')!.disabled=false;
   expect(await focus).toBe(true);
   expect(document.activeElement?.getAttribute('name')).toBe('start_billing_date');
+});
+
+it('kéo câu báo vào giữa màn; trình duyệt không có hàm này hoặc câu đã gỡ thì thôi', () => {
+  const notice = document.createElement('p');
+  const scroll = vi.fn();
+  Object.assign(notice, { scrollIntoView: scroll });
+  scrollToNotice(notice);
+  expect(scroll.mock.calls).toEqual([[{ block: 'center' }]]);
+  Object.assign(notice, { scrollIntoView: undefined });
+  expect(() => { scrollToNotice(notice); scrollToNotice(null); }).not.toThrow();
 });
 
 it('waits for a closing confirmation dialog to reveal the parent form before focusing', async () => {

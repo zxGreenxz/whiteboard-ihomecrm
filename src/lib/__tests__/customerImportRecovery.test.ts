@@ -10,6 +10,7 @@ vi.mock('@/lib/authSession', () => ({ getSessionUser: async () => ({ id: 'actor'
 
 import { importCustomerBatch } from '../customerImportOutcome';
 import { FinancialWorkflowError } from '../financialWorkflow';
+import { settleLegacyPending } from '../legacyPendingExit';
 
 type Row = { full_name: string; phone: string; client_id?: string; id_image_urls?: string[] };
 type Report = { successRows: { id: string }[]; partialRows: unknown[]; unknownRows: { name: string; reason: string }[]; failRows: { name: string; reason: string }[]; skippedRows?: { name: string; id: string }[]; retryRows?: Row[] };
@@ -47,6 +48,62 @@ describe('nhập khách Excel', () => {
     expect(second.report?.successRows.map(row => row.id)).toEqual(['id-a', 'id-b']);
     expect(create.mock.calls.map(([row]) => (row as Row).client_id)).toEqual(['id-a', 'id-a', 'id-b']);
     expect(pendingKeys()).toEqual([]);
+  });
+
+  // Codex soát lượt 3 (29/12/2026): bỏ qua dấu cũ là nhập trùng đúng các khách của lượt kẹt.
+  it('còn dấu cũ mà không nạp được phần đối chiếu: nói rõ, chưa nhập dòng nào, dấu để nguyên', async () => {
+    const key = seedLegacyPending({ namespace: 'customer-import', userId: 'actor', organizationId: 'org-a', businessKey: 'batch' }, new Date(Date.now() - 30 * 60_000), ['c-old']);
+    const create = vi.fn(async (row: Row) => ({ id: row.client_id }));
+    vi.doMock('../legacyPendingExit', () => { throw new TypeError('Importing a module script failed.'); });
+    try {
+      const { thrown } = await runImport(rowsAB(), create);
+      expect(thrown).toMatchObject({ outcome: 'failure', message: expect.stringMatching(/Chưa gửi gì\. .*tải lại trang/) });
+    } finally { vi.doUnmock('../legacyPendingExit'); }
+    expect(create).not.toHaveBeenCalled();
+    expect(localStorage.getItem(key)).not.toBeNull();
+  });
+
+  // Codex soát lượt 4 (29/12/2026): phần đối chiếu nạp được nhưng bước đọc khách mất mạng thì cũng chưa biết lượt kẹt đã tạo những ai.
+  it('còn dấu cũ mà mất mạng lúc đọc khách để đối chiếu: nói rõ, chưa nhập dòng nào, dấu để nguyên', async () => {
+    const key = seedLegacyPending({ namespace: 'customer-import', userId: 'actor', organizationId: 'org-a', businessKey: 'batch' }, new Date(Date.now() - 30 * 60_000), ['c-old']);
+    io.server.failNext('customers', 'read', 'drop-before');
+    const create = vi.fn(async (row: Row) => ({ id: row.client_id }));
+    const { thrown } = await runImport(rowsAB(), create);
+    expect(thrown).toMatchObject({ outcome: 'failure', message: expect.stringMatching(/mất kết nối hoặc máy chủ chưa trả lời lúc đối chiếu\. Chưa gửi gì/) });
+    expect(create).not.toHaveBeenCalled();
+    expect(localStorage.getItem(key)).not.toBeNull();
+  });
+
+  it('nơi dấu cũ không quyết định gì (không khai required) mà mất mạng lúc đối chiếu: làm tiếp như không có dấu, dấu để nguyên', async () => {
+    const site = { namespace: 'residence-ct01', businessKey: 'create' };
+    const key = seedLegacyPending({ ...site, userId: 'actor', organizationId: 'org-a' }, new Date(Date.now() - 30 * 60_000), ['c-old']);
+    const offline = async () => { throw new TypeError('Load failed'); };
+    await expect(settleLegacyPending(site, offline)).resolves.toBeNull();
+    await expect(settleLegacyPending(site, offline, { required: true })).rejects.toMatchObject({ outcome: 'failure' });
+    expect(localStorage.getItem(key)).not.toBeNull();
+  });
+
+  // Codex soát lượt 5 (29/12/2026): cổng trung gian trả 502 thì lỗi chỉ có câu báo, không có mã, nên không nhận ra bằng câu mất mạng.
+  it.each([
+    ['cổng trung gian trả 502', 'dừng', { message: 'Bad Gateway' }],
+    ['câu trả lời không đọc được', 'dừng', new Error('Chưa đọc được khách quanh giờ kẹt.')],
+    ['máy chủ từ chối rõ câu tra', 'làm tiếp', { code: '42501', message: 'permission denied for table customers' }],
+  ])('còn dấu cũ có thể trùng khách mà %s: %s', async (_name, then, failure) => {
+    const site = { namespace: 'customer-create', businessKey: 'create' };
+    const key = seedLegacyPending({ ...site, userId: 'actor', organizationId: 'org-a' }, new Date(Date.now() - 30 * 60_000), ['c-old']);
+    const check = settleLegacyPending(site, async () => { throw failure; }, { required: true });
+    if (then === 'dừng') await expect(check).rejects.toMatchObject({ outcome: 'failure', message: expect.stringContaining('Chưa gửi gì') });
+    else await expect(check).resolves.toBeNull();
+    expect(localStorage.getItem(key)).not.toBeNull();
+  });
+
+  it('không có dấu cũ, mất mạng lúc nạp phần đối chiếu: vẫn nhập đủ các dòng', async () => {
+    vi.doMock('../legacyPendingExit', () => { throw new TypeError('Importing a module script failed.'); });
+    try {
+      const { report, thrown } = await runImport(rowsAB(), async row => ({ id: row.client_id }));
+      expect(thrown).toBeUndefined();
+      expect(report?.successRows.map(row => row.id)).toEqual(['id-a', 'id-b']);
+    } finally { vi.doUnmock('../legacyPendingExit'); }
   });
 
   // Review lượt 2 (N2): dòng chưa rõ thật ra đã ghi ⇒ lần nhập lại máy chủ báo trùng mã, đọc lại thấy khách (replayed).
@@ -111,6 +168,39 @@ describe('nhập khách Excel', () => {
     expect(create.mock.calls.map(([row]) => (row as Row).full_name)).toEqual(['Khách B']);
     expect(report?.skippedRows?.map(row => row.id)).toEqual(['c-old']);
     expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  // Codex soát lượt 6 (29/12/2026): đọc cả danh sách một lần thì địa chỉ quá dài, và vì còn dấu nên mọi lượt nhập sau đều bị chặn.
+  describe('dấu cũ của lượt nhập 1.500 khách', () => {
+    const stuckAt = new Date(Date.now() - 30 * 60_000);
+    let key = '';
+    beforeEach(() => {
+      io.server.longestList = 100;
+      const ids = Array.from({ length: 1500 }, (_, index) => `c-${index}`);
+      io.server.rows.customers = ids.map((id, index) => ({ id, user_id: 'actor', organization_id: 'org-a', created_at: stuckAt.toISOString(),
+        full_name: index === 1499 ? 'Khách A' : `Khách cũ ${index}`, phone: index === 1499 ? '0900000021' : `08${String(index).padStart(8, '0')}` }));
+      key = seedLegacyPending({ namespace: 'customer-import', userId: 'actor', organizationId: 'org-a', businessKey: 'batch' }, stuckAt, ids);
+    });
+    const create = vi.fn(async (row: Row) => ({ id: row.client_id }));
+    beforeEach(() => { create.mockClear(); });
+
+    it('đọc đủ theo từng nhóm: nhận ra cả khách cuối danh sách, dòng mới vẫn nhập, gỡ dấu', async () => {
+      const { report, thrown } = await runImport(rowsAB(), create);
+      expect(thrown).toBeUndefined();
+      expect(create.mock.calls.map(([row]) => row.full_name)).toEqual(['Khách B']);
+      expect(report?.skippedRows?.map(row => row.id)).toEqual(['c-1499']);
+      expect(localStorage.getItem(key)).toBeNull();
+    });
+    it('một nhóm ở giữa đọc hỏng: chưa nhập dòng nào, dấu để nguyên', async () => {
+      const from = io.server.from;
+      let reads = 0;
+      io.server.from = table => { reads += 1; if (reads === 5) io.server.failNext('customers', 'read', 'drop-before'); return from(table); };
+      const { thrown } = await runImport(rowsAB(), create);
+      expect(thrown).toMatchObject({ outcome: 'failure', message: expect.stringContaining('Chưa gửi gì') });
+      expect(reads).toBe(5);
+      expect(create).not.toHaveBeenCalled();
+      expect(localStorage.getItem(key)).not.toBeNull();
+    });
   });
 
   it('dòng mà khách mang mã của nó đã có (nhập lại cùng file): báo riêng «đã có từ lượt trước», không tính là tạo mới', async () => {

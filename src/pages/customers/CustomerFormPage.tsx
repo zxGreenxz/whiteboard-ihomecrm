@@ -8,6 +8,7 @@ import {
   useUpdateCustomer,
 } from '@/hooks/useCustomers';
 import { useVehicles } from '@/hooks/useVehicles';
+import { scrollToNotice } from '@/lib/formErrors';
 import type { CustomerFormData } from '@/types/customer';
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -38,6 +39,8 @@ export default function CustomerFormPage() {
   );
   const { data: vehiclesData, isLoading: isLoadingVehicles } = vehiclesQuery;
   const createMutation = useCreateCustomer();
+  // Mở trang này một lần là nhập một khách: chưa rõ đã lưu hay chưa mà sửa cả tên lẫn SĐT rồi bấm lại vẫn là khách đó.
+  const [entryKey] = useState(() => crypto.randomUUID());
   const updateMutation = useUpdateCustomer();
 
   // Tạo khách hỏng xe: khách đã có, lưu lại sẽ tạo khách thứ hai ⇒ khoá form, mở khách để thêm xe. Sửa khách hỏng xe
@@ -47,7 +50,7 @@ export default function CustomerFormPage() {
     if (partialLocked) return;
     const result = isEdit && id
       ? await updateMutation.mutateAsync({id,data})
-      : await createMutation.mutateAsync(data);
+      : await createMutation.mutateAsync({ ...data, entryKey });
     if(result.vehicleError){
       setPartialCustomer({id:result.customer.id,name:result.customer.full_name,action:isEdit?'update':'create'});
       return;
@@ -142,7 +145,7 @@ export default function CustomerFormPage() {
       icon={isEdit ? Pencil : UserPlus}
     >
       {partialCustomer && (
-        <div role="alert" className="mb-4 rounded border border-amber-500 bg-amber-50 p-4 text-sm text-amber-900">
+        <div ref={partialLocked ? scrollToNotice : undefined} role="alert" className="mb-4 rounded border border-amber-500 bg-amber-50 p-4 text-sm text-amber-900">
           Đã {partialCustomer.action === 'create' ? 'tạo' : 'cập nhật'} khách hàng {partialCustomer.name} (ID {partialCustomer.id}), nhưng đồng bộ phương tiện chưa hoàn tất.
           {partialCustomer.action === 'create'
             ? <> Đối chiếu danh sách xe trước khi lưu lại. <Link className="underline" to={`/customers/${partialCustomer.id}/edit`}>Mở khách hàng để kiểm tra xe</Link>.</>
@@ -152,7 +155,8 @@ export default function CustomerFormPage() {
       <CustomerForm
         defaultValues={defaultValues}
         onSubmit={handleSubmit}
-        isSubmitting={isSubmitting || partialLocked}
+        isSubmitting={isSubmitting}
+        locked={partialLocked}
       />
     </MainLayout>
   );

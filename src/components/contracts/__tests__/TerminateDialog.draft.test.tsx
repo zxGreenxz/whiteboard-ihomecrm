@@ -61,6 +61,7 @@ vi.mock('../TerminationRefundItems', () => ({ TerminationRefundItems: (props: { 
   spies.refundProps.push(props as Record<string, unknown>);
   return <button type="button" onClick={() => props.onDraftChange?.(refund)}>gõ khoản hoàn</button>;
 } }));
+import { toast } from 'sonner';
 import { TerminateDialog } from '../TerminateDialog';
 
 const contract = { id: 'a1111111-1111-4111-8111-111111111111', updated_at: '2026-09-27T03:00:00.123456+00:00', room_id: 'b1111111-1111-4111-8111-111111111111',
@@ -358,6 +359,19 @@ describe('lưu nháp ở bước quyết toán', () => {
     expect(spies.save.mock.calls[0][0]).toMatchObject({ expectedVersion: null, payload: { moveOut: { notes: 'Còn giữ sau khi bỏ nháp' } } });
   });
 
+  it('mất phản hồi lúc bỏ nháp: dặn xem khung bản nháp còn không, không nói như lúc lưu nháp', async () => {
+    drafts.data = saved({ schema: 1, kind: 'EARLY_RETURN', changeReason: '', extra: null, refund: null, moveOut: null }, 4);
+    spies.discard.mockRejectedValueOnce({ message: 'TypeError: Load failed', details: '', hint: '', code: '' });
+    render(<TerminateDialog open onOpenChange={vi.fn()} contract={contract} exitCase={exitCase} resumeDraft />);
+    await waitFor(() => expect(screen.getByText('Quyết toán — Khách rời phòng')).toBeTruthy());
+    fireEvent.click(within(screen.getByTestId('exit-draft-banner')).getByRole('button', { name: 'Bỏ nháp' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Bỏ nháp' }));
+    await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalledWith(expect.stringMatching(/^Chưa rõ đã bỏ bản nháp hay chưa/)));
+    spies.save.mockRejectedValueOnce({ message: 'TypeError: Load failed', details: '', hint: '', code: '' });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+    await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenLastCalledWith(expect.stringMatching(/^Chưa rõ đã lưu nháp hay chưa/)));
+  });
+
   it('người khác lưu sau khi mình mở (dữ liệu sống đổi): vẫn lưu theo version form đang dựa vào để máy chủ báo xung đột', async () => {
     drafts.data = saved({ schema: 1, kind: 'EARLY_RETURN', changeReason: '', extra: null, refund: null, moveOut: null }, 2);
     const view = render(<TerminateDialog open onOpenChange={vi.fn()} contract={contract} exitCase={exitCase} />);
@@ -419,6 +433,26 @@ describe('lưu nháp ở bước quyết toán', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
     await waitFor(() => expect(spies.save).toHaveBeenCalledOnce());
     expect(spies.save.mock.calls[0][0]).toMatchObject({ expectedVersion: null, payload: { kind: 'EARLY_RETURN' } });
+  });
+
+  // 28/12/2026: mất phản hồi lúc lưu nháp rồi đọc lại cũng hỏng thì khung nháp biến mất. «Đóng và mở lại» là mất số đang gõ.
+  it('đang quyết toán mà đọc lại nháp hỏng: tải lại được tại chỗ, không phải đóng hộp', async () => {
+    drafts.data = saved({ schema: 1, kind: 'EARLY_RETURN', changeReason: '', extra, refund, moveOut: null });
+    const dialog = () => <TerminateDialog open onOpenChange={vi.fn()} contract={contract} exitCase={exitCase} resumeDraft />;
+    const view = render(dialog());
+    await waitFor(() => expect(screen.getByText('Quyết toán — Khách rời phòng')).toBeTruthy());
+    const saveDraft = () => screen.getByRole('button', { name: 'Lưu nháp' }).hasAttribute('disabled');
+    expect(saveDraft()).toBe(false);
+    drafts.isError = true;
+    view.rerender(dialog());
+    expect(screen.getByRole('alert').textContent).toContain('Số đang điền vẫn giữ trên màn hình');
+    expect(saveDraft()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Tải lại' }));
+    expect(spies.refetch).toHaveBeenCalledOnce();
+    drafts.isError = false;
+    view.rerender(dialog());
+    expect(screen.getByText('Quyết toán — Khách rời phòng')).toBeTruthy();
+    expect(saveDraft()).toBe(false);
   });
 
   it('thanh lý mới (chưa có hồ sơ): quay lại bước 1 thì bước quyết toán dựng lại theo ngày mới, không giữ số theo ngày cũ', () => {

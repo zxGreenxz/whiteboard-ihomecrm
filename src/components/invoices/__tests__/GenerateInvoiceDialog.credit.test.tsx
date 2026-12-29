@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import GenerateInvoiceDialog from '../GenerateInvoiceDialog';
 
 const api = vi.hoisted(() => ({
-  create: vi.fn(), meter: vi.fn(), promotion: 0,
+  create: vi.fn(), meter: vi.fn(), promotion: 0, lookupError: null as unknown,
   contracts: [{
     id: 'c1', status: 'ACTIVE', room_id: 'r1', room: { id: 'r1', name: 'Phòng thử', building_id: 'b1' },
     rent_price: 2_700_000, discounts: { months: 2, amount_per_month: 200_000 },
@@ -35,13 +35,14 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {
     ['create_invoice_v1', 'create_invoice_with_credit_v1'].includes(name)
       ? api.create(name, args) : { data: name === 'room_transfer_electric_charges_v1' ? [] : {}, error: null },
   from: (table: string) => {
-    let prior = false;
+    let prior = false, atSubmit = false;
     const query = {
-      select: () => query, eq: () => query, is: () => query, or: () => query, neq: () => query,
+      select: () => query, eq: (column: string) => { if (column === 'settlement_month') atSubmit = true; return query; }, is: () => query, or: () => query, neq: () => query,
       order: () => { prior = true; return query; },
       limit: () => {
         if (table === 'invoices') return { maybeSingle: async () => ({ data: null }) };
         if (table === 'meters') return { data: [{ id: 'm1' }] };
+        if (table === 'meter_readings' && atSubmit && api.lookupError) return { data: null, error: api.lookupError };
         if (table === 'meter_readings') return { data: prior ? [{ id: 'm-read', reading_date: '2026-10-31', created_at: '2026-10-31T02:00:00Z', current_reading: 1000 }] : [] };
         throw new Error(table);
       },
@@ -72,7 +73,7 @@ vi.mock('../invoice-entry/InvoiceEntryShell', () => ({
 }));
 
 beforeEach(() => {
-  api.promotion = 0;
+  api.promotion = 0; api.lookupError = null;
   api.create.mockReset().mockResolvedValue({ data: { id: 'created', invoice_number: 'HD-1' }, error: null });
   api.meter.mockReset().mockResolvedValue({ error: null });
   vi.stubGlobal('PointerEvent', MouseEvent);
@@ -111,6 +112,31 @@ it.each([0, 200_000])('dư 3.500.000, không cọc hoặc nợ cũ, tạo một 
     p_discount_notes: expect.stringContaining(`Nợ ${(3_000_000 - promotion).toLocaleString('vi-VN')} Tiền Thối`),
     p_items: expect.arrayContaining([expect.objectContaining({ service_id: 'elec', quantity: 100, amount: 300_000 })]),
   });
+});
+
+// 28/12/2026: lần đọc chỉ số ngay trước khi tạo mà mất mạng thì chưa có gì được ghi, nhưng hộp bị khoá «chờ đối chiếu» và đóng
+// mở lại vẫn khoá.
+it('mất mạng lúc đọc chỉ số trước khi tạo: nói chưa gửi, không khoá, có mạng bấm lại là tạo được', async () => {
+  const { submit } = await open(false);
+  api.lookupError = { message: 'TypeError: Load failed', details: '', hint: '', code: '' };
+  fireEvent.click(submit);
+  await screen.findByText(/^Chưa gửi lệnh tạo hoá đơn: mất kết nối/);
+  expect(api.meter).not.toHaveBeenCalled();
+  expect(api.create).not.toHaveBeenCalled();
+  await waitFor(() => expect(submit.disabled).toBe(false));
+  api.lookupError = null;
+  fireEvent.click(submit);
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
+});
+
+it('mất mạng ở chính lệnh tạo: vẫn khoá để đối chiếu', async () => {
+  const { submit } = await open(false);
+  api.create.mockResolvedValue({ data: null, error: { message: 'TypeError: Load failed', details: '', hint: '', code: '' } });
+  fireEvent.click(submit);
+  await screen.findByText(/Chưa xác nhận được kết quả tạo hoá đơn/);
+  fireEvent.click(submit);
+  await waitFor(() => expect(submit.disabled).toBe(true));
+  expect(api.create).toHaveBeenCalledTimes(1);
 });
 
 it.each([0, 200_000])('chặn vượt trần trước khi lưu điện, giữ khuyến mãi %s khi hạ ô giảm trừ', async promotion => {

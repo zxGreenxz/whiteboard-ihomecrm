@@ -3,6 +3,7 @@ import {financialReadNumber} from '@/lib/financialReadValidation';
 import {runDurableCollection,reconcilePendingCollection,PriorCollectionSettledError} from '@/lib/pendingCollection';
 import {lookupPendingCollection} from '@/lib/collectionRecovery';
 import { collectionFailureMessage, confirmedCollection } from '@/lib/collectionFeedback';
+import { beforeWrite } from '@/lib/beforeWrite';
 import { voucherOutcomeUnknown } from '@/lib/voucherFeedback';
 // =============================================
 // Bulk Record Payment Hook
@@ -150,16 +151,18 @@ export const useBulkRecordPayment = (options?: {silentFeedback?:boolean}) => {
           let attempt = cached?.fingerprint === fingerprint ? cached : null;
 
           if (!attempt) {
-            const { data: invoice, error: invoiceError } = await supabase
-              .from('invoices')
-              .select(
-                'id, organization_id, invoice_number, total_amount, paid_amount, contract_id, previous_debt_sources, invoice_items(type, description, amount, accounting_class)',
-              )
-              .eq('id', item.invoice_id)
-              .single();
-            if (invoiceError || !invoice) {
-              throw invoiceError ?? new Error('Không đọc được hóa đơn');
-            }
+            // Hai lần đọc của phần chuẩn bị chạy qua `beforeWrite`: mất mạng ở đó là chưa thu gì, dòng này không bị khoá.
+            const invoice = await beforeWrite('thu tiền', async () => {
+              const { data, error } = await supabase
+                .from('invoices')
+                .select(
+                  'id, organization_id, invoice_number, total_amount, paid_amount, contract_id, previous_debt_sources, invoice_items(type, description, amount, accounting_class)',
+                )
+                .eq('id', item.invoice_id)
+                .single();
+              if (error || !data) throw error ?? new Error('Không đọc được hóa đơn');
+              return data;
+            });
 
             const grossLines = [
               { payment_method: 'TM' as const, gross_amount: Number(item.amount_tm) || 0 },
@@ -203,11 +206,14 @@ export const useBulkRecordPayment = (options?: {silentFeedback?:boolean}) => {
             }
             if (item.change_account_id) accountIds.add(item.change_account_id);
             if (item.rounding_account_id) accountIds.add(item.rounding_account_id);
-            const { data: accountRows, error: accountError } = await supabase
-              .from('accounts')
-              .select('id, is_virtual')
-              .in('id', [...accountIds]);
-            if (accountError) throw accountError;
+            const accountRows = await beforeWrite('thu tiền', async () => {
+              const { data, error } = await supabase
+                .from('accounts')
+                .select('id, is_virtual')
+                .in('id', [...accountIds]);
+              if (error) throw error;
+              return data;
+            });
             const accountVirtuality = new Map(
               ((accountRows ?? []) as Array<{ id: string; is_virtual: boolean | null }>).map(
                 (account) => [account.id, account.is_virtual],

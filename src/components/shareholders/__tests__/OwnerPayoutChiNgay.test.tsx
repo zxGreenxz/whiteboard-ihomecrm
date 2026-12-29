@@ -305,6 +305,23 @@ describe('hộp chốt chi lợi nhuận: một nút lập phiếu rồi chi lu�
     expect(m.chi).toHaveBeenCalledTimes(1);
   });
 
+  it('mất mạng lúc đọc lại phiếu, trước khi chi ⇒ nói chưa gửi lệnh chi và cho bấm Chi lại', async () => {
+    m.loadDetails.mockRejectedValueOnce({ message: 'TypeError: Load failed', details: '', hint: '', code: '' });
+    settleDialog();
+    fireEvent.change(field('accountId'), { target: { value: 'a1' } });
+    await addImage();
+    fireEvent.click(button('Chi'));
+    const failure = await screen.findByTestId('owner-payout-step-failure');
+    expect(failure.textContent).toContain('Chưa gửi lệnh chi phiếu');
+    expect(failure.textContent).not.toMatch(/chưa rõ đã chi chưa/);
+    expect(m.chi).not.toHaveBeenCalled();
+    expect(button('Chi phiếu này').disabled).toBe(false);
+    fireEvent.click(button('Chi phiếu này'));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(m.settle).toHaveBeenCalledTimes(1);
+    expect(m.chi).toHaveBeenCalledTimes(1);
+  });
+
   it('chưa rõ kết quả lần chi ⇒ không cho bấm lại ở hộp, chỉ đường mở phiếu ở trang Thu chi', async () => {
     m.chi.mockRejectedValueOnce(new FinancialWorkflowError('Chưa xác nhận được kết quả chi phiếu.', 'unknown', []));
     settleDialog();

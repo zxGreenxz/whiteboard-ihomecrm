@@ -1,4 +1,4 @@
-import {FinancialWorkflowError,workflowFeedbackDescription} from './financialWorkflowError';
+import {FinancialAlreadyRecordedError,FinancialWorkflowError,workflowFeedbackDescription} from './financialWorkflowError';
 import { hasUnconfirmedResponse } from './operationOutcome';
 import { periodBlockMessage } from './cashbookClosing';
 /** User feedback retains technical cause for logs; UI only uses title/description. */
@@ -110,6 +110,14 @@ const LEGACY_REASONS: Record<string, readonly string[]> = {
     'Hợp đồng có tiền cọc, chứng từ hoặc hồ sơ nghiệp vụ liên quan. Cần giữ hợp đồng để đối chiếu.'],
   'PT409': ['Hợp đồng đã thay đổi hoặc không còn hiển thị. Đóng và mở lại trước khi lưu.'],
 };
+/**
+ * Chưa rõ kết quả mà lấy tiêu đề «Chưa xóa được …» của nơi gọi là khẳng định sai: máy chủ có thể đã ghi. Tiêu đề vốn không
+ * khẳng định thì giữ.
+ */
+function unknownTitle(fallbackTitle: string, operation?: string): string {
+  if (/^Chưa (?:xác nhận|xác minh|hoàn tất|rõ) /.test(fallbackTitle)) return fallbackTitle;
+  return operation ? `Chưa rõ đã ${operation} hay chưa` : 'Chưa xác nhận được kết quả thao tác';
+}
 export function friendlyError(error: unknown, fallbackTitle = 'Chưa thực hiện được thao tác', options: FeedbackOptions = {}): FriendlyError {
   const record = details(error);
   const code = String(record.code ?? '').trim();
@@ -120,8 +128,17 @@ export function friendlyError(error: unknown, fallbackTitle = 'Chưa thực hi�
     description: 'Chưa xác định được nguyên nhân. Giữ thông tin đang nhập và kiểm tra lại trạng thái trước khi tiếp tục; nếu vẫn gặp lỗi, liên hệ quản trị viên.',
     operation: options.operation, fieldErrors: {}, outcome: 'failure', recovery: 'reload', code: code || undefined, cause: error,
   };
-  const result = (change: Partial<FriendlyError>): FriendlyError => ({ ...base, ...change });
-  if(error instanceof FinancialWorkflowError)return result({description:workflowFeedbackDescription(error),outcome:error.outcome,recovery:error.outcome==='failure'?'reload':'reconcile'});
+  // Nơi ghép tiêu đề với nội dung thành một đoạn đưa tiêu đề có dấu chấm: tiêu đề thay thế giữ dấu đó, để không ra câu dính
+  // «Không đủ quyền Bạn không có quyền …».
+  const result = (change: Partial<FriendlyError>): FriendlyError => {
+    const title = change.title ?? fallbackTitle;
+    return { ...base, ...change, title: fallbackTitle.endsWith('.') && !title.endsWith('.') ? `${title}.` : title };
+  };
+  if(error instanceof FinancialWorkflowError){
+    // «Đã ghi ở lần gửi trước» mà đứng dưới tiêu đề «Chưa tạo được …» thì hai câu nói ngược nhau.
+    const title=error instanceof FinancialAlreadyRecordedError?'Kiểm tra lần bấm trước':error.outcome==='unknown'?unknownTitle(fallbackTitle,options.operation):fallbackTitle;
+    return result({title,description:workflowFeedbackDescription(error),outcome:error.outcome,recovery:error.outcome==='failure'?'reload':'reconcile'});
+  }
   if (code === '55000' && raw.includes('RENT_SUPPORT_WRITERS_DISABLED')) return result({ description: 'Chức năng lưu lịch hỗ trợ tiền thuê chưa được bật. Nội dung đang nhập vẫn được giữ; chưa ghi nhận thay đổi.' });
   if (isInvoiceComponentMismatch(error)) return result({ description: INVOICE_COMPONENT_MISMATCH_MESSAGE, recovery: 'correct-fields' });
   // Chỉ chuyển tiếp câu do trigger viết cho người dùng khi mã khoá đứng đầu.
@@ -168,4 +185,23 @@ export function friendlyError(error: unknown, fallbackTitle = 'Chưa thực hi�
   if (code === 'PGRST116') return result({ description: 'Chưa tìm thấy dữ liệu trong phạm vi bạn được phép xem. Tải lại danh sách để kiểm tra.' });
   if (['23502','23514','22P02','22001','22003','22023'].includes(code)) return result({ description: 'Thông tin gửi lên chưa hợp lệ. Kiểm tra các trường trong biểu mẫu; nếu không thấy trường cần sửa, liên hệ quản trị viên.' });
   return base;
+}
+
+export function recordWriteMessage(error: unknown, operation: string, options: FeedbackOptions = {}): string {
+  if (error instanceof FinancialWorkflowError) return error.message + (error.completed.length ? ` Mã đối chiếu: ${error.completed.map(row=>row.id).join(', ')}.` : '');
+  const feedback = friendlyError(error, `Chưa ${operation}.`, {...options, operation});
+  return `${feedback.title} ${feedback.description}`;
+}
+/**
+ * Hộp báo của một lần ghi hỏng, truyền thẳng vào `toast.error(...recordWriteNotice(...))`. Chưa rõ kết quả thì tiêu đề không
+ * được khẳng định «Chưa tạo được …»: máy chủ có thể đã ghi, và người dùng đọc tiêu đề trước câu giải thích. Lần gửi trước đã
+ * ghi rồi thì cũng vậy.
+ */
+export function recordWriteNotice(error: unknown, operation: string, failedTitle: string, options: FeedbackOptions = {}): [string, { description: string }] {
+  const feedback = friendlyError(error, failedTitle, {...options, operation});
+  if (feedback.outcome !== 'unknown') {
+    return [error instanceof FinancialAlreadyRecordedError ? feedback.title : failedTitle, { description: recordWriteMessage(error, operation, options) }];
+  }
+  // Lỗi app tự gói có câu riêng kèm mã đối chiếu; lỗi mạng thô thì tiêu đề đã nói đủ, nội dung không lặp lại.
+  return [feedback.title, { description: error instanceof FinancialWorkflowError ? recordWriteMessage(error, operation) : feedback.description }];
 }

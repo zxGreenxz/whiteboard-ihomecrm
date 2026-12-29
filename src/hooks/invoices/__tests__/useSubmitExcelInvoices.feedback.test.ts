@@ -11,6 +11,7 @@ vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'u1'})}));
 vi.mock('@/integrations/supabase/client',()=>({supabase:{from:()=>({insert:io.insert})}}));
 vi.mock('@/lib/excelInvoiceRows',async original=>({...await original<typeof import('@/lib/excelInvoiceRows')>(),buildInvoiceFormData:()=>io.payload()}));
 vi.mock('@/lib/meter-capture/service',async original=>({...await original<typeof import('@/lib/meter-capture/service')>(),readSavedMeterInvoiceRequest:io.recover}));
+import {NotSentError} from '@/lib/beforeWrite';
 import {useSubmitExcelInvoices} from '../useExcelInvoiceData';
 import type {ExcelRowData,SubmitContext} from '@/lib/excelInvoiceRows';
 const row={contract_id:'c1',room_name:'P101',meter_id:'m1',current_reading:120,prev_reading:100,elec_service_id:'s1'} as ExcelRowData;
@@ -46,5 +47,27 @@ describe('tạo hoá đơn nhiều bước',()=>{
   const hook=useSubmitExcelInvoices();await hook.submit([row],ctx);io.recover.mockResolvedValueOnce({id:'invoice-1',invoice_number:'HD1'});
   const second=await hook.submit([row],ctx);expect(second.recovered[0]).toMatchObject({invoiceNumber:'HD1',matchesCurrentIntent:true});
   expect(io.create).toHaveBeenCalledTimes(1);expect(io.insert).not.toHaveBeenCalled();
+ });
+ // 28/12/2026: mất mạng ở lần tính hỗ trợ tiền thuê thì lệnh TẠO chưa gửi, nhưng chỉ số điện của dòng đó có thể đã gửi từ trước.
+ const lost={message:'TypeError: Load failed',details:'',hint:'',code:''};
+ it.each([
+  ['chỉ số đã lưu',{error:null},true],
+  ['chưa rõ chỉ số đã lưu hay chưa',{error:lost},false],
+ ])('%s rồi mất mạng trước lệnh tạo: dòng vẫn phải đối chiếu, không nói là chưa gửi gì',async(_name,reading,readingSaved)=>{
+  io.insert.mockResolvedValue(reading);io.create.mockRejectedValue(new NotSentError('tạo hoá đơn',lost));
+  const result=await useSubmitExcelInvoices().submit([row],ctx);
+  expect(result.rows[0]).toMatchObject({readingSaved,outcomeUnknown:true});
+  expect(result.rows[0].error).not.toContain('Chưa gửi lệnh');
+ });
+ it.each([
+  ['dòng không có chỉ số',{...row,meter_id:null},{error:null}],
+  ['chỉ số bị từ chối rõ',row,{error:{code:'42501',message:'private table'}}],
+ ])('%s rồi mất mạng trước lệnh tạo: chưa có gì được gửi, dòng không khoá và bấm lại tạo được',async(_name,line,reading)=>{
+  io.insert.mockResolvedValue(reading);
+  io.create.mockRejectedValueOnce(new NotSentError('tạo hoá đơn',lost)).mockResolvedValueOnce({id:'invoice-1'});
+  const hook=useSubmitExcelInvoices();
+  const first=await hook.submit([line as ExcelRowData],ctx);
+  expect(first.rows[0]).toMatchObject({readingSaved:false,outcomeUnknown:false,error:expect.stringContaining('Chưa gửi lệnh tạo hoá đơn')});
+  expect((await hook.submit([line as ExcelRowData],ctx)).ok).toBe(1);
  });
 });

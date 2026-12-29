@@ -7,6 +7,7 @@ import {
   findDepositIndex,
   isDepositItem,
   makeEntryValues,
+  roundReading,
   type InvoiceEntryValues,
 } from '@/lib/invoiceEntry';
 import type { InvoiceWithRelations } from '@/types/invoice';
@@ -28,6 +29,17 @@ function values(overrides: Partial<InvoiceEntryValues> = {}): InvoiceEntryValues
     ...overrides,
   });
 }
+
+it('chỉ số điện tròn hai số lẻ như máy chủ; ô đang gõ sai vẫn là «không phải số»', () => {
+  expect([1251.123, 1251.125, 1251.12, 1251, 0].map(roundReading)).toEqual([1251.12, 1251.13, 1251.12, 1251, 0]);
+  // Số lẻ thứ ba là 5: máy chủ làm tròn lên. Nhân 100 theo dấu phẩy động ra 120197,49999999999 nên phải làm tròn trên chữ số đã gõ.
+  expect([1201.975, 1.005, 8.345, 99999999.995].map(roundReading)).toEqual([1201.98, 1.01, 8.35, 100000000]);
+  // Ngay dưới mức đó thì làm tròn xuống, dù phần lẻ dài tới đâu (Codex soát lượt 5).
+  expect([1201.974999999999, 99999999.99499999, 0.0000001].map(roundReading)).toEqual([1201.97, 99999999.99, 0]);
+  // Dời dấu phẩy rồi mới làm tròn thì số này thành đúng 150000,5; số rất nhỏ viết dạng 1.239e-7 không phải 1,24 (Codex soát lượt 6).
+  expect([1500.0049999999999, 1.239e-7].map(roundReading)).toEqual([1500, 0]);
+  expect(roundReading(Number.NaN)).toBeNaN();
+});
 
 describe('deposit detection', () => {
   it('treats only OTHER + DEPOSIT as the canonical deposit line', () => {

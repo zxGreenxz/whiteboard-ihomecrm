@@ -5,10 +5,11 @@ import { toast } from "sonner";
 import type { CT01Declaration, CT01FormData } from "@/types/customer";
 import type { Json } from "@/integrations/supabase/types";
 import { recordWriteMessage } from "@/lib/recordWriteOutcome";
-import { FinancialAlreadyRecordedError, FinancialWorkflowError } from "@/lib/financialWorkflowError";
+import { FinancialAlreadyRecordedError, RepeatableWriteUnknownError } from "@/lib/financialWorkflowError";
 import { hasUnconfirmedResponse } from "@/lib/operationOutcome";
 import { legacyWindow, settleLegacyPending } from "@/lib/legacyPendingExit";
 import { payloadFingerprint } from "@/lib/financialPending";
+import { savedBeforeEdit } from "@/lib/sentFields";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { withOrg } from "@/lib/orgPayload";
 
@@ -50,8 +51,9 @@ export const useCT01Declarations = (customerId: string) => {
 // Đợt 7 (luật 5, cách D): tờ khai CT01 không phải tiền nên không giữ dấu «chờ đối chiếu». Mỗi lần lưu mang mã tờ khai do
 // trình duyệt sinh (bảng nhận `id` từ trình duyệt, trigger không ghi đè; production 26/11/2026). Mã của lần gửi chưa rõ kết
 // quả được nhớ theo (người dùng, khách) trong tab này để lần lưu sau gửi lại ĐÚNG mã đó: khoá chính chặn tờ khai thứ hai và
-// đọc đúng mã cho biết lần trước đã ghi hay chưa. Tải lại trang là quên; không gì bị khoá.
-const unconfirmedCt01 = new Map<string, { id: string; fingerprint: string }>();
+// đọc đúng mã cho biết lần trước đã ghi hay chưa. Tải lại trang là quên; không gì bị khoá. `prints`: dấu vân tay nội dung
+// của MỌI lần đã gửi mã đó, vì chưa biết lần nào tới được máy chủ.
+const unconfirmedCt01 = new Map<string, { id: string; prints: string[] }>();
 /** Test / đổi tài khoản: quên các mã đang chờ xác nhận. */
 export const forgetUnconfirmedCt01 = () => unconfirmedCt01.clear();
 const isUniqueViolation = (error: unknown) => !!error && typeof error === "object" && String((error as { code?: unknown }).code ?? "") === "23505";
@@ -96,12 +98,10 @@ export const useCreateCT01Declaration = () => {
       }
 
       const memoryKey = `${user.id}|${selectedOrganizationId ?? ""}|${customerId}`;
-      // Dấu vân tay nội dung của lần gửi chưa rõ: lần sau đổi nội dung mà lần trước đã ghi thì báo, không coi là đã lưu nội dung mới.
-      const fingerprint = payloadFingerprint({ customerId, ...formData });
       const prior = unconfirmedCt01.get(memoryKey);
-      const reused = prior?.id;
-      const id = reused ?? crypto.randomUUID();
-      unconfirmedCt01.set(memoryKey, { id, fingerprint });
+      const id = prior?.id ?? crypto.randomUUID();
+      const prints = [...(prior?.prints ?? []), payloadFingerprint(formData)];
+      unconfirmedCt01.set(memoryKey, { id, prints });
       let response: { data: unknown; error: unknown };
       try {
         response = await supabase
@@ -127,15 +127,16 @@ export const useCreateCT01Declaration = () => {
       const duplicate = isUniqueViolation(error);
       if (error && !duplicate && !hasUnconfirmedResponse(error)) {
         // Máy chủ từ chối rõ. Mã của một lần gửi trước còn chưa rõ thì giữ: lời từ chối lần này không nói gì về lần đó.
-        if (!reused) unconfirmedCt01.delete(memoryKey);
+        if (!prior) unconfirmedCt01.delete(memoryKey);
         throw error;
       }
       // Không có dòng trả về, lỗi mạng hoặc trùng mã: đọc đúng mã mới biết lần gửi đã ghi chưa.
       const read = await readCt01ById(id);
       if (read.state === "found") {
         unconfirmedCt01.delete(memoryKey);
-        if (prior && prior.fingerprint !== fingerprint) {
-          throw new FinancialAlreadyRecordedError(`Tờ khai CT01 đã được lưu ở lần gửi trước với thông tin lúc đó (mã ${id}). Mở tờ khai đó để kiểm tra và sửa nếu cần; bấm lưu lại nếu vẫn muốn tạo thêm.`, [id]);
+        // Đã sửa nội dung giữa các lần bấm: máy chủ giữ bản của lần nào thì báo đúng lần đó, không coi là đã lưu nội dung mới.
+        if (savedBeforeEdit(read.row, formData, prints)) {
+          throw new FinancialAlreadyRecordedError(`Tờ khai CT01 đã được lưu ở lần gửi trước với thông tin lúc đó (mã ${id}). Phần vừa sửa chưa lưu; bấm lưu lại để lưu thêm một tờ khai theo nội dung đang điền.`, [id]);
         }
         return read.row;
       }
@@ -143,7 +144,8 @@ export const useCreateCT01Declaration = () => {
         unconfirmedCt01.delete(memoryKey);
         throw new FinancialAlreadyRecordedError(`Tờ khai CT01 mã ${id} đã có trên máy chủ (lần gửi trước đã ghi) nhưng bạn không xem được. Nhờ quản lý kiểm tra.`, [id]);
       }
-      throw new FinancialWorkflowError("Chưa xác nhận được kết quả lưu tờ khai CT01. Giữ nguyên thông tin rồi bấm lưu lại: máy gửi lại đúng mã tờ khai này nên không tạo trùng.", "unknown", [{ id, label: "Mã tờ khai đang chờ xác nhận" }], error);
+      // Lặp lại được: lần bấm sau gửi lại đúng mã, nên tờ khai không khoá.
+      throw new RepeatableWriteUnknownError("lưu tờ khai CT01", error, [{ id, label: "Mã tờ khai đang chờ xác nhận" }], "Giữ nguyên thông tin rồi bấm lưu lại: máy gửi lại đúng mã tờ khai này nên không tạo trùng.");
     },
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({

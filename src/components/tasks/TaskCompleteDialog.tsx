@@ -21,6 +21,7 @@ import JobCaptureCamera, {
   type JobCaptureResult,
 } from "@/components/tasks/JobCaptureCamera";
 import { awardAndNotifyJobBonus } from "@/lib/salaryBonusNotify";
+import { scrollToNotice } from "@/lib/formErrors";
 import { jsonProp } from "@/lib/jsonValue";
 import { v5TickFromJob } from "@/hooks/useV5TickFromJob";
 import { useJobFacts, useWorkSwitches } from "@/hooks/staff-day/useJobRules";
@@ -227,7 +228,7 @@ export default function TaskCompleteDialog({
   const formBody = (
     <>
       <FullQuestionCard question={question} disabled={processing} />
-      {outcomeMessage && <div role="alert" className="rounded border border-amber-500 p-3 text-sm">{outcomeMessage}</div>}
+      {outcomeMessage && <div key={outcomeMessage} ref={scrollToNotice} role="alert" className="rounded border border-amber-500 p-3 text-sm">{outcomeMessage}</div>}
       {savedPhoto && <div className="space-y-1"><p className="text-sm">Ảnh đã tải lên</p><StorageImage value={savedPhoto} className="h-24 w-24 rounded object-cover" /></div>}
       <div className="text-[12px] text-muted-foreground">
         {job.code} — {job.title}

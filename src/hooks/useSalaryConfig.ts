@@ -1,3 +1,4 @@
+import { beforeWrite } from "@/lib/beforeWrite";
 import { holidayDeleteErrorMessage, salarySettingsErrorMessage } from "@/lib/salarySettingsFeedback";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -165,8 +166,12 @@ export const useSaveBonusRules = () => {
     mutationFn: async (rules: SalaryRules) => {
       const user = await getSessionUser();
       if (!user) throw new Error("Chưa đăng nhập");
-      const { data: existing , error: sourceError5 } = await (supabase.from("salary_bonus_rules").select("id, rules") as any).limit(1).maybeSingle();
-      if (sourceError5) throw sourceError5;
+      // Mới đọc quy tắc đang có, chưa ghi: mất mạng ở đây thì bấm lưu lại được.
+      const existing = await beforeWrite("lưu quy tắc thưởng", async () => {
+        const { data, error } = await supabase.from("salary_bonus_rules").select("id, rules").limit(1).maybeSingle();
+        if (error) throw error;
+        return data;
+      });
       // GIỮ staffMonths (cài đặt tháng hiển thị) khi lưu lại quy tắc thưởng.
       const staffMonths = ((existing as any)?.rules?.staffMonths) || {};
       const merged = { ...rules, staffMonths };

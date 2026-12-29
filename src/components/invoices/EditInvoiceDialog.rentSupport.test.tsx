@@ -10,7 +10,7 @@ vi.mock('@/hooks/useBuildingServices', () => ({ useBuildingServices: () => ({ da
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org1' }) }));
 vi.mock('@/lib/invoiceRentSupport', async original => ({ ...await original<typeof import('@/lib/invoiceRentSupport')>(), readInvoiceRentSupportPlan: api.plan, quoteInvoiceRentSupport: api.quote, readSavedInvoiceSupportRequest: api.read }));
-vi.mock('./invoice-entry/InvoiceEntryShell', () => ({ InvoiceEntryShell: ({ ctl, onSubmit, submit, validationError, onResetAll }: React.ComponentProps<typeof import('./invoice-entry/InvoiceEntryShell').InvoiceEntryShell>) => <form onSubmit={onSubmit}><input aria-label="Tháng" value={ctl.v.billing_month} onChange={e => ctl.set.billingMonth(e.target.value)} /><input aria-label="Giảm trừ" value={ctl.v.discount_amount} onChange={e => ctl.set.discount(Number(e.target.value))} /><input aria-label="Giá thuê" value={ctl.v.rent_price} onChange={e => ctl.set.rent(Number(e.target.value))} /><div>{validationError}</div><button type="button" onClick={onResetAll}>Reset</button><button type="submit" disabled={submit.disabled}>Lưu</button></form> }));
+vi.mock('./invoice-entry/InvoiceEntryShell', () => ({ InvoiceEntryShell: ({ ctl, onSubmit, submit, validationError, notice, onResetAll }: React.ComponentProps<typeof import('./invoice-entry/InvoiceEntryShell').InvoiceEntryShell>) => <form onSubmit={onSubmit}><input aria-label="Tháng" value={ctl.v.billing_month} onChange={e => ctl.set.billingMonth(e.target.value)} /><input aria-label="Giảm trừ" value={ctl.v.discount_amount} onChange={e => ctl.set.discount(Number(e.target.value))} /><input aria-label="Giá thuê" value={ctl.v.rent_price} onChange={e => ctl.set.rent(Number(e.target.value))} /><div>{validationError}</div>{notice}<button type="button" onClick={onResetAll}>Reset</button><button type="submit" disabled={submit.disabled}>Lưu</button></form> }));
 afterEach(cleanup);
 beforeEach(() => {
   api.sourceBlocked = false; api.update.mockReset(); api.read.mockReset().mockResolvedValue(null);
@@ -53,6 +53,22 @@ it('keeps settlement support at zero rather than consuming the monthly entitleme
   fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
   await waitFor(() => expect(api.update).toHaveBeenCalled());
   expect(api.update.mock.calls[0][0].formData.rent_support_context.manual_discount_amount).toBe('20000');
+});
+it('mất mạng lúc kiểm tra lần bấm trước: nói rõ là chưa kiểm được và bấm lại được', async () => {
+  api.update.mockImplementation((_input, callbacks) => callbacks.onError({ code: 'P0001', message: 'Từ chối' }));
+  open();
+  const save = screen.getByRole('button', { name: 'Lưu' });
+  await waitFor(() => expect(save).toHaveProperty('disabled', false));
+  fireEvent.click(save);
+  await waitFor(() => expect(api.update).toHaveBeenCalledTimes(1));
+  api.read.mockRejectedValueOnce(Object.assign(new Error('Chưa xác minh được kết quả lần lưu trước.'), { cause: { message: 'TypeError: Load failed', code: '' } }));
+  const scroll = vi.fn();
+  HTMLElement.prototype.scrollIntoView = scroll;
+  fireEvent.click(save);
+  expect(scroll.mock.contexts).toEqual([await screen.findByText('Mất kết nối lúc kiểm tra lần bấm trước. Kiểm tra mạng rồi bấm lại.')]);
+  expect(save).toHaveProperty('disabled', false);
+  fireEvent.click(save);
+  await waitFor(() => expect(api.update).toHaveBeenCalledTimes(2));
 });
 it.each(['reconcile', 'source'])('keeps only the old readback when %s blocks a changed ready edit form', async block => {
   api.update.mockImplementation((_input, callbacks) => callbacks.onError(block === 'reconcile' ? new TypeError('Failed to fetch') : new Error('definitive rejection')));

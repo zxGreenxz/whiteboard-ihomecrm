@@ -1,5 +1,5 @@
 import { validateInputDrafts } from "@/lib/inputDraftValidation";
-import { focusFirstError } from '@/lib/formErrors';
+import { focusFirstError, scrollToNotice } from '@/lib/formErrors';
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { toast } from 'sonner';
 import { saveJobAndMaterials, type JobSaveOutcome } from '@/lib/taskFeedback';
@@ -258,7 +258,7 @@ export default function TaskCreateDialog({
   })}</>;
   const formBody = (
     <QueryRegion label="danh mục tạo công việc" queries={[buildingsQuery, roomsQuery, typesQuery, peopleQuery]} skeleton="detail" rows={5}>
-      {saveOutcome && <div role="alert" tabIndex={-1} className="rounded border border-amber-500 p-3 text-sm">
+      {saveOutcome && <div ref={scrollToNotice} role="alert" tabIndex={-1} className="rounded border border-amber-500 p-3 text-sm">
         Chưa xác nhận được kết quả tạo công việc. Kiểm tra danh sách công việc trước khi gửi lại để tránh tạo trùng.
       </div>}
       {/* Mô tả nhanh */}

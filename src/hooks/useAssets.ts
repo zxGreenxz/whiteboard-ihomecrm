@@ -1,6 +1,7 @@
 import { inventoryHistory } from '@/lib/inventoryHistory';
+import { createRecordOnce, normalizeVietnameseName } from '@/lib/clientRecordCreate';
 import {FinancialWorkflowError} from '@/lib/financialWorkflow';
-import {confirmedRecordId,recordWriteMessage,repeatableWrite} from '@/lib/recordWriteOutcome';
+import {confirmedRecordId,recordWriteNotice,repeatableWrite} from '@/lib/recordWriteOutcome';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { getSessionUser } from "@/lib/authSession";
@@ -13,7 +14,7 @@ import { normalizeVietnamese } from "@/lib/utils";
 import { friendlyError } from "@/lib/friendlyError";
 
 function reportAssetFailure(error: unknown, title: string, operation: string) {
-  if(error instanceof FinancialWorkflowError){toast.error(title,{description:recordWriteMessage(error,operation)});return;}
+  if(error instanceof FinancialWorkflowError){toast.error(...recordWriteNotice(error,operation,title));return;}
   const feedback = friendlyError(error, title, { operation });
   toast.error(feedback.title, { description: feedback.description });
 }
@@ -44,13 +45,11 @@ async function createAssetRecordOnce<T extends { id: string }>(input: {
   describe: (row: Record<string, unknown>) => string;
 }): Promise<CreatedAssetRecord<T>> {
   return repeatableWrite(input.operation, async () => {
-    const { createRecordOnce, normalizeVietnameseName, pickClientId } = await import('@/lib/clientRecordCreate');
     const organizationId = input.organizationId ?? '';
     const matchKeys = [input.matchKey(normalizeVietnameseName)];
-    // Có lần bấm trước còn chưa rõ của cùng bản ghi không: chỉ khi đó «đã có trên máy chủ» mới là do lần bấm trước ghi.
-    // Không có thì đó là chính lần gửi này (mất phản hồi nhưng đọc lại thấy), báo tạo xong như thường.
-    const prior = pickClientId(input.table, input.userId, organizationId, matchKeys).reused;
-    const { row, replayed } = await createRecordOnce<T>({
+    // `prior`: gửi lại mã của một lần bấm trước còn chưa rõ. Chỉ khi đó «đã có trên máy chủ» mới là do lần bấm trước ghi; không thì đó là
+    // chính lần gửi này (mất phản hồi nhưng đọc lại thấy), báo tạo xong như thường.
+    const { row, replayed, prior } = await createRecordOnce<T>({
       table: input.table, userId: input.userId, organizationId, matchKeys,
       payload: input.payload, operation: input.operation, sameAs: stored => sameEnteredFields(stored, input.payload, input.fields), describe: input.describe,
     });

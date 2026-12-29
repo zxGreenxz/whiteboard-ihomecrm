@@ -20,6 +20,7 @@ import { markLocalWrite } from "@/hooks/useRealtimeDataSync";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { withOrg, withOrgAll } from "@/lib/orgPayload";
 import { vnTodayISO } from "@/lib/vnDate";
+import { repeatableWrite } from '@/lib/recordWriteOutcome';
 import {
   createContractV2,
   buildCreateContractRpcArgs,
@@ -762,8 +763,6 @@ export const useSyncContractServices = () => {
         unit_price: s.unit_price,
         initial_reading: s.initial_reading ?? null,
       }));
-      // Chỉ cần lúc lưu: không kéo thêm module vào gói tải trang.
-      const { repeatableWrite } = await import("@/lib/recordWriteOutcome");
       onPhase?.("reconciling");
       await repeatableWrite("lưu dịch vụ của hợp đồng", async () => {
         const client = supabase as unknown as { rpc: ReplaceContractServicesRpc };

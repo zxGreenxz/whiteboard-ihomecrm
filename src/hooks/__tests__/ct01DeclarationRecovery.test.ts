@@ -14,6 +14,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: (table: str
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org-a' }) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
+import { recordWriteBlocked, recordWriteMessage } from '@/lib/recordWriteOutcome';
 import { forgetUnconfirmedCt01, useCreateCT01Declaration } from '../useCT01Declarations';
 
 const form = (name = 'Người khai mẫu'): CT01FormData => ({ registration_authority: 'Công an phường mẫu', full_name: name, date_of_birth: '1990-01-01', gender: 'Nam', id_number: '000000000000', family_members: [] });
@@ -53,15 +54,50 @@ describe('tờ khai CT01 (cách D, không giữ dấu)', () => {
     expect(pendingKeys()).toEqual([]);
   });
 
+  it('kết quả chưa rõ không khoá tờ khai: câu báo dặn bấm lưu lại thì nút lưu phải còn bấm được', async () => {
+    io.server.failNext('ct01_declarations', 'insert', 'drop-after');
+    io.server.failNext('ct01_declarations', 'read', 'drop-before');
+    const error = await save().catch((reason: unknown) => reason);
+    expect(recordWriteMessage(error, 'lưu tờ khai CT01')).toMatch(/Chưa xác nhận được kết quả lưu tờ khai CT01\. Giữ nguyên thông tin rồi bấm lưu lại/);
+    expect(recordWriteBlocked(error)).toBe(false);
+  });
+
   it('lần trước đã ghi (mất phản hồi) mà lần này đổi nội dung: báo đã lưu với thông tin lúc đó kèm mã, không coi là đã lưu nội dung mới', async () => {
     io.server.failNext('ct01_declarations', 'insert', 'drop-after');
     io.server.failNext('ct01_declarations', 'read', 'drop-before');
     await expect(save()).rejects.toMatchObject({ outcome: 'unknown' });
-    await expect(save(form('Người khai đã sửa'))).rejects.toMatchObject({ alreadyRecorded: true, recordIds: [insertedIds()[0]], message: expect.stringContaining('thông tin lúc đó') });
+    await expect(save(form('Người khai đã sửa'))).rejects.toMatchObject({ alreadyRecorded: true, recordIds: [insertedIds()[0]], message: expect.stringMatching(/thông tin lúc đó.*Phần vừa sửa chưa lưu; bấm lưu lại để lưu thêm một tờ khai/) });
     expect(rows()).toHaveLength(1);
+    // Câu báo hứa «bấm lưu lại» là lưu được nội dung mới: lần này phải ra tờ khai thứ hai mang đúng nội dung đó.
     await expect(save(form('Người khai đã sửa'))).resolves.toMatchObject({ full_name: 'Người khai đã sửa' });
     expect(rows()).toHaveLength(2);
   });
+
+  // 28/12/2026 (Codex soát): nút Lưu không còn khoá nên sửa chữ giữa hai lần bấm là chuyện thường. Trước đây chỉ nhớ nội dung
+  // của lần gửi cuối: lần 2 mất trên đường là quên nội dung lần 1, lần 3 báo «đã lưu» trong khi máy chủ giữ nội dung cũ.
+  it('lần 1 đã ghi, sửa chữ, lần 2 mất trên đường: lần 3 không báo đã lưu nội dung mới khi máy chủ giữ nội dung cũ', async () => {
+    io.server.failNext('ct01_declarations', 'insert', 'drop-after');
+    io.server.failNext('ct01_declarations', 'read', 'drop-before');
+    await expect(save()).rejects.toMatchObject({ outcome: 'unknown' });
+    io.server.failNext('ct01_declarations', 'insert', 'drop-before');
+    io.server.failNext('ct01_declarations', 'read', 'drop-before');
+    await expect(save(form('Người khai đã sửa'))).rejects.toMatchObject({ outcome: 'unknown' });
+    await expect(save(form('Người khai đã sửa'))).rejects.toMatchObject({ alreadyRecorded: true, recordIds: [insertedIds()[0]], message: expect.stringContaining('thông tin lúc đó') });
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toMatchObject({ full_name: 'Người khai mẫu' });
+  });
+
+  it('lần 1 mất trên đường, sửa chữ, lần 2 đã ghi mà mất phản hồi: lần 3 báo đã lưu, vì máy chủ giữ đúng nội dung mới', async () => {
+    io.server.failNext('ct01_declarations', 'insert', 'drop-before');
+    io.server.failNext('ct01_declarations', 'read', 'drop-before');
+    await expect(save()).rejects.toMatchObject({ outcome: 'unknown' });
+    io.server.failNext('ct01_declarations', 'insert', 'drop-after');
+    io.server.failNext('ct01_declarations', 'read', 'drop-before');
+    await expect(save(form('Người khai đã sửa'))).rejects.toMatchObject({ outcome: 'unknown' });
+    await expect(save(form('Người khai đã sửa'))).resolves.toMatchObject({ id: insertedIds()[0], full_name: 'Người khai đã sửa' });
+    expect(rows()).toHaveLength(1);
+  });
+
   it('dấu cũ gieo sẵn (khoá chung theo khách): thấy tờ khai quanh giờ kẹt ⇒ chỉ báo «có thể đã lưu» kèm mã, gỡ dấu; lần lưu sau tạo bình thường', async () => {
     const stuckAt = new Date(Date.now() - 10 * 60_000);
     io.server.rows.ct01_declarations = [{ id: 'ct01-legacy', customer_id: 'customer-1', user_id: 'actor', organization_id: 'org-a', created_at: stuckAt.toISOString() }];

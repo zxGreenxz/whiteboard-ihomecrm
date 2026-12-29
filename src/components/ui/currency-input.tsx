@@ -16,18 +16,19 @@ function display(value?:number|null,showZero=false){return value!=null&&Number.i
 export const CurrencyInput=React.forwardRef<HTMLInputElement,CurrencyInputProps>(function CurrencyInput(
  {value,onChange,onClear,onBlur,suffix=true,className,placeholder,allowNegative=false,showZero=false,...rest},ref){
  const [text,setText]=React.useState(()=>display(value,showZero));const [error,setError]=React.useState<string>();
- const [focused,setFocused]=React.useState(false);const lastEmitted=React.useRef<number|undefined>();
+ const [focused,setFocused]=React.useState(false);const lastEmitted=React.useRef(Number.NaN);
  const inputRef=React.useRef<HTMLInputElement|null>(null);const errorId=React.useId()+'-currency-error';
  const setRef=React.useCallback((node:HTMLInputElement|null)=>{inputRef.current=node;if(typeof ref==='function')ref(node);else if(ref)ref.current=node;},[ref]);
  useInputDraftGuard(inputRef,error);
  React.useEffect(()=>{
   if(Object.is(value,lastEmitted.current)||focused||Number.isNaN(value)||error)return;
-  setText(display(value,showZero));setError(undefined);
+  // Ô nay theo số nơi gọi đặt: quên số vừa gõ, không thì lần nơi gọi đặt lại đúng số đó ô vẫn đứng ở số cũ.
+  setText(display(value,showZero));setError(undefined);lastEmitted.current=Number.NaN;
  },[value,focused,showZero]);
  const handleChange=(e:React.ChangeEvent<HTMLInputElement>)=>{
   const raw=e.target.value;const parsed=parseCurrencyAmount(typedAmountText(text,e,{allowNegative}),{allowNegative,emptyAsZero:true});
   setText(parsed.value==null?raw:raw.trim()===''?'':parsed.value.toLocaleString('vi-VN'));setError(parsed.error);
-  if(onClear && !raw.trim()){lastEmitted.current=undefined;onClear();return;}
+  if(onClear && !raw.trim()){lastEmitted.current=Number.NaN;onClear();return;}
   const next=parsed.value??Number.NaN;lastEmitted.current=next;onChange?.(next);
  };
  const describedBy=[rest['aria-describedby'],error?errorId:undefined].filter(Boolean).join(' ')||undefined;

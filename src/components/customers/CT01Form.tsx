@@ -29,9 +29,13 @@ interface CT01FormProps {
   customer: Customer;
   onSubmit: (values: CT01FormValues) => void | Promise<void>;
   isLoading?: boolean;
+  /** Lần lưu trước chưa rõ kết quả: khoá form mà không nói «Đang xử lý…». */
+  locked?: boolean;
+  /** Tạm chưa cho lưu nhưng vẫn điền tiếp được. */
+  submitDisabled?: boolean;
 }
 
-export function CT01Form({ customer, onSubmit, isLoading }: CT01FormProps) {
+export function CT01Form({ customer, onSubmit, isLoading, locked, submitDisabled }: CT01FormProps) {
   const form = useForm<CT01FormValues>({
     resolver: zodResolver(ct01Schema) as Resolver<CT01FormValues>,
     defaultValues: {
@@ -53,10 +57,13 @@ export function CT01Form({ customer, onSubmit, isLoading }: CT01FormProps) {
     },
   });
 
+  // Phải đọc trong lượt vẽ: react-hook-form chỉ theo dõi «đã sửa» khi đó. Đọc trong effect thì luôn ra «chưa sửa», và mỗi lần
+  // lưu hỏng form lại điền từ hồ sơ khách, xoá mất chữ vừa gõ.
+  const { isDirty } = form.formState;
   const loadedCustomerId = useRef<string>();
   useEffect(() => {
     if (customer) {
-      if (loadedCustomerId.current === customer.id && (form.formState.isDirty || isLoading)) return;
+      if (loadedCustomerId.current === customer.id && (isDirty || isLoading || locked)) return;
       loadedCustomerId.current = customer.id;
       const filled = autoFillCT01FromCustomer(customer);
       form.reset({
@@ -77,12 +84,12 @@ export function CT01Form({ customer, onSubmit, isLoading }: CT01FormProps) {
         family_members: filled.family_members ?? [],
       });
     }
-  }, [customer, form, isLoading]);
+  }, [customer, form, isDirty, isLoading, locked]);
 
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-        <fieldset disabled={isLoading} className="min-w-0 space-y-6">
+        <fieldset disabled={isLoading || locked} className="min-w-0 space-y-6">
         {/* Cơ quan ĐKCT - full width */}
         <FormField
           control={form.control}
@@ -319,7 +326,7 @@ export function CT01Form({ customer, onSubmit, isLoading }: CT01FormProps) {
         </div>
 
         <div className="flex justify-end">
-          <Button type="submit" disabled={isLoading}>
+          <Button type="submit" disabled={isLoading || locked || submitDisabled}>
             {isLoading ? 'Đang xử lý...' : 'Lưu phiếu CT01'}
           </Button>
         </div>

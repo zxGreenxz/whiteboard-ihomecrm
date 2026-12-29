@@ -2,6 +2,7 @@ import { previousMonths, type DebtByMonth } from '@/lib/contractCollection';
 import { useContractDebts } from '@/hooks/useContractDebts';
 import { representativeName } from '@/lib/invoiceRepresentative';
 import {invoiceFailureMessage,InvoicePartialError} from '@/lib/invoiceFeedback';
+import {scrollToNotice} from '@/lib/formErrors';
 import {voucherOutcomeUnknown} from '@/lib/voucherFeedback';
 import { useEffect, useMemo, useState } from 'react';
 import { useForm, type Resolver } from 'react-hook-form';
@@ -224,7 +225,8 @@ const DraftInvoiceEditor = ({ open, onOpenChange, invoice }: EditInvoiceDialogPr
       }
       if (prepared.context) formData.rent_support_context = prepared.context;
     } catch (error) {
-      setSubmitError(invoiceFailureMessage(error, 'sửa hoá đơn')); return;
+      // Bước này chỉ đọc: mất mạng ở đây là lượt bấm này chưa gửi gì.
+      setSubmitError(voucherOutcomeUnknown(error) ? 'Mất kết nối lúc kiểm tra lần bấm trước. Kiểm tra mạng rồi bấm lại.' : invoiceFailureMessage(error, 'sửa hoá đơn')); return;
     }
     updateMutation.mutate(
       { id: invoice.id, formData },
@@ -273,7 +275,7 @@ const DraftInvoiceEditor = ({ open, onOpenChange, invoice }: EditInvoiceDialogPr
           Chưa tải được nợ của các tháng trước. Giữ nguyên nguồn nợ đã lưu.{' '}
           <button type="button" className="underline" onClick={() => void contractDebts.retry()}>Thử lại</button>
         </p>}
-        {submitError&&<p role="alert" className="text-destructive">{submitError}</p>}
+        {submitError&&<p key={submitError} ref={scrollToNotice} role="alert" className="text-destructive">{submitError}</p>}
       </>}
       onResetAll={() => { support.resetParts(); reset(decomposed.values); }}
       onCancel={() => onOpenChange(false)}

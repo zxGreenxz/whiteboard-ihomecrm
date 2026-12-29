@@ -9,6 +9,12 @@ export interface ErrorFocusOptions {
   waitForEnabled?: boolean;
 }
 
+/**
+ * Kéo câu báo vừa hiện vào tầm mắt. Trên điện thoại nút lưu ghim ở chân còn câu báo nằm đầu hoặc cuối form, nên người dùng chỉ thấy nút mờ đi
+ * mà không biết vì sao. Dùng làm `ref` của câu báo, kèm `key` là chính câu đó để câu mới lại được kéo vào.
+ */
+export const scrollToNotice = (node: HTMLElement | null): void => { node?.scrollIntoView?.({ block: 'center' }); };
+
 export function flattenFieldErrors(errors: unknown, prefix = ''): Record<string, string> {
   if (prefix === 'root' || prefix.startsWith('root.')) return {};
   if (typeof errors === 'string') return prefix ? { [prefix]: errors } : {};

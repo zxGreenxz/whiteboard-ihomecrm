@@ -1,5 +1,6 @@
+import { createRecordOnce, loadLegacyPendingExit, normalizeVietnameseName } from '@/lib/clientRecordCreate';
 import { FinancialWorkflowError } from '@/lib/financialWorkflow';
-import { confirmedRecordId, recordWriteMessage, repeatableWrite } from '@/lib/recordWriteOutcome';
+import { confirmedRecordId, recordWriteNotice, repeatableWrite } from '@/lib/recordWriteOutcome';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { withOrg } from '@/lib/orgPayload';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -119,7 +120,6 @@ export const useCreateBuilding = (options:{silentSuccess?:boolean}={}) => {
       const user=await getSessionUser();if(!user)throw new Error('Not authenticated');
       const payload=withOrg({...building,district,user_id:user.id},selectedOrganizationId);
       const created=await repeatableWrite('tạo tòa nhà',async()=>{
-        const {createRecordOnce,normalizeVietnameseName}=await import('@/lib/clientRecordCreate');
         const {row}=await createRecordOnce<Building>({
           table:'buildings',userId:user.id,organizationId:payload.organization_id,
           matchKeys:[`n:${normalizeVietnameseName(building.name)}`],
@@ -128,12 +128,15 @@ export const useCreateBuilding = (options:{silentSuccess?:boolean}={}) => {
         });
         return row;
       });
-      try { const { forgetLegacyPending } = await import('@/lib/legacyPendingExit'); await forgetLegacyPending({ namespace: 'building-create', businessKey: 'create' }); }
-      catch { /* Dấu bản trước không còn chặn gì; gỡ hỏng thì lần tạo sau gỡ lại. */ }
+      // Màn tạo toà còn lưu chủ sở hữu và dịch vụ sau bước này: không để một lượt nạp mã hỏng làm trang tải lại giữa chừng.
+      try {
+        const exit = await loadLegacyPendingExit('building-create', 'create');
+        if (exit) { const { forgetLegacyPending } = exit; await forgetLegacyPending({ namespace: 'building-create', businessKey: 'create' }); }
+      } catch { /* Dấu bản trước không còn chặn gì; gỡ hỏng thì lần tạo sau gỡ lại. */ }
       return created;
     },
     onSuccess:data=>{refresh();if(!options.silentSuccess)toast.success(`Đã tạo tòa nhà ${data.name || data.id}`);},
-    onError:error=>{refresh();toast.error('Chưa tạo được tòa nhà',{description:recordWriteMessage(error,'tạo tòa nhà')});},
+    onError:error=>{refresh();toast.error(...recordWriteNotice(error, 'tạo tòa nhà', 'Chưa tạo được tòa nhà'));},
   });
 };
 export const useUpdateBuilding = (options:{silentSuccess?:boolean}={}) => {
@@ -148,7 +151,7 @@ export const useUpdateBuilding = (options:{silentSuccess?:boolean}={}) => {
       if(error)throw error;confirmedRecordId(data,'cập nhật tòa nhà',id);return data;
     },
     onSuccess:data=>{refresh();queryClient.invalidateQueries({queryKey:['commission-prefill']});queryClient.invalidateQueries({queryKey:['commission-interventions']});if(!options.silentSuccess)toast.success(`Đã cập nhật tòa nhà ${data.name || data.id}`);},
-    onError:error=>{refresh();toast.error('Chưa cập nhật được tòa nhà',{description:recordWriteMessage(error,'cập nhật tòa nhà')});},
+    onError:error=>{refresh();toast.error(...recordWriteNotice(error, 'cập nhật tòa nhà', 'Chưa cập nhật được tòa nhà'));},
   });
 };
 // Soft delete building
@@ -232,7 +235,7 @@ export const useUpdateBuildingStatus = () => {
       return { previousBuildings };
     },
     onError: (error, _variables, context) => {
-      toast.error('Chưa đổi được trạng thái tòa nhà',{description:recordWriteMessage(error,'đổi trạng thái tòa nhà')});
+      toast.error(...recordWriteNotice(error, 'đổi trạng thái tòa nhà', 'Chưa đổi được trạng thái tòa nhà'));
       // Revert on error
       if (context?.previousBuildings) {
         queryClient.setQueryData(["buildings"], context.previousBuildings);

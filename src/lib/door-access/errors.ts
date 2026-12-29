@@ -6,6 +6,8 @@
  * gửi lại; người dùng xem Lịch sử ra vào / Nhật ký thao tác trước.
  */
 
+import { isLostConnectionText } from "@/lib/lostConnectionText";
+
 export type DoorAccessErrorKind =
   | "session"
   | "not_connected"
@@ -60,7 +62,8 @@ export function doorErrorMessage(error: unknown, fallback = "Chưa thực hiện
   return isDoorAccessError(error) ? error.message : fallback;
 }
 
-const NETWORK_TEXT = /Failed to fetch|\bLoad failed|NetworkError|network error|fetch failed|ERR_INTERNET|ERR_NETWORK|timed? ?out|AbortError/i;
+/** Chữ báo mạng ngoài các câu của trình duyệt (những câu đó ở `lostConnectionText`). */
+const NETWORK_TEXT = /fetch failed|ERR_INTERNET|ERR_NETWORK|timed? ?out|AbortError/i;
 const MAX_SERVER_TEXT = 300;
 
 /** Câu máy chủ gửi kèm (đã là tiếng Việt cho người dùng) — cắt ngắn, bỏ khoảng trắng thừa. */
@@ -128,7 +131,7 @@ export function rpcFailure(error: RpcErrorLike, context: { operation: string; mu
     default:
       break;
   }
-  if (code === null && (message === null || NETWORK_TEXT.test(message))) {
+  if (code === null && (message === null || isLostConnectionText(message) || NETWORK_TEXT.test(message))) {
     return mutation
       ? new DoorAccessError("unavailable", unknownOutcome(operation), { outcomeUnknown: true })
       : new DoorAccessError("unavailable", `Mất kết nối — chưa ${operation} được. Thử lại sau giây lát.`);

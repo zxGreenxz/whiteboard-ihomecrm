@@ -1,5 +1,6 @@
 import {friendlyError, type OperationErrorRule} from './friendlyError';
 import {voucherOutcomeUnknown} from './voucherFeedback';
+import {NotSentError} from './beforeWrite';
 export const SALARY_SETTINGS_RULES: readonly OperationErrorRule[] = [
  {message:'Người này chưa có cấu hình hưởng lương trong công ty',description:'Người nhận chưa có cấu hình hưởng lương. Chọn lại người nhận hoặc bổ sung cấu hình.',fieldErrors:{staffId:'Chọn người đã có cấu hình hưởng lương.'}},
  {message:'Tên khoản trống hoặc quá dài',description:'Nhập tên khoản từ 1 đến 120 ký tự.',fieldErrors:{label:'Nhập tên khoản từ 1 đến 120 ký tự.'}},
@@ -19,7 +20,10 @@ export const SALARY_SETTINGS_RULES: readonly OperationErrorRule[] = [
  {message:'Chỉ chủ được đổi cấu hình lương v5',description:'Bạn không có quyền đổi cấu hình lương. Liên hệ chủ công ty.'},
  {message:/^CHẶN LOCK: .+ chưa qua đủ 3 ASSERT \(caps=.+, flags=.+, payment_join=.+\)$/,description:'Chưa đủ điều kiện ghi vào lương. Kiểm tra các nhân viên có cảnh báo trong bảng đối soát tháng.'},
 ];
-export function salarySettingsErrorMessage(error:unknown,operation:string){const f=friendlyError(error,`Chưa ${operation}.`,{operation,financial:true,rules:SALARY_SETTINGS_RULES});return `${f.title} ${f.description}`;}
+export function salarySettingsErrorMessage(error:unknown,operation:string){
+ // Chưa gửi gì thì chỉ dặn bấm lại: `operation` có thể kèm lời dặn kiểm tra nhật ký, trái với câu này.
+ if(error instanceof NotSentError)return error.message;
+ const f=friendlyError(error,`Chưa ${operation}.`,{operation,financial:true,rules:SALARY_SETTINGS_RULES});return `${f.title} ${f.description}`;}
 /**
  * Xóa ngày lễ kéo theo dời phiếu kiểm tra nhà, nên có lúc phải đợi lượt quét của máy hay người đang bấm xong phiếu. Ba mã này nghĩa
  * là máy chủ đã hủy lệnh, ngày lễ còn nguyên. Không phải giao dịch tiền nên không hướng người dùng sang sổ quỹ.

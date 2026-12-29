@@ -1,3 +1,5 @@
+import { isLostConnectionText } from "./lostConnectionText";
+
 export type FinanceQueryErrorKind = "transient" | "blocking";
 
 interface FinanceQueryLike<T> {
@@ -59,7 +61,8 @@ export function classifyFinanceQueryError(error: unknown): FinanceQueryErrorKind
 
   if (
     (status != null && status >= 500 && status <= 599) ||
-    /timeout|timed out|network|failed to fetch|connection|econn|socket|service unavailable|too many requests|rate[- ]limit(?:ed|ing)?/.test(message)
+    isLostConnectionText(message) ||
+    /timeout|timed out|network|connection|econn|socket|service unavailable|too many requests|rate[- ]limit(?:ed|ing)?/.test(message)
   ) {
     return "transient";
   }
