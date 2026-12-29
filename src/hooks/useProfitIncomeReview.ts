@@ -5,9 +5,12 @@ import { useVacantRoomNotes } from '@/hooks/reports/realEstateReports';
 import { useAuth } from '@/hooks/useAuth';
 import { useMonthMeters } from '@/hooks/useBangChinhFund';
 import { useBuildings } from '@/hooks/useBuildings';
+import { OPEN_INVOICE_STATUSES } from '@/hooks/useDebtChart';
 import { myPermissionsQuery, type PermissionsMap } from '@/hooks/useMyPermissions';
 import { useProfitPendingReturns } from '@/hooks/useProfitPendingReturns';
 import { supabase } from '@/integrations/supabase/client';
+import type { Database } from '@/integrations/supabase/types';
+import { financialReadNumber, financialReadRows } from '@/lib/financialReadValidation';
 import { canUse } from '@/lib/permissionCheck';
 import { buildProfitIncomeIssues, incomeInvoice, incomeRoom, rentInvoice, type ProfitIncomeIssue } from '@/lib/profitIncomeReview';
 import { NO_BUILDING_ID, orgBuildingsOf } from '@/lib/profitReportScope';
@@ -50,6 +53,30 @@ async function readScoped<T extends { organization_id: string; building_id: stri
   return result;
 }
 
+const openInvoice = incomeInvoice.pick({ id: true, organization_id: true, building_id: true });
+type EffectiveDebtRow = Database['public']['Functions']['invoice_effective_outstanding_v1']['Returns'][number];
+
+// Phân trang đầu ra, luôn gửi cùng tập ID qua mọi kỳ và mọi lô toà để giữ liên kết gánh nợ.
+async function readEffectiveDebt(org: string, buildings: string[], signal: AbortSignal) {
+  const open = await readScoped(org, buildings, openInvoice, (batch, from, to) => supabase
+    .from('invoices').select('id, organization_id, building_id')
+    .eq('organization_id', org).in('building_id', batch).in('status', [...OPEN_INVOICE_STATUSES])
+    .is('deleted_at', null).gt('remaining_amount', 0).order('id').range(from, to).abortSignal(signal));
+  const ids = open.map(inv => inv.id);
+  const debt = new Map<string, number>();
+  if (!ids.length) return debt;
+  const expected = new Set(ids);
+  const rows = financialReadRows(await fetchAllRows<EffectiveDebtRow>((from, to) => supabase
+    .rpc('invoice_effective_outstanding_v1', { p_invoice_ids: ids })
+    .order('invoice_id').range(from, to).abortSignal(signal)));
+  for (const row of rows) {
+    if (!expected.delete(row.invoice_id)) throw new Error('Hoá đơn không khớp danh sách công nợ.');
+    debt.set(row.invoice_id, financialReadNumber(row.effective_outstanding));
+  }
+  if (debt.size !== ids.length) throw new Error('Chưa đọc đủ công nợ.');
+  return debt;
+}
+
 export function useProfitIncomeReview({ organizationId, period, buildingIds, enabled }: IncomeReviewOptions): IncomeReviewResult {
   const org = useOrganization();
   const auth = useAuth();
@@ -84,6 +111,7 @@ export function useProfitIncomeReview({ organizationId, period, buildingIds, ena
           contract_terminations(actual_move_out_date, status, approved_at, prorated_rent, outstanding_debt))`)
       .eq('organization_id', organizationId).in('building_id', batch).is('deleted_at', null)
       .eq('contracts.organization_id', organizationId).is('contracts.deleted_at', null)
+      .eq('contracts.contract_terminations.organization_id', organizationId)
       .lte('contracts.start_date', end)
       .or(`actual_end_date.gte.${period},and(actual_end_date.is.null,end_date.gte.${period})`, { referencedTable: 'contracts' })
       .order('id').range(from, to).abortSignal(signal)),
@@ -99,6 +127,12 @@ export function useProfitIncomeReview({ organizationId, period, buildingIds, ena
         .eq('organization_id', organizationId).in('building_id', batch).eq('billing_month', month)
         .is('deleted_at', null).neq('status', 'CANCELLED').eq('invoice_items.type', 'RENT')
         .order('id').range(from, to).abortSignal(signal)),
+  });
+  const debt = useQuery({
+    queryKey: ['invoices', 'profit-income-month', actor, organizationId, month, invoiceBuildings, 'effective-debt'],
+    enabled: invoiceBuildings.length > 0,
+    meta: { label: 'công nợ thực', errorDisplay: 'inline' },
+    queryFn: ({ signal }) => readEffectiveDebt(organizationId, invoiceBuildings, signal),
   });
   // !inner chỉ dùng ở kỳ khác. Hoá đơn cùng kỳ không có dòng RENT vẫn phải được rà nợ và điều chỉnh.
   const otherRent = useQuery({
@@ -170,10 +204,17 @@ export function useProfitIncomeReview({ organizationId, period, buildingIds, ena
   const readings = read(meters, meterBuildings, 'công tơ và chỉ số');
   const missingReadings = readings && (!Array.isArray(readings.meters) || !Array.isArray(readings.readings));
   if (missingReadings) errors.push('Chưa tải đủ công tơ và chỉ số.');
+  const monthly = read(invoices, invoiceBuildings, 'hoá đơn trong kỳ');
+  let effectiveDebt = read(debt, invoiceBuildings, 'công nợ thực');
+  if (effectiveDebt && monthly?.some(inv => OPEN_INVOICE_STATUSES.some(status => status === inv.status) &&
+      (inv.remaining_amount ?? inv.total_amount - inv.paid_amount) > 0 && !effectiveDebt?.has(inv.id))) {
+    errors.push('Công nợ và hoá đơn trong kỳ chưa khớp. Hãy tải lại.');
+    effectiveDebt = undefined;
+  }
   const issues = buildProfitIncomeIssues({
     period, today: vnTodayISO(), rentBuildingIds: rentBuildings, meterBuildingIds: meterBuildings,
     rooms: roomRows, pending: returns, meters: missingReadings ? undefined : readings,
-    invoices: read(invoices, invoiceBuildings, 'hoá đơn trong kỳ'),
+    invoices: monthly, effectiveDebt,
     otherRent: read(otherRent, rentBuildings, 'tiền thuê trên hoá đơn liên kỳ'),
     notes: read(notes, rentBuildings, 'thông tin thanh lý'),
   });

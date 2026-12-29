@@ -15,9 +15,8 @@ import { ProfitHubSlot } from "@/pages/reports/finance/ProfitHubShell";
 import { DonutBreakdown, HBars, MiniBars } from "./profitCharts";
 import { currentYear } from "./shareholderUtils";
 import { useMyShareholder, useShareholders } from "@/hooks/useShareholders";
-import { useBuildings } from "@/hooks/useBuildings";
 import { useProfitOverviewCoverage } from "@/hooks/useProfitOverviewCoverage";
-import { useOverviewLockedProfit } from "@/hooks/useLockedProfitSplit";
+import { allocationsForLocks, useOverviewLockedProfit } from "@/hooks/useLockedProfitSplit";
 import { ProfitRetainedFund } from "./ProfitRetainedFund";
 import { lockedSplitTitle, splitOpenNetByMonthEnd } from "@/lib/profitOverviewCoverage";
 import { ProfitCoverageCard } from "./ProfitCoverageCard";
@@ -38,7 +37,7 @@ import {
   POSITION_EXPLAIN, POSITION_LABELS, positionsForLedgerRows, summarizeLedgerRowPositions, UNPAID_NEGATIVE_NOTE,
 } from "@/lib/profitLedger/positionView";
 import { profitLedgerRouteState } from "@/lib/profitLedger/route";
-import { ownerSelfAdvanceSubject, selfAdvanceBlockedNote } from "@/lib/profitLedger/selfView";
+import { ownerSelfAdvanceSubject, selfAdvanceBlockedNote, shareholderOrganizationId } from "@/lib/profitLedger/selfView";
 import ProfitDistributeDialog from "./ProfitDistributeDialog";
 import { SharedFundEntry } from "./SharedFundEntry";
 import ProfitSelfAdvanceDialog from "./ProfitSelfAdvanceDialog";
@@ -77,12 +76,20 @@ export default function ProfitOverviewTab() {
   );
 
   const shareholdersQuery = useShareholders();
-  const { data: shareholders = [] } = shareholdersQuery;
-  const buildingsQuery = useBuildings();
-  const { data: buildings = [] } = buildingsQuery;
+  const shareholders = useMemo(
+    () => (shareholdersQuery.data ?? []).filter(s => selectedOrganizationId && shareholderOrganizationId(s) === selectedOrganizationId),
+    [shareholdersQuery.data, selectedOrganizationId]
+  );
   const profitMonthlyQuery = useProfitMonthly();
+  const { buildingsQuery, profitMonthly, lockedSplit, retained, fundRows, splitMessage } = useOverviewLockedProfit(
+    profitMonthlyQuery, selectedOrganizationId, permissions.isError || permissions.isPlaceholderData ? undefined : perms
+  );
+  const { data: buildings = [] } = buildingsQuery;
   const allocationsQuery = useProfitAllocations();
-  const { data: allocations = [] } = allocationsQuery;
+  const allocations = useMemo(
+    () => allocationsForLocks(allocationsQuery.data ?? [], profitMonthly),
+    [allocationsQuery.data, profitMonthly]
+  );
   // Cách tính cũ (phiếu chi theo cổ đông) — số đầu trang khi sổ tổng còn đang xem thử.
   const distributionsQuery = useShareholderDistributions();
   const { data: distributions = [] } = distributionsQuery;
@@ -220,10 +227,6 @@ export default function ProfitOverviewTab() {
     lastSettledThroughMonth: positions?.find((p) => p.shareholder_id === row.shareholder_id)?.last_settled_through_month ?? null,
   });
 
-  // KPI luỹ kế chỉ đọc các bản chốt hiện hành của công ty, đã loại tòa vận hành theo tháng.
-  const { profitMonthly, lockedSplit, retained, fundRows, splitMessage } = useOverviewLockedProfit(
-    profitMonthlyQuery, selectedOrganizationId, permissions.isError || permissions.isPlaceholderData ? undefined : perms
-  );
   const monthFilter = month === ALL ? null : Number(month);
   const coverageData = useProfitOverviewCoverage(year, monthFilter, profitMonthlyQuery.data);
 
@@ -303,9 +306,9 @@ export default function ProfitOverviewTab() {
               <div className="ph-kpi__label">
                 {shName ? `Được chia · ${shName}` : "Tổng được chia cổ đông"}
               </div>
-              <div className="ph-kpi__value ph-kpi__value--mint">{formatCurrency(totals.accrued)}</div>
+              <div className="ph-kpi__value ph-kpi__value--mint">{lockedSplit ? formatCurrency(totals.accrued) : "—"}</div>
               <div className="ph-kpi__sub">
-                {payRatio !== null ? `${payRatio}% LN đã chốt` : "theo tỷ lệ từng nhà"}
+                {!lockedSplit ? splitMessage : payRatio !== null ? `${payRatio}% LN đã chốt` : "theo tỷ lệ từng nhà"}
               </div>
             </>
           ) : (
@@ -372,8 +375,8 @@ export default function ProfitOverviewTab() {
             </div>
             <div className="ph-kpi ph-kpi--flex" data-testid="kpi-remaining">
               <div className="ph-kpi__label">Còn phải trả</div>
-              <div className="ph-kpi__value">{formatCurrency(totals.remaining)}</div>
-              <div className="ph-kpi__sub ph-kpi__sub--mint">{remainingHolders} cổ đông còn số dư</div>
+              <div className="ph-kpi__value">{lockedSplit ? formatCurrency(totals.remaining) : "—"}</div>
+              <div className="ph-kpi__sub ph-kpi__sub--mint">{lockedSplit ? `${remainingHolders} cổ đông còn số dư` : splitMessage}</div>
               <div className="ph-kpi__sub ph-kpi__sub--gold">cách tính cũ — sổ tổng đang xem thử</div>
             </div>
           </>
@@ -463,6 +466,7 @@ export default function ProfitOverviewTab() {
         {fundRows && <ProfitRetainedFund rows={fundRows} buildings={buildings} year={year} monthFilter={monthFilter} />}
         <ProfitCoverageCard data={coverageData} year={year} monthFilter={monthFilter} />
 
+        {!lockedSplit ? <div className="ph-empty">{splitMessage}</div> : <>
         {/* Biểu đồ (số ĐƯỢC CHIA cho cổ đông) */}
         <div className="ph-grid-2">
           <div className="ph-card ph-card__pad">
@@ -543,6 +547,8 @@ export default function ProfitOverviewTab() {
           )}
         </div>
 
+        </>}
+
         {/* Sổ tổng theo cổ đông: mốc, được chia sau mốc, đã chi, chưa chi, qua lương (E1) + lợi nhuận chưa chi,
             tạm ứng đang có (R1). */}
         <div className="ph-card" data-testid="shareholder-ledger-card">
@@ -595,7 +601,7 @@ export default function ProfitOverviewTab() {
 
         <div className="ph-card ph-card__pad">
           <div className="ph-card__title">{kpiMode === "LEDGER" ? `${POSITION_LABELS.unpaid} theo cổ đông` : "Còn lại theo cổ đông"}</div>
-          <HBars data={remainingChart} />
+          {kpiMode === "LEDGER" || lockedSplit ? <HBars data={remainingChart} /> : <p>{splitMessage}</p>}
           <div className="ph-hint">
             {kpiMode === "LEDGER"
               ? POSITION_EXPLAIN

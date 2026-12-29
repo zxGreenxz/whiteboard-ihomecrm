@@ -10,15 +10,94 @@ DECLARE
   digest text;
   edit text[];
 BEGIN
-  IF (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid=
-      'public._profit_write_close_v2_base(text,uuid,date,text,text,text,uuid[],jsonb)'::regprocedure)
-      <> '91741fe340d354139bca715acbcae068'
-    OR (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid=
-      'app_private.guard_profit_month_lock_pending_v1()'::regprocedure)
-      <> '0d031fe87bee16d4e2e49c06fe352c6a' THEN
-    RAISE EXCEPTION 'Cần đối chiếu lại nguồn tính lợi nhuận, phiếu chờ và phạm vi ghi' USING ERRCODE='55000';
-  END IF;
   FOR spec IN SELECT * FROM (VALUES
+    ('public.shareholder_month_forecast_v1(uuid,date,uuid)', '4596f50efa9e13ba58a27f5e37e4b833', 'f2a1589ed74071e948c6b3f8b6277bfb', ARRAY[
+      ARRAY[$a0$  WITH buildings AS MATERIALIZED ($a0$,
+$b0$  -- Cùng phạm vi với xem trước chốt. Không phụ thuộc quyền xem quyết toán của cổ đông.
+  WITH settlements AS MATERIALIZED (
+    SELECT b.id
+    FROM public.buildings b
+    JOIN app_private.landlord_operations o ON o.organization_id=b.organization_id AND o.building_id=b.id
+    LEFT JOIN LATERAL (
+      SELECT c.action FROM app_private.landlord_settlement_closes c
+      WHERE c.organization_id=o.organization_id AND c.building_id=o.building_id AND c.period_month=p_month
+      ORDER BY c.revision DESC LIMIT 1
+    ) last_close ON true
+    WHERE b.organization_id=p_organization_id AND NOT b.is_virtual AND b.deleted_at IS NULL
+      AND o.effective_from<=p_month AND (o.is_active OR last_close.action='CLOSE')
+  ), buildings AS MATERIALIZED ($b0$],
+      ARRAY[$a1$  ), salary_scope AS ($a1$,
+$b1$      AND NOT EXISTS (SELECT FROM settlements op WHERE op.id=b.id)
+  ), salary_scope AS MATERIALIZED ($b1$],
+      ARRAY[$a2$SELECT DISTINCT other.building_id FROM public.profit_manager_salary_buildings own$a2$,
+$b2$SELECT DISTINCT own.building_id AS visible_id,other.building_id FROM public.profit_manager_salary_buildings own$b2$],
+      ARRAY[$a3$    JOIN public.profit_manager_salary_buildings other ON other.salary_id=s.id$a3$,
+$b3$    JOIN public.profit_managers m ON m.id=s.manager_id AND m.organization_id=p_organization_id AND m.is_active AND m.deleted_at IS NULL
+    JOIN public.profit_manager_salary_buildings other ON other.salary_id=s.id$b3$],
+      ARRAY[$a4$      'total_rooms',s.total_rooms,$a4$,
+$b4$      -- Chỉ báo cho nhà được xem chưa chốt, không trả tên hoặc mã nhà khác trong nhóm.
+      'mixed_salary_group',EXISTS (SELECT FROM salary_scope g JOIN settlements op ON op.id=g.building_id WHERE g.visible_id=s.id),
+      'total_rooms',s.total_rooms,$b4$]
+    ]),
+    ('app_private.guard_profit_month_lock_pending_v1()', '0d031fe87bee16d4e2e49c06fe352c6a', '86bfb4860383b6fed6650876e104fe45', ARRAY[
+      ARRAY[$a0$      v_list || CASE WHEN v_n > 10 THEN ', …' ELSE '' END$a0$,
+$b0$      CASE WHEN (public.is_super_admin() OR public.is_admin()) AND public.can_view_restricted_ie()
+        THEN v_list || CASE WHEN v_n > 10 THEN ', …' ELSE '' END
+        ELSE 'mở Thu chi để kiểm tra theo quyền' END$b0$]
+    ]),
+    ('public._profit_state_change_v2(text,uuid,date,text,text,uuid[],text)', 'd9ca5530f2a90ebed9baec67df1db448', 'c13e093d6f6e9254b9795a8a2e640f6a', ARRAY[
+      ARRAY[$a0$  IF p_operation = 'UNLOCK' AND EXISTS ($a0$,
+$b0$  -- Bảo vệ cả đường gọi cũ, bao gồm yêu cầu đặt lại nhiều nhà.
+  FOR v_building_id IN SELECT unnest(v_building_ids) ORDER BY 1 LOOP
+    PERFORM pg_advisory_xact_lock(hashtextextended('landlord_settlement:' || v_building_id::text,0));
+  END LOOP;
+  IF EXISTS (
+    SELECT FROM app_private.landlord_operations o
+    LEFT JOIN LATERAL (
+      SELECT c.action FROM app_private.landlord_settlement_closes c
+      WHERE c.organization_id=o.organization_id AND c.building_id=o.building_id AND c.period_month=p_period_month
+      ORDER BY c.revision DESC LIMIT 1
+    ) last_close ON true
+    WHERE o.organization_id=p_organization_id AND o.building_id=ANY(v_building_ids)
+      AND o.effective_from<=p_period_month AND (o.is_active OR last_close.action='CLOSE')
+  ) THEN
+    RAISE EXCEPTION 'Nhà vận hành hộ trong kỳ chỉ xử lý tại Quyết toán vận hành.' USING ERRCODE='55000';
+  END IF;
+
+  IF p_operation = 'UNLOCK' AND EXISTS ($b0$]
+    ]),
+    ('public._profit_write_close_v2_base(text,uuid,date,text,text,text,uuid[],jsonb)', '91741fe340d354139bca715acbcae068', '35ab0d03a1f60f45ed85eacbaf2834c8', ARRAY[
+      ARRAY[$a0$    'unallocated_profit', COALESCE(sum((x.value->>'unallocated_profit')::numeric), 0)$a0$,
+$b0$    'house_pool_amount', COALESCE(sum((x.value->>'house_pool_amount')::numeric), 0),
+    'unallocated_profit', COALESCE(sum((x.value->>'unallocated_profit')::numeric), 0)$b0$],
+      ARRAY[$a1$      revision_number
+    ) VALUES ($a1$,
+$b1$      revision_number, shareholder_percent_total, shareholder_allocated_amount,
+      house_pool_amount, unallocated_profit, unallocated_disposition, unallocated_disposition_reason
+    ) VALUES ($b1$],
+      ARRAY[$a2$      v_revision
+    )
+    ON CONFLICT (building_id, period_month) DO UPDATE$a2$,
+$b2$      v_revision,
+      (v_row->>'shareholder_percent_total')::numeric,
+      (v_row->>'shareholder_allocated_amount')::numeric,
+      COALESCE((v_row->>'house_pool_amount')::bigint,0),
+      (v_row->>'unallocated_profit')::numeric,
+      CASE WHEN abs((v_row->>'unallocated_profit')::numeric)>=0.01 THEN 'RETAINED_EARNINGS' END,
+      CASE WHEN abs((v_row->>'unallocated_profit')::numeric)>=0.01 THEN 'Tự động ghi phần lợi nhuận giữ lại theo tháng' END
+    )
+    ON CONFLICT (building_id, period_month) DO UPDATE$b2$],
+      ARRAY[$a3$          revision_number = EXCLUDED.revision_number
+    RETURNING pm.id INTO v_pm_id;$a3$,
+$b3$          revision_number = EXCLUDED.revision_number,
+          shareholder_percent_total = EXCLUDED.shareholder_percent_total,
+          shareholder_allocated_amount = EXCLUDED.shareholder_allocated_amount,
+          house_pool_amount = EXCLUDED.house_pool_amount,
+          unallocated_profit = EXCLUDED.unallocated_profit,
+          unallocated_disposition = EXCLUDED.unallocated_disposition,
+          unallocated_disposition_reason = EXCLUDED.unallocated_disposition_reason
+    RETURNING pm.id INTO v_pm_id;$b3$]
+    ]),
     ('public._profit_close_preview_core_v2(uuid,date,uuid[],jsonb,text,boolean)', '0d3f928b5cde70b49093c1c6ca0de68d', '2f5263255dbb73a2ec3c7dadd6f0759b', ARRAY[
       ARRAY[$a0$        split := app_private.house_pool_split_v1(rule,row_data->'shareholder_allocations',(row_data->>'distributable_profit')::numeric);$a0$,
 $b0$        BEGIN
@@ -31,13 +110,14 @@ $b0$        BEGIN
 $b1$      -- Giữ nguyên tỷ lệ trả trực tiếp, tách tỷ lệ góp để giao diện hiển thị tổng.
       row_data := row_data || split || jsonb_build_object('house_pool_percent',2*rule.share_percent);$b1$]
     ]),
-    ('app_private.profit_preview_before_house_pool_v1(uuid,date,uuid[],jsonb,text,boolean)', 'd18891741a071eaf74469c39f6ded98e', 'a65cbaf2695f05ffd17b8a9072204735', ARRAY[
+    ('app_private.profit_preview_before_house_pool_v1(uuid,date,uuid[],jsonb,text,boolean)', 'd18891741a071eaf74469c39f6ded98e', '6d6fcfe444217d4ff4903ee1e2bc9760', ARRAY[
       ARRAY[$a0$  v_result jsonb;$a0$,
 $b0$  v_result jsonb;
   v_settlements jsonb := '[]'::jsonb;
   v_pending jsonb := '[]'::jsonb;
   v_lock_id uuid;
-  v_over text;$b0$],
+  v_over text;
+  v_schedules jsonb;$b0$],
       ARRAY[$a1$  p_adjustments := COALESCE(p_adjustments, '[]'::jsonb);$a1$,
 $b1$  -- Sau kiểm tổ chức, quyền và phạm vi từng nhà, trước điều chỉnh, tỷ lệ và lương.
   -- Dùng cùng khoá với thao tác đổi cấu hình và chốt quyết toán vận hành.
@@ -93,6 +173,56 @@ $b1$  -- Sau kiểm tổ chức, quyền và phạm vi từng nhà, trước đi
       )
       AND NOT (p_period_month>=public.profit_unpaid_expense_since_v1()
         AND public.profit_unpaid_expense_counted_v1(ie.type,ie.approval_status,ie.review_state));
+
+    -- Cùng mốc và số lượt với generate_recurring_vouchers. Dò cả lỗ hổng
+    -- trước ngày lặp kế tiếp, giữ kỳ gốc dù người dùng đã dời ngày chi.
+    IF public.is_super_admin() OR (public.can_view_restricted_ie() AND
+      public.authorize_v2('income_expenses.view',p_organization_id,'ORGANIZATION',NULL)) THEN
+      WITH parents AS MATERIALIZED (
+        SELECT p.id,p.building_id,p.repeat_cycle,p.repeat_count,p.repeat_infinity,p.voucher_date
+        FROM public.income_expenses p
+        WHERE p.organization_id=p_organization_id AND p.building_id=ANY(p_building_ids)
+          AND p.deleted_at IS NULL AND p.type='EXPENSE' AND p.repeat_parent_id IS NULL
+          AND p.commission_kind IS NULL AND p.business_result_accounting IS DISTINCT FROM false
+          AND p.repeat_cycle IN ('WEEK','MONTH','QUARTER','YEAR') AND (p.repeat_infinity OR p.repeat_count>0)
+          AND (p.approval_status='APPROVED' OR (p.approval_status='UNAPPROVED'
+            AND app_private.thu_chi_mot_duong_v1(p_organization_id)))
+      ), dates AS MATERIALIZED (
+        SELECT p.*, k, public.add_cycle(p.voucher_date,p.repeat_cycle,k) AS due
+        FROM parents p CROSS JOIN LATERAL generate_series(1,least(240,(v_period_end-p.voucher_date)/7+1)) k
+      ), slots AS MATERIALIZED (
+        SELECT d.*, date_trunc(lower(d.repeat_cycle),d.due)::date AS first_day
+        FROM dates d
+        WHERE d.due<=least(v_period_end,(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)
+          AND (d.repeat_infinity OR d.k<=d.repeat_count+1)
+      ), occurrences AS (
+        SELECT s.*, r.is_root, r.child_voucher_id, legacy.id AS legacy_id,
+          count(*) FILTER (WHERE r.is_root AND legacy.id IS NULL) OVER (
+            PARTITION BY s.id ORDER BY s.k ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+          ) AS skipped
+        FROM slots s
+        LEFT JOIN LATERAL (
+          SELECT q.is_root,q.child_voucher_id FROM app_private.recurring_voucher_periods q
+          WHERE q.parent_voucher_id=s.id AND q.organization_id=p_organization_id
+            AND q.due_date>=s.first_day AND q.due_date<public.add_cycle(s.first_day,s.repeat_cycle,1)
+          ORDER BY q.is_root,q.due_date,q.cycle LIMIT 1
+        ) r ON true
+        LEFT JOIN LATERAL (
+          SELECT c.id FROM public.income_expenses c
+          WHERE c.repeat_parent_id=s.id AND c.organization_id=p_organization_id AND c.voucher_date=s.due
+            AND NOT EXISTS (SELECT FROM app_private.recurring_voucher_periods l WHERE l.child_voucher_id=c.id AND l.cycle<>'NONE')
+          ORDER BY (c.deleted_at IS NULL AND c.approval_status IS DISTINCT FROM 'CANCELLED') DESC,c.created_at,c.id LIMIT 1
+        ) legacy ON true
+      )
+      SELECT coalesce(jsonb_agg(jsonb_build_object('building_id',o.building_id,'parent_id',o.id,
+        'due_date',o.due,'child_id',child.id) ORDER BY o.building_id,o.id,o.due),'[]'::jsonb)
+      INTO v_schedules FROM occurrences o
+      LEFT JOIN public.income_expenses child ON child.id=coalesce(o.child_voucher_id,o.legacy_id)
+        AND child.organization_id=p_organization_id AND child.building_id=o.building_id AND child.repeat_parent_id=o.id
+        AND child.deleted_at IS NULL AND child.approval_status IN ('APPROVED','UNAPPROVED') AND child.type='EXPENSE'
+      WHERE o.due>=p_period_month AND (o.repeat_infinity OR o.k-o.skipped<=o.repeat_count)
+        AND (child.id IS NOT NULL OR (o.is_root IS NULL AND o.legacy_id IS NULL));
+    END IF;
   END IF;
 
   p_adjustments := COALESCE(p_adjustments, '[]'::jsonb);$b1$],
@@ -128,7 +258,13 @@ $b2$  SELECT string_agg(x.name || ' (' || x.pct || '%)', ', ' ORDER BY x.name)
       USING ERRCODE='23514';
   END IF;$b2$],
       ARRAY[$a3$  RETURN v_result;$a3$,
-$b3$  RETURN v_result || jsonb_build_object('settlement_buildings',v_settlements,'blocking_vouchers',v_pending);$b3$]
+$b3$  -- Giữ nguyên dấu từng nhà dùng đối chiếu phát sinh. Dấu toàn kỳ kiểm thêm
+  -- trạng thái và phiên bản để hai lần chốt lại cùng nguồn không ghi đè nhau.
+  v_result := jsonb_set(v_result,'{source_hash}',to_jsonb(md5((v_result->>'source_hash') || coalesce((
+    SELECT jsonb_agg(jsonb_build_array(b->>'building_id',b->>'current_status',b->>'current_revision_number')
+      ORDER BY b->>'building_id')::text FROM jsonb_array_elements(v_result->'buildings') b
+  ),'[]'))));
+  RETURN v_result || jsonb_build_object('settlement_buildings',v_settlements,'blocking_vouchers',v_pending,'recurring_expenses',v_schedules);$b3$]
     ]),
     ('public._profit_write_close_v2(text,uuid,date,text,text,text,uuid[],jsonb)', '065491c430350556057009c36d45b810', '8f6836c8d5abab70663f69aa00bc80bc', ARRAY[
       ARRAY[$a0$      IF v_disposition NOT IN ('RETAINED_EARNINGS', 'CARRY_FORWARD') THEN
@@ -219,3 +355,23 @@ REVOKE ALL ON FUNCTION app_private.guard_landlord_profit_period_v1() FROM PUBLIC
 CREATE OR REPLACE TRIGGER guard_landlord_profit_period
 AFTER INSERT OR UPDATE OF effective_from,is_active ON app_private.landlord_operations
 FOR EACH ROW EXECUTE FUNCTION app_private.guard_landlord_profit_period_v1();
+
+-- Các kỳ đã tồn tại cả hai loại chốt được giữ nguyên. Chỉ xét lần ghi mới.
+CREATE OR REPLACE FUNCTION app_private.guard_settlement_profit_lock_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path TO pg_catalog AS $guard$
+BEGIN
+  IF NEW.action='CLOSE' THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended('landlord_settlement:' || NEW.building_id::text,0));
+    IF EXISTS (SELECT FROM public.profit_monthly pm WHERE pm.organization_id=NEW.organization_id
+      AND pm.building_id=NEW.building_id AND pm.period_month=NEW.period_month AND pm.status='LOCKED') THEN
+      RAISE EXCEPTION 'Đã có bản chốt lợi nhuận cho nhà này trong tháng %. Đối chiếu lịch sử trước khi quyết toán.',
+        to_char(NEW.period_month,'MM/YYYY') USING ERRCODE='55000';
+    END IF;
+  END IF;
+  RETURN NEW;
+END
+$guard$;
+REVOKE ALL ON FUNCTION app_private.guard_settlement_profit_lock_v1() FROM PUBLIC,anon,authenticated;
+CREATE OR REPLACE TRIGGER guard_settlement_profit_lock
+BEFORE INSERT ON app_private.landlord_settlement_closes
+FOR EACH ROW EXECUTE FUNCTION app_private.guard_settlement_profit_lock_v1();

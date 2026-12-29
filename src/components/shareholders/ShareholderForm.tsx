@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -19,7 +20,8 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useAdminUsers } from "@/hooks/useAdminUsers";
-import { useBuildings } from "@/hooks/useBuildings";
+import { shareholderOrganizationId } from "@/lib/profitLedger/selfView";
+import type { ShareFormScope } from "@/lib/profitReportScope";
 import { useAreas } from "@/hooks/useAreas";
 import {
   useCreateShareholder,
@@ -31,6 +33,7 @@ import {
 } from "@/hooks/useShareholders";
 
 interface Props {
+  scope: ShareFormScope;
   open: boolean;
   onOpenChange: (o: boolean) => void;
   shareholder: Shareholder | null;
@@ -47,12 +50,11 @@ async function forgetShareholderSave(businessKey: string): Promise<void> {
   catch { /* Dấu bản trước không còn chặn gì; gỡ hỏng thì lần lưu sau gỡ lại. */ }
 }
 
-export default function ShareholderForm({ open, onOpenChange, shareholder }: Props) {
+export default function ShareholderForm({ open, onOpenChange, shareholder, scope }: Props) {
   const isEdit = !!shareholder;
   const usersQuery = useAdminUsers();
   const { data: users = [] } = usersQuery;
-  const buildingsQuery = useBuildings();
-  const { data: buildings = [] } = buildingsQuery; // ẩn tòa ảo
+  const { buildings, organizationId } = scope;
   const areasQuery = useAreas();
   const { data: areas = [] } = areasQuery;
   const shareholdersQuery = useShareholders();
@@ -79,6 +81,14 @@ export default function ShareholderForm({ open, onOpenChange, shareholder }: Pro
   const [note, setNote] = useState("");
   const [isActive, setIsActive] = useState(true);
   const [rows, setRows] = useState<BRow[]>([]);
+
+  // Đồng bộ thay cả bộ tỷ lệ. Phải kiểm cả cấu hình gốc, kể cả khi nháp đã bỏ dòng.
+  const allowed = new Set(buildings.map(b => b.id));
+  const targetId = shareholder?.id ?? createdId;
+  const outsideScope = (shareholder && shareholderOrganizationId(shareholder) !== organizationId)
+    || allShares.some(s => s.shareholder_id === targetId &&
+      (shareholderOrganizationId(s) !== organizationId || !allowed.has(s.building_id)))
+    || rows.some(r => r.building_id && !allowed.has(r.building_id));
 
   useEffect(() => {
     if (!open) { initialized.current = null; return; }
@@ -124,18 +134,19 @@ export default function ShareholderForm({ open, onOpenChange, shareholder }: Pro
   const buildingOptionsFor = (currentId: string) => {
     const chosen = new Set(rows.map((r) => r.building_id).filter((b) => b !== currentId));
     return buildings
-      .filter((b: any) => !chosen.has(b.id))
-      .map((b: any) => ({ value: b.id, label: b.name }));
+      .filter((b) => !chosen.has(b.id))
+      .map((b) => ({ value: b.id, label: b.name }));
   };
 
   // Khu vực → gợi ý thêm nhanh cả nhóm tòa. Đếm theo `buildings` (đã ẩn tòa ảo)
   // để số "(N toà)" khớp đúng những gì có thể thêm, bỏ qua khu rỗng.
   const areaOptions = useMemo(() => {
     return areas
-      .map((a: any) => ({
-        id: a.id as string,
-        name: a.name as string,
-        count: buildings.filter((b: any) => (b.area_ids || []).includes(a.id)).length,
+      .filter(a => a.organization_id === organizationId)
+      .map((a) => ({
+        id: a.id,
+        name: a.name,
+        count: buildings.filter((b) => (b.area_ids || []).includes(a.id)).length,
       }))
       .filter((a) => a.count > 0)
       .map((a) => ({
@@ -143,15 +154,15 @@ export default function ShareholderForm({ open, onOpenChange, shareholder }: Pro
         label: `${a.name} (${a.count} toà)`,
         keywords: a.name,
       }));
-  }, [areas, buildings]);
+  }, [areas, buildings, organizationId]);
 
   // Thêm tất cả tòa của một khu (bỏ qua tòa đã có) thành các dòng tỷ lệ 0%.
   const addAreaBuildings = (areaId: string) => {
     if (!areaId) return;
     const existing = new Set(rows.map((r) => r.building_id).filter(Boolean));
     const toAdd = buildings
-      .filter((b: any) => (b.area_ids || []).includes(areaId) && !existing.has(b.id))
-      .map((b: any) => ({ building_id: b.id as string, percent: 0 }));
+      .filter((b) => (b.area_ids || []).includes(areaId) && !existing.has(b.id))
+      .map((b) => ({ building_id: b.id, percent: 0 }));
     if (toAdd.length === 0) {
       toast.info("Các tòa của khu này đã được thêm hết.");
       return;
@@ -173,16 +184,16 @@ export default function ShareholderForm({ open, onOpenChange, shareholder }: Pro
     setRows((p) => p.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
 
   const busy = createMut.isPending || updateMut.isPending || syncMut.isPending;
+  const saveBlocked = busy || outsideScope || allSharesQuery.isError || allSharesQuery.isFetching;
   // Đợt 8 (luật 5): bỏ dấu lồng `shareholder-save` bao hai lệnh con. Hồ sơ sửa theo mã (thêm mới tra theo tài khoản, vốn
   // duy nhất), tỷ lệ toà đặt cả bộ: bấm lại ghi lại đúng nội dung đó, nên lần chưa rõ hay dở dang KHÔNG khoá nút Lưu.
   const handleSave = async () => {
-    if (busy || saving.current) return;
+    if (saveBlocked || saving.current) return;
     const nextErrors = {...validateProfitPerson(name,authUserId),...validateShareRows(rows)};
     setErrors(nextErrors); setServerError(''); setSavedSteps([]);
     if(Object.keys(nextErrors).length) {await focusFirstError(nextErrors,{root:dialogRef.current});return;}
     const values={name:name.trim(),note:note.trim()||null,is_active:isActive,auth_user_id:authUserId};
     const legacyKey = shareholder?.id ?? `new:${authUserId}`;
-    const targetId = shareholder?.id ?? createdId;
     let confirmedId: string | undefined;
     saving.current = true;
     try {
@@ -212,9 +223,15 @@ export default function ShareholderForm({ open, onOpenChange, shareholder }: Pro
       <DialogContent ref={dialogRef} className="sm:max-w-[560px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? "Sửa cổ đông" : "Thêm cổ đông"}</DialogTitle>
+          <DialogDescription className="sr-only">Chỉ chọn các tòa thuộc phạm vi quản lý. Lưu sẽ thay toàn bộ tỷ lệ của cổ đông này.</DialogDescription>
         </DialogHeader>
 
-        <QueryRegion label="cấu hình cổ đông" queries={[usersQuery, buildingsQuery, areasQuery, shareholdersQuery, allSharesQuery]} skeleton="detail" rows={6}>
+        <QueryRegion label="cấu hình cổ đông" queries={[usersQuery, areasQuery, shareholdersQuery, allSharesQuery]} skeleton="detail" rows={6}>
+        {outsideScope ? (
+          <p role="alert" className="text-sm text-destructive">
+            Có tỷ lệ ở tòa ngoài phạm vi quản lý. Không thể lưu vì thao tác này thay toàn bộ tỷ lệ. Hãy nhờ người có quyền trên tất cả các tòa liên quan chỉnh sửa.
+          </p>
+        ) : (
         <div className="space-y-4 py-2">
           <div className="space-y-2">
             <Label>Tài khoản (user) <span className="text-red-500">*</span></Label>
@@ -298,11 +315,11 @@ export default function ShareholderForm({ open, onOpenChange, shareholder }: Pro
             ))}
           </div>
         </div>
-
+        )}
         {serverError && <div role="alert" className="rounded border border-destructive p-3 text-sm text-destructive">{serverError}{savedSteps.map((step,i)=><p key={`${step.id}-${i}`}>{step.label}: <code>{step.id}</code></p>)}</div>}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Huỷ</Button>
-          <Button onClick={handleSave} disabled={busy}>
+          <Button onClick={handleSave} disabled={saveBlocked}>
             {busy ? "Đang lưu..." : "Lưu"}
           </Button>
         </DialogFooter>

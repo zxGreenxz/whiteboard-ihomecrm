@@ -6,7 +6,6 @@ import { LoadingState } from "@/components/loading/LoadingState";
 import { Button } from "@/components/ui/button";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { type ForecastHouse, useShareholderForecast } from "@/hooks/useShareholderForecast";
-import { useLandlordIhomeProfit } from "@/hooks/useLandlordSettlement";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { canUse, type PermsLike } from "@/lib/permissionCheck";
 import { formatCurrency } from "@/lib/utils";
@@ -70,19 +69,12 @@ function ForecastPeriod({ org, perms }: { org: string; perms: PermsLike }) {
   const period = /^\d{4}-(0[1-9]|1[0-2])$/.test(savedPeriod) && savedPeriod <= latest ? savedPeriod : latest;
   const [subject,setSubject] = useState<string|null>(null);
   const query = useShareholderForecast(org, period, subject);
-  // Chỉ đối chiếu sau khi báo cáo đã xác nhận quyền, công ty, cổ đông và tháng.
-  const report = query.isError || query.isPlaceholderData ? undefined : query.data;
-  const houses = report?.houses.filter(h => canViewForecast(perms, h.id)) ?? [];
-  const month = houses.length ? period + "-01" : null;
-  const settlements = useLandlordIhomeProfit(month, month);
-  const failed = query.isError ? query : month !== null && settlements.isError ? settlements : null;
-  // Kể cả khi còn dữ liệu cũ trong bộ nhớ, chờ đủ hai nguồn trước khi hiện số.
-  const waiting = month !== null && (settlements.isFetching || settlements.isPlaceholderData || !settlements.data);
-  const data = failed || waiting ? undefined : report;
-  const managed = new Set(settlements.data?.filter(r => r.period_month === month).map(r => r.building_id));
-  const rows = (data ? houses : [])
-    .filter(h => !managed.has(h.id))
+  // RPC đã tách nhà vận hành theo kỳ trước khi phân bổ lương cho từng nhà.
+  const data = query.isError || query.isPlaceholderData ? undefined : query.data;
+  const rows = (data?.houses ?? [])
+    .filter(h => canViewForecast(perms, h.id))
     .sort((a,b)=>(b.share+b.pool)-(a.share+a.pool) || a.name.localeCompare(b.name,"vi"));
+  const mixed = rows.filter(h => h.mixed_salary_group);
   const locked = rows.filter(r=>r.locked).length;
   const missing = rows.filter(r=>r.unknown_fees.length>0).length;
   const rentReview = rows.filter(r=>r.rent_needs_review).length;
@@ -106,18 +98,16 @@ function ForecastPeriod({ org, perms }: { org: string; perms: PermsLike }) {
           onChange={e=>{const v=e.target.value;if(/^\d{4}-(0[1-9]|1[0-2])$/.test(v) && v<=latest)setPeriod(v);}} /></label>
       </div>
     </header>
-    {failed ? <div role="alert" className="rounded-lg border p-4 text-sm">
-      {query.isError
-        ? "Chưa đọc được dự báo trong phạm vi tài khoản và công ty đang chọn."
-        : "Chưa đọc được quyết toán vận hành để xác định các nhà trong dự kiến."}
-      <Button className="ml-2" variant="outline" size="sm" onClick={()=>void failed.refetch()}>Tải lại</Button>
-      {query.isError && subject && <Button variant="ghost" size="sm" onClick={()=>setSubject(null)}>Về cổ đông mặc định</Button>}</div>
-      : <QueryRegion label="dự kiến doanh thu và lợi nhuận" queries={month ? [query, settlements] : [query]} skeleton="cards" rows={5}>
+    {query.isError ? <div role="alert" className="rounded-lg border p-4 text-sm">
+      Chưa đọc được dự báo trong phạm vi tài khoản và công ty đang chọn.
+      <Button className="ml-2" variant="outline" size="sm" onClick={()=>void query.refetch()}>Tải lại</Button>
+      {subject && <Button variant="ghost" size="sm" onClick={()=>setSubject(null)}>Về cổ đông mặc định</Button>}</div>
+      : <QueryRegion label="dự kiến doanh thu và lợi nhuận" queries={[query]} skeleton="cards" rows={5}>
       {!data && <LoadingState label="dự kiến doanh thu và lợi nhuận" variant="cards" rows={5} />}
-      {data && rows.length < houses.length && (
-        <p className="text-sm text-muted-foreground">Các tòa vận hành hộ chủ nhà được quyết toán riêng và không tính vào dự kiến.</p>
-      )}
-      {data && (rows.length===0 ? <p className="rounded-lg border p-4">Chưa có nhà góp vốn thuộc diện chốt chung trong phạm vi được xem.</p> : <>
+      {data && (rows.length===0 ? <p className="rounded-lg border p-4">Chưa có nhà góp vốn thuộc diện chốt chung trong phạm vi được xem. Nhà vận hành hộ được quyết toán riêng.</p> : <>
+        {mixed.length > 0 && <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          {mixed.map(h => h.name).join(", ")} đang chung nhóm lương với nhà vận hành hộ. Dự kiến chỉ phân bổ lương cho nhà chốt chung. Cần tách nhóm lương trước khi chốt.
+        </p>}
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
           {cards.map(({label,value,note,icon:Icon},i)=><div key={i} className={"min-w-0 rounded-xl border p-3 sm:p-4 " + (i===3?"border-emerald-900 bg-emerald-900 text-white":"bg-card")}>
             <div className="flex items-center gap-1.5 text-sm font-semibold"><Icon aria-hidden className="h-4 w-4 shrink-0" />{label}</div>

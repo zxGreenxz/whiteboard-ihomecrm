@@ -14,18 +14,17 @@ vi.mock('@/hooks/useBuildings', () => ({ useBuildings: api.buildings }));
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ data: api.user ? { id: api.user } : null, isSuccess: true, refetch: api.authRetry }),
 }));
-vi.mock('@/lib/vnDate', async importOriginal => ({
-  ...await importOriginal<typeof import('@/lib/vnDate')>(), vnTodayISO: () => '2028-02-15',
-}));
 
 const id = (n: number) => `02000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const org = id(1), a = id(2), b = id(3);
-const scope = { organizationId: org, period: '2028-02-01', buildingIds: [a], enabled: true };
+const type = { id: id(15), organization_id: org, category: null, name: 'Máy bơm', fee_category: null };
 const parent = {
-  organization_id: org, building_id: a, id: id(4), code: 'GOC-MAU', repeat_next_date: '2028-02-15',
-  repeat_infinity: true, repeat_remaining: 0, business_result_accounting: null,
-  items: [{ accounting_class: 'PNL', expense_type: { organization_id: org, category: null, name: 'Máy bơm', fee_category: null } }],
+  organization_id: org, building_id: a, id: id(4), code: 'GOC-MAU', repeat_parent_id: null,
+  business_result_accounting: null, items: [{ accounting_class: 'PNL', income_expense_type_id: type.id }],
 };
+const child = { ...parent, id: id(10), repeat_parent_id: parent.id };
+const due = { building_id: a, parent_id: parent.id, due_date: '2028-02-15', child_id: null };
+const scope = { organizationId: org, period: '2028-02-01', buildingIds: [a], enabled: true, recurringExpenses: [due] };
 const empty = { permissions: { __superadmin: true }, restricted: true, contracts: [], followups: [], vouchers: [], postings: [] };
 const contract = {
   organization_id: org, id: id(5), room_id: id(6), signed_date: null, start_date: '2028-02-12',
@@ -40,18 +39,20 @@ const missing = { ...empty, contracts: [contract], followups: [{
 }] };
 const commissionRpc = 'profit_commission_checks_read_v1';
 const view = (...ids: string[]) => ({ view: { org_wide: false, building_ids: ids } });
-let permissions: unknown, commissionData: unknown, parents: unknown[] | null, children: unknown[] | null;
+let permissions: unknown, commissionData: unknown, vouchers: (typeof parent | typeof child)[] | null, catalog: unknown[] | null;
 let filters: unknown[][][];
 
-function tableRead() {
+function tableRead(table: string) {
   const calls: unknown[][] = [];
   filters.push(calls);
   const query: Record<string, (...args: unknown[]) => unknown> = {};
-  for (const method of ['select', 'eq', 'is', 'in', 'order', 'gte', 'lte', 'range']) {
+  for (const method of ['select', 'eq', 'is', 'in', 'order', 'range']) {
     query[method] = (...args) => { calls.push([method, ...args]); return query; };
   }
   query.abortSignal = async () => {
-    const rows = calls.some(([op, column]) => op === 'in' && column === 'repeat_parent_id') ? children : parents;
+    const ids = calls.find(([op, column]) => op === 'in' && column === 'id')?.[2];
+    const rows = table === 'income_expense_types' ? catalog
+      : vouchers?.filter(row => Array.isArray(ids) && ids.includes(row.id));
     return { data: rows, count: rows?.length, error: null };
   };
   return query;
@@ -67,8 +68,8 @@ beforeEach(() => {
   ] });
   permissions = { __superadmin: true };
   commissionData = empty;
-  parents = [];
-  children = [];
+  vouchers = [parent];
+  catalog = [type];
   filters = [];
   api.rpc.mockImplementation((name: string) => {
     if (name === 'get_my_permissions_v2') return Promise.resolve(permissions).then(data => ({ data, error: null }));
@@ -154,14 +155,13 @@ it('danh sách tòa đang tải, tải lỗi hoặc chỉ là dữ liệu tạm 
 it('quyền toàn công ty vẫn loại tòa ảo và tòa của công ty khác trước khi đọc', async () => {
   const hook = show({ buildingIds: [a, id(7), id(9)] });
   await settled(hook);
-  expect(filters[0]).toContainEqual(['in', 'building_id', [a]]);
+  expect(filters[1]).toContainEqual(['eq', 'building_id', a]);
   expect(api.rpc).toHaveBeenCalledWith(commissionRpc, expect.objectContaining({ p_building_ids: [a] }));
   expect(hook.result.current.errors.join()).toContain('quyền');
 });
 
 it('khi mất quyền lúc làm mới, bỏ kết quả cũ và ngừng tải lại dữ liệu bị giới hạn', async () => {
   commissionData = missing;
-  parents = [parent];
   const hook = show();
   await settled(hook);
   expect(hook.result.current.issues).toHaveLength(2);
@@ -188,28 +188,33 @@ it('đợi quyền theo đúng công ty, cấm tải lại nguồn bị từ ch�
   expect(api.from).not.toHaveBeenCalled();
   permissions = { __superadmin: true };
   act(() => hook.result.current.refresh());
-  await waitFor(() => expect(api.from).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.from).toHaveBeenCalledTimes(2));
   await settled(hook);
-  expect(hook.result.current).toMatchObject({ issues: [], errors: [] });
+  expect(hook.result.current).toMatchObject({ issues: [{ kind: 'expense' }], errors: [] });
 });
 
 it('giới hạn từng nguồn theo quyền tòa, hợp đồng và phiếu, không nhân đôi tòa', async () => {
   permissions = { rooms: view(a, b), buildings: view(a, b), income_expenses: view(a, b, id(9)), contracts: view(a, id(9)) };
   commissionData = { ...empty, restricted: false };
-  const hook = show({ buildingIds: [b, id(9), a, a] });
+  const other = { ...parent, id: id(16), building_id: b };
+  vouchers = [parent, other];
+  const hook = show({ buildingIds: [b, id(9), a, a], recurringExpenses: [
+    due, { ...due, building_id: b, parent_id: other.id }, { ...due, building_id: id(9), parent_id: id(17) },
+  ] });
   await settled(hook);
   expect(api.rpc).toHaveBeenCalledWith('get_my_permissions_v2', { p_org: org });
   expect(api.rpc).toHaveBeenCalledWith(commissionRpc, expect.objectContaining({
     p_organization_id: org, p_building_ids: [a], p_month: '2028-02',
   }));
-  expect(filters[0]).toContainEqual(['in', 'building_id', [a, b]]);
-  expect(hook.result.current.issues).toEqual([]);
+  expect(filters).toHaveLength(3);
+  expect(filters[1]).toEqual(expect.arrayContaining([['eq', 'building_id', a], ['in', 'id', [parent.id]]]));
+  expect(filters[2]).toEqual(expect.arrayContaining([['eq', 'building_id', b], ['in', 'id', [other.id]]]));
+  expect(hook.result.current.issues.map(i => i.buildingId)).toEqual([a, b]);
   expect(hook.result.current.errors.join()).toContain('quyền');
 });
 
 it('không đọc hoa hồng khi thiếu quyền hợp đồng, vẫn đọc được lịch chi trong phạm vi', async () => {
   permissions = { buildings: view(a), income_expenses: view(a) };
-  parents = [parent];
   const hook = show();
   await settled(hook);
   expect(api.rpc).toHaveBeenCalledOnce();
@@ -217,40 +222,78 @@ it('không đọc hoa hồng khi thiếu quyền hợp đồng, vẫn đọc đ�
   expect(hook.result.current.errors.join()).toContain('quyền');
 });
 
-it('đọc đúng tháng đến hôm nay, so kỳ dòng phiếu con, không dùng ngày chi hoặc gọi bộ sinh', async () => {
-  parents = [parent];
+it('chỉ đọc gốc và con theo mã trong preview, đổi kỳ khi preview thay đổi', async () => {
   commissionData = missing;
+  vouchers = [parent, child];
   const hook = show();
   await settled(hook);
   expect(hook.result.current.errors).toEqual([]);
   expect(hook.result.current.issues.map(i => i.kind)).toEqual(['commission', 'expense']);
   expect(api.rpc).toHaveBeenCalledTimes(2);
-  expect(api.from.mock.calls).toEqual([['income_expenses'], ['income_expenses']]);
+  expect(api.from.mock.calls).toEqual([['income_expense_types'], ['income_expenses']]);
   for (const calls of filters) {
     expect(calls).toEqual(expect.arrayContaining([
-      ['eq', 'organization_id', org], ['in', 'building_id', [a]], ['eq', 'type', 'EXPENSE'], ['is', 'deleted_at', null],
-      ['in', 'approval_status', ['APPROVED', 'UNAPPROVED']], ['order', 'id'], ['range', 0, 999],
+      ['eq', 'organization_id', org], ['order', 'id'], ['range', 0, 999],
     ]));
   }
-  expect(filters[0]).toEqual(expect.arrayContaining([
-    ['is', 'commission_kind', null], ['is', 'repeat_parent_id', null], ['gte', 'repeat_next_date', scope.period],
-    ['lte', 'repeat_next_date', '2028-02-15'], ['in', 'repeat_cycle', ['WEEK', 'MONTH', 'QUARTER', 'YEAR']],
-  ]));
+  expect(filters[0]).toContainEqual(['eq', 'type', 'expense']);
   expect(filters[1]).toEqual(expect.arrayContaining([
-    ['in', 'repeat_parent_id', [parent.id]], ['lte', 'items.start_date', '2028-02-15'], ['gte', 'items.end_date', scope.period],
+    ['eq', 'building_id', a], ['eq', 'type', 'EXPENSE'], ['is', 'deleted_at', null],
+    ['in', 'approval_status', ['APPROVED', 'UNAPPROVED']], ['in', 'id', [parent.id]],
   ]));
-  commissionData = empty;
-  children = [{ organization_id: org, building_id: a, repeat_parent_id: parent.id,
-    items: [{ start_date: '2028-02-15', end_date: '2028-02-15' }] }];
-  act(() => hook.result.current.refresh());
-  await waitFor(() => expect(hook.result.current.issues).toEqual([]));
+  expect(JSON.stringify(filters)).not.toMatch(/repeat_next_date|repeat_remaining|voucher_date/);
+  hook.rerender({ ...scope, recurringExpenses: [{ ...due, child_id: child.id }] });
   await settled(hook);
+  expect(filters[3]).toContainEqual(['in', 'id', [parent.id, child.id]]);
+  expect(hook.result.current.issues.map(i => i.kind)).toEqual(['commission']);
   expect(hook.result.current.errors).toEqual([]);
-  expect(api.from).toHaveBeenCalledTimes(4);
 });
 
-it('đổi tháng, công ty hoặc tắt thì không lộ kết quả cũ, tháng tương lai không hỏi lịch chi', async () => {
-  parents = [parent];
+it.each([{ value: null, errors: 1 }, { value: undefined, errors: 1 }, { value: [], errors: 0 }])(
+  'nguồn $value không tải phiếu, chỉ mảng rỗng xác nhận không có kỳ', async ({ value, errors }) => {
+    const hook = show({ recurringExpenses: value });
+    await settled(hook);
+    act(() => hook.result.current.refresh());
+    expect(api.from).not.toHaveBeenCalled();
+    expect(hook.result.current.issues).toEqual([]);
+    expect(hook.result.current.errors).toHaveLength(errors);
+  });
+
+it.each([{ due_date: '2028-01-31' }, { due_date: '2028-02-30' }, { parent_id: '' }, { child_id: 'sai' }])(
+  'không đọc lịch sai tháng hoặc sai mã %j', async patch => {
+    const hook = show({ recurringExpenses: [{ ...due, ...patch }] });
+    await settled(hook);
+    expect(hook.result.current.errors.join()).toContain('định kỳ');
+    expect(api.from).not.toHaveBeenCalled();
+  });
+
+it('không hiện nội dung kỳ bị RLS ẩn, vẫn kiểm được kỳ khác', async () => {
+  const hook = show({ recurringExpenses: [
+    { ...due, parent_id: id(55) }, { ...due, child_id: child.id }, { ...due, due_date: '2028-02-08' },
+  ] });
+  await settled(hook);
+  expect(hook.result.current.errors.join()).toContain('Chưa xác minh');
+  expect(hook.result.current.issues).toMatchObject([{ detail: expect.stringContaining('08/02/2028') }]);
+  expect(filters[1]).toContainEqual(['in', 'id', [id(55), parent.id, child.id]]);
+  hook.rerender({ ...scope, recurringExpenses: null });
+  expect(hook.result.current.issues).toEqual([]);
+  expect(hook.result.current.errors.join()).toContain('định kỳ');
+});
+
+it('giới hạn mỗi lô tối đa 60 mã và giữ đúng cặp gốc con', async () => {
+  const dues = Array.from({ length: 31 }, (_, j) => ({ ...due, parent_id: id(100 + j), child_id: id(200 + j) }));
+  vouchers = dues.flatMap(d => [
+    { ...parent, id: d.parent_id }, { ...child, id: d.child_id, repeat_parent_id: d.parent_id },
+  ]);
+  const hook = show({ recurringExpenses: dues });
+  await settled(hook);
+  expect(hook.result.current).toMatchObject({ issues: [], errors: [] });
+  expect(filters.slice(1).map(batch => batch.find(([op, col]) => op === 'in' && col === 'id')?.[2])).toEqual([
+    dues.slice(0, 30).flatMap(d => [d.parent_id, d.child_id]), [id(130), id(230)],
+  ]);
+});
+
+it('đổi tháng, công ty hoặc tắt thì không lộ kết quả cũ', async () => {
   const hook = show();
   await settled(hook);
   expect(hook.result.current.issues).toHaveLength(1);
@@ -258,22 +301,20 @@ it('đổi tháng, công ty hoặc tắt thì không lộ kết quả cũ, thán
   act(() => hook.result.current.refresh());
   expect(hook.result.current).toMatchObject({ issues: [], errors: [], isLoading: false });
   expect(api.from).toHaveBeenCalledTimes(2);
-  parents = [];
-  hook.rerender({ ...scope, period: '2028-01-01' });
+  hook.rerender({ ...scope, period: '2028-01-01', recurringExpenses: [] });
   expect(hook.result.current.issues).toEqual([]);
   await settled(hook);
-  expect(filters[2]).toContainEqual(['lte', 'repeat_next_date', '2028-01-31']);
+  expect(hook.result.current.errors).toEqual([]);
   api.organization = id(8);
-  hook.rerender({ ...scope, period: '2028-03-01', organizationId: id(8), buildingIds: [id(9)] });
+  hook.rerender({ ...scope, period: '2028-03-01', organizationId: id(8), buildingIds: [id(9)], recurringExpenses: [] });
   await settled(hook);
   expect(api.rpc).toHaveBeenCalledWith('get_my_permissions_v2', { p_org: id(8) });
   expect(api.rpc).toHaveBeenCalledWith(commissionRpc, expect.objectContaining({ p_organization_id: id(8), p_month: '2028-03', p_building_ids: [id(9)] }));
-  expect(api.from).toHaveBeenCalledTimes(3);
+  expect(api.from).toHaveBeenCalledTimes(2);
 });
 
 it('lỗi hoa hồng không hiện dữ liệu lỗi hoặc số cũ và không xóa cảnh báo định kỳ', async () => {
   commissionData = missing;
-  parents = [parent];
   const hook = show();
   await settled(hook);
   expect(hook.result.current.issues).toHaveLength(2);
@@ -284,10 +325,10 @@ it('lỗi hoa hồng không hiện dữ liệu lỗi hoặc số cũ và không 
   expect(hook.result.current.errors.join()).not.toContain('private_error');
 });
 
-it.each(['gốc', 'con'])('lỗi đọc phiếu %s không thành không có lịch hoặc xóa cảnh báo hoa hồng', async which => {
+it.each(['danh mục', 'phiếu'])('lỗi đọc %s không thành không có lịch hoặc xóa cảnh báo hoa hồng', async which => {
   commissionData = missing;
-  parents = which === 'gốc' ? null : [parent];
-  children = null;
+  if (which === 'danh mục') catalog = null;
+  else vouchers = null;
   const hook = show();
   await settled(hook);
   expect(hook.result.current.issues.map(i => i.kind)).toEqual(['commission']);

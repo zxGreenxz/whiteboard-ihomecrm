@@ -36,6 +36,42 @@ export interface CoverageSnapshotRow {
   adjusted_profit: number;
   /** Cột profit_monthly.is_stale — reader trải nguyên dòng nên có lúc chạy dù kiểu không khai. */
   is_stale?: unknown;
+  revision_number?: number;
+  updated_at?: string | null;
+  locked_at?: string | null;
+}
+
+export const buildingMonth = (row: Pick<CoverageSnapshotRow, 'building_id' | 'period_month'>) =>
+  `${row.building_id}:${row.period_month.slice(0, 7)}`;
+
+function moreRecent(row: CoverageSnapshotRow, previous: CoverageSnapshotRow) {
+  const revision = (row.revision_number ?? 0) - (previous.revision_number ?? 0);
+  if (revision) return revision > 0;
+  const time = row.updated_at ?? row.locked_at;
+  const priorTime = previous.updated_at ?? previous.locked_at;
+  const elapsed = time && priorTime ? Date.parse(time) - Date.parse(priorTime) : 0;
+  if (elapsed) return elapsed > 0;
+  // Nếu không phân biệt được hai bản thì không khôi phục một kỳ đã mở khoá.
+  return row.status === 'DRAFT';
+}
+
+/** Chọn trong cùng công ty và phạm vi xem, trước khi lọc trạng thái chốt. */
+export function currentProfitSnapshots<T extends CoverageSnapshotRow>(rows: readonly T[]): T[] {
+  const current = new Map<string, T>();
+  for (const row of rows) {
+    const key = buildingMonth(row);
+    const previous = current.get(key);
+    if (!previous || moreRecent(row, previous)) current.set(key, row);
+  }
+  return [...current.values()];
+}
+
+export function unverifiedProfitNote(rows: readonly CoverageSnapshotRow[]): string | null {
+  if (!rows.length) return null;
+  const periods = [...new Set(rows.map(r => r.period_month.slice(0, 7)))].sort();
+  const labels = periods.map(p => `${p.slice(5)}/${p.slice(0, 4)}`);
+  const period = labels.length > 3 ? `${labels[0]} … ${labels.at(-1)}` : labels.join(', ');
+  return `Chưa tính ${rows.length} kỳ chốt (${period}) của tòa ngoài danh mục vì chưa xác minh được mô hình vận hành.`;
 }
 
 /** Một dòng fa_monthly_pnl_accrual (useFaMonthlyPnl(..., accrual = true)). */
@@ -48,6 +84,14 @@ export interface CoverageAccrualRow {
   revenue?: number;
   expense?: number;
   net: number;
+}
+
+export interface ScopedBuildingRow {
+  id: string;
+  name?: string | null;
+  organization_id?: string | null;
+  is_virtual?: boolean | null;
+  deleted_at?: string | null;
 }
 
 export interface CoverageBuilding {
@@ -105,6 +149,7 @@ export interface ProfitCoverage {
   openCount: number;
   /** Số toà khác nhau có ≥1 tháng đã chốt trong phạm vi. */
   lockedBuildingCount: number;
+  unverifiedNote: string | null;
   /** Σ computed_profit của ô đã chốt. */
   lockedSource: number;
   /** Σ adjusted_profit của ô đã chốt. */
@@ -187,7 +232,7 @@ export const buildProfitCoverage = (input: {
       virtualByMonth.set(m, (virtualByMonth.get(m) ?? 0) + r.net);
       continue;
     }
-    if (!names.has(r.building_id)) names.set(r.building_id, r.building_name || DELETED_BUILDING_NAME);
+    if (!names.has(r.building_id)) continue;
     const key = coverageCellKey(m, r.building_id);
     const cur = net.get(key) ?? { net: 0, active: false };
     cur.net += r.net;
@@ -195,15 +240,17 @@ export const buildProfitCoverage = (input: {
     net.set(key, cur);
   }
 
-  // Dòng chốt theo ô; trùng (không nên có — UNIQUE building × kỳ) thì ưu tiên LOCKED.
+  // RPC quyết toán bỏ qua tòa đã xoá. Không suy ra đây là kỳ chốt chung.
   const snaps = new Map<string, CoverageSnapshotRow>();
-  for (const s of input.snapshots) {
+  const unverified: CoverageSnapshotRow[] = [];
+  for (const s of currentProfitSnapshots(input.snapshots)) {
     const m = inScope(s.period_month);
     if (m == null) continue;
-    const key = coverageCellKey(m, s.building_id);
-    const prev = snaps.get(key);
-    if (!prev || (prev.status !== 'LOCKED' && s.status === 'LOCKED')) snaps.set(key, s);
-    if (s.status === 'LOCKED' && !names.has(s.building_id)) names.set(s.building_id, DELETED_BUILDING_NAME);
+    if (!names.has(s.building_id)) {
+      if (s.status === 'LOCKED') unverified.push(s);
+      continue;
+    }
+    snaps.set(coverageCellKey(m, s.building_id), s);
   }
 
   // Nguồn quyết toán có thể trả nhiều công ty. Chỉ đánh dấu những ô đã thuộc phạm vi báo cáo.
@@ -323,6 +370,7 @@ export const buildProfitCoverage = (input: {
     changedCount,
     openCount,
     lockedBuildingCount: lockedBuildings.size,
+    unverifiedNote: unverifiedProfitNote(unverified),
     lockedSource,
     lockedAdjusted,
     lockedCurrent,
@@ -404,10 +452,13 @@ export const coverageSummaryLines = (
       ? `Đã chốt ${
           ctx.singleMonth ? `${c.lockedCount}/${joint} toà` : `${c.lockedCount} toà·tháng (${c.lockedBuildingCount} toà)`
         }: LN chốt ${fmt(c.lockedSource)} · LN hiện tại ${fmt(c.lockedCurrent)} · lệch ${signedAmount(c.lockedDelta, fmt)}`
-      : joint === 0 && settlement
-        ? 'Tất cả các toà trong kỳ đều quyết toán riêng.'
-        : 'Chưa có toà nào đã chốt trong phạm vi đang xem.';
+      : c.unverifiedNote
+        ? 'Chưa xác minh được kỳ nào đã chốt chung trong phạm vi đang xem.'
+        : joint === 0 && settlement
+          ? 'Tất cả các toà trong kỳ đều quyết toán riêng.'
+          : 'Chưa có toà nào đã chốt trong phạm vi đang xem.';
   const subParts: string[] = [];
+  if (c.unverifiedNote) subParts.push(c.unverifiedNote);
   if (c.lockedCount > 0) subParts.push('LN chốt = LN nguồn lúc chốt, chưa gồm điều chỉnh tay');
   if (c.adjustmentTotal !== 0) subParts.push(`điều chỉnh tay khi chốt ${signedAmount(c.adjustmentTotal, fmt)}`);
   if (c.changedCount > 0) subParts.push(`${c.changedCount} toà·tháng nguồn đã đổi sau khi chốt`);

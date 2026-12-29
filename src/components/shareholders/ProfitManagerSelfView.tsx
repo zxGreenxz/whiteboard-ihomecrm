@@ -1,3 +1,4 @@
+import { useOrganization } from "@/contexts/OrganizationContext";
 import { QueryRegion } from "@/components/errors/QueryRegion";
 import { useMemo, useState } from "react";
 import {
@@ -18,6 +19,12 @@ import type { ProfitManager } from "@/hooks/useProfitManagers";
 const ALL = "all";
 
 export default function ProfitManagerSelfView({ me }: { me: ProfitManager }) {
+  const { selectedOrganizationId, isError } = useOrganization();
+  if (isError || !selectedOrganizationId || me.organization_id !== selectedOrganizationId) return null;
+  return <ManagerSalary key={me.id} me={me} />;
+}
+
+function ManagerSalary({ me }: { me: ProfitManager }) {
   const [year, setYear] = useState(currentYear());
   const [month, setMonth] = useState<string>(ALL);
   const allocationsQuery = useProfitManagerAllocations();

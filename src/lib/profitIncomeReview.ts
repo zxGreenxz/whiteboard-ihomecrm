@@ -22,6 +22,10 @@ const id = z.string().min(1);
 const day = z.iso.date();
 const amount = z.union([z.number(), z.string()]).transform(financialReadNumber);
 const scopedRow = z.object({ id, organization_id: id, building_id: id });
+const termination = z.object({
+  actual_move_out_date: day, status: id, approved_at: id.nullable(),
+  prorated_rent: amount.nullable(), outstanding_debt: amount.nullable(),
+});
 
 export const incomeRoom = scopedRow.extend({
   name: z.string(),
@@ -30,10 +34,8 @@ export const incomeRoom = scopedRow.extend({
     signed_date: day.nullable(), start_date: day, start_billing_date: day.nullable(),
     end_date: day, actual_end_date: day.nullable(), expected_move_out_date: day.nullable(),
     rent_price: amount,
-    contract_terminations: z.array(z.object({
-      actual_move_out_date: day, status: id, approved_at: id.nullable(),
-      prorated_rent: amount.nullable(), outstanding_debt: amount.nullable(),
-    })),
+    contract_terminations: z.union([termination, termination.array()]).nullable()
+      .transform(rows => rows === null ? [] : Array.isArray(rows) ? rows : [rows]),
   })),
 });
 
@@ -77,28 +79,32 @@ function billableSpan(c: Lease, start: string, end: string, today: string): Span
 
 // Cùng cách trừ ngày với Dự kiến. Không gộp min/max vì có thể bỏ sót khoảng trống giữa hai hoá đơn.
 function rentCoverage(invoices: readonly RentInvoice[], start: string, end: string) {
-  const covered = new Map<string, Set<number>>();
+  const covered = new Map<string, Map<number, Set<string>>>();
   const wholeMonth = { first: 1, last: Number(end.slice(-2)) };
   for (const inv of invoices) {
-    const days = covered.get(inv.contract_id) ?? new Set<number>();
+    const days = covered.get(inv.contract_id) ?? new Map<number, Set<string>>();
     for (const item of inv.invoice_items) {
       const span = item.from_date && item.to_date
         ? daysInPeriod(start, end, item.from_date, item.to_date)
         : inv.billing_month === start.slice(0, 7) ? wholeMonth : undefined;
       if (!span) continue;
-      for (let d = span.first; d <= span.last; d++) days.add(d);
+      for (let d = span.first; d <= span.last; d++) {
+        const ids = days.get(d) ?? new Set<string>();
+        ids.add(inv.id);
+        days.set(d, ids);
+      }
     }
     covered.set(inv.contract_id, days);
   }
   return covered;
 }
 
-function missingDays(span: Span, covered?: Set<number>) {
+function dayRanges(span: Span, matches: (d: number) => boolean) {
   const ranges: string[] = [];
   for (let d = span.first; d <= span.last; d++) {
-    if (covered?.has(d)) continue;
+    if (!matches(d)) continue;
     const from = d;
-    while (d < span.last && !covered?.has(d + 1)) d++;
+    while (d < span.last && matches(d + 1)) d++;
     ranges.push(from === d ? String(d) : `${from}–${d}`);
   }
   return ranges.join(', ');
@@ -109,6 +115,7 @@ interface IncomeReviewData {
   today: string;
   rooms?: readonly Room[];
   invoices?: readonly Invoice[];
+  effectiveDebt?: ReadonlyMap<string, number>;
   otherRent?: readonly RentInvoice[];
   rentBuildingIds: readonly string[];
   pending?: ReadonlyMap<string, PendingReturn>;
@@ -137,8 +144,8 @@ export function buildProfitIncomeIssues(data: IncomeReviewData): ProfitIncomeIss
   for (const inv of monthly ?? []) {
     const room = byRoom.get(inv.room_id);
     const links = { invoiceId: inv.id };
-    const remaining = inv.remaining_amount ?? inv.total_amount - inv.paid_amount;
-    if (remaining > 0 && ['APPROVED', 'OVERDUE', 'PARTIAL_PAID'].includes(inv.status)) {
+    const remaining = data.effectiveDebt?.get(inv.id);
+    if (remaining !== undefined && remaining > 0 && ['APPROVED', 'OVERDUE', 'PARTIAL_PAID'].includes(inv.status)) {
       const partial = inv.status === 'PARTIAL_PAID' || inv.paid_amount > 0;
       add('debt', inv.building_id, inv.id, room, partial ? 'Còn nợ sau khi thu một phần' : 'Nợ chưa thu',
         `Hoá đơn kỳ ${monthLabel} còn phải thu ${remaining.toLocaleString('vi-VN')} đ.`, links);
@@ -158,7 +165,13 @@ export function buildProfitIncomeIssues(data: IncomeReviewData): ProfitIncomeIss
       for (const c of room.contracts) {
         const span = billableSpan(c, period, end, today);
         if (!span) continue;
-        const days = missingDays(span, covered.get(c.id));
+        const billed = covered.get(c.id);
+        const duplicate = dayRanges(span, d => (billed?.get(d)?.size ?? 0) > 1);
+        if (duplicate) {
+          add('rent', room.building_id, `${c.id}:overlap`, room, 'Trùng ngày tính tiền thuê',
+            `Nhiều hoá đơn cùng tính tiền thuê ngày ${duplicate} tháng ${monthLabel}.`, { contractId: c.id });
+        }
+        const days = dayRanges(span, d => !billed?.has(d));
         if (!days) continue;
         const invoiceId = withoutRent.get(c.id);
         add('rent', room.building_id, c.id, room, invoiceId ? 'Cần rà dòng tiền thuê' : 'Chưa thấy tiền thuê đủ kỳ',
@@ -175,15 +188,31 @@ export function buildProfitIncomeIssues(data: IncomeReviewData): ProfitIncomeIss
       add('return', room.building_id, contractId, room, 'Trả phòng chờ quyết toán',
         `${EXIT_KIND_LABELS[item.kind]} trong tháng ${monthLabel}.`, { contractId });
     }
+    function addTermination(room: Room, contractId: string, endedOn: string, missing: boolean) {
+      const item = pending?.get(contractId);
+      if (item?.roomId === room.id && item.month === month) return;
+      add('return', room.building_id, contractId, room,
+        missing ? 'Chưa có biên bản thanh lý' : 'Thanh lý chưa hoàn tất',
+        `Hợp đồng kết thúc ngày ${formatISODayMonth(endedOn)}.`, { contractId });
+    }
     for (const note of notes?.values() ?? []) {
       if (note.kind !== 'ended_unsettled' || !note.contractId || !rentBuildings.has(note.buildingId)) continue;
       const room = byRoom.get(note.roomId);
       if (room?.building_id !== note.buildingId || note.endedOn?.slice(0, 7) !== month) continue;
-      const item = pending.get(note.contractId);
-      if (item?.roomId === note.roomId && item.month === month) continue;
-      add('return', note.buildingId, note.contractId, room,
-        note.missingTermination ? 'Chưa có biên bản thanh lý' : 'Thanh lý chưa hoàn tất',
-        `Hợp đồng kết thúc ngày ${formatISODayMonth(note.endedOn)}.`, { contractId: note.contractId });
+      addTermination(room, note.contractId, note.endedOn, !!note.missingTermination);
+    }
+    // Ghi chú phòng chỉ xét hợp đồng kết thúc trước ngày cuối tháng. Áp cùng quy tắc cho ngày còn lại.
+    const invoiced = new Set(monthly?.map(inv => inv.contract_id));
+    for (const room of rooms ?? []) {
+      if (!rentBuildings.has(room.building_id)) continue;
+      for (const c of room.contracts) {
+        if (c.status !== 'TERMINATED' && c.status !== 'EXPIRED') continue;
+        if ((c.actual_end_date ?? c.end_date) !== end || (c.start_billing_date ?? c.start_date) > end) continue;
+        const terms = c.contract_terminations.filter(t => t.status !== 'CANCELLED');
+        if (terms.length && (!monthly || invoiced.has(c.id) ||
+            terms.some(t => t.status === 'APPROVED' || t.status === 'COMPLETED'))) continue;
+        addTermination(room, c.id, end, !terms.length);
+      }
     }
   }
 
@@ -191,7 +220,8 @@ export function buildProfitIncomeIssues(data: IncomeReviewData): ProfitIncomeIss
     const recorded = new Set(meters.readings.map(r => r.meterId));
     const meterNames: Record<string, string> = { ELECTRICITY: 'điện', WATER: 'nước', GAS: 'gas' };
     for (const meter of meters.meters) {
-      if (recorded.has(meter.id) || !data.meterBuildingIds.includes(meter.buildingId)) continue;
+      if (recorded.has(meter.id) || !data.meterBuildingIds.includes(meter.buildingId) ||
+          (meter.installationDate && meter.installationDate > end)) continue;
       const type = meterNames[meter.type] ?? '';
       add('meter', meter.buildingId, meter.id, byRoom.get(meter.roomId ?? ''),
         today <= end ? 'Chưa thấy chỉ số công tơ' : 'Thiếu chỉ số công tơ',

@@ -3,6 +3,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import IncomeExpenseForm, { type IncomeExpensePrefill } from "@/components/income-expenses/IncomeExpenseForm";
 import InvoiceDetailModal from "@/components/invoices/InvoiceDetailModal";
+import PaymentsSummaryDialog from "@/components/invoices/PaymentsSummaryDialog";
+import { useInvoice } from "@/hooks/useInvoices";
 import { FIXED_EXPENSE_CATEGORIES, findTypeForFixedCategory } from "@/lib/fixedExpenseCategories";
 import { pickableIeTypes } from "@/lib/ieTypeCatalog";
 import { canUse } from "@/lib/permissionCheck";
@@ -17,6 +19,7 @@ type Dialog =
   | { type: "expense"; prefill: IncomeExpensePrefill }
   | { type: "voucher"; id: string; buildings: readonly string[] }
   | { type: "invoice"; id: string; title?: string; buildings: readonly string[] }
+  | { type: "payments"; id: string; buildingId: string }
   | { type: "room"; id: string; name: string; anchor?: HTMLElement | null; buildings?: readonly string[] };
 
 /** Bảng chốt và các dòng báo cáo cùng dùng một bộ hộp thoại, giữ nguyên tháng và bộ lọc. */
@@ -39,11 +42,13 @@ export function useProfitReportActions(
   const allowed = scopeReady && (
     dialog?.type === "expense" ? canCreate && (!dialog.prefill.building_id || canCreateAt(dialog.prefill.building_id))
     : dialog?.type === "invoice" ? dialog.buildings.every(canViewInvoice)
+    : dialog?.type === "payments" ? canViewInvoice(dialog.buildingId)
     : dialog?.type === "voucher" ? dialog.buildings.every(canViewVoucher)
     : dialog?.type === "room" ? (dialog.buildings?.every(canViewRoom) ?? true)
     : false
   );
   useEffect(() => { if (dialog && !allowed) setDialog(null); }, [dialog, allowed]);
+  const paymentInvoice = useInvoice(allowed && dialog?.type === "payments" ? dialog.id : undefined);
 
   const refreshClose = useCallback(() => {
     if (!selectedOrganizationId) return;
@@ -101,6 +106,7 @@ export function useProfitReportActions(
     create(cell.buildingId, FIXED_EXPENSE_CATEGORIES.findIndex(c => c.key === cell.key), fixedFeePrefillAmount(cell));
   const openVoucher = (id: string, buildings: readonly string[]) => setDialog({ type: "voucher", id, buildings });
   const openInvoice = (id: string, buildings: readonly string[], title?: string) => setDialog({ type: "invoice", id, buildings, title });
+  const openPayments = (id: string, buildingId: string) => setDialog({ type: "payments", id, buildingId });
   const openRoom = (id: string, name: string, anchor: HTMLElement | null) => setDialog({ type: "room", id, name, anchor });
 
   // Bảng chốt chỉ gửi id chứng từ, không kèm toà. Kiểm quyền xem trên cả phạm vi của bảng.
@@ -125,6 +131,9 @@ export function useProfitReportActions(
       {dialog.type === "invoice" && (
         <InvoiceDetailModal open invoiceId={dialog.id} title={dialog.title} onOpenChange={open => { if (!open) closeViewer(); }} />
       )}
+      {dialog.type === "payments" && (
+        <PaymentsSummaryDialog open invoice={paymentInvoice.data ?? null} onOpenChange={open => { if (!open) setDialog(null); }} />
+      )}
       <Suspense fallback={null}>
         {dialog.type === "voucher" && (
           <ProfitVoucherViewer key={dialog.id} voucherId={dialog.id} organizationId={selectedOrganizationId} onClose={closeViewer} />
@@ -139,5 +148,5 @@ export function useProfitReportActions(
     </>
   );
   return { canCreate, canViewVoucher, canViewInvoice, openCreateExpense, openCreateMissingExpense, openCreateFixedFee,
-    openVoucher, openInvoice, openRoom, closeActions, dialogs };
+    openVoucher, openInvoice, openPayments, openRoom, closeActions, dialogs };
 }

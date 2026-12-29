@@ -17,6 +17,7 @@ import { useOrganization } from "@/contexts/OrganizationContext";
 import { currentMonthVN } from "@/lib/collect";
 import { canUse } from "@/lib/permissionCheck";
 import { formatCurrency } from "@/lib/utils";
+import { useHousePool } from "@/hooks/profit-ledger/useHousePool";
 import { useBuildings } from "@/hooks/useBuildings";
 import { useLandlordIhomeProfit } from "@/hooks/useLandlordSettlement";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
@@ -43,24 +44,27 @@ const rateFormat = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
 const percent = (value: number) => `${rateFormat.format(value)}%`;
 
 export default function ShareConfigTab() {
-  const { selectedOrganizationId, organization } = useOrganization();
-  const { data: permissions } = useMyPermissions();
+  const { selectedOrganizationId, organization, isError: orgError } = useOrganization();
+  const { data: permissions, isError } = useMyPermissions();
   if (!selectedOrganizationId) return <div className="ph-empty">Chọn công ty để xem tỷ lệ cổ đông.</div>;
   const canManage = (id?: string) => canUse(permissions, "shareholder_profit", "manage_shareholders", id);
-  if (!canManage()) return null;
+  if (orgError || isError || !canManage()) return null;
   return (
     <CompanyShareConfig
       key={selectedOrganizationId}
       organizationId={selectedOrganizationId}
       companyName={organization?.id === selectedOrganizationId ? organization.name : undefined}
+      canReadPool={organization?.id === selectedOrganizationId && organization.memberType === "OWNER"
+        && canUse(permissions, "shareholder_profit", "distribute")}
       canManage={canManage}
     />
   );
 }
 
-function CompanyShareConfig({ organizationId, companyName, canManage }: {
+function CompanyShareConfig({ organizationId, companyName, canManage, canReadPool }: {
   organizationId: string;
   companyName?: string;
+  canReadPool: boolean;
   canManage: (buildingId: string) => boolean;
 }) {
   const shareholdersQuery = useShareholders();
@@ -79,8 +83,11 @@ function CompanyShareConfig({ organizationId, companyName, canManage }: {
   const operatedIds = modelReady && landlordQuery.data
     ? new Set(landlordQuery.data.filter(row => row.period_month === period).map(row => row.building_id))
     : undefined;
+  const poolQuery = useHousePool(canReadPool ? organizationId : "", canReadPool ? 10000 : 0);
+  const poolRules = canReadPool && !poolQuery.isError && !poolQuery.isFetching && !poolQuery.isPlaceholderData
+    ? poolQuery.data?.rules : undefined;
   const config = shareConfigSummary({
-    organizationId, operatedIds,
+    organizationId, operatedIds, period, poolRules,
     buildings: (buildingsQuery.data ?? []).filter(b => canManage(b.id)),
     shareholders: shareholdersQuery.data ?? [],
     shares: sharesQuery.data ?? [],
@@ -137,12 +144,15 @@ function CompanyShareConfig({ organizationId, companyName, canManage }: {
         <div className="ph-kpi__div" />
         <div className="ph-kpi ph-kpi--flex">
           <div className="ph-kpi__label">Tỷ lệ gán đủ 100%</div>
-          <div className={`ph-kpi__value ${config.over ? "ph-kpi__value--peach" : "ph-kpi__value--mint"}`}>
-            {config.eligible ? `${config.full}/${config.eligible} tòa` : "—"}
+          <div className={`ph-kpi__value ${config.over || config.invalid ? "ph-kpi__value--peach" : "ph-kpi__value--mint"}`}>
+            {config.eligible && poolRules ? `${config.full}/${config.eligible} tòa` : "—"}
           </div>
-          {config.eligible ? (
+          {config.eligible && !poolRules ? (
+            <div className="ph-kpi__sub">Chưa đối chiếu phần góp theo nhà</div>
+          ) : config.eligible ? (
             <div className={`ph-kpi__sub ${config.over ? "ph-kpi__sub--peach" : ""}`}>
               {config.under} tòa giữ lại · {config.over} tòa vượt 100%
+              {config.invalid > 0 && ` · ${config.invalid} tòa sai tỷ lệ góp`}
             </div>
           ) : (
             <div className="ph-kpi__sub">{operatedIds ? "Không có tòa chia cổ đông" : "Chưa thể đối chiếu"}</div>
@@ -168,6 +178,22 @@ function CompanyShareConfig({ organizationId, companyName, canManage }: {
               <Button type="button" variant="outline" size="sm" onClick={() => void landlordQuery.refetch()}>Tải lại</Button>
             </div>
           ) : !operatedIds && <p role="status" className="ph-card__note">Đang kiểm tra mô hình vận hành…</p>}
+          {!canReadPool ? (
+            <p className="ph-card__note">Chỉ chủ công ty có quyền phân phối mới đối chiếu được quy tắc góp theo nhà.</p>
+          ) : poolQuery.isError ? (
+            <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+              Chưa tải được quy tắc góp theo nhà.
+              <Button type="button" variant="outline" size="sm" onClick={() => void poolQuery.refetch()}>Tải lại</Button>
+            </div>
+          ) : !poolRules ? <p role="status" className="ph-card__note">Đang kiểm tra phần góp theo nhà…</p>
+            : config.rows.some(row => row.pool) && (
+              <p className="ph-card__note">Bảng đối chiếu tỷ lệ góp. Bước xem trước khi chốt sẽ kiểm tra đúng hai người góp.</p>
+            )}
+          {config.invalid > 0 && (
+            <p role="alert" className="text-sm font-semibold text-destructive">
+              {config.invalid} tòa chưa khớp quy tắc góp theo nhà. Kiểm tra tỷ lệ từng cổ đông và phần giữ lại trước khi chốt.
+            </p>
+          )}
           {config.over > 0 && (
             <p role="alert" className="flex items-center gap-2 text-sm font-semibold text-destructive">
               <AlertTriangle className="h-4 w-4" />
@@ -175,7 +201,7 @@ function CompanyShareConfig({ organizationId, companyName, canManage }: {
             </p>
           )}
         </div>
-        <BuildingShareTable rows={config.rows} />
+        <BuildingShareTable rows={config.rows} poolReady={!!poolRules} />
       </div>
 
       <div className="ph-card">
@@ -330,8 +356,8 @@ function CompanyShareConfig({ organizationId, companyName, canManage }: {
       </div>
       </div>
 
-      <ShareholderForm open={formOpen} onOpenChange={(o) => { setFormOpen(o); if (!o) setEditing(null); }} shareholder={editing} />
-      <ProfitManagerForm open={mgrFormOpen} onOpenChange={(o) => { setMgrFormOpen(o); if (!o) setEditingMgr(null); }} manager={editingMgr} />
+      <ShareholderForm scope={config.scope} open={formOpen} onOpenChange={(o) => { setFormOpen(o); if (!o) setEditing(null); }} shareholder={editing} />
+      <ProfitManagerForm scope={config.scope} open={mgrFormOpen} onOpenChange={(o) => { setMgrFormOpen(o); if (!o) setEditingMgr(null); }} manager={editingMgr} />
 
       <AlertDialog open={!!deleteId} onOpenChange={(o) => { if (!o) setDeleteId(null); }}>
         <AlertDialogContent>
@@ -380,15 +406,27 @@ function CompanyShareConfig({ organizationId, companyName, canManage }: {
   );
 }
 
-function closingEffect(operated: boolean | undefined, total: number) {
+type ConfigRow = ReturnType<typeof shareConfigSummary>["rows"][number];
+
+function closingEffect({ operated, total, pool }: ConfigRow, poolReady: boolean) {
   if (operated === undefined) return "Chưa rõ mô hình";
   if (operated) return "Vận hành hộ · Quyết toán riêng, không chia cổ đông. Cấu hình vẫn được giữ.";
   if (total > 100) return <strong className="bad">Vượt {percent(total - 100)} · Không thể chốt</strong>;
+  if (!poolReady) return "Chưa đối chiếu phần góp";
+  if (pool) {
+    if (pool.direct === null) return <strong className="bad">Cần hai tỷ lệ {percent(pool.each)} · Không thể chốt</strong>;
+    if (pool.invalid) return (
+      <strong className="bad">
+        {pool.difference > 0 ? "Thừa" : "Thiếu"} {percent(Math.abs(pool.difference))} sau khi tính phần giữ lại · Không thể chốt
+      </strong>
+    );
+    return pool.retained ? `Giữ lại ${percent(pool.retained)}` : "Đủ 100%";
+  }
   if (total < 100) return `Giữ lại ${percent(100 - total)}`;
   return <span className="pos">Đủ 100%</span>;
 }
 
-function BuildingShareTable({ rows }: { rows: ReturnType<typeof shareConfigSummary>["rows"] }) {
+function BuildingShareTable({ rows, poolReady }: { rows: ConfigRow[]; poolReady: boolean }) {
   if (!rows.length) return <div className="ph-empty">Chưa có tòa nhà trong phạm vi đang xem.</div>;
   return (
     <div className="ph-tbl__scroll max-h-80">
@@ -402,12 +440,21 @@ function BuildingShareTable({ rows }: { rows: ReturnType<typeof shareConfigSumma
           </tr>
         </thead>
         <tbody>
-          {rows.map(({ id, name, holders, total, operated }) => (
-            <tr key={id}>
-              <td className="name">{name}</td>
-              <td>{holders.map(h => `${h.name} ${percent(h.percent)}`).join(" · ") || "Chưa gán"}</td>
-              <td className="num strong">{percent(total)}</td>
-              <td>{closingEffect(operated, total)}</td>
+          {rows.map(row => (
+            <tr key={row.id}>
+              <td className="name">{row.name}</td>
+              <td>
+                {row.holders.map(h => `${h.name} ${percent(h.percent)}`).join(" · ") || "Chưa gán"}
+                {row.pool && (
+                  <div className="ph-card__note">
+                    Trực tiếp {row.pool.direct === null ? "chưa rõ" : percent(row.pool.direct)}
+                    {" · "}Góp {percent(row.pool.contribution)} ({percent(row.pool.each)} × 2)
+                    {" · "}Giữ lại {percent(row.pool.retained)}
+                  </div>
+                )}
+              </td>
+              <td className="num strong">{percent(row.total)}</td>
+              <td>{closingEffect(row, poolReady)}</td>
             </tr>
           ))}
         </tbody>

@@ -2,9 +2,12 @@
 import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProfitMonthly } from '@/hooks/useShareholderProfit';
-import { useLockedProfitSplit, useOverviewLockedProfit } from '../useLockedProfitSplit';
+import { allocationsForLocks, useLockedProfitSplit, useOverviewLockedProfit } from '../useLockedProfitSplit';
 
 const loadShares = vi.hoisted(() => vi.fn());
+const loadBuildings = vi.hoisted(() => vi.fn());
+vi.mock('../useBuildings', () => ({ useBuildings: loadBuildings }));
+const catalog = ['a', 'b', 'c', 'd', 'e'].map(id => ({ id, organization_id: 'org-a' }));
 vi.mock('../useLandlordSettlement', () => ({ useLandlordIhomeProfit: loadShares }));
 
 type Snapshot = ProfitMonthly & { revision_number?: number; updated_at?: string };
@@ -19,7 +22,10 @@ const source = (data: Snapshot[]) => ({ data, isError: false, isFetching: false,
 const perms = { shareholder_profit: { view: true, view_building_totals: true } };
 const operated = { building_id: 'a', period_month: '2026-03-01', status: 'CLOSED', manager_share: 25, landlord_share: 75, profit: 100 };
 
-beforeEach(() => { loadShares.mockReset().mockReturnValue({ data: [], isError: false }); });
+beforeEach(() => {
+  loadShares.mockReset().mockReturnValue({ data: [], isError: false });
+  loadBuildings.mockReset().mockReturnValue({ data: catalog });
+});
 afterEach(cleanup);
 
 describe('Lợi nhuận đã chốt ở Tổng quan quản lý', () => {
@@ -37,6 +43,56 @@ describe('Lợi nhuận đã chốt ở Tổng quan quản lý', () => {
       lockedSplit: { adjusted: 400, retained: 30, legacyRetained: -47, housePool: 80, carryForward: 30, undecided: 30 },
     });
     expect(result.current.fundRows?.map(r => r.building_id)).toEqual(['a', 'b']);
+  });
+
+  it('tòa đã xóa vắng trong RPC không làm tiền chủ nhà quay lại quỹ hay phân bổ', () => {
+    const gone = snapshot({ id: 'old', building_id: 'gone', unallocated_profit: 98_765, unallocated_disposition: 'LEGACY_RETAINED_UNALLOCATED' });
+    const { result, rerender } = renderHook((rows: Snapshot[]) => useOverviewLockedProfit(source(rows), 'org-a', perms),
+      { initialProps: [gone, snapshot()] });
+    expect(result.current).toMatchObject({
+      retained: 30, lockedSplit: { adjusted: 100, legacyRetained: 0, lockedCount: 1 },
+      fundRows: [snapshot()], profitMonthly: [snapshot()],
+    });
+    expect(result.current.splitMessage).toMatch(/Chưa tính 1 kỳ chốt .*03\/2026.*chưa xác minh/);
+    rerender([gone]);
+    expect(result.current).toMatchObject({ retained: null, lockedSplit: null, fundRows: null, profitMonthly: [] });
+    expect(result.current.splitMessage).toContain('ngoài danh mục');
+    rerender([gone, { ...gone, revision_number: 2, status: 'DRAFT' }]);
+    expect(result.current).toMatchObject({ retained: 0, splitMessage: null });
+  });
+
+  it.each([{ data: undefined }, { isError: true }, { isFetching: true }, { isPlaceholderData: true }, { fetchStatus: 'paused' }])(
+    'không dùng danh mục tạm hoặc lỗi để xác nhận số tiền (%o)', state => {
+      loadBuildings.mockReturnValue({ data: catalog, ...state });
+      const { result } = renderHook(() => useOverviewLockedProfit(source([snapshot()]), 'org-a', perms));
+      expect(result.current).toMatchObject({ retained: null, lockedSplit: null, fundRows: null, profitMonthly: [] });
+      expect(result.current.splitMessage).toContain('danh mục');
+    },
+  );
+
+  it('phân bổ phải đúng mã bản chốt hiện hành, tòa, kỳ, công ty và quyền', () => {
+    const locks = [
+      snapshot({ id: 'old', revision_number: 1 }), snapshot({ id: 'new', revision_number: 2 }),
+      snapshot({ id: 'foreign', organization_id: 'org-b', revision_number: 3 }),
+      snapshot({ id: 'hidden', building_id: 'b' }),
+      snapshot({ id: 'virtual', building_id: 'c' }),
+      snapshot({ id: 'deleted', building_id: 'd' }),
+      snapshot({ id: 'mismatch', building_id: 'e' }),
+    ];
+    loadBuildings.mockReturnValue({ data: [
+      ...catalog.slice(0, 2), { ...catalog[2], is_virtual: true }, { ...catalog[3], deleted_at: '2026-05-10' },
+      { ...catalog[4], organization_id: 'org-b' },
+    ] });
+    const access = { shareholder_profit: { view: true, view_building_totals: { org_wide: false, building_ids: ['a', 'c', 'd', 'e'] } } };
+    const { result } = renderHook(() => useOverviewLockedProfit(source(locks), 'org-a', access));
+    const allocations = locks.map(row => ({
+      id: row.id, profit_monthly_id: row.id, user_id: 'u', shareholder_id: 's', amount: 40, percent: 50,
+      building_id: row.building_id, period_month: row.period_month,
+    }));
+    expect(allocationsForLocks([
+      ...allocations, { ...allocations[1], building_id: 'b' }, { ...allocations[1], period_month: '2026-02-01' },
+    ], result.current.profitMonthly)).toEqual([allocations[1]]);
+    expect(result.current.splitMessage).toContain('1 kỳ chốt');
   });
 
   it('phân biệt số giữ lại bằng 0 và số giữ lại bị thiếu', () => {
@@ -75,6 +131,7 @@ describe('Lợi nhuận đã chốt ở Tổng quan quản lý', () => {
       { initialProps: 'org-a' as string | null });
     expect(loadShares).toHaveBeenLastCalledWith('2026-03-01', '2026-03-01');
     expect(result.current).toMatchObject({ retained: 30, lockedSplit: { adjusted: 100 } });
+    loadBuildings.mockReturnValue({ data: [{ id: 'a', organization_id: 'org-b' }] });
     rerender('org-b');
     expect(result.current).toMatchObject({ retained: 55, lockedSplit: { adjusted: 125 } });
     rerender(null);

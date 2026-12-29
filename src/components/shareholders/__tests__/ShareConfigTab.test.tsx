@@ -7,6 +7,7 @@ import ShareConfigTab from "../ShareConfigTab";
 const state = vi.hoisted(() => ({
   org: "org-a" as string | null,
   manage: true as boolean | { org_wide: boolean; building_ids: string[] },
+  owner: true, distribute: true, pool: vi.fn(), extraShares: [] as unknown[],
   landlord: vi.fn(), retry: vi.fn(), remove: vi.fn(),
 }));
 const ok = (data: unknown) => ({
@@ -19,17 +20,17 @@ const person = (id: string, name: string, organization_id = "org-a") =>
 const share = (building_id: string, shareholder_id: string, percent: number, organization_id = "org-a") =>
   ({ building_id, shareholder_id, percent, organization_id });
 const rule = (id: string, building_ids: string[]) => ({
-  id, label: id, manager_id: "m1", basis: "TOTAL_GROUP", form: "PERCENT", percent: 5, is_active: true, building_ids,
+  id, organization_id: "org-a", label: id, manager_id: "m1", basis: "TOTAL_GROUP", form: "PERCENT", percent: 5, is_active: true, building_ids,
 });
 const period = "2030-05-01";
 const operated = (building_id: string, status = "OPEN", period_month = period) =>
   ({ building_id, status, period_month, profit: 7654321, manager_share: 1234567, landlord_share: 6419754 });
 
 vi.mock("@/contexts/OrganizationContext", () => ({
-  useOrganization: () => ({ selectedOrganizationId: state.org, organization: { id: state.org, name: `Công ty ${state.org}` } }),
+  useOrganization: () => ({ selectedOrganizationId: state.org, organization: { id: state.org, name: `Công ty ${state.org}`, memberType: state.owner ? "OWNER" : "STAFF" } }),
 }));
 vi.mock("@/hooks/useMyPermissions", () => ({
-  useMyPermissions: () => ok({ shareholder_profit: { manage_shareholders: state.manage } }),
+  useMyPermissions: () => ok({ shareholder_profit: { manage_shareholders: state.manage, distribute: state.distribute } }),
 }));
 vi.mock("@/pages/reports/finance/ProfitHubShell", () => ({
   ProfitHubSlot: ({ children }: { children: ReactNode }) => <div data-testid="kpis">{children}</div>,
@@ -45,14 +46,16 @@ vi.mock("@/hooks/useBuildings", () => ({
     building("other", "Tòa B", "org-b"),
   ]),
 }));
+vi.mock("@/hooks/profit-ledger/useHousePool", () => ({ useHousePool: state.pool }));
 vi.mock("@/hooks/useLandlordSettlement", () => ({ useLandlordIhomeProfit: state.landlord }));
 vi.mock("@/hooks/useShareholders", () => ({
   useShareholders: () => ok([
-    person("s1", "Cổ đông A1"), person("s2", "Cổ đông A2"), person("s3", "Cổ đông B", "org-b"),
+    person("third", "Cổ đông thứ ba"), person("s1", "Cổ đông A1"), person("s2", "Cổ đông A2"), person("s3", "Cổ đông B", "org-b"),
     { ...person("paused", "Tạm ngừng"), is_active: false },
     { ...person("gone", "Đã xóa"), deleted_at: "2029-01-01" },
   ]),
   useBuildingShareholders: () => ok([
+    ...state.extraShares,
     share("partial", "s1", 49), share("partial", "s2", 50),
     share("partial", "paused", 15), share("partial", "gone", 25), share("partial", "missing", 10),
     share("partial", "s3", 77), share("empty", "s1", 40, "org-b"),
@@ -75,18 +78,25 @@ vi.mock("@/hooks/useProfitManagers", () => ({
     { ...rule("Từng nhà", ["empty", "open"]), basis: "PER_BUILDING" },
     { ...rule("Quy tắc cũ", ["partial", "open"]), is_active: false },
     { ...rule("Đã nghỉ", ["partial", "closed"]), manager_id: "m3" },
-    { ...rule("Nhóm B", ["other"]), manager_id: "m2" },
+    { ...rule("Nhóm B", ["other"]), manager_id: "m2", organization_id: "org-b" },
   ]),
   useDeleteProfitManager: () => ({ mutate: state.remove }),
 }));
-vi.mock("../ShareholderForm", () => ({ default: () => null }));
-vi.mock("../ProfitManagerForm", () => ({ default: () => null }));
+function FormScope({ open, scope }: { open: boolean; scope: { organizationId: string; buildings: { id: string }[] } }) {
+  return open && <div role="dialog">{scope.organizationId} {scope.buildings.map(b => b.id).join(",")}</div>;
+}
+vi.mock("../ShareholderForm", () => ({ default: FormScope }));
+vi.mock("../ProfitManagerForm", () => ({ default: FormScope }));
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2030-04-30T17:05:00Z")); // Việt Nam đã sang tháng 5.
   state.org = "org-a";
   state.manage = true;
+  state.owner = true;
+  state.distribute = true;
+  state.extraShares = [];
+  state.pool.mockReturnValue(ok({ rules: [] }));
   state.landlord.mockReturnValue(ok([
     operated("open"), operated("closed", "CLOSED"), operated("partial", "CLOSED", "2030-04-01"), operated("other"),
   ]));
@@ -178,6 +188,70 @@ it("quyền theo tòa giới hạn cả bảng, thẻ tỷ lệ và nhóm lươn
   expect(screen.getByText("1/2 tòa")).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
   expect(document.body.textContent).not.toMatch(/Tòa mở|Tòa vượt|Tòa trống|Tòa đã quyết toán|Nhóm vận hành/);
+});
+
+it.each(["Sửa Cổ đông A1", "Sửa Quản lý A", "＋ Thêm cổ đông", "＋ Thêm quản lý"])("%s chỉ nhận tòa của công ty trong quyền và đóng khi đổi công ty", name => {
+  state.manage = { org_wide: false, building_ids: ["partial", "full", "other", "virtual", "deleted"] };
+  const { rerender } = render(<ShareConfigTab />);
+  fireEvent.click(screen.getByRole("button", { name }));
+  expect(screen.getByRole("dialog").textContent).toBe("org-a partial,full");
+  state.org = "org-b";
+  rerender(<ShareConfigTab />);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+const poolRule = { building_id: "empty", from_month: period, share_percent: 44, retained_percent: 1 };
+
+it("tách 44% × 2 khỏi trực tiếp đúng một lần và giữ 1% theo quy tắc hiệu lực", () => {
+  state.pool.mockReturnValue(ok({ rules: [
+    poolRule, { ...poolRule, from_month: "2030-03-01", share_percent: 40 },
+    { ...poolRule, from_month: "2030-06-01", share_percent: 45 },
+    { ...poolRule, building_id: "open" }, { ...poolRule, building_id: "other" },
+  ] }));
+  state.extraShares = [share("empty", "s1", 44), share("empty", "s2", 44), share("empty", "third", 11)];
+  const { rerender } = render(<ShareConfigTab />);
+  expect(state.pool).toHaveBeenCalledWith("org-a", 10000);
+  expect(cells("Tòa trống")[1]).toContain("Trực tiếp 11% · Góp 88% (44% × 2) · Giữ lại 1%");
+  expect(cells("Tòa trống").slice(2)).toEqual(["99%", "Giữ lại 1%"]);
+  expect(cells("Tòa mở")[1]).not.toContain("Góp");
+  expect(screen.queryByText(/chưa khớp quy tắc/)).toBeNull();
+  state.extraShares[2] = share("empty", "third", 12);
+  rerender(<ShareConfigTab />);
+  expect(cells("Tòa trống").slice(2)).toEqual(["100%", "Thừa 1% sau khi tính phần giữ lại · Không thể chốt"]);
+  expect(screen.getByText("1/4 tòa")).toBeTruthy();
+  expect(screen.getByText(/1 tòa chưa khớp quy tắc/)).toBeTruthy();
+  state.extraShares[2] = share("empty", "third", 10.99);
+  rerender(<ShareConfigTab />);
+  expect(cells("Tòa trống")[3]).toContain("Thiếu 0,01%");
+  state.extraShares[1] = share("empty", "s2", 44.01);
+  rerender(<ShareConfigTab />);
+  expect(cells("Tòa trống")[3]).toContain("Cần hai tỷ lệ 44%");
+  expect(cells("Tòa trống")[1]).toContain("Trực tiếp chưa rõ");
+});
+
+it.each([[false, true], [true, false]])("không đọc hay dùng cache quỹ khi chủ=%s, phân phối=%s", (owner, distribute) => {
+  state.owner = owner;
+  state.distribute = distribute;
+  state.pool.mockReturnValue(ok({ rules: [poolRule] }));
+  render(<ShareConfigTab />);
+  expect(state.pool).toHaveBeenCalledWith("", 0);
+  expect(cells("Tòa trống")[1]).not.toContain("Góp");
+  expect(cells("Tòa đủ")[3]).toBe("Chưa đối chiếu phần góp");
+  expect(screen.queryByText("1/4 tòa")).toBeNull();
+  expect(screen.getByText(/Chỉ chủ công ty/)).toBeTruthy();
+});
+
+it("không dùng quy tắc góp cũ lúc lỗi hoặc đang tải và vẫn cho thử lại", () => {
+  state.pool.mockReturnValue({ ...ok({ rules: [poolRule] }), isError: true, refetch: state.retry });
+  const { rerender } = render(<ShareConfigTab />);
+  expect(cells("Tòa trống")[1]).not.toContain("Góp");
+  expect(cells("Tòa đủ")[3]).toBe("Chưa đối chiếu phần góp");
+  fireEvent.click(screen.getByRole("button", { name: "Tải lại" }));
+  expect(state.retry).toHaveBeenCalledOnce();
+  state.pool.mockReturnValue({ ...ok({ rules: [] }), isFetching: true });
+  rerender(<ShareConfigTab />);
+  expect(screen.getByRole("status").textContent).toContain("Đang kiểm tra phần góp");
+  expect(cells("Tòa đủ")[3]).toBe("Chưa đối chiếu phần góp");
 });
 
 it("chưa chọn công ty hoặc thiếu quyền quản lý cổ đông thì không đọc mô hình hay hiện cấu hình", () => {

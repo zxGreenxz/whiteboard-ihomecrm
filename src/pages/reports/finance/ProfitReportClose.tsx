@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode, type SyntheticEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Lock, LockOpen } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -16,6 +16,7 @@ import { canUse } from "@/lib/permissionCheck";
 import { settlementReportLink } from "@/lib/profitLockPrecheck";
 import { NO_BUILDING_ID, orgBuildingsOf, profitScopeIds } from "@/lib/profitReportScope";
 import { computeProfitReportChecks, type ProfitCheckBuilding } from "@/lib/profitReportChecks";
+import { vnTodayISO } from "@/lib/vnDate";
 import type { useProfitReportActions } from "./useProfitReportActions";
 
 export type ReportProps = {
@@ -105,7 +106,9 @@ export function useProfitReportChecks(scope: ReturnType<typeof useProfitReportSc
   const month = !loading && (checkFees || closeOrg || buildingIds.length) ? period : null;
   const landlord = useLandlordIhomeProfit(month, month);
   const rates = fees.isError ? undefined : fees.data;
-  const rows = landlord.isError || landlord.isPlaceholderData ? undefined : landlord.data;
+  // Nguồn quyết toán chỉ trả đến tháng hiện tại. Rỗng ở kỳ sau không chứng minh là nhà thuê.
+  const future = period > vnTodayISO();
+  const rows = future || landlord.isError || landlord.isPlaceholderData ? undefined : landlord.data;
   const managed = useMemo(() => new Map(rows?.filter(r => r.period_month === period)
     .map(r => [r.building_id, r.status] as const)), [rows, period]);
   const profitChecks = useMemo(() => {
@@ -116,7 +119,7 @@ export function useProfitReportChecks(scope: ReturnType<typeof useProfitReportSc
       skipRentBuildingIds: managed.keys(), today,
     });
   }, [checkFees, accrual, rates, rows, types.isError, buildings, expenseTypes, scopeIds, managed, today]);
-  return { fees, landlord, managed, profitChecks };
+  return { fees, landlord, managed, profitChecks, future };
 }
 
 function SettlementLinks({ buildings, organizationId, period }: {
@@ -149,9 +152,16 @@ type Source = {
   isError: boolean;
   isEnabled?: boolean;
   isLoading?: boolean;
+  isFetching?: boolean;
   isPlaceholderData?: boolean;
   refetch: () => unknown;
 };
+
+// Hộp xác nhận dùng portal, nằm ngoài vùng tác dụng của inert trong DOM.
+function blockCloseAction(event: SyntheticEvent) {
+  event.preventDefault();
+  event.stopPropagation();
+}
 
 export function useProfitReportClose({
   scope, period, openClose, partialView, mobile, loading, reportError, postLockError, checks, sources, actions,
@@ -172,26 +182,7 @@ export function useProfitReportClose({
   const [panel, setPanel] = useState<"initial" | "open" | "hidden">(openClose ? "open" : "initial");
   useEffect(() => { if (openClose) setPanel("open"); }, [openClose]);
   const { closeOrg, scopeReady, realBuildings, selectedOrganizationId } = scope;
-  const { landlord, managed, fees } = checks;
-  const leaseIds = useMemo(() => realBuildings.filter(b => !managed.has(b.id))
-    .map(b => b.id).sort(), [realBuildings, managed]);
-
-  if (!scopeReady || !selectedOrganizationId || reportError || loading) return {};
-  if (!realBuildings.length) return closeOrg
-    ? { content: <p className="text-sm">Toà ảo không chốt lợi nhuận. Chọn toà nhà thực để tiếp tục.</p> }
-    : {};
-  if (landlord.isError && closeOrg) return {
-    content: <Retry retry={landlord.refetch}>Chưa xác định được nhà vận hành. Tải lại mô hình vận hành trước khi chốt.</Retry>,
-  };
-  if (!landlord.data || landlord.isError || landlord.isPlaceholderData) return {};
-  const operated = realBuildings.filter(b => managed.has(b.id))
-    .map(b => ({ id: b.id, name: b.name, closed: managed.get(b.id) === "CLOSED" }));
-  const settlements = operated.length > 0 && (
-    <SettlementLinks buildings={operated} organizationId={selectedOrganizationId} period={period} />
-  );
-  if (!leaseIds.length) return { content: settlements };
-  if (!closeOrg) return {};
-
+  const { landlord, managed, fees, future } = checks;
   const required: [string, Source][] = [
     ["khoản phát sinh sau chốt", {
       isError: postLockError,
@@ -201,16 +192,48 @@ export function useProfitReportClose({
     ["trạng thái trả phòng", sources.returns], ["ghi chú phòng", sources.rooms], ["chi tiết khoản thu", sources.parts],
   ];
   const failed = required.find(([, q]) => q.isEnabled !== false && q.isError);
-  if (failed) return {
-    content: <Retry retry={failed[1].refetch}>Chưa tải được {failed[0]}. Cần tải đủ dữ liệu trước khi chốt hoặc mở khoá.</Retry>,
-  };
-  if (required.some(([, q]) => q.isEnabled !== false && (q.isLoading || q.isPlaceholderData))) return {};
+  const pending = required.some(([, q]) => q.isEnabled !== false && (q.isLoading || q.isFetching || q.isPlaceholderData));
+  const modelReady = !!landlord.data && !landlord.isError && !landlord.isPlaceholderData && !landlord.isFetching;
+  const blocked = loading || reportError || !modelReady || !!failed || pending;
+
+  // Chỉ giữ bảng đã mở trong đúng phạm vi. Không lấy tập nhà tạm thời để khởi tạo lại vùng chọn.
+  const scopeKey = scopeReady && closeOrg && !future && panel !== "initial"
+    ? `${selectedOrganizationId}:${period}:${[...scope.scopeIds].sort().join(",")}` : null;
+  const leaseKey = realBuildings.filter(b => !managed.has(b.id)).map(b => b.id).sort().join(",");
+  const [mounted, setMounted] = useState<{ scopeKey: string; leaseKey: string } | null>(null);
+  useEffect(() => {
+    if (!scopeKey) setMounted(null);
+    else if (!blocked) setMounted({ scopeKey, leaseKey });
+  }, [scopeKey, leaseKey, blocked]);
+  const activeKey = blocked ? (mounted?.scopeKey === scopeKey ? mounted.leaseKey : "") : leaseKey;
+  const leaseIds = useMemo(() => activeKey ? activeKey.split(",") : [], [activeKey]);
+
+  if (!scopeReady || !selectedOrganizationId) return {};
+  if (!realBuildings.length) return closeOrg
+    ? { content: <p className="text-sm">Toà ảo không chốt lợi nhuận. Chọn toà nhà thực để tiếp tục.</p> }
+    : {};
+  if (future) return closeOrg
+    ? { content: <p className="text-sm">Chưa thể chốt lợi nhuận cho tháng tương lai.</p> }
+    : {};
+  const operated = realBuildings.filter(b => managed.has(b.id))
+    .map(b => ({ id: b.id, name: b.name, closed: managed.get(b.id) === "CLOSED" }));
+  const settlements = operated.length > 0 && (
+    <SettlementLinks buildings={operated} organizationId={selectedOrganizationId} period={period} />
+  );
+  if (!loading && !reportError && modelReady && !leaseKey) return { content: settlements };
+  if (!closeOrg) return {};
+  const issue = loading || reportError ? null : landlord.isError ? (
+    <Retry retry={landlord.refetch}>Chưa xác định được nhà vận hành. Tải lại mô hình vận hành trước khi chốt.</Retry>
+  ) : failed ? (
+    <Retry retry={failed[1].refetch}>Chưa tải được {failed[0]}. Cần tải đủ dữ liệu trước khi chốt hoặc mở khoá.</Retry>
+  ) : null;
+  if (!leaseIds.length) return { content: issue };
 
   const expanded = panel === "open";
   const Icon = closeOrg.can_lock ? Lock : LockOpen;
   const label = closeOrg.can_lock ? "Chốt lợi nhuận tháng" : "Mở khoá tháng";
   return {
-    control: (
+    control: !blocked && (
       <button
         type="button"
         className={mobile ? "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#1a6645] text-sm font-bold text-white" : "ph-btn-primary"}
@@ -222,29 +245,32 @@ export function useProfitReportClose({
         {expanded ? "Thu gọn bảng chốt" : label}
       </button>
     ),
-    content: (
-      <section id="profit-month-close" aria-label={label} hidden={!expanded}
+    content: (<>
+      {issue}
+      {blocked && expanded && !issue && !reportError && <p role="status">Đang cập nhật dữ liệu chốt tháng…</p>}
+      <section id="profit-month-close" aria-label={label} hidden={!expanded || blocked} aria-busy={blocked}
+        {...(blocked && { inert: "", onClickCapture: blockCloseAction, onSubmitCapture: blockCloseAction })}
         className={mobile ? "ph !m-0 !min-h-0 max-h-[70dvh] w-full min-w-0 overflow-auto rounded-xl border p-3 [&_.ph-card__foot]:flex-wrap" : "min-w-0"}>
         {panel !== "initial" && (
           <>
-            {operated.length > 0 && (
+            {!blocked && operated.length > 0 && (
               <div className="mb-3 rounded-lg bg-white p-3 text-sm">
                 <p className="mb-2">Chỉ chốt nhà thuê để cho thuê lại. Các nhà vận hành dưới đây được quyết toán riêng.</p>
                 {settlements}
               </div>
             )}
             <ProfitLockTab
-              key={`${selectedOrganizationId}:${period}:${leaseIds.join(",")}`}
+              key={`${scopeKey}:${activeKey}`}
               organizations={[closeOrg]}
               report={{
                 organizationId: selectedOrganizationId, period, buildingIds: leaseIds,
                 filtered: scope.filtered, partialView,
-                ...actions.closeActions(leaseIds),
+                ...(!blocked && actions.closeActions(leaseIds)),
               }}
             />
           </>
         )}
       </section>
-    ),
+    </>),
   };
 }

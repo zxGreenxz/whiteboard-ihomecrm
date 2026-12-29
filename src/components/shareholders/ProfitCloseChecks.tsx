@@ -20,7 +20,7 @@ const groupLabel: Record<ProfitReviewIssue["kind"], string> = {
 
 export function blockingMessage(v: ProfitBlockingVoucher) {
   const name = v.type === "EXPENSE" ? "Phiếu chi cần rà" : "Phiếu thu chờ duyệt";
-  return name + (v.code ? " " + v.code : "") + ". Mở Thu chi để kiểm tra, duyệt hoặc huỷ phiếu.";
+  return name + (v.voucher_id && v.code ? " " + v.code : "") + ". Mở Thu chi để kiểm tra, duyệt hoặc huỷ phiếu.";
 }
 
 function ReviewActions({ item, actions }: { item: ProfitReviewIssue; actions?: CloseReviewActions }) {

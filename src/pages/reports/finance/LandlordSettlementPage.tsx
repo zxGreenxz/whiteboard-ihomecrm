@@ -114,7 +114,7 @@ export default function LandlordSettlementPage() {
   const [reopenOpen, setReopenOpen] = useState(false);
   const [voidTarget, setVoidTarget] = useState<SettlementPayment | null>(null);
 
-  const operations = ops.data?.operations ?? [];
+  const operations = ops.data?.can_manage && !ops.isError ? ops.data.operations : [];
   const preferred = linkedBuilding ?? savedBuilding;
   const buildingId = operations.some((o) => o.building_id === preferred)
     ? preferred
@@ -130,8 +130,10 @@ export default function LandlordSettlementPage() {
     (linkedMonth !== null && !!overview.data && !month);
   const selectBuilding = (id: string) => {
     setSavedBuilding(id);
+    // Chọn lại hoặc lưu cài đặt cùng toà không làm mất kỳ mở từ báo cáo.
+    if (id === buildingId) return;
     if (linkedBuilding !== null || linkedMonth !== null) {
-      setParams({building: id}, {replace: true});
+      setParams(month ? {building: id, month} : {building: id}, {replace: true});
     }
   };
   const selectMonth = (value: string) => {
@@ -247,7 +249,7 @@ export default function LandlordSettlementPage() {
       </QueryRegion>
 
       <LandlordPortalDialog open={portalOpen} onOpenChange={setPortalOpen} operations={operations} />
-      {config && ops.data && (
+      {config && ops.data?.can_manage && !ops.isError && (
         <OperationConfigDialog
           open={!!config}
           onOpenChange={(open) => { if (!open) setConfig(null); }}

@@ -6,12 +6,15 @@ import type { ProfitManager } from "@/hooks/useProfitManagers";
 import { formatCurrency } from "@/lib/utils";
 import ProfitManagerSelfView from "../ProfitManagerSelfView";
 
+const context = vi.hoisted(() => ({ selectedOrganizationId: "org-a" as string | null, isError: false }));
+vi.mock("@/contexts/OrganizationContext", () => ({ useOrganization: () => context }));
+
 const year = new Date().getFullYear();
 const ok = (data: unknown) => ({
   data, status: "success", fetchStatus: "idle", isLoading: false, isError: false, error: null, refetch: vi.fn(),
 });
 const me: ProfitManager = {
-  id: "manager-a", name: "Quản lý A", user_id: "admin", auth_user_id: "account-a",
+  id: "manager-a", organization_id: "org-a", name: "Quản lý A", user_id: "admin", auth_user_id: "account-a",
   is_active: true, note: null, deleted_at: null, created_at: "2025-01-01", updated_at: "2025-01-01",
 };
 const allocations = [
@@ -35,7 +38,23 @@ vi.mock("@/hooks/useShareholderProfit", async () => ({
   useManagerSalaryPayouts: () => ok(payouts),
 }));
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); context.selectedOrganizationId = "org-a"; context.isError = false; });
+
+it("ẩn cả biểu đồ và phiếu khi đổi công ty dù vẫn nhận hồ sơ cũ", () => {
+  const { rerender, container } = render(<ProfitManagerSelfView me={me} />);
+  expect(screen.getByText("Phiếu A")).toBeTruthy();
+  for (const org of ["org-b", null]) {
+    context.selectedOrganizationId = org;
+    rerender(<ProfitManagerSelfView me={me} />);
+    expect(container.textContent).toBe("");
+  }
+  context.selectedOrganizationId = "org-a";
+  rerender(<ProfitManagerSelfView me={{ ...me, organization_id: undefined }} />);
+  expect(container.textContent).toBe("");
+  context.isError = true;
+  rerender(<ProfitManagerSelfView me={me} />);
+  expect(container.textContent).toBe("");
+});
 
 it("quản trị kiêm quản lý chỉ thấy lương, biểu đồ và phiếu chi của mình", () => {
   render(<ProfitManagerSelfView me={me} />);

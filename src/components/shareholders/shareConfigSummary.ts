@@ -1,14 +1,41 @@
+import type { BuildingLite } from "@/lib/buildingGroups";
 import type { ManagerSalaryRule, ProfitManager } from "@/hooks/useProfitManagers";
 import type { BuildingShareholder, Shareholder } from "@/hooks/useShareholders";
 import type { Tables } from "@/integrations/supabase/types";
 import { shareholderOrganizationId as rowOrganizationId } from "@/lib/profitLedger/selfView";
 import { orgBuildingsOf } from "@/lib/profitReportScope";
 
-type Building = Pick<Tables<"buildings">, "id" | "name" | "organization_id" | "is_virtual" | "deleted_at">;
+type Building = BuildingLite & Pick<Tables<"buildings">, "id" | "name" | "organization_id" | "is_virtual" | "deleted_at">;
 type Rule = ManagerSalaryRule & { mixedModels: boolean };
+interface PoolRule {
+  building_id: string;
+  from_month: string;
+  share_percent: number;
+  retained_percent: number;
+}
+
+const basisPoints = (percent: number) => Math.round(percent * 100);
+
+// house_pool_state_v1 chỉ trả tỷ lệ, không trả danh tính hai người góp.
+// Kiểm phần trăm theo quy tắc, việc xác nhận đúng hai người thuộc về bước xem trước.
+function poolBreakdown(rule: PoolRule, holders: { percent: number }[], assigned: number) {
+  const each = basisPoints(rule.share_percent);
+  const retained = basisPoints(rule.retained_percent);
+  const hasPair = holders.filter(h => basisPoints(h.percent) === each).length >= 2;
+  return {
+    each: each / 100,
+    contribution: 2 * each / 100,
+    direct: hasPair ? (assigned - 2 * each) / 100 : null,
+    retained: retained / 100,
+    difference: (assigned + retained - 10_000) / 100,
+    invalid: !hasPair || assigned + retained !== 10_000,
+  };
+}
 
 export function shareConfigSummary(input: {
   organizationId: string;
+  period: string;
+  poolRules: readonly PoolRule[] | undefined;
   buildings: Building[];
   shareholders: Shareholder[];
   shares: BuildingShareholder[];
@@ -41,23 +68,33 @@ export function shareConfigSummary(input: {
     activeByBuilding.set(share.building_id, active);
   }
 
+  const poolByBuilding = new Map<string, PoolRule>();
+  for (const rule of input.poolRules ?? []) {
+    if (rule.from_month > input.period || !buildingNames.has(rule.building_id)) continue;
+    const previous = poolByBuilding.get(rule.building_id);
+    if (!previous || rule.from_month > previous.from_month) poolByBuilding.set(rule.building_id, rule);
+  }
+
   // Bắt đầu từ danh sách tòa để giữ cả tòa 0%. Cộng theo 0,01% như cột percent.
   const rows = buildings.map(({ id, name }) => {
     const holders = activeByBuilding.get(id) ?? [];
-    const total = holders.reduce((sum, h) => sum + Math.round(h.percent * 100), 0) / 100;
-    return { id, name, holders, total, operated: operatedIds?.has(id) };
+    const assigned = holders.reduce((sum, h) => sum + basisPoints(h.percent), 0);
+    const operated = operatedIds?.has(id);
+    const rule = operated === false && poolByBuilding.get(id);
+    const pool = rule ? poolBreakdown(rule, holders, assigned) : undefined;
+    return { id, name, holders, total: assigned / 100, operated, pool };
   });
   const eligible = rows.filter(row => row.operated === false);
   const over = eligible.filter(row => row.total > 100);
-  const under = eligible.filter(row => row.total < 100);
-  const full = eligible.filter(row => row.total === 100);
+  const invalid = eligible.filter(row => row.total <= 100 && row.pool?.invalid);
+  const under = eligible.filter(row => row.total < 100 && !row.pool?.invalid);
+  const full = eligible.filter(row => row.total === 100 && !row.pool?.invalid);
 
   const rulesByManager = new Map<string, Rule[]>();
   let activeRuleCount = 0;
   for (const rule of input.rules) {
-    // useManagerSalaries chỉ trả mã quản lý và các mã tòa, không trả mã công ty.
     const manager = managerById.get(rule.manager_id);
-    if (!manager) continue;
+    if (!manager || rule.organization_id !== organizationId) continue;
     const ids = rule.building_ids.filter(id => buildingNames.has(id));
     if (!ids.length) continue;
     const active = manager.is_active && rule.is_active;
@@ -69,8 +106,9 @@ export function shareConfigSummary(input: {
     rulesByManager.set(manager.id, rules);
   }
   return {
+    scope: { organizationId, buildings },
     shareholders, managers, sharesByShareholder, rulesByManager, activeRuleCount, buildingNames,
-    rows: operatedIds ? [...over, ...under, ...full, ...rows.filter(row => row.operated)] : rows,
-    eligible: eligible.length, over: over.length, under: under.length, full: full.length,
+    rows: operatedIds ? [...over, ...invalid, ...under, ...full, ...rows.filter(row => row.operated)] : rows,
+    eligible: eligible.length, invalid: invalid.length, over: over.length, under: under.length, full: full.length,
   };
 }

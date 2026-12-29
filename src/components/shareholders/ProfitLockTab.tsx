@@ -213,8 +213,9 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
     period: string;
     stateHash: string;
     snapshotIds: string[];
-    /** null = cả kỳ, kể cả dòng legacy trên toà ảo/đã xoá. */
-    targetBuildingIds: string[] | null;
+    targetBuildingIds: string[];
+    buildingNames: string[];
+    signature: string;
   } | null>(null);
   const [reasonErrors,setReasonErrors] = useState<Record<string,string>>({});
   const [actionError,setActionError] = useState('');
@@ -231,6 +232,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
     period: string;
     buildingIds: string[];
     buildingNames: string[];
+    signature: string;
   } | null>(null);
   const [unlockReason, setUnlockReason] = useState("");
   const unlockReasonLength = unlockReason.trim().length;
@@ -293,11 +295,12 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
     canLock,
   );
   const stateQuery = useProfitCloseState(organizationId, period);
-  const state = stateQuery.data;
+  const state = stateQuery.data?.organization_id === organizationId && stateQuery.data.period_month === period
+    ? stateQuery.data : undefined;
   // Lưới thứ hai cho placeholderData của preview: số của tổ chức/tháng khác không bao giờ
   // được hiện hay nạp vào nháp của lựa chọn hiện tại.
   const preview =
-    previewQuery.data &&
+    canLock && previewQuery.data &&
     previewQuery.data.organization_id === organizationId &&
     previewQuery.data.period_month === period
       ? previewQuery.data
@@ -309,11 +312,15 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
   // từng được chốt chung trước ngày tách mô hình.
   const unlockOnly = canUnlock && !canLock && !!organizationId;
   const settlementQuery = useLandlordIhomeProfit(unlockOnly ? period : null, unlockOnly ? period : null);
-  const operatedKey = (settlementQuery.data ?? []).filter(r => r.period_month === period)
-    .map(r => r.building_id).sort().join(",");
+  const settlementReady = !unlockOnly || (settlementQuery.status === "success" && !!settlementQuery.data &&
+    !settlementQuery.isLoading && !settlementQuery.isPlaceholderData && !settlementQuery.isError);
+  const operatedKey = (unlockOnly
+    ? (settlementQuery.data ?? []).filter(r => r.period_month === period)
+    : preview?.settlement_buildings ?? []).map(r => r.building_id).sort().join(",");
   const operatedInState = useMemo(() => new Set(operatedKey ? operatedKey.split(",") : []), [operatedKey]);
   const stateRows = useMemo<ProfitLockDisplayRow[]>(
-    () => (state?.rows ?? []).filter(r => (!visibleIds || visibleIds.has(r.building_id))
+    () => (unlockOnly && settlementReady ? state?.rows ?? [] : []).filter(r =>
+      !r.is_virtual && !r.building_deleted && (!visibleIds || visibleIds.has(r.building_id))
       && !operatedInState.has(r.building_id)).map((row): ProfitLockDisplayRow => ({
       building_id: row.building_id,
       building_name: row.building_name,
@@ -326,7 +333,8 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
       distributable_profit: row.distributable_profit,
       shareholder_percent_total: row.shareholder_percent_total,
       shareholder_allocated_amount: row.shareholder_allocated_amount,
-      unallocated_profit: row.unallocated_profit,
+      // Chuyển kỳ chỉ thuộc cột bản chốt cũ, không vào tổng giữ lại của tháng.
+      unallocated_profit: row.unallocated_disposition === "CARRY_FORWARD" ? 0 : row.unallocated_profit,
       unallocated_disposition: row.unallocated_disposition,
       unallocated_disposition_reason: row.unallocated_disposition_reason,
       source_hash: row.source_hash,
@@ -354,7 +362,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
         locked_at: row.locked_at,
       },
     })),
-    [state, visibleIds, operatedInState],
+    [state, visibleIds, operatedInState, unlockOnly, settlementReady],
   );
   // Người chỉ có quyền mở khoá không tải preview ⇒ đếm theo bảng ĐANG HIỂN THỊ (baseRows),
   // không theo previewRows (trước đây luôn rỗng ⇒ "Đã chốt toàn bộ" sai, không bao giờ báo lệch nguồn).
@@ -403,13 +411,12 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
     [selectedLockedRows],
   );
   // Nhà đang chọn CÓ snapshot — phạm vi của "Đặt lại" (xoá cả dòng DRAFT).
-  const selectedSnapshotBuildingIds = useMemo(
-    () =>
-      selectedRows
-        .filter((row) => row.current_snapshot)
-        .map((row) => row.building_id),
-    [selectedRows],
-  );
+  // Chỉ định đích tường minh, kể cả dòng ngoài bảng. Máy chủ kiểm lại mô hình
+  // khi ghi vì danh sách vận hành của người xem có thể thiếu nhà đã xoá.
+  const resetRows = mixedState
+    ? (state?.rows ?? []).filter(row => (row.is_virtual || row.building_deleted) && !operatedInState.has(row.building_id))
+    : selectedRows.filter(row => row.current_snapshot);
+  const resetIds = resetRows.map(row => row.building_id).sort();
   const targetBuildingIds = useMemo(
     () => selectedRows.map((row) => row.building_id),
     [selectedRows],
@@ -418,6 +425,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
     organizationId,
     period,
     targetBuildingIds,
+    recurringExpenses: preview?.recurring_expenses,
     enabled: canLock,
   });
   const blockers = (preview?.blocking_vouchers ?? []).filter(v => selectedIdSet.has(v.building_id));
@@ -426,7 +434,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
   const peerAccessDenied = peersQuery.isError && (peersQuery.error as {code?:string} | null)?.code === "42501";
   const reviewErrors = [...(lockChecks.errors ?? [])];
   if (peerAccessDenied) reviewErrors.push("Chưa có quyền xem nhóm lương. Máy chủ sẽ kiểm tra lại nhóm khi chốt.");
-  const reviewIssues = closeReviewIssues(selectedRows, lockChecks.checks, lockChecks.rows, lockChecks.issues);
+  const reviewIssues = canLock ? closeReviewIssues(selectedRows, lockChecks.checks, lockChecks.rows, lockChecks.issues) : [];
   const precheck = resolveLockPrecheck({
     otherIssues: reviewIssues.filter(i => !i.fee).length,
     hasTargets: targetBuildingIds.length > 0,
@@ -484,7 +492,8 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
     enabled: lockedRowIds.length > 0,
   });
   const postLockCells = useMemo(() => postLockByBuildingMonth(postLockQuery.data), [postLockQuery.data]);
-  const dataLoading = stateQuery.isLoading || (canLock && (previewQuery.isLoading || peersQuery.isLoading));
+  const dataLoading = stateQuery.isLoading || (canLock && (previewQuery.isLoading || peersQuery.isLoading))
+    || (unlockOnly && !settlementReady && !settlementQuery.isError);
   const displayedHash = canLock ? preview?.source_hash : state?.state_hash;
   const closeMutation = useCloseProfitPeriod();
   const resetMutation = useResetProfitPeriod();
@@ -549,10 +558,49 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
   // nên isFetching=false): không cho mở/ xác nhận chốt trên số cũ.
   const previewStale = canLock && Boolean(previewQuery.isPlaceholderData);
   useEffect(()=>{setActionError('');setReasonErrors({});},[scopeKey]);
-  // Lỗi của lượt chốt gần nhất (đúng tổ chức + tháng đang xem), in NGUYÊN VĂN câu
-  // máy chủ. Toast chỉ sống vài giây, mà câu 55000 "Còn N phiếu chờ duyệt trong
-  // tháng … của toà …: PC…, PC… — duyệt hoặc huỷ trước khi chốt." liệt kê đúng
-  // những phiếu phải xử lý trước khi chốt lại.
+  // Kiểm ngay trong lần render nhận dữ liệu mới và cả khi gửi. Huỷ hộp cũ để
+  // phạm vi đổi rồi trở lại cũng không dùng lại lý do hay xác nhận trước đó.
+  const scopeQuery = canLock ? previewQuery : settlementQuery;
+  const refreshingScope = stateQuery.isFetching || stateQuery.fetchStatus === "paused" ||
+    scopeQuery.isFetching || scopeQuery.fetchStatus === "paused";
+  const scopeReady = canUnlock && state?.can_unlock && !!state.state_hash && state.snapshot_ids.length > 0 &&
+    !sourceUnavailable && !dataLoading && !stateQuery.isPlaceholderData && settlementReady &&
+    (!canLock || (!!preview && !previewStale && !previewInputPending));
+  // Hai nguồn có thể hoàn tất khác lúc. Không lấy hash mới để đặt lại bản cũ còn trên bảng.
+  const currentByBuilding = new Map(state?.rows.map(row => [row.building_id, row]));
+  const selectionCurrent = !canLock || selectedRows.every(row => {
+    const current = currentByBuilding.get(row.building_id);
+    const snapshot = row.current_snapshot;
+    return !snapshot || (current?.id === snapshot.id && current.status === snapshot.status &&
+      current.locked_at === snapshot.locked_at && !current.building_deleted && !current.is_virtual);
+  });
+  const scopeSignature = JSON.stringify([
+    scopeKey, canLock, state?.state_hash, state?.snapshot_ids, preview?.source_hash, operatedKey, mixedState, report?.filtered,
+    selectedRows.map(row => [row.building_id, row.current_snapshot?.id, row.current_snapshot?.status, row.current_snapshot?.locked_at]),
+    resetIds,
+  ]);
+  const unlockScopeReady = scopeReady && selectionCurrent && selectedLockedIds.length > 0;
+  const resetScopeReady = scopeReady && resetIds.length > 0 && (mixedState ? !report?.filtered : selectionCurrent);
+  const unlockValid = unlockScopeReady && unlockGuard?.signature === scopeSignature;
+  const resetValid = resetScopeReady && resetGuard?.signature === scopeSignature;
+  const canOpenUnlock = unlockScopeReady && !refreshingScope;
+  const canOpenReset = resetScopeReady && !refreshingScope;
+  useEffect(() => {
+    if (unlockOpen && !unlockValid && !unlockMutation.isPending) {
+      setUnlockOpen(false);
+      setUnlockGuard(null);
+      setUnlockReason("");
+      toast.info("Dữ liệu hoặc phạm vi mở khoá đã thay đổi. Kiểm tra lại trước khi tiếp tục.");
+    }
+    if (resetOpen && !resetValid && !resetMutation.isPending) {
+      setResetOpen(false);
+      setResetGuard(null);
+      setResetReason("");
+      toast.info("Dữ liệu hoặc phạm vi đặt lại đã thay đổi. Kiểm tra lại trước khi tiếp tục.");
+    }
+  }, [unlockOpen, unlockValid, unlockMutation.isPending, resetOpen, resetValid, resetMutation.isPending]);
+
+  // Mã phiếu chỉ lấy từ preview được phân quyền, không lấy từ lỗi trigger.
   const closeErrorMessage: string | null =
     closeMutation.isError &&
     closeMutation.variables?.organizationId === organizationId &&
@@ -835,7 +883,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
   };
 
   const confirmReset = async () => {
-    if (!resetGuard || sourceUnavailable || impactBlocks) return;
+    if (!resetGuard || !resetValid || refreshingScope || resetMutation.isPending || impactBlocks) return;
     if(!resetReasonValid){setReasonErrors({resetReason:resetReasonProblem==='SYSTEM_MESSAGE'?RESET_REASON_SYSTEM_MESSAGE:'Nhập lý do đặt lại từ 8 đến 1000 ký tự.'});await focusFirstError({resetReason:'invalid'});return;}
     setReasonErrors({}); setActionError('');
     try {
@@ -854,11 +902,9 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
       setOverallReason("");
       setForm((previous) => ({
         ...previous,
-        dirty: resetTargets === null
-          ? {}
-          : Object.fromEntries(
-              Object.entries(previous.dirty).filter(([id]) => !resetTargets.includes(id)),
-            ) as Record<string, true>,
+        dirty: Object.fromEntries(
+          Object.entries(previous.dirty).filter(([id]) => !resetTargets.includes(id)),
+        ) as Record<string, true>,
       }));
     } catch(error) {
       setActionError(profitActionErrorMessage(error,'thay đổi trạng thái chốt lợi nhuận'));
@@ -866,7 +912,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
   };
 
   const openUnlockConfirmation = () => {
-    if (selectedLockedRows.length === 0) return;
+    if (!canOpenUnlock) return;
     setActionError("");
     setReasonErrors({});
     setUnlockGuard({
@@ -874,12 +920,13 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
       period,
       buildingIds: selectedLockedRows.map((row) => row.building_id).sort(),
       buildingNames: selectedLockedRows.map((row) => row.building_name),
+      signature: scopeSignature,
     });
     setUnlockOpen(true);
   };
 
   const confirmUnlock = async () => {
-    if (!unlockGuard || sourceUnavailable || impactBlocks) return;
+    if (!unlockGuard || !unlockValid || refreshingScope || unlockMutation.isPending || impactBlocks) return;
     if(!unlockReasonValid){setReasonErrors({unlockReason:unlockReasonProblem==='SYSTEM_MESSAGE'?UNLOCK_REASON_SYSTEM_MESSAGE:'Nhập lý do mở khóa từ 8 đến 1000 ký tự.'});await focusFirstError({unlockReason:'invalid'});return;}
     setReasonErrors({}); setActionError('');
     try {
@@ -906,6 +953,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
     (sum, row) => sum + row.shareholder_allocated_amount + (row.house_pool_amount ?? 0),
     0,
   );
+  const carryForward = !canLock ? rows.filter(row => row.current_snapshot?.unallocated_disposition === "CARRY_FORWARD") : [];
   const totalUnallocated = rows.reduce(
     (sum, row) => sum + row.unallocated_profit,
     0,
@@ -1005,7 +1053,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
             {kpiMoney(totalUnallocated)}
           </div>
           <div className="ph-kpi__sub" title={residualNote.join(" · ")}>
-            {!kpiReady ? "—" : residualNote.length > 0 ? residualNote[0] : "Đã phân bổ hết"}
+            {!kpiReady ? "—" : residualNote.length > 0 ? residualNote[0] : carryForward.length ? "Có khoản chuyển kỳ sau" : "Đã phân bổ hết"}
             {kpiReady && residualNote.length > 1 ? ` (+${residualNote.length - 1})` : ""}
           </div>
         </div>
@@ -1139,9 +1187,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
               disabled={
                 unlockMutation.isPending ||
                 resetMutation.isPending ||
-                closeMutation.isPending || sourceUnavailable ||
-                previewStale ||
-                selectedLockedIds.length === 0
+                closeMutation.isPending || !canOpenUnlock
               }
               title={
                 selectedLockedIds.length === 0
@@ -1158,47 +1204,37 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
             <Button
               className="ph-control ph-control--danger"
               onClick={() => {
-                if (!state?.state_hash || state.snapshot_ids.length === 0) return;
-                if (!mixedState && selectedSnapshotBuildingIds.length === 0) return;
+                if (!state || !canOpenReset) return;
                 setResetGuard({
                   organizationId,
                   period,
                   stateHash: state.state_hash,
                   snapshotIds: [...state.snapshot_ids],
-                  // Dòng legacy nằm trên toà ảo/đã xoá KHÔNG có mặt trong preview
-                  // nên không tick được. Nếu chỉ đặt lại theo vùng chọn thì cảnh
-                  // báo đỏ "phải đặt lại các dòng đó" trở thành lời khuyên không
-                  // có nút bấm — nên trường hợp này quay về đặt lại CẢ KỲ, đúng
-                  // hành vi cũ, và nhãn nút nói rõ điều đó.
-                  targetBuildingIds: mixedState
-                    ? null
-                    : [...selectedSnapshotBuildingIds].sort(),
+                  targetBuildingIds: resetIds,
+                  buildingNames: resetRows.map(row => row.building_name),
+                  signature: scopeSignature,
                 });
                 setActionError("");
                 setReasonErrors({});
                 setResetOpen(true);
               }}
               disabled={
-                !state?.state_hash ||
-                state.snapshot_ids.length === 0 ||
-                (mixedState && (report?.filtered || !!preview?.settlement_buildings?.length || operatedInState.size > 0)) ||
-                (!mixedState && selectedSnapshotBuildingIds.length === 0) ||
-                previewStale ||
+                !canOpenReset || unlockMutation.isPending ||
                 resetMutation.isPending ||
                 closeMutation.isPending
               }
               title={
                 mixedState
-                  ? "Tháng còn dòng chốt trên toà ảo/đã xoá — những dòng đó không hiện trong bảng nên phải đặt lại cả kỳ."
-                  : selectedSnapshotBuildingIds.length === 0
+                  ? "Chỉ đặt lại bản chốt trên toà ảo hoặc đã xoá khi đã bỏ lọc nhà."
+                  : resetIds.length === 0
                     ? "Chưa tick nhà nào đang có snapshot. Tick những nhà cần bỏ snapshot rồi bấm lại."
                     : undefined
               }
             >
               <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
               {mixedState
-                ? "Đặt lại cả tháng (gồm dòng legacy)"
-                : `Đặt lại ${selectedSnapshotBuildingIds.length} nhà đã chọn`}
+                ? `Đặt lại ${resetIds.length} nhà ảo hoặc đã xoá`
+                : `Đặt lại ${resetIds.length} nhà đã chọn`}
             </Button>
           )}
         </div>
@@ -1254,10 +1290,9 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
           <ShieldAlert className="h-4 w-4" />
           <AlertTitle>Tháng còn snapshot của toà đã xoá hoặc toà ảo</AlertTitle>
           <AlertDescription>
-            Đây KHÔNG phải chuyện nhà đã chốt xen nhà chưa chốt — cái đó bình thường.
-            Tháng này còn dòng chốt nằm trên toà ảo hoặc toà đã xoá, tức dữ liệu
-            legacy ngoài phạm vi preview. Phải “Đặt lại” các dòng đó trước khi chốt
-            tiếp, nếu không con số đem chia không đối chiếu được với nguồn.
+            {report?.filtered ? "Bỏ lọc nhà để kiểm tra các bản chốt cũ trước khi đặt lại."
+              : resetIds.length ? "Kiểm tra và đặt lại riêng các bản chốt này trước khi chốt tiếp. Các nhà khác vẫn giữ nguyên."
+              : "Không có bản chốt nào có thể đặt lại ở đây. Nhà vận hành hộ trong kỳ chỉ xử lý tại Quyết toán vận hành."}
           </AlertDescription>
         </Alert>
       )}
@@ -1618,6 +1653,11 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
                 <div className={`ph-lock-total${hasAnyResidual ? " warn" : " ok"}`}>
                   {formatCurrency(totalUnallocated)}
                 </div>
+                {carryForward.length > 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    Chuyển kỳ sau {formatCurrency(carryForward.reduce((sum, row) => sum + (row.current_snapshot?.unallocated_profit ?? 0), 0))}
+                  </p>
+                )}
               </div>
             </div>
           )}
@@ -1805,17 +1845,13 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {resetGuard?.targetBuildingIds
-                ? `Đặt lại ${resetGuard.targetBuildingIds.length} nhà của ${periodToLabel(period)}?`
-                : `Đặt lại CẢ THÁNG ${periodToLabel(period)}?`}
+              Đặt lại {resetGuard?.targetBuildingIds.length} nhà của {periodToLabel(period)}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {resetGuard?.targetBuildingIds
-                ? "Thao tác này bỏ snapshot hiện tại của những nhà đang chọn để chốt mới từ đầu."
-                : "Thao tác này bỏ TOÀN BỘ snapshot của tháng, kể cả dòng legacy nằm trên toà ảo hoặc toà đã xoá — đó chính là thứ đang chặn không cho chốt tiếp."}{" "}
-              Lịch sử revision vẫn được lưu phục vụ kiểm toán. Server vẫn kiểm trạng
-              thái TOÀN THÁNG trước khi ghi, nên nếu ai đó vừa chốt hoặc mở khoá nhà
-              khác thì thao tác này bị từ chối để bạn tải lại.
+              {mixedState ? "Chỉ bỏ bản chốt hiện tại của nhà ảo hoặc đã xoá " : "Chỉ bỏ bản chốt hiện tại của "}
+              <strong>{resetGuard?.buildingNames.join(" · ")}</strong>. Các nhà khác vẫn giữ nguyên.{" "}
+              Lịch sử các lần chốt vẫn được lưu. Máy chủ kiểm tra lại toàn tháng trước khi ghi.
+              Nếu trạng thái đã đổi, bạn cần tải lại số liệu.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="space-y-1">
@@ -1846,14 +1882,12 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
             <AlertDialogCancel disabled={resetMutation.isPending}>Huỷ</AlertDialogCancel>
             <AlertDialogAction
               onClick={(event)=>{event.preventDefault();void confirmReset();}}
-              disabled={resetMutation.isPending || sourceUnavailable || impactBlocks}
+              disabled={resetMutation.isPending || !resetValid || refreshingScope || impactBlocks}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {resetMutation.isPending
                 ? "Đang đặt lại…"
-                : resetGuard?.targetBuildingIds
-                  ? `Đặt lại ${resetGuard.targetBuildingIds.length} nhà`
-                  : "Đặt lại cả tháng"}
+                : `Đặt lại ${resetGuard?.targetBuildingIds.length} nhà`}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1924,7 +1958,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
                 event.preventDefault();
                 void confirmUnlock();
               }}
-              disabled={unlockMutation.isPending || sourceUnavailable || impactBlocks}
+              disabled={unlockMutation.isPending || !unlockValid || refreshingScope || impactBlocks}
             >
               {unlockMutation.isPending
                 ? "Đang mở khoá…"

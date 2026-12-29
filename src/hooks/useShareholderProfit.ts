@@ -117,7 +117,15 @@ export interface ProfitBlockingVoucher {
   type: "INCOME" | "EXPENSE";
 }
 
+export interface ProfitRecurringExpense {
+  building_id: string;
+  parent_id: string;
+  due_date: string;
+  child_id: string | null;
+}
+
 export interface ProfitClosePreview {
+  recurring_expenses?: ProfitRecurringExpense[] | null;
   blocking_vouchers: ProfitBlockingVoucher[];
   settlement_buildings: { building_id: string; building_name: string; closed: boolean }[];
   organization_id: string;

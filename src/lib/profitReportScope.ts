@@ -4,6 +4,13 @@
 // bộ lọc là cộng lẫn số của công ty khác vào tổng (engine fa_* thì không). Trang luôn gửi danh sách toà
 // cụ thể: toà người dùng chọn ∩ công ty đang chọn, hoặc mọi toà của công ty khi không chọn toà nào.
 
+import type { BuildingLite } from "./buildingGroups";
+
+export interface ShareFormScope {
+  organizationId: string;
+  buildings: BuildingLite[];
+}
+
 /** Mã giả không khớp toà nào: công ty chưa có toà ⇒ báo cáo rỗng, KHÔNG rơi về "mọi toà". */
 export const NO_BUILDING_ID = '00000000-0000-0000-0000-000000000000';
 

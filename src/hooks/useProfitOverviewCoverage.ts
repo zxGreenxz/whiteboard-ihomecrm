@@ -28,14 +28,8 @@ import {
   coverageMonths,
   type CoverageSnapshotRow,
   type ProfitCoverage,
+  type ScopedBuildingRow,
 } from '@/lib/profitOverviewCoverage';
-
-interface ScopedBuildingRow {
-  id: string;
-  name?: string | null;
-  organization_id?: string | null;
-  is_virtual?: boolean | null;
-}
 
 const canViewBuilding = (perms: PermsLike, id: string) =>
   canUse(perms, 'shareholder_profit', 'view', id) &&
@@ -65,9 +59,10 @@ export function useProfitOverviewCoverage(
   const perms = permissions.isError || permissions.isPlaceholderData ? undefined : permissions.data;
   const buildingsQuery = useBuildings({ includeVirtual: true, enabled: !!selectedOrganizationId });
   const buildings: ScopedBuildingRow[] | undefined =
-    buildingsQuery.isError || buildingsQuery.isPlaceholderData ? undefined : buildingsQuery.data;
+    buildingsQuery.isError || buildingsQuery.isPlaceholderData || buildingsQuery.isFetching || buildingsQuery.fetchStatus === 'paused'
+      ? undefined : buildingsQuery.data;
   const orgBuildings = useMemo(
-    () => orgBuildingsOf(buildings ?? [], selectedOrganizationId).filter(b => canViewBuilding(perms, b.id)),
+    () => orgBuildingsOf(buildings ?? [], selectedOrganizationId).filter(b => !b.deleted_at && canViewBuilding(perms, b.id)),
     [buildings, selectedOrganizationId, perms],
   );
   const orgIds = useMemo(() => orgBuildings.map((b) => b.id).sort(), [orgBuildings]);
@@ -87,15 +82,17 @@ export function useProfitOverviewCoverage(
   const accrualQuery = useFaMonthlyPnl(from ?? undefined, to ? monthEndOf(to) : undefined, orgIds, true);
   const settlementQuery = useLandlordIhomeProfit(from, to);
   const accrual = accrualQuery.isError || accrualQuery.isPlaceholderData ? undefined : accrualQuery.data;
-  const settlements = settlementQuery.isError || settlementQuery.isPlaceholderData || settlementQuery.isFetching
+  const settlements = settlementQuery.isError || settlementQuery.isPlaceholderData || settlementQuery.isFetching || settlementQuery.fetchStatus === 'paused'
     ? undefined : settlementQuery.data;
 
   const coverage = useMemo(() => {
-    if (!enabled || !selectedOrganizationId || !snapshots || !accrual || !settlements) return null;
+    if (!months.length || !selectedOrganizationId || !buildings || !perms || !snapshots) return null;
+    // Nếu chỉ còn lịch sử ngoài danh mục, vẫn báo kỳ chưa xác minh mà không gọi RPC với phạm vi rỗng.
+    if (enabled && (!accrual || !settlements)) return null;
     const inOrg = new Set(orgIds);
     const real = new Set(realBuildings.map(b => b.id));
-    const listed = new Set(buildings?.map(b => b.id));
-    return buildProfitCoverage({
+    const listed = new Set(buildings.filter(b => b.organization_id && !b.deleted_at).map(b => b.id));
+    const result = buildProfitCoverage({
       year,
       months,
       buildings: realBuildings,
@@ -103,9 +100,10 @@ export function useProfitOverviewCoverage(
       snapshots: snapshots.filter(s => s.organization_id === selectedOrganizationId &&
         (real.has(s.building_id) || (!listed.has(s.building_id) && canViewBuilding(perms, s.building_id))),
       ),
-      accrual: accrual.filter(row => inOrg.has(row.building_id)),
-      settlements,
+      accrual: enabled && accrual ? accrual.filter(row => inOrg.has(row.building_id)) : [],
+      settlements: enabled && settlements ? settlements : [],
     });
+    return enabled || result.unverifiedNote ? result : null;
   }, [enabled, selectedOrganizationId, snapshots, accrual, settlements, orgIds, realBuildings, buildings, perms, year, months]);
 
   const queries: RegionQuery[] = [permissions, buildingsQuery];

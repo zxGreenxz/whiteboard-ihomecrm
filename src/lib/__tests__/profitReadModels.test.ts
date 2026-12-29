@@ -136,6 +136,7 @@ describe('phân luồng bản xem trước chốt tháng', () => {
   it.each([
     {settlement_buildings:undefined},
     {blocking_vouchers:undefined},
+    {recurring_expenses:[{building_id:BUILDING,parent_id:ORG,due_date:'2026-05-12',child_id:null}]},
     {settlement_buildings:[...input.settlement_buildings,...input.settlement_buildings]},
     {blocking_vouchers:[{building_id:BUILDING,type:'INCOME',voucher_id:null,code:null}]},
   ])('từ chối thiếu phạm vi hoặc phiếu ngoài phạm vi', patch => {

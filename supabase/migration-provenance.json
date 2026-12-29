@@ -1,6 +1,6 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-29T17:51:36.495Z",
+  "generatedAt": "2026-12-29T18:09:18.634Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
@@ -17138,12 +17138,14 @@
       "version": "20261229170336",
       "name": "tach_toa_van_hanh_khoi_chot_loi_nhuan",
       "scheme": "timestamp14",
-      "sha256": "0bd0e86f13e98b8e37cd553ad513c8da0821a78e385f90eba0bb97efef0cc755",
+      "sha256": "b47b64c7b4600c08289dff257113dc639266db579144c5057dfd8e9c932e1d61",
       "state": "unknown",
       "evidence": [],
       "missingObjects": [
         "function:app_private.guard_landlord_profit_period_v1",
-        "trigger:app_private.landlord_operations.guard_landlord_profit_period"
+        "function:app_private.guard_settlement_profit_lock_v1",
+        "trigger:app_private.landlord_operations.guard_landlord_profit_period",
+        "trigger:app_private.landlord_settlement_closes.guard_settlement_profit_lock"
       ]
     },
     {

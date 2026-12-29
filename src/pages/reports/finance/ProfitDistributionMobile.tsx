@@ -8,7 +8,6 @@ import { usePersistedState } from "@/hooks/usePersistedState";
 import type { IncomeExpenseFilters } from "@/hooks/useIncomeExpenses";
 import { useProfitCashReport } from "@/hooks/useProfitCashReport";
 import { useAccrualMonthReport } from "@/hooks/useAccrualReport";
-import { useInvoice } from "@/hooks/useInvoices";
 import { useProfitReportInvoices } from "@/hooks/useProfitReportInvoices";
 import { useProfitPendingReturns } from "@/hooks/useProfitPendingReturns";
 import { profitRowInvoiceIds, withPendingReturns, type ReturnRow } from "@/lib/profitPendingReturns";
@@ -35,7 +34,6 @@ import {
   FIXED_EXPENSE_CATEGORIES,
   expenseRankOf,
 } from "@/lib/fixedExpenseCategories";
-import PaymentsSummaryDialog from "@/components/invoices/PaymentsSummaryDialog";
 import MissingExpenseSettingsDialog from "@/components/reports/MissingExpenseSettingsDialog";
 import { canUse } from "@/lib/permissionPages";
 import ProfitVerificationBar from "@/components/reports/ProfitVerificationBar";
@@ -144,7 +142,6 @@ export default function ProfitDistributionMobile({
   // LỢI NHUẬN; bấm chấm mới xổ thanh ra (yêu cầu chủ 11/07).
   const [hasVerifyIssue, setHasVerifyIssue] = useState(false);
   const [verifyOpen, setVerifyOpen] = useState(false);
-  const [detailInvoiceId, setDetailInvoiceId] = useState<string | null>(null);
 
   const hideSpecialTypes = useUiPrefBool("pd_hideSpecialTypes", false);
   const hideStatCards = useUiPrefBool("pd_hideStatCards", false);
@@ -189,7 +186,6 @@ export default function ProfitDistributionMobile({
   const { data: cash, stats, isLoading: cashLoading, isError: cashError, refetch: retryCash } = useProfitCashReport(
     filters, LIST_LIMIT, !accrualMode && scopeReady,
   );
-  const { data: detailInvoice } = useInvoice(detailInvoiceId ?? undefined);
   // Phòng trống / thiếu hoá đơn trong tháng (cột Thu) — cùng hook desktop.
   const rooms = useVacantRoomNotes(scopeIds, endDate, scopeReady, { includeEndedContracts: true });
   const { data: vacantNotes, isError: vacantNotesError } = rooms;
@@ -752,7 +748,7 @@ export default function ProfitDistributionMobile({
             <span
               className="font-mono font-bold text-[13px] leading-6 tracking-[-0.3px] whitespace-nowrap"
               style={{ color: amtColor }}
-              onClick={canViewInvoice && !r.isNote ? (e) => { e.stopPropagation(); setDetailInvoiceId(r.invoiceId); } : undefined}
+              onClick={canViewInvoice && !r.isNote ? (e) => { e.stopPropagation(); actions.openPayments(r.invoiceId!, r.buildingId!); } : undefined}
             >
               {r.isNote ? "—" : fmtShort(r.amount)}
             </span>
@@ -908,8 +904,10 @@ export default function ProfitDistributionMobile({
             </div>
           )}
 
+          </>)}
           {close.control}
           {close.content}
+          {!scope.scopeIssue && !reportError && <>
           {side === "income" && returns.isError && <p role="alert">Chưa tải được trạng thái trả phòng chờ quyết toán.</p>}
 
           {/* MỘT dải cảnh báo thay cho chip chi cố định / phòng, thẻ hoa hồng, thẻ phát sinh sau chốt (chủ yêu cầu
@@ -1067,7 +1065,7 @@ export default function ProfitDistributionMobile({
           <div className="pt-2 border-t border-[#efece4] text-[11px] font-semibold text-[#8d8678] leading-relaxed">
             Tổng {nInc + nExp} khoản · {accrualMode ? "ghi nhận theo kỳ áp dụng (phân bổ)" : "ghi nhận theo ngày phiếu"}
           </div>
-          </>)}
+          </>}
         </div>
       </div>
 
@@ -1188,13 +1186,6 @@ export default function ProfitDistributionMobile({
           </div>
         </div>
       )}
-
-      {/* Tap thẻ → "Các lần thanh toán" của hoá đơn */}
-      <PaymentsSummaryDialog
-        open={!!detailInvoiceId}
-        onOpenChange={(v) => { if (!v) setDetailInvoiceId(null); }}
-        invoice={detailInvoice ?? null}
-      />
 
       {actions.dialogs}
 

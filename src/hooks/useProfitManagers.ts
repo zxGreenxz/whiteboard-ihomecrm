@@ -7,6 +7,7 @@ import { validateProfitPerson, validateSalaryRules } from "@/lib/profitFeedback"
 import { notifyActionError } from "@/lib/actionFeedback";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
 import { getSessionUser } from "@/lib/authSession";
 import { toast } from "sonner";
 import { useOrganization } from "@/contexts/OrganizationContext";
@@ -17,6 +18,7 @@ import type { SalaryForm, SalaryBasis } from "@/lib/managementSalary";
 // --- Types ---
 export interface ProfitManager {
   id: string;
+  organization_id?: string;
   user_id: string;
   auth_user_id: string | null;
   name: string;
@@ -29,6 +31,7 @@ export interface ProfitManager {
 
 export interface ManagerSalaryRule {
   id: string;
+  organization_id?: string;
   manager_id: string;
   label: string | null;
   form: SalaryForm;
@@ -82,23 +85,29 @@ export const useProfitManagers = () => {
 
 // Quản lý điều hành tương ứng tài khoản đang đăng nhập (null nếu không phải).
 export const useMyProfitManager = () => {
+  const { selectedOrganizationId, isError } = useOrganization();
+  const actorId = useAuth().data?.id;
+  const orgId = isError ? null : selectedOrganizationId;
   return useQuery({
-    queryKey: ["my-profit-manager"],
+    queryKey: ["my-profit-manager", orgId, actorId],
+    enabled: !!orgId && !!actorId,
     meta: { label: "dữ liệu lợi nhuận", errorDisplay: "inline" },
     staleTime: 5 * 60 * 1000,
     queryFn: async () => {
-      const user = await getSessionUser();
-      if (!user) return null;
-      const { data, error } = await (supabase
-        .from("profit_managers" as any)
-        .select("*") as any)
-        .eq("auth_user_id", user.id)
+      if (!orgId || !actorId) return null;
+      const { data, error } = await supabase
+        .from("profit_managers")
+        .select("*")
+        .eq("organization_id", orgId)
+        .eq("auth_user_id", actorId)
         .is("deleted_at", null)
         .maybeSingle();
       // KHÔNG nuốt: null ở đây nghĩa "bạn không phải quản lý điều hành", nên một
       // lỗi RLS/mạng bị nuốt sẽ ẩn nguyên khu lương của đúng người có quyền.
       if (error) throw error;
-      return data === null ? null : requireReadRow<ProfitManager>(data, profitPersonRow);
+      return data === null ? null : requireReadRow<ProfitManager>(data, row =>
+        profitPersonRow(row) && row.organization_id === orgId && row.auth_user_id === actorId && row.deleted_at === null
+      );
     },
   });
 };
@@ -117,6 +126,7 @@ export const useManagerSalaries = () => {
       }
       return requireReadRows<Omit<ManagerSalaryRule, "building_ids"> & {profit_manager_salary_buildings: {building_id: string}[]}>(data, salaryRuleRow).map((r) => ({
         id: r.id,
+        organization_id: r.organization_id,
         manager_id: r.manager_id,
         label: r.label ?? null,
         form: r.form,

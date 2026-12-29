@@ -9,12 +9,10 @@ import { usePersistedState } from "@/hooks/usePersistedState";
 import ProfitDistributionMobile from "./ProfitDistributionMobile";
 import type { IncomeExpenseFilters } from "@/hooks/useIncomeExpenses";
 import { useProfitCashReport } from "@/hooks/useProfitCashReport";
-import { useInvoice } from "@/hooks/useInvoices";
 import { useProfitReportInvoices } from "@/hooks/useProfitReportInvoices";
 import { useProfitPendingReturns } from "@/hooks/useProfitPendingReturns";
 import { profitRowInvoiceIds, withPendingReturns, type ReturnRow } from "@/lib/profitPendingReturns";
 import { PendingReturnLabel } from "@/components/reports/PendingReturnLabel";
-import PaymentsSummaryDialog from "@/components/invoices/PaymentsSummaryDialog";
 import MissingExpenseSettingsDialog from "@/components/reports/MissingExpenseSettingsDialog";
 import { canUse } from "@/lib/permissionPages";
 import { profitReportRowDescription } from "@/lib/voucherDisplayName";
@@ -773,16 +771,6 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
   const canViewVoucher = scopeIds.some(actions.canViewVoucher);
   const [missingCfgOpen, setMissingCfgOpen] = useState(false);
 
-  // Chi tiết các lần thu của 1 hoá đơn (nhấp đôi vào dòng) — dùng lại dialog
-  // "Các lần thanh toán" (hiện số tiền + ngày giờ từng lần).
-  const [detailInvoiceId, setDetailInvoiceId] = useState<string | null>(null);
-  const [detailOpen, setDetailOpen] = useState(false);
-  const { data: detailInvoice } = useInvoice(detailInvoiceId ?? undefined);
-  const openDetail = (invoiceId: string) => {
-    setDetailInvoiceId(invoiceId);
-    setDetailOpen(true);
-  };
-
   // Note "thiếu/thừa so với hoá đơn": so tổng khoản thu (đã gộp) với total HĐ.
   // Chế độ P&L (pnlOnly): row.amount là PHẦN KQKD (không gồm cọc) → phải so với
   // phần phòng/DV của hoá đơn (total − cọc gộp trong HĐ), kẻo HĐ tháng đầu gộp
@@ -1245,7 +1233,7 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
                           className="ph-row__link"
                           onClick={(e) => {
                             e.stopPropagation();
-                            openDetail(r.invoiceId!);
+                            actions.openPayments(r.invoiceId!, r.buildingId!);
                           }}
                         >
                           {formatCurrency(r.amount)}
@@ -1732,16 +1720,6 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
         </div>
         </>)}
       </div>
-
-      {/* Bấm số tiền / nhấp đôi dòng thu theo HĐ → các lần thu (số tiền + ngày giờ) */}
-      <PaymentsSummaryDialog
-        open={detailOpen}
-        onOpenChange={(v) => {
-          setDetailOpen(v);
-          if (!v) setDetailInvoiceId(null);
-        }}
-        invoice={detailInvoice ?? null}
-      />
 
       {actions.dialogs}
 

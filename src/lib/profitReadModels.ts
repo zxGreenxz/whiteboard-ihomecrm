@@ -53,6 +53,11 @@ export function readProfitPreview(value:unknown,organizationId:string,periodMont
  })),row=>row.building_id);
  const joint=new Set(rows.map(r=>r.building_id));
  if(settlement_buildings.some(row=>joint.has(row.building_id)))return invalid();
+ const recurring_expenses=root.recurring_expenses==null?null:unique(profitRows(root.recurring_expenses,r=>{
+  const building_id=profitString(r.building_id),parent_id=profitString(r.parent_id),due_date=date(r.due_date);
+  if(!joint.has(building_id)||!due_date.startsWith(periodMonth.slice(0,7)))return invalid();
+  return {building_id,parent_id,due_date,child_id:nullableString(r.child_id)};
+ }),row=>row.parent_id+':'+row.due_date);
  const visibleVouchers=new Set<string>();
  const blocking_vouchers=profitRows(root.blocking_vouchers,r=>{
   const building_id=profitString(r.building_id), voucher_id=nullableString(r.voucher_id), code=nullableString(r.code);
@@ -60,5 +65,5 @@ export function readProfitPreview(value:unknown,organizationId:string,periodMont
   if(voucher_id){if(visibleVouchers.has(voucher_id))return invalid();visibleVouchers.add(voucher_id);}
   return {building_id,voucher_id,code,type:r.type as 'INCOME'|'EXPENSE'};
  });
- return {settlement_buildings,blocking_vouchers,organization_id:organizationId,period_month:date(periodMonth,true),source_hash:rootHash,is_locked:root.is_locked===undefined?rows.some(row=>row.current_snapshot?.status==='LOCKED'):bool(root.is_locked),is_stale:root.is_stale===undefined?rows.some(row=>row.is_stale):bool(root.is_stale),rows};
+ return {settlement_buildings,blocking_vouchers,recurring_expenses,organization_id:organizationId,period_month:date(periodMonth,true),source_hash:rootHash,is_locked:root.is_locked===undefined?rows.some(row=>row.current_snapshot?.status==='LOCKED'):bool(root.is_locked),is_stale:root.is_stale===undefined?rows.some(row=>row.is_stale):bool(root.is_stale),rows};
 }

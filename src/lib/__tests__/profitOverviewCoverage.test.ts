@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   COVERAGE_TOLERANCE,
-  DELETED_BUILDING_NAME,
   buildProfitCoverage,
   coverageCellKey,
   coverageCellTitle,
@@ -216,20 +215,30 @@ describe('buildProfitCoverage — trạng thái ô', () => {
     expect(c.byMonth).toHaveLength(1);
   });
 
-  it('dòng chốt của toà không còn trong danh sách ⇒ thêm cột "Toà đã xoá"', () => {
-    const c = buildProfitCoverage({ ...base, months: [7], snapshots: [snap(7, 'b-gone', 10)], accrual: [] });
-    expect(c.buildings.find((b) => b.id === 'b-gone')?.name).toBe(DELETED_BUILDING_NAME);
-    expect(c.lockedCount).toBe(1);
+  it('tách kỳ chốt ngoài danh mục khỏi số tiền và mẫu số, chỉ báo kỳ chưa xác minh', () => {
+    const c = buildProfitCoverage({
+      ...base, months: [7], snapshots: [snap(7, 'b-gone', 10), snap(8, 'b-gone', 50)],
+      accrual: [acc(7, 'b-gone', 80)],
+    });
+    expect(c.buildings).toEqual(B);
+    expect(c).toMatchObject({ lockedCount: 0, lockedSource: 0, lockedAdjusted: 0, openNet: 0 });
+    expect(c.unverifiedNote).toMatch(/1 kỳ chốt .*07\/2026.*chưa xác minh/);
+    expect(jointBuildingCount(c.byMonth[0])).toBe(3);
   });
 
-  it('trùng dòng cùng toà × kỳ thì ưu tiên LOCKED', () => {
+  it.each([false, true])('bản DRAFT mới hơn loại LOCKED cũ, kể cả khi đảo thứ tự %s', reverse => {
+    const snapshots = [
+      snap(7, 'b-a', 10, { revision_number: 1 }),
+      snap(7, 'b-a', 20, { revision_number: 2, status: 'DRAFT' }),
+      snap(7, 'b-b', 10, { locked_at: '2026-08-01T00:00:00Z' }),
+      snap(7, 'b-b', 20, { updated_at: '2026-08-02T00:00:00Z', status: 'DRAFT' }),
+      snap(7, 'b-c', 10), snap(7, 'b-c', 20, { status: 'DRAFT' }),
+    ];
     const c = buildProfitCoverage({
-      ...base,
-      months: [7],
-      snapshots: [snap(7, 'b-a', 10, { status: 'DRAFT' }), snap(7, 'b-a', 10)],
-      accrual: [acc(7, 'b-a', 10)],
+      ...base, months: [7], snapshots: reverse ? snapshots.reverse() : snapshots, accrual: [acc(7, 'b-a', 30)],
     });
-    expect(c.cells[coverageCellKey(7, 'b-a')]?.status).toBe('LOCKED');
+    expect(c.cells[coverageCellKey(7, 'b-a')]?.status).toBe('OPEN');
+    expect(c).toMatchObject({ lockedCount: 0, lockedSource: 0, openCount: 3, openNet: 30 });
   });
 });
 

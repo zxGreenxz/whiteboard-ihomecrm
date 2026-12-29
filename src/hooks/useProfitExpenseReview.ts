@@ -4,13 +4,13 @@ import { useOrganization } from '@/contexts/OrganizationContext';
 import { supabase } from '@/integrations/supabase/client';
 import { canUse } from '@/lib/permissionCheck';
 import {
-  dueExpenseSchedules, reviewCommissions, reviewRecurringExpenses,
+  recurringExpenseTypes, reviewCommissions, reviewRecurringExpenses,
   type ExpenseReviewScope, type ProfitExpenseIssue,
 } from '@/lib/profitExpenseReview';
 import { NO_BUILDING_ID, orgBuildingsOf } from '@/lib/profitReportScope';
 import { chunks } from '@/lib/quickEntry/sharedRules';
 import { fetchAllRows } from '@/lib/supabaseFetchAll';
-import { monthEndOf, vnTodayISO } from '@/lib/vnDate';
+import type { ProfitRecurringExpense } from './useShareholderProfit';
 import { useAuth } from './useAuth';
 import { useBuildings } from './useBuildings';
 import { myPermissionsQuery } from './useMyPermissions';
@@ -18,35 +18,48 @@ import { useProfitCommissionChecks } from './useProfitCommissionChecks';
 
 const scopeId = z.string().guid().refine(value => value !== NO_BUILDING_ID);
 
-async function readRecurringExpenses(scope: ExpenseReviewScope, until: string, signal: AbortSignal) {
-  const { organizationId, buildingIds, period } = scope;
+const schedule = z.object({
+  building_id: scopeId, parent_id: scopeId, child_id: scopeId.nullable(), due_date: z.iso.date(),
+});
+
+async function readRecurringExpenses(organizationId: string, due: readonly ProfitRecurringExpense[], signal: AbortSignal) {
+  const catalog = await fetchAllRows<unknown>((from, to) => supabase.from('income_expense_types')
+    .select('id,organization_id,name,category,fee_category')
+    .eq('organization_id', organizationId).eq('type', 'expense')
+    .order('id').range(from, to).abortSignal(signal));
+  const types = recurringExpenseTypes(organizationId, catalog);
+  const byBuilding = new Map<string, ProfitRecurringExpense[]>();
+  for (const row of due) {
+    const group = byBuilding.get(row.building_id) ?? [];
+    group.push(row);
+    byBuilding.set(row.building_id, group);
+  }
   const issues: ProfitExpenseIssue[] = [];
-  // Giới hạn độ dài .in() trên URL và phân trang độc lập ở cả hai lượt đọc.
-  for (const ids of chunks(buildingIds, 60)) {
-    const rows = await fetchAllRows<unknown>((from, to) => supabase.from('income_expenses')
-      .select(`id,code,organization_id,building_id,repeat_next_date,repeat_infinity,repeat_remaining,business_result_accounting,
-        items:income_expense_items(accounting_class,expense_type:income_expense_types(organization_id,fee_category,category,name))`)
-      .eq('organization_id', organizationId).in('building_id', ids)
-      .eq('type', 'EXPENSE').is('deleted_at', null).in('approval_status', ['APPROVED', 'UNAPPROVED'])
-      .is('repeat_parent_id', null).is('commission_kind', null).in('repeat_cycle', ['WEEK', 'MONTH', 'QUARTER', 'YEAR'])
-      .gte('repeat_next_date', period).lte('repeat_next_date', until)
-      .order('id').range(from, to).abortSignal(signal));
-    const due = dueExpenseSchedules({ ...scope, buildingIds: ids }, until, rows);
-    for (const parents of chunks(due, 60)) {
-      const children = await fetchAllRows<unknown>((from, to) => supabase.from('income_expenses')
-        .select('organization_id,building_id,repeat_parent_id,items:income_expense_items!inner(start_date,end_date)')
-        .eq('organization_id', organizationId).in('building_id', ids)
+  let unverified = false;
+  for (const [buildingId, schedules] of byBuilding) {
+    // Tối đa 60 mã gốc và con trong URL. Giữ cả cặp trong cùng lượt đọc theo RLS.
+    for (const batch of chunks(schedules, 30)) {
+      const ids = [...new Set(batch.flatMap(d => d.child_id ? [d.parent_id, d.child_id] : [d.parent_id]))];
+      const rows = await fetchAllRows<unknown>((from, to) => supabase.from('income_expenses')
+        .select(`id,code,organization_id,building_id,repeat_parent_id,business_result_accounting,
+          items:income_expense_items(income_expense_type_id,accounting_class)`)
+        .eq('organization_id', organizationId).eq('building_id', buildingId).in('id', ids)
         .eq('type', 'EXPENSE').is('deleted_at', null).in('approval_status', ['APPROVED', 'UNAPPROVED'])
-        .in('repeat_parent_id', parents.map(p => p.id))
-        .lte('items.start_date', until).gte('items.end_date', period)
         .order('id').range(from, to).abortSignal(signal));
-      issues.push(...reviewRecurringExpenses(parents, children));
+      const result = reviewRecurringExpenses(organizationId, buildingId, batch, rows, types);
+      issues.push(...result.issues);
+      unverified ||= result.unverified;
     }
   }
-  return issues;
+  return { issues, unverified };
 }
 
-export function useProfitExpenseReview({ organizationId, period, buildingIds, enabled }: ExpenseReviewScope & { enabled: boolean }) {
+type ExpenseReviewOptions = ExpenseReviewScope & {
+  enabled: boolean;
+  recurringExpenses?: readonly ProfitRecurringExpense[] | null;
+};
+
+export function useProfitExpenseReview({ organizationId, period, buildingIds, enabled, recurringExpenses }: ExpenseReviewOptions) {
   const ids = [...new Set(buildingIds)].sort();
   const valid = /^(?!0000)\d{4}-(0[1-9]|1[0-2])-01$/.test(period)
     && scopeId.safeParse(organizationId).success && ids.every(id => scopeId.safeParse(id).success);
@@ -72,15 +85,15 @@ export function useProfitExpenseReview({ organizationId, period, buildingIds, en
     organizationId, buildingIds: commissionIds, month: period.slice(0, 7), enabled: commissionIds.length > 0,
   });
 
-  const today = vnTodayISO();
-  const end = valid ? monthEndOf(period) : '';
-  const until = end < today ? end : today;
-  const checkRecurring = allowed.length > 0 && period <= until;
+  const due = Array.isArray(recurringExpenses) && recurringExpenses.every(row =>
+    schedule.safeParse(row).success && row.due_date.slice(0, 7) === period.slice(0, 7))
+    ? recurringExpenses.filter(row => allowed.includes(row.building_id)) : null;
+  const checkRecurring = !!due?.length;
   const recurring = useQuery({
-    queryKey: ['income-expenses', 'profit-expense-review', actor, organizationId, allowed, period, until],
+    queryKey: ['income-expenses', 'profit-expense-review', actor, organizationId, allowed, period, due],
     enabled: checkRecurring,
     meta: { label: 'đối chiếu lịch chi định kỳ', errorDisplay: 'inline' },
-    queryFn: ({ signal }) => readRecurringExpenses({ organizationId, buildingIds: allowed, period }, until, signal),
+    queryFn: ({ signal }) => readRecurringExpenses(organizationId, due ?? [], signal),
   });
 
   function refresh() {
@@ -118,10 +131,13 @@ export function useProfitExpenseReview({ organizationId, period, buildingIds, en
       errors.push(...result.errors);
     } else if (!commissions.isLoading) errors.push('Chưa tải được dữ liệu đối chiếu hoa hồng.');
   }
+  if (allowed.length && !due) errors.push('Chưa xác định được lịch chi định kỳ trong tháng.');
   if (checkRecurring) {
     isLoading ||= recurring.isLoading || recurring.isFetching;
-    if (recurring.isSuccess && !recurring.isPlaceholderData && recurring.data) issues.push(...recurring.data);
-    else if (!recurring.isLoading) errors.push('Chưa tải đủ lịch chi và phiếu chi định kỳ.');
+    if (recurring.isSuccess && !recurring.isPlaceholderData && recurring.data) {
+      issues.push(...recurring.data.issues);
+      if (recurring.data.unverified) errors.push('Chưa xác minh được một số phiếu chi định kỳ.');
+    } else if (!recurring.isLoading) errors.push('Chưa tải đủ lịch chi và phiếu chi định kỳ.');
   }
   return { issues, isLoading, errors, refresh };
 }

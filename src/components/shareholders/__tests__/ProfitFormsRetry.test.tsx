@@ -7,22 +7,22 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { seedLegacyPending, pendingKeys } from '@/hooks/__tests__/fakeRecordServer';
 
-const m = vi.hoisted(() => ({ save: vi.fn(), create: vi.fn(), update: vi.fn(), sync: vi.fn(), rules: [] as unknown[] }));
+const m = vi.hoisted(() => ({ save: vi.fn(), create: vi.fn(), update: vi.fn(), sync: vi.fn(), shares: [] as unknown[], rules: [] as unknown[] }));
 const q = (data: unknown[] = []) => ({ data, status: 'success', fetchStatus: 'idle', isLoading: false, isError: false, error: null, refetch: vi.fn() });
 vi.mock('@/lib/authSession', () => ({ getSessionUser: async () => ({ id: 'u' }) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock('@/hooks/useAdminUsers', () => ({ useAdminUsers: () => q([{ id: 'u', full_name: 'An' }]) }));
-vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => q([{ id: 'b1', name: 'Toà 1' }]) }));
-vi.mock('@/hooks/useAreas', () => ({ useAreas: () => q() }));
+const scope = { organizationId: 'org-a', buildings: [{ id: 'b1', name: 'Toà 1', area_ids: ['a1'] }] };
+vi.mock('@/hooks/useAreas', () => ({ useAreas: () => q([{ id: 'a1', name: 'Khu 1', organization_id: 'org-a' }]) }));
 vi.mock('@/hooks/useProfitManagers', () => ({
   PROFIT_MANAGER_SAVED_STEP: 'Đã lưu hồ sơ quản lý',
   useProfitManagers: () => q(), useManagerSalaries: () => q(m.rules), useSaveManagerWithSalaries: () => ({ mutateAsync: m.save, isPending: false }),
 }));
 vi.mock('@/hooks/useShareholders', () => ({
-  useShareholders: () => q(), useBuildingShareholders: () => q(),
+  useShareholders: () => q(), useBuildingShareholders: () => q(m.shares),
   useCreateShareholder: () => ({ mutateAsync: m.create, isPending: false }), useUpdateShareholder: () => ({ mutateAsync: m.update, isPending: false }), useSyncShareholderBuildings: () => ({ mutateAsync: m.sync, isPending: false }),
 }));
-vi.mock('@/components/buildings/BuildingMultiSelect', () => ({ BuildingMultiSelect: ({ onChange }: { onChange: (ids: string[]) => void }) => <button type="button" onClick={() => onChange(['b1'])}>Chọn nhà</button> }));
+vi.mock('@/components/buildings/BuildingMultiSelect', () => ({ BuildingMultiSelect: ({ onChange, buildings }: { onChange: (ids: string[]) => void; buildings: { id: string }[] }) => <button type="button" onClick={() => onChange(buildings.map(b => b.id))}>Chọn nhà</button> }));
 // Ô chọn tài khoản thay bằng select gốc để chọn được trong jsdom.
 vi.mock('@/components/ui/searchable-select', () => ({
   SearchableSelect: ({ options, value, onValueChange, name }: { options: { value: string; label: ReactNode }[]; value?: string; onValueChange: (value: string) => void; name?: string }) => (
@@ -37,8 +37,8 @@ import ShareholderForm from '../ShareholderForm';
 import ProfitManagerForm from '../ProfitManagerForm';
 import { FinancialWorkflowError, RepeatableWriteUnknownError } from '@/lib/financialWorkflow';
 
-const shareholder = { id: 's1', name: 'An', auth_user_id: 'u', note: null, is_active: true } as never;
-const manager = { id: 'm1', name: 'An', auth_user_id: 'u', note: null, is_active: true } as never;
+const shareholder = { id: 's1', name: 'An', organization_id: 'org-a', auth_user_id: 'u', note: null, is_active: true } as never;
+const manager = { id: 'm1', name: 'An', organization_id: 'org-a', auth_user_id: 'u', note: null, is_active: true } as never;
 const saveButton = () => screen.getByRole('button', { name: 'Lưu' }) as HTMLButtonElement;
 const chooseAccount = () => fireEvent.change(document.querySelector('select[name="authUserId"]') as HTMLSelectElement, { target: { value: 'u' } });
 
@@ -46,6 +46,7 @@ beforeEach(() => {
   localStorage.clear();
   localStorage.setItem('ihomecrm.selectedOrganizationId', 'org-a');
   m.rules = [];
+  m.shares = [];
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
@@ -54,7 +55,7 @@ it('cổ đông: tỷ lệ toà chưa rõ kết quả ⇒ báo rõ kèm mã hồ
   m.update.mockResolvedValue(undefined);
   m.sync.mockRejectedValueOnce(new RepeatableWriteUnknownError('lưu tỷ lệ cổ đông')).mockResolvedValueOnce(undefined);
   const close = vi.fn();
-  render(<ShareholderForm open onOpenChange={close} shareholder={shareholder} />);
+  render(<ShareholderForm scope={scope} open onOpenChange={close} shareholder={shareholder} />);
   fireEvent.click(saveButton());
   await screen.findByText('s1');
   expect(screen.getByRole('alert').textContent).toContain('Lưu lại');
@@ -70,7 +71,7 @@ it('cổ đông mới: hồ sơ đã tạo mà tỷ lệ chưa xong ⇒ lần b�
   m.update.mockResolvedValue(undefined);
   m.sync.mockRejectedValueOnce(new RepeatableWriteUnknownError('lưu tỷ lệ cổ đông')).mockResolvedValueOnce(undefined);
   const close = vi.fn();
-  render(<ShareholderForm open onOpenChange={close} shareholder={null} />);
+  render(<ShareholderForm scope={scope} open onOpenChange={close} shareholder={null} />);
   chooseAccount();
   fireEvent.click(saveButton());
   await screen.findByText('s-new');
@@ -87,17 +88,17 @@ it('cổ đông: dấu lồng bản trước (shareholder-save) không chặn; l
   m.update.mockResolvedValue(undefined);
   m.sync.mockResolvedValue(undefined);
   const close = vi.fn();
-  render(<ShareholderForm open onOpenChange={close} shareholder={shareholder} />);
+  render(<ShareholderForm scope={scope} open onOpenChange={close} shareholder={shareholder} />);
   fireEvent.click(saveButton());
   await waitFor(() => expect(close).toHaveBeenCalledWith(false));
   await waitFor(() => expect(pendingKeys()).toEqual([]));
 });
 
 it('quản lý: lần lưu chưa rõ kết quả ⇒ nút Lưu không khoá, bấm lại gửi lại', async () => {
-  m.rules = [{ id: 'r1', manager_id: 'm1', label: 'Lương', form: 'FIXED', basis: 'PER_BUILDING', amount: 100, percent: 0, is_active: true, building_ids: ['b1'] }];
+  m.rules = [{ id: 'r1', manager_id: 'm1', organization_id: 'org-a', label: 'Lương', form: 'FIXED', basis: 'PER_BUILDING', amount: 100, percent: 0, is_active: true, building_ids: ['b1'] }];
   m.save.mockRejectedValueOnce(new RepeatableWriteUnknownError('lưu quản lý và lương điều hành', undefined, [{ id: 'm1', label: 'Đã lưu hồ sơ quản lý' }])).mockResolvedValueOnce({ managerId: 'm1' });
   const close = vi.fn();
-  render(<ProfitManagerForm open onOpenChange={close} manager={manager} />);
+  render(<ProfitManagerForm scope={scope} open onOpenChange={close} manager={manager} />);
   fireEvent.click(saveButton());
   await screen.findByRole('alert');
   expect(saveButton().disabled).toBe(false);
@@ -110,14 +111,51 @@ it('quản lý: lần lưu chưa rõ kết quả ⇒ nút Lưu không khoá, b�
 it('quản lý mới: hồ sơ đã tạo mà quy tắc lương bị từ chối ⇒ lần bấm sau sửa đúng hồ sơ vừa tạo', async () => {
   m.save.mockRejectedValueOnce(new FinancialWorkflowError('Đã lưu hồ sơ quản lý nhưng chưa ghi đủ quy tắc lương. Bấm Lưu lại.', 'failure', [{ id: 'm-new', label: 'Đã lưu hồ sơ quản lý' }])).mockResolvedValueOnce({ managerId: 'm-new' });
   const close = vi.fn();
-  render(<ProfitManagerForm open onOpenChange={close} manager={null} />);
+  render(<ProfitManagerForm scope={scope} open onOpenChange={close} manager={null} />);
   chooseAccount();
   fireEvent.click(screen.getByRole('button', { name: 'Chọn nhà' }));
   fireEvent.click(saveButton());
   await screen.findByText('m-new');
-  expect(m.save.mock.calls[0]![0]).toMatchObject({ id: undefined });
+  expect(m.save.mock.calls[0]![0]).toMatchObject({ id: undefined, rules: [{ building_ids: ['b1'] }] });
   expect(saveButton().disabled).toBe(false);
   fireEvent.click(saveButton());
   await waitFor(() => expect(close).toHaveBeenCalledWith(false));
   expect(m.save.mock.calls[1]![0]).toMatchObject({ id: 'm-new' });
+});
+
+it('thêm theo khu chỉ lấy tòa được phép và chặn lưu khi mất quyền trong lúc nhập', () => {
+  const close = vi.fn();
+  const { rerender } = render(<ShareholderForm scope={scope} open onOpenChange={close} shareholder={shareholder} />);
+  fireEvent.change(screen.getByLabelText('chọn'), { target: { value: 'a1' } });
+  expect(screen.getByLabelText('rows.0.building_id')).toHaveProperty('value', 'b1');
+  rerender(<ShareholderForm scope={{ ...scope, buildings: [] }} open onOpenChange={close} shareholder={shareholder} />);
+  expect(saveButton().disabled).toBe(true);
+  expect(screen.getByRole('alert').textContent).toContain('ngoài phạm vi');
+  fireEvent.click(saveButton());
+  expect(m.update).not.toHaveBeenCalled();
+  expect(m.sync).not.toHaveBeenCalled();
+});
+
+it.each([['org-a','ngoai-quyen'], ['org-b','b1']])('giữ tỷ lệ cũ ngoài phạm vi %s/%s, không ghi cả hồ sơ', (organization_id, building_id) => {
+  m.shares = [
+    { shareholder_id: 's1', organization_id: 'org-a', building_id: 'b1', percent: 44 },
+    { shareholder_id: 's1', organization_id, building_id, percent: 31.25 },
+  ];
+  render(<ShareholderForm scope={scope} open onOpenChange={vi.fn()} shareholder={shareholder} />);
+  expect(screen.queryByDisplayValue('31.25')).toBeNull();
+  expect(screen.getByRole('alert').textContent).toContain('toàn bộ tỷ lệ');
+  expect(saveButton().disabled).toBe(true);
+  fireEvent.click(saveButton());
+  expect(m.update).not.toHaveBeenCalled();
+  expect(m.sync).not.toHaveBeenCalled();
+});
+
+it.each([['org-a','ngoai-quyen'], ['org-b','b1']])('không thay cả nhóm lương khi có quy tắc ngoài phạm vi %s/%s', (organization_id, building_id) => {
+  m.rules = [{ id: 'r1', manager_id: 'm1', organization_id, label: 'Nhóm riêng', form: 'FIXED', basis: 'TOTAL_GROUP', amount: 2000000, percent: 0, is_active: true, building_ids: ['b1', building_id] }];
+  render(<ProfitManagerForm scope={scope} open onOpenChange={vi.fn()} manager={manager} />);
+  expect(screen.queryByDisplayValue('Nhóm riêng')).toBeNull();
+  expect(screen.getByRole('alert').textContent).toContain('toàn bộ quy tắc');
+  expect(saveButton().disabled).toBe(true);
+  fireEvent.click(saveButton());
+  expect(m.save).not.toHaveBeenCalled();
 });

@@ -3,12 +3,14 @@ import { cleanup, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-const m = vi.hoisted(() => ({ tables: {} as Record<string, unknown>, errors: {} as Record<string, unknown> }));
+const m = vi.hoisted(() => ({ org: 'org-a' as string | null, actor: 'actor-a', eq: vi.fn(), tables: {} as Record<string, unknown>, errors: {} as Record<string, unknown> }));
+vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: m.org }) }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: { id: m.actor } }) }));
 vi.mock('@/lib/authSession', () => ({ getSessionUser: async () => ({ id: 'actor-a' }), getCachedSessionUser: () => ({ id: 'actor-a' }) }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {
  from: (table: string) => {
   const reply = () => Promise.resolve({ data: m.tables[table], error: m.errors[table] ?? null });
-  const builder = { select: () => builder, eq: () => builder, is: () => builder, order: () => builder, limit: () => builder, maybeSingle: reply, single: reply, then: (resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) => reply().then(resolve, reject) };
+  const builder = { select: () => builder, eq: (key: string, value: string) => { m.eq(key, value); return builder; }, is: () => builder, order: () => builder, limit: () => builder, maybeSingle: reply, single: reply, then: (resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) => reply().then(resolve, reject) };
   return builder;
  }, rpc: () => Promise.resolve({ data: m.tables.share_buildings, error: m.errors.share_buildings ?? null }),
 } }));
@@ -17,7 +19,7 @@ import { useDocumentTemplate, useDocumentTemplates, useDocumentTemplatesByType }
 import { useProfitManagers, useMyProfitManager, useManagerSalaries } from '../useProfitManagers';
 import { useShareholders, useMyShareholder, useMyShareBuildings, useBuildingShareholders } from '../useShareholders';
 const Wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{children}</QueryClientProvider>;
-beforeEach(() => { m.tables = { profiles: [], super_admins: [], staff_assignments: [] }; m.errors = {}; });
+beforeEach(() => { m.eq.mockClear(); m.org = 'org-a'; m.actor = 'actor-a'; m.tables = { profiles: [], super_admins: [], staff_assignments: [] }; m.errors = {}; });
 afterEach(cleanup);
 const listCases = [
  ['admin profiles', 'profiles', useAdminUsers], ['admin supers', 'super_admins', useAdminUsers], ['admin assignments', 'staff_assignments', useAdminUsers],
@@ -54,9 +56,39 @@ const person = { id: 'person-a', user_id: 'actor-a', auth_user_id: null, name: '
 it.each([['manager', 'profit_managers', useProfitManagers], ['shareholder', 'shareholders', useShareholders]] as const)('%s valid disabled person giữ dữ liệu thật', async (_name, table, hook) => {
  m.tables[table] = [person]; const result = renderHook(() => hook(), { wrapper: Wrapper }); await waitFor(() => expect(result.result.current.isSuccess).toBe(true)); expect(result.result.current.data).toEqual([person]);
 });
-const rule = { id: 'rule-a', manager_id: 'person-a', label: null, form: 'PERCENT', basis: 'TOTAL_GROUP', amount: 0, percent: 12.5, is_active: false, profit_manager_salary_buildings: [{ building_id: 'building-a' }] };
+it('khóa hồ sơ lương theo công ty và tài khoản, không dùng cache cũ khi chuyển', async () => {
+ const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+ const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+ m.tables.profit_managers = { ...person, organization_id: m.org, auth_user_id: m.actor };
+ const { result, rerender } = renderHook(useMyProfitManager, { wrapper });
+ await waitFor(() => expect(result.current.data?.id).toBe(person.id));
+ expect(m.eq).toHaveBeenCalledWith('auth_user_id', 'actor-a');
+ expect(m.eq).toHaveBeenCalledWith('organization_id', 'org-a');
+ m.org = 'org-b';
+ m.tables.profit_managers = null;
+ rerender();
+ expect(result.current.data).toBeUndefined();
+ await waitFor(() => expect(result.current.data).toBeNull());
+ expect(m.eq).toHaveBeenCalledWith('organization_id', 'org-b');
+ m.actor = 'actor-b';
+ rerender();
+ await waitFor(() => expect(m.eq).toHaveBeenCalledWith('auth_user_id', 'actor-b'));
+ m.eq.mockClear();
+ m.org = null;
+ rerender();
+ await result.current.refetch();
+ expect(m.eq).not.toHaveBeenCalled();
+ expect(result.current.data).toBeFalsy();
+});
+it('từ chối kết quả quản lý sai công ty dù đúng tài khoản', async () => {
+ m.tables.profit_managers = { ...person, organization_id: 'org-b', auth_user_id: 'actor-a' };
+ const { result } = renderHook(useMyProfitManager, { wrapper: Wrapper });
+ await waitFor(() => expect(result.current.isError).toBe(true));
+ expect(result.current.data).toBeUndefined();
+});
+const rule = { id: 'rule-a', organization_id: 'org-a', manager_id: 'person-a', label: null, form: 'PERCENT', basis: 'TOTAL_GROUP', amount: 0, percent: 12.5, is_active: false, profit_manager_salary_buildings: [{ building_id: 'building-a' }] };
 it('salary rule giữ percent decimal/false và link thật', async () => {
- m.tables.profit_manager_salaries = [rule]; const result = renderHook(useManagerSalaries, { wrapper: Wrapper }); await waitFor(() => expect(result.result.current.isSuccess).toBe(true)); expect(result.result.current.data?.[0]).toMatchObject({ percent: 12.5, is_active: false, building_ids: ['building-a'] });
+ m.tables.profit_manager_salaries = [rule]; const result = renderHook(useManagerSalaries, { wrapper: Wrapper }); await waitFor(() => expect(result.result.current.isSuccess).toBe(true)); expect(result.result.current.data?.[0]).toMatchObject({ organization_id: 'org-a', percent: 12.5, is_active: false, building_ids: ['building-a'] });
 });
 it.each([{ ...rule, percent: '12.5' }, { ...rule, amount: null }, { ...rule, profit_manager_salary_buildings: null }, { ...rule, profit_manager_salary_buildings: [{}] }])('salary malformed numeric/link không được ép mặc định: %j', async row => {
  m.tables.profit_manager_salaries = [row]; const result = renderHook(useManagerSalaries, { wrapper: Wrapper }); await waitFor(() => expect(result.result.current.isError).toBe(true));

@@ -40,8 +40,8 @@ interface Props {
 function emptyReason(data: ProfitOverviewCoverageData, year: number): string | null {
   if (!data.organizationSelected) return "Chọn công ty để xem tình trạng chốt theo toà.";
   if (data.months.length === 0) return `Chưa tới kỳ nào của năm ${year} để chốt.`;
-  if (!data.hasBuildings && data.regionQueries.every(q => q.data !== undefined && !q.isError)) {
-    return "Chưa có toà nào trong phạm vi được xem.";
+  if (!data.hasBuildings && data.regionQueries.every(q => q.data !== undefined && !q.isError && q.fetchStatus === "idle")) {
+    return data.coverage?.unverifiedNote ?? "Chưa có toà nào trong phạm vi được xem.";
   }
   return null;
 }

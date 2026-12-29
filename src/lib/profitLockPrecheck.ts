@@ -133,7 +133,8 @@ export function closeReviewIssues(
       issues.push({kind:'share', buildingId:b.building_id, key:'share', label:'Chưa có tỷ lệ cổ đông',
         detail:'Toàn bộ phần sau lương sẽ vào Quỹ lợi nhuận. Kiểm tra Cổ đông & tỷ lệ nếu nhà này cần chia.'});
     }
-    if (!rows) continue;
+    // [] là kết quả đã kiểm chứng và có thể đối chiếu với 0. Thiếu nguồn thì bỏ qua.
+    if (rows === undefined) continue;
     for (const side of ['income','expense'] as const) {
       const source = side === 'income' ? b.revenue : b.expense;
       if (source == null) continue;

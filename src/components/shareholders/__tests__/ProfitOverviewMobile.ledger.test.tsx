@@ -25,7 +25,10 @@ const ok = (data: unknown) => ({ data, status: 'success', fetchStatus: 'idle', i
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org-a', organization: { id: 'org-a', memberType: m.memberType } }) }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: m.perms }) }));
 vi.mock('@/hooks/useShareholders', () => ({
-  useShareholders: () => ok([{ id: 's1', name: 'An' }, { id: 's2', name: 'Bình' }]),
+  useShareholders: () => ok([
+    { id: 's1', name: 'An', organization_id: 'org-a' }, { id: 's2', name: 'Bình', organization_id: 'org-a' },
+    { id: 'other', name: 'Cổ đông công ty khác', organization_id: 'org-b' },
+  ]),
   useMyShareholder: () => ok(m.me),
 }));
 vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => ok([
@@ -35,8 +38,14 @@ vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => ok([
 vi.mock('@/hooks/useProfitOverviewCoverage', () => ({ useProfitOverviewCoverage: () => ({ coverage: null, today: '2026-11-15' }) }));
 vi.mock('../ProfitCoverageCard', () => ({ ProfitCoverageMobile: () => null }));
 vi.mock('@/hooks/useShareholderProfit', () => ({
-  useProfitMonthly: () => ok(m.split === 'none' ? [] : snapshots),
-  useProfitAllocations: () => ok([{ shareholder_id: 's1', building_id: 'b1', period_month: '2026-09-01', amount: 7_000, percent: 50 }]),
+  useProfitMonthly: () => ok(m.split === 'none' ? [{ ...closed, unallocated_profit: 3_000, shareholder_allocated_amount: 7_000 }] : snapshots),
+  useProfitAllocations: () => ok([
+    allocation,
+    { ...allocation, shareholder_id: 'other', amount: 22_000 },
+    { ...allocation, profit_monthly_id: 'previous', period_month: `${year - 1}-09-01`, amount: 2_000 },
+    { ...allocation, profit_monthly_id: 'foreign', building_id: 'b3', amount: 31_000 },
+    { ...allocation, profit_monthly_id: 'obsolete', amount: 41_000 },
+  ]),
   useShareholderDistributions: () => ok([{ shareholder_id: 's1', total_amount: 3_000 }]),
 }));
 vi.mock('@/hooks/profit-ledger/useProfitLedgerQueries', () => ({
@@ -99,20 +108,21 @@ const chiOf = (id: string) => within(cardOf(id)).queryByRole('button', { name: '
 const renderMobile = () => render(<ProfitOverviewMobile year={2026} onYearChange={vi.fn()} />);
 
 const year = 2026;
-const closed = { organization_id: 'org-a', building_id: 'b1', period_month: `${year}-09-01`,
+const closed = { id: 'current', organization_id: 'org-a', building_id: 'b1', period_month: `${year}-09-01`,
   adjusted_profit: 10_000, management_salary: 0, unallocated_profit: 10_000,
   unallocated_disposition: 'RETAINED_EARNINGS', status: 'LOCKED' };
+const allocation = { shareholder_id: 's1', profit_monthly_id: closed.id, building_id: 'b1', period_month: closed.period_month, amount: 7_000, percent: 50 };
 const snapshots = [
   closed,
-  { ...closed, building_id: 'b2', unallocated_profit: -2_000, adjusted_profit: -2_000 },
-  { ...closed, period_month: `${year - 1}-09-01`, unallocated_profit: 1_000, adjusted_profit: 6_000 },
-  { ...closed, organization_id: 'org-b', building_id: 'b3' },
+  { ...closed, id: 'loss', building_id: 'b2', unallocated_profit: -2_000, adjusted_profit: -2_000 },
+  { ...closed, id: 'previous', period_month: `${year - 1}-09-01`, unallocated_profit: 1_000, adjusted_profit: 6_000 },
+  { ...closed, id: 'foreign', organization_id: 'org-b', building_id: 'b3' },
 ];
 
 vi.mock('@/hooks/useLandlordSettlement', () => ({
   useLandlordIhomeProfit: () => ({
     isError: m.split === 'failed' || m.split === 'stale',
-    data: m.split === 'failed' || m.split === 'pending' ? undefined : [{
+    data: m.split === 'failed' || m.split === 'pending' ? undefined : m.split === 'none' ? [] : [{
       building_id: 'b1', period_month: closed.period_month, status: 'CLOSED',
       profit: 10_000, manager_share: 2_000, landlord_share: 8_000,
     }],
@@ -127,6 +137,10 @@ it('loại tòa vận hành khỏi hai KPI, chi tiết chỉ theo kỳ lọc và
   m.perms = { shareholder_profit: { view: true, view_building_totals: true, manage_shareholders: true } };
   renderMobile();
   expect(profitKpi().textContent).toContain('4k');
+  expect(screen.getByTestId('kpi-allocated').textContent).toContain('2k');
+  expect(screen.getByTestId('kpi-remaining').textContent).toContain('-1k');
+  expect(screen.getByText(/Chưa có phần chia cho cổ đông trong/)).toBeTruthy();
+  expect(screen.queryByText('Cổ đông công ty khác')).toBeNull();
   expect(fundKpi().textContent).toContain('-1k');
   const toggle = screen.getByRole('button', { name: /Quỹ lợi nhuận/ });
   expect(toggle.textContent).toContain('-2.000');
@@ -163,6 +177,9 @@ it('thiếu quyền xem số tòa thì không lộ tiền qua KPI, chú thích h
   m.perms = { shareholder_profit: { view: true, distribute: true } };
   renderMobile();
   expect(fundKpi().textContent).toMatch(/—.*quyền/);
+  expect(screen.getByTestId('kpi-allocated').textContent).toMatch(/—.*quyền/);
+  expect(screen.getByTestId('kpi-remaining').textContent).toMatch(/—.*quyền/);
+  expect(screen.queryByText(/LN được chia theo tháng/)).toBeNull();
   expect(profitKpi().textContent).toMatch(/—.*quyền/);
   expect(profitKpi().title).toBe('');
   expect(screen.queryByRole('button', { name: /Quỹ lợi nhuận/ })).toBeNull();
@@ -174,7 +191,7 @@ beforeEach(() => {
   m.route = 'LEGACY';
   m.positions = 'ok';
   m.extraPositions = [];
-  m.perms = { shareholder_profit: { distribute: true, pay_manager: true } };
+  m.perms = { shareholder_profit: { view: true, view_building_totals: true, distribute: true, pay_manager: true } };
   m.sheet = [];
   m.managerVariant = [];
   m.distProps = [];
@@ -257,7 +274,7 @@ describe('Tổng quan chủ — điện thoại', () => {
     renderMobile();
     expect(cardOf('s1').textContent).not.toMatch(/%/);
     cleanup();
-    m.perms = { shareholder_profit: { distribute: true, view_percent: true } };
+    m.perms = { shareholder_profit: { view: true, view_building_totals: true, distribute: true, view_percent: true } };
     renderMobile();
     expect(cardOf('s1').textContent).toMatch(/50%/);
   });

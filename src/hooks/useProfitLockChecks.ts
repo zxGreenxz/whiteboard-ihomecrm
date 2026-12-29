@@ -22,7 +22,8 @@ import {
 export interface ProfitLockChecksData {
   /** Kết quả dò cho `targetBuildingIds`; null khi chưa đủ dữ liệu, đang tải hoặc lỗi. */
   checks: ProfitReportChecksResult | null;
-  rows: AccrualReportRow[];
+  /** undefined khi chưa kiểm được nguồn, [] khi đã tải thành công và không có dòng. */
+  rows: AccrualReportRow[] | undefined;
   issues: ProfitReviewIssue[];
   errors: string[];
   refresh: () => void;
@@ -44,6 +45,7 @@ export function useProfitLockChecks(opts: {
   /** 'YYYY-MM-01' */
   period: string;
   targetBuildingIds: readonly string[];
+  recurringExpenses?: readonly import('./useShareholderProfit').ProfitRecurringExpense[] | null;
   /** Người xem chốt được (can_lock) — tắt thì không tải dữ liệu dò. */
   enabled: boolean;
 }): ProfitLockChecksData {
@@ -65,7 +67,7 @@ export function useProfitLockChecks(opts: {
   const ready = active && buildingsQuery.isSuccess && targets.length > 0 && targets.every(id => realIds.includes(id));
   const scope = { organizationId, period, buildingIds: targets, enabled: ready };
   const income = useProfitIncomeReview(scope);
-  const expense = useProfitExpenseReview(scope);
+  const expense = useProfitExpenseReview({ ...scope, recurringExpenses: opts.recurringExpenses });
 
   // Tháng '' ⇒ hook trả rỗng, không truy vấn — nên `ready` phải chốt trước khi tin kết quả.
   const accrualQuery = useAccrualMonthReport(
@@ -89,11 +91,14 @@ export function useProfitLockChecks(opts: {
   if (isError) errors.push('Chưa đối chiếu được chi cố định và số thu chi. Tải lại danh sách nhà và dữ liệu trong kỳ.');
   const isLoading = active && targets.length > 0 && (
     income.isLoading || expense.isLoading || queries.some(q => q.isLoading || q.isFetching));
-  const rows = useMemo(() => (accrualQuery.data?.rows ?? []).filter(row =>
-    row.buildingId && targets.includes(row.buildingId)), [accrualQuery.data, targets]);
+  const verified = ready && accrualQuery.isSuccess && !accrualQuery.isPlaceholderData &&
+    !accrualQuery.isFetching && accrualQuery.fetchStatus !== 'paused';
+  const rows = useMemo(() => verified
+    ? accrualQuery.data?.rows.filter(row => row.buildingId && targets.includes(row.buildingId))
+    : undefined, [verified, accrualQuery.data, targets]);
 
   const checks = useMemo(() => {
-    if (!ready || isError || !accrualQuery.data || !feeQuery.data || !typesQuery.data) return null;
+    if (!rows || isError || !feeQuery.data || !typesQuery.data) return null;
     return computeProfitReportChecks({
       // Phiếu chi cần rà chưa được tính vào chi phí. Không coi là đã đủ mức.
       rows: rows.filter(row => row.countedInProfit),
@@ -104,10 +109,10 @@ export function useProfitLockChecks(opts: {
       skipRentBuildingIds: operatedBuildingIds,
       today: todayIso(),
     });
-  }, [ready, isError, accrualQuery.data, feeQuery.data, typesQuery.data, targets, rows, orgBuildings, operatedBuildingIds]);
+  }, [isError, feeQuery.data, typesQuery.data, targets, rows, orgBuildings, operatedBuildingIds]);
 
   const issues: ProfitReviewIssue[] = [...income.issues, ...expense.issues].filter(item => targets.includes(item.buildingId));
-  for (const v of findStalePendingVouchers(rows, todayIso()).vouchers) {
+  for (const v of findStalePendingVouchers(rows ?? [], todayIso()).vouchers) {
     if (v.buildingId) issues.push({
       buildingId: v.buildingId, key: v.voucherId, voucherId: v.voucherId, kind: 'stale',
       label: 'Phiếu chờ quá 30 ngày', detail: v.voucherName + ' · ' + v.ageDays + ' ngày. Kiểm tra lại trạng thái và kỳ ghi nhận.',

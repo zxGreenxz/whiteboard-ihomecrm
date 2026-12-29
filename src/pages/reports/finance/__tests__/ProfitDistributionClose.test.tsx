@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
+import { createPortal } from "react-dom";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type ProfitLockTab from "@/components/shareholders/ProfitLockTab";
@@ -24,6 +25,8 @@ const state = vi.hoisted(() => ({
     { building_id: "b", period_month: "2025-02-01", status: "CLOSED" },
     { building_id: "d", period_month: "2025-02-01", status: "OPEN" },
   ],
+  income: [{ itemId: "item", invoiceId: "hd-a", buildingId: "a", buildingName: "Nhà A", income: 320000 }],
+  invoice: vi.fn(), confirm: vi.fn(),
   empty: [], notes: new Map(), retry: vi.fn(), reads: vi.fn(), invalidate: vi.fn(),
   lock: vi.fn<(props: ComponentProps<typeof ProfitLockTab>) => void>(),
   form: vi.fn<(props: ComponentProps<typeof IncomeExpenseForm>) => void>(),
@@ -38,7 +41,7 @@ vi.mock("@/hooks/useBuildings", () => ({ useBuildings: () => ({
 }) }));
 vi.mock("@/hooks/useAccrualReport", () => ({ useAccrualMonthReport: (month: string, filters: { building_ids: string[] }) => {
   state.reads(month, filters.building_ids);
-  return { data: { rows: state.empty }, isError: state.error === "report", refetch: state.retry };
+  return { data: { rows: state.error === "income" ? state.income : state.empty }, isError: state.error === "report", refetch: state.retry };
 } }));
 vi.mock("@/hooks/useProfitPostLock", () => ({
   useProfitPostLockReport: ({ accrual }: { accrual: unknown }) => ({
@@ -55,14 +58,19 @@ vi.mock("@/hooks/useLandlordSettlement", () => ({
   } }),
 }));
 vi.mock("@/hooks/useReports", () => ({ useVacantRoomNotes: () => ({ data: state.notes }) }));
-vi.mock("@/hooks/useInvoiceAmountParts", () => ({ useInvoiceAmountParts: () => ({}) }));
+vi.mock("@/hooks/useInvoiceAmountParts", () => ({ useInvoiceAmountParts: () => ({ isPlaceholderData: state.error === "parts" }) }));
 vi.mock("@/hooks/useProfitReportInvoices", () => ({ useProfitReportInvoices: () => ({}) }));
 vi.mock("@/hooks/useProfitPendingReturns", () => ({ useProfitPendingReturns: () => ({ data: state.notes }) }));
-vi.mock("@/hooks/useInvoices", () => ({ useInvoice: () => ({}) }));
+vi.mock("@/hooks/useInvoices", () => ({ useInvoice: (id?: string) => {
+  state.invoice(id);
+  return { data: { id: "hd-a", building_id: "a" } };
+} }));
 vi.mock("@/hooks/useFeeConfigMatrix", () => ({ useFeeConfigMatrix: () => ({
   data: state.empty, isError: state.error === "fees", refetch: state.retry,
 }) }));
-vi.mock("@/hooks/useProfitCashReport", () => ({ useProfitCashReport: () => ({ data: { data: [] }, stats: {} }) }));
+vi.mock("@/hooks/useProfitCashReport", () => ({ useProfitCashReport: () => ({
+  data: { data: [] }, stats: {}, isLoading: state.error === "cashLoading", isError: state.error === "cashError",
+}) }));
 vi.mock("@/hooks/useFinancialAnalysis", () => ({ useFaMonthlyPnl: () => ({ data: state.empty }) }));
 vi.mock("@/hooks/useUiPreferences", () => ({
   useUiPrefBool: (_: string, def: boolean) => def, useSetUiPreference: () => ({}),
@@ -90,7 +98,11 @@ vi.mock("@/pages/reports/finance/ProfitHubShell", () => ({ ProfitHubSlot: () => 
 vi.mock("@/components/shareholders/ProfitLockTab", () => ({
   default: (props: ComponentProps<typeof ProfitLockTab>) => {
     state.lock(props);
-    return <input aria-label="Nháp chốt" />;
+    return <>
+      <input aria-label="Nháp chốt" />
+      {props.report?.buildingIds.map(id => <input key={id} type="checkbox" aria-label={`Chọn ${id}`} defaultChecked />)}
+      {createPortal(<button onClick={state.confirm}>Xác nhận mẫu</button>, document.body)}
+    </>;
   },
 }));
 vi.mock("@/components/income-expenses/IncomeExpenseForm", () => ({
@@ -111,7 +123,10 @@ vi.mock("@/components/reports/room-contract-lifecycle/RoomContractLifecycleDrawe
   default: (p: { roomId: string; roomName: string; initialYear: number }) =>
     <span>{p.roomId}/{p.roomName}/{p.initialYear}</span>,
 }));
-vi.mock("@/components/invoices/PaymentsSummaryDialog", () => ({ default: () => null }));
+vi.mock("@/components/invoices/PaymentsSummaryDialog", () => ({
+  default: ({ open, invoice }: { open: boolean; invoice: { id: string } | null }) =>
+    open && <span>Các lần thanh toán {invoice?.id}</span>,
+}));
 vi.mock("@/components/reports/MissingExpenseSettingsDialog", () => ({ default: () => null }));
 vi.mock("@/components/reports/ProfitVerificationBar", () => ({ default: () => null }));
 vi.mock("@/components/reports/ProfitReportChecks", () => ({ default: () => null }));
@@ -171,6 +186,91 @@ describe.each([false, true])("Chốt trong báo cáo, điện thoại %s", phone
     fireEvent.click(screen.getByRole("button", { name: "Mở khoá tháng" }));
     expect(state.lock.mock.lastCall![0].organizations).toEqual([unlock]);
     expect(report()).toMatchObject({ buildingIds: ["a"], filtered: true, partialView: true });
+  });
+
+  it("giữ vùng chọn và nháp khi chuyển sang ngày phiếu, chặn cả xác nhận qua portal khi tải lại", () => {
+    state.perms = { __superadmin: true };
+    const page = render(renderPage());
+    const draft = screen.getByLabelText("Nháp chốt");
+    fireEvent.change(draft, { target: { value: "-25000" } });
+    fireEvent.click(screen.getByLabelText("Chọn c"));
+    state.error = "cashLoading";
+    if (phone) {
+      fireEvent.click(screen.getByLabelText("Lọc"));
+      fireEvent.click(screen.getByText("Phân bổ theo kỳ áp dụng"));
+      fireEvent.click(screen.getByText("Xong"));
+    } else fireEvent.click(screen.getByLabelText("Kỳ phân bổ"));
+    for (const step of ["cashLoading", "cashError", "pending", "managed", "parts"]) {
+      state.error = step;
+      page.rerender(renderPage());
+      expect(screen.queryByLabelText("Nháp chốt")).toBe(draft);
+      expect(draft.closest("section")?.hasAttribute("inert")).toBe(true);
+      expect(report().buildingIds).toEqual(["a", "c"]);
+      expect(report().onCreateExpense).toBeUndefined();
+      fireEvent.click(screen.getByText("Xác nhận mẫu"));
+      expect(state.confirm).not.toHaveBeenCalled();
+    }
+    state.error = "";
+    page.rerender(renderPage());
+    expect(screen.getByDisplayValue("-25000")).toBe(draft);
+    expect(screen.getByRole("checkbox", { name: "Chọn a", checked: true })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "Chọn c", checked: false })).toBeTruthy();
+    expect(report()).toMatchObject({ period: "2025-02-01", buildingIds: ["a", "c"], partialView: true });
+    fireEvent.click(screen.getByText("Xác nhận mẫu"));
+    expect(state.confirm).toHaveBeenCalledOnce();
+  });
+
+  it("đổi tháng dùng đúng mô hình từng kỳ và bỏ nháp cũ cả khi đang tải", () => {
+    const page = render(renderPage());
+    fireEvent.change(screen.getByLabelText("Nháp chốt"), { target: { value: "tháng 2" } });
+    state.error = "pending";
+    if (phone) {
+      fireEvent.click(screen.getByRole("button", { name: "02/2025" }));
+      fireEvent.click(screen.getByRole("button", { name: "Tháng 1" }));
+    } else fireEvent.click(screen.getByLabelText("Tháng trước"));
+    expect(screen.queryByLabelText("Nháp chốt")).toBeNull();
+    state.error = "";
+    page.rerender(renderPage());
+    expect(report()).toMatchObject({ period: "2025-01-01", buildingIds: ["b", "c"] });
+    expect(screen.queryByDisplayValue("tháng 2")).toBeNull();
+  });
+
+  it("kỳ tương lai không suy ra nhà thuê từ kết quả quyết toán trống", () => {
+    pick("b");
+    sessionStorage.setItem(prefix + (phone ? "ym" : "month"), JSON.stringify(phone ? { y: 2099, m: 2 } : "02-2099"));
+    render(renderPage());
+    expect(state.reads).toHaveBeenLastCalledWith("2099-02", ["b"]);
+    expect(state.lock).not.toHaveBeenCalled();
+    expect(screen.getByText(/Chưa thể chốt lợi nhuận cho tháng tương lai/)).toBeTruthy();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("không giữ bảng cũ khi quyền chốt bị thu hồi trong lúc tải lại", () => {
+    const page = render(renderPage());
+    expect(screen.getByLabelText("Nháp chốt")).toBeTruthy();
+    state.error = "parts";
+    page.rerender(renderPage({ ...closeOrg, can_lock: false }));
+    expect(screen.queryByLabelText("Nháp chốt")).toBeNull();
+    expect(screen.queryByText("Xác nhận mẫu")).toBeNull();
+  });
+
+  it("thu hồi quyền hoá đơn đúng nhà dừng truy vấn các lần thanh toán và không tự mở lại", () => {
+    state.error = "income";
+    state.perms = { ...state.perms, invoices: { view: true } };
+    const page = render(renderPage());
+    const row = screen.getByTestId(phone ? "profit-mobile-row-income" : "profit-income-row");
+    fireEvent.click(within(row).getByText(phone ? "320k" : /320\.000/));
+    expect(state.invoice).toHaveBeenLastCalledWith("hd-a");
+    expect(screen.getByText("Các lần thanh toán hd-a")).toBeTruthy();
+    state.invoice.mockClear();
+    state.perms = { ...state.perms, invoices: { view: { org_wide: false, building_ids: ["c"] } } };
+    page.rerender(renderPage());
+    expect(state.invoice).toHaveBeenCalledWith(undefined);
+    expect(state.invoice).not.toHaveBeenCalledWith("hd-a");
+    expect(screen.queryByText(/Các lần thanh toán/)).toBeNull();
+    state.perms = { ...state.perms, invoices: { view: true } };
+    page.rerender(renderPage());
+    expect(screen.queryByText(/Các lần thanh toán/)).toBeNull();
   });
 
   it("không dùng quyền của công ty khác hoặc toà ảo để mở bảng", () => {

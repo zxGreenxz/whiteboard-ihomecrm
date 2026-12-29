@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -28,7 +29,7 @@ import { CurrencyInput } from "@/components/ui/currency-input";
 import { BuildingMultiSelect } from "@/components/buildings/BuildingMultiSelect";
 import { Plus, Trash2 } from "lucide-react";
 import { useAdminUsers } from "@/hooks/useAdminUsers";
-import { useBuildings } from "@/hooks/useBuildings";
+import type { ShareFormScope } from "@/lib/profitReportScope";
 import {
   PROFIT_MANAGER_SAVED_STEP,
   useProfitManagers,
@@ -39,6 +40,7 @@ import {
 import type { SalaryForm, SalaryBasis } from "@/lib/managementSalary";
 
 interface Props {
+  scope: ShareFormScope;
   open: boolean;
   onOpenChange: (o: boolean) => void;
   manager: ProfitManager | null;
@@ -62,12 +64,11 @@ const emptyRule = (): RuleRow => ({
   building_ids: [],
 });
 
-export default function ProfitManagerForm({ open, onOpenChange, manager }: Props) {
+export default function ProfitManagerForm({ open, onOpenChange, manager, scope }: Props) {
   const isEdit = !!manager;
   const usersQuery = useAdminUsers();
   const { data: users = [] } = usersQuery;
-  const buildingsQuery = useBuildings();
-  const { data: buildings = [] } = buildingsQuery; // ẩn tòa ảo
+  const { buildings, organizationId } = scope;
   const managersQuery = useProfitManagers();
   const { data: managers = [] } = managersQuery;
   const allRulesQuery = useManagerSalaries();
@@ -135,10 +136,14 @@ export default function ProfitManagerForm({ open, onOpenChange, manager }: Props
     [users, linkedElsewhere]
   );
 
-  const buildingOptions = useMemo(
-    () => (buildings as any[]).map((b) => ({ id: b.id, name: b.name, area_ids: b.area_ids ?? [] })),
-    [buildings]
-  );
+  // Lưu sẽ xóa rồi tạo lại mọi quy tắc, kể cả nhóm có tòa ngoài quyền.
+  const allowed = new Set(buildings.map(b => b.id));
+  const targetId = manager?.id ?? createdId;
+  const outsideScope = (manager && manager.organization_id !== organizationId)
+    || allRules.some(r => r.manager_id === targetId &&
+      (r.organization_id !== organizationId || r.building_ids.some(id => !allowed.has(id))))
+    || rules.some(r => r.building_ids.some(id => !allowed.has(id)));
+  const saveBlocked = saveMut.isPending || outsideScope || allRulesQuery.isError || allRulesQuery.isFetching;
 
   const handleUserChange = (uid: string) => {
     setAuthUserId(uid);
@@ -156,7 +161,7 @@ export default function ProfitManagerForm({ open, onOpenChange, manager }: Props
   // Đợt 8 (luật 5): hồ sơ sửa theo mã, quy tắc lương xoá rồi tạo lại cả bộ, thêm mới tra theo tài khoản (duy nhất): bấm
   // lại ghi lại đúng nội dung đó, nên lần chưa rõ hay dở dang KHÔNG khoá nút Lưu.
   const handleSave = async () => {
-    if (saveMut.isPending) return;
+    if (saveBlocked) return;
     const nextErrors = {...validateProfitPerson(name,authUserId),...validateSalaryRules(rules)};
     setErrors(nextErrors); setServerError(''); setSavedSteps([]);
     if (Object.keys(nextErrors).length) { await focusFirstError(nextErrors,{root:dialogRef.current}); return; }
@@ -179,9 +184,15 @@ export default function ProfitManagerForm({ open, onOpenChange, manager }: Props
       <DialogContent ref={dialogRef} className="sm:max-w-[640px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? "Sửa quản lý điều hành" : "Thêm quản lý điều hành"}</DialogTitle>
+          <DialogDescription className="sr-only">Chỉ chọn các tòa thuộc phạm vi quản lý. Lưu sẽ thay toàn bộ quy tắc lương của quản lý này.</DialogDescription>
         </DialogHeader>
 
-        <QueryRegion label="cấu hình lương điều hành" queries={[usersQuery, buildingsQuery, managersQuery, allRulesQuery]} skeleton="detail" rows={6}>
+        <QueryRegion label="cấu hình lương điều hành" queries={[usersQuery, managersQuery, allRulesQuery]} skeleton="detail" rows={6}>
+        {outsideScope ? (
+          <p role="alert" className="text-sm text-destructive">
+            Có quy tắc lương ngoài phạm vi quản lý. Không thể lưu vì thao tác này thay toàn bộ quy tắc. Hãy nhờ người có quyền trên tất cả các tòa liên quan chỉnh sửa.
+          </p>
+        ) : (
         <div className="space-y-4 py-2">
           <div className="space-y-2">
             <Label>Tài khoản (user) <span className="text-red-500">*</span></Label>
@@ -299,7 +310,7 @@ export default function ProfitManagerForm({ open, onOpenChange, manager }: Props
                   <BuildingMultiSelect
                     value={r.building_ids}
                     onChange={(ids) => setRule(i, { building_ids: ids })}
-                    buildings={buildingOptions}
+                    buildings={buildings}
                     placeholder="Chọn nhà áp dụng"
                   />
                   </div>
@@ -309,11 +320,11 @@ export default function ProfitManagerForm({ open, onOpenChange, manager }: Props
             ))}
           </div>
         </div>
-
+        )}
         {serverError && <div role="alert" className="rounded border border-destructive p-3 text-sm text-destructive">{serverError}{savedSteps.map((step,i)=><p key={`${step.id}-${i}`}>{step.label}: <code>{step.id}</code></p>)}</div>}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Huỷ</Button>
-          <Button onClick={handleSave} disabled={saveMut.isPending}>
+          <Button onClick={handleSave} disabled={saveBlocked}>
             {saveMut.isPending ? "Đang lưu..." : "Lưu"}
           </Button>
         </DialogFooter>

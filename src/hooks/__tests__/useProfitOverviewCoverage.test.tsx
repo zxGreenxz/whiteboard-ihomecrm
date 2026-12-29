@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ProfitCoverageCard } from '@/components/shareholders/ProfitCoverageCard';
+import { ProfitCoverageCard, ProfitCoverageMobile } from '@/components/shareholders/ProfitCoverageCard';
 import { useProfitOverviewCoverage } from '../useProfitOverviewCoverage';
 
 const read = vi.hoisted(() => ({
@@ -59,8 +59,9 @@ it('đọc quyết toán theo đầu tháng, dồn tích đến cuối tháng v�
   expect(read.settlements).toHaveBeenCalledWith('2024-02-01', '2024-02-01');
   expect(read.accrual).toHaveBeenCalledWith('2024-02-01', '2024-02-29', ['a', 'b', 'v'], true);
   const c = result.current.coverage;
-  expect(c?.buildings.map(b => b.id).sort()).toEqual(['a', 'b', 'gone']);
-  expect(c).toMatchObject({ lockedCount: 1, lockedSource: 100, openCount: 1, openNet: 20, virtualNet: 20 });
+  expect(c?.buildings.map(b => b.id).sort()).toEqual(['a', 'b']);
+  expect(c).toMatchObject({ lockedCount: 0, lockedSource: 0, openCount: 1, openNet: 20, virtualNet: 20 });
+  expect(c?.unverifiedNote).toMatch(/1 kỳ chốt .*02\/2024.*chưa xác minh/);
   expect(c?.byMonth[0]).toMatchObject({ unsettledNames: ['Toà A'], settledNames: [] });
 });
 
@@ -94,7 +95,21 @@ it('chỉ hiện giao của quyền xem lợi nhuận và quyền xem số toà,
   expect(read.accrual).toHaveBeenCalledWith('2024-02-01', '2024-02-29', ['b'], true);
   expect(result.current.coverage?.buildings.map(b => b.id)).toEqual(['b']);
   expect(result.current.coverage?.lockedCount).toBe(1);
+  expect(result.current.coverage?.unverifiedNote).toBeNull();
   expect(result.current.coverage?.byMonth[0].unsettledNames).toEqual([]);
+});
+
+it.each([['desktop', ProfitCoverageCard], ['mobile', ProfitCoverageMobile]] as const)(
+  'chỉ còn lịch sử ngoài danh mục thì %s báo rõ kỳ chưa xác minh, không cộng tiền', (_, Card) => {
+  read.buildings.mockReturnValue(loaded([]));
+  const { result } = renderHook(() => useProfitOverviewCoverage(2024, 2, [
+    snap('gone'), snap('gone', 'other'), { ...snap('gone'), period_month: '2024-03-01' },
+  ]));
+  expect(read.settlements).toHaveBeenCalledWith(null, null);
+  expect(read.accrual).toHaveBeenCalledWith(undefined, undefined, [], true);
+  render(<Card data={result.current} year={2024} monthFilter={2} />);
+  expect(screen.getByText(/Chưa tính 1 kỳ chốt .*02\/2024.*chưa xác minh/)).toBeTruthy();
+  expect(screen.queryByText(/100|Chưa có toà nào|LN chưa chốt/)).toBeNull();
 });
 
 it('chỉ có quyền xem trang thì không đọc tiền hay quyết toán theo toà', () => {

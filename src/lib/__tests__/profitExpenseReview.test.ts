@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dueExpenseSchedules, reviewCommissions, reviewRecurringExpenses } from '../profitExpenseReview';
+import { recurringExpenseTypes, reviewCommissions, reviewRecurringExpenses } from '../profitExpenseReview';
 import type { CommissionCheckVoucher, CommissionVoucherCheck, ProfitCommissionCheck } from '../profitCommissionChecks';
 import { FIXED_FEE_KINDS } from '../profitReportChecks';
 
@@ -60,8 +60,9 @@ describe('Hoa hồng theo hợp đồng', () => {
     expect(review([], { completeVisibility: false }).errors.join()).toContain('quyền');
     const result = review([check('UNVERIFIED'), { ...check('MISSING'), complete: false }], { postingReadFailed: true });
     expect(result.issues).toEqual([]);
-    expect(result.errors).toHaveLength(2);
-    expect(result.errors.join()).toContain('ghi sổ');
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors.join()).toContain('xác minh');
+    expect(review([check('ONE', [linked(6)])], { postingReadFailed: true })).toEqual({ issues: [], errors: [] });
   });
 
   it.each([
@@ -95,52 +96,78 @@ describe('Hoa hồng theo hợp đồng', () => {
   });
 });
 
-const type = { organization_id: org, name: 'Bảo dưỡng máy bơm', category: null, fee_category: null };
-const item = { accounting_class: 'PNL', expense_type: type };
+const type = { id: id(20), organization_id: org, name: 'Bảo dưỡng máy bơm', category: null, fee_category: null };
+const internet = { ...type, id: id(21), name: 'Internet', fee_category: 'internet' };
+const item = { accounting_class: 'PNL', income_expense_type_id: type.id };
+const fixed = { ...item, income_expense_type_id: internet.id };
 const parent = {
-  id: id(10), organization_id: org, building_id: building, code: 'GOC-MAU', repeat_next_date: '2028-02-15',
-  repeat_remaining: 1, repeat_infinity: false, business_result_accounting: null, items: [item],
+  id: id(10), organization_id: org, building_id: building, code: 'GOC-MAU', repeat_parent_id: null,
+  business_result_accounting: null, items: [item],
 };
-const due = (rows: unknown) => dueExpenseSchedules(scope, '2028-02-29', rows);
-const child = { organization_id: org, building_id: building, repeat_parent_id: parent.id,
-  items: [{ start_date: '2028-02-01', end_date: '2028-02-29' }] };
+const child = { ...parent, id: id(11), repeat_parent_id: parent.id };
+const due = { building_id: building, parent_id: parent.id, due_date: '2028-02-15', child_id: null };
+const withChild = { ...due, child_id: child.id };
+const recurring = (rows: unknown, schedules: Parameters<typeof reviewRecurringExpenses>[2] = [due],
+  types: unknown = [type, internet]) =>
+  reviewRecurringExpenses(org, building, schedules, rows, recurringExpenseTypes(org, types));
 
-describe('Lịch chi có ngày đến hạn rõ ràng', () => {
-  it('đối chiếu theo đúng phiếu gốc và kỳ, kể cả ngày thực chi đã dời', () => {
-    const parents = due([parent, { ...parent, id: id(11), repeat_remaining: 0, repeat_infinity: true }]);
-    const result = reviewRecurringExpenses(parents, [{ ...child, voucher_date: '2028-03-01' }]);
-    expect(result).toHaveLength(1);
-    expect(result[0]).toMatchObject({ kind: 'expense', buildingId: building, voucherId: id(11),
-      label: expect.stringContaining('đến hạn'), detail: expect.stringContaining('15/02/2028') });
-    expect(result[0].detail).not.toMatch(/thiếu|chưa lập/i);
-    expect(reviewRecurringExpenses([parents[0]], [{ ...child, items: [{ start_date: '2028-02-08', end_date: '2028-02-08' }] }])).toHaveLength(1);
-    expect(reviewRecurringExpenses([parents[0]], [child, child])).toEqual([]);
+describe('Lịch chi theo từng lần lặp của bộ sinh', () => {
+  it('cùng gốc, mỗi lần lặp đối chiếu riêng kể cả khi đã dời ngày chi', () => {
+    const earlier = { ...due, due_date: '2028-02-08' };
+    const result = recurring([parent, { ...child, voucher_date: '2028-03-01' }], [earlier, withChild]);
+    expect(result.unverified).toBe(false);
+    expect(result.issues).toMatchObject([{ kind: 'expense', buildingId: building, voucherId: parent.id,
+      key: `recurring:${parent.id}:2028-02-08`, detail: expect.stringContaining('08/02/2028') }]);
+    expect(recurring([parent], [earlier, due]).issues).toHaveLength(2);
   });
 
-  it.each(FIXED_FEE_KINDS)('bỏ lịch có khoản cố định $key dù gộp nhiều dòng', ({ key }) => {
-    expect(due([{ ...parent, items: [item, { ...item, expense_type: { ...type, fee_category: key } }] }])).toEqual([]);
+  it.each(FIXED_FEE_KINDS)('lọc riêng dòng $key và phát hiện hạng mục còn thiếu trên phiếu con', ({ key }) => {
+    const types = [type, { ...internet, name: 'Tên khác', fee_category: key }];
+    const mixed = { ...parent, items: [fixed, item] };
+    expect(recurring([{ ...parent, items: [fixed] }], [due], types).issues).toEqual([]);
+    expect(recurring([mixed], [due], types).issues).toHaveLength(1);
+    const result = recurring([mixed, { ...child, items: [fixed] }], [withChild], types);
+    expect(result.issues).toHaveLength(1);
+    expect(result.issues[0].label).toContain('chưa khớp');
+    expect(result.issues[0].detail).toContain(type.name);
+    expect(result.issues[0].detail).not.toContain('Tên khác');
+    expect(recurring([mixed, child], [withChild], types)).toEqual({ issues: [], unverified: false });
+  });
+
+  it('khi công ty đã gắn khóa, dòng cùng tên khác mã vẫn cần đối chiếu', () => {
+    const sameName = { ...type, name: 'Internet' };
+    expect(recurring([parent], [due], [sameName]).issues).toEqual([]);
+    expect(recurring([parent, { ...child, items: [fixed] }], [withChild], [sameName, internet]).issues).toHaveLength(1);
+  });
+  it('một dòng con không thể khớp hai dòng gốc cùng mã', () => {
+    expect(recurring([{ ...parent, items: [item, item] }, child], [withChild]).issues).toHaveLength(1);
   });
   it.each(['Tiền nhà', 'Tiền điện', 'Internet', 'HHMG', 'Thưởng nóng Sale'])('bỏ hạng mục %s chưa gắn khóa', name => {
-    expect(due([{ ...parent, items: [{ ...item, expense_type: { ...type, name } }] }])).toEqual([]);
+    expect(recurring([parent], [due], [{ ...type, name }]).issues).toEqual([]);
   });
-  it('bỏ lịch hết lượt và khoản ngoài kết quả kinh doanh', () => {
-    const deposit = { ...parent, items: [{ ...item, accounting_class: 'DEPOSIT' }] };
-    expect(due([{ ...parent, repeat_remaining: 0 }, { ...parent, business_result_accounting: false }, deposit])).toEqual([]);
-    expect(due([{ ...deposit, business_result_accounting: true }])).toHaveLength(1);
+  it('xét kết quả kinh doanh theo từng dòng và ưu tiên cờ của phiếu', () => {
+    const deposit = { ...item, accounting_class: 'DEPOSIT' };
+    expect(recurring([{ ...parent, items: [fixed, deposit] }]).issues).toEqual([]);
+    expect(recurring([{ ...parent, business_result_accounting: false }]).issues).toEqual([]);
+    expect(recurring([{ ...parent, items: [deposit], business_result_accounting: true }]).issues).toHaveLength(1);
+    expect(recurring([parent, { ...child, business_result_accounting: false }], [withChild]).issues).toHaveLength(1);
   });
-  it.each([
-    { organization_id: id(99) }, { building_id: id(99) }, { repeat_next_date: '2028-01-31' },
-    { repeat_next_date: '2028-03-01' }, { repeat_next_date: null }, { items: [] },
-    { items: [{ ...item, expense_type: null }] },
-    { items: [{ ...item, expense_type: { ...type, organization_id: id(99) } }] },
-  ])('không coi lịch thiếu dữ liệu hoặc sai phạm vi là danh sách rỗng %j', patch => {
-    expect(() => due([{ ...parent, ...patch }])).toThrow();
+  it.each([{ organization_id: id(99) }, { building_id: id(99) }, { items: [] }, { items: [{ ...item, income_expense_type_id: null }] }])(
+    'không coi phiếu sai phạm vi hoặc thiếu dữ liệu là danh sách rỗng %j', patch => {
+      expect(() => recurring([{ ...parent, ...patch }])).toThrow();
+      expect(() => recurring([parent, { ...child, ...patch }], [withChild])).toThrow();
+    });
+  it('không nhận lịch khác tòa hoặc danh mục khác công ty', () => {
+    expect(() => recurring([parent], [{ ...due, building_id: id(9) }])).toThrow();
+    expect(() => recurring([parent], [due], [{ ...type, organization_id: id(9) }])).toThrow();
   });
-  it('không coi lỗi đọc phiếu con là thiếu phiếu', () => {
-    const parents = due([parent]);
-    expect(() => reviewRecurringExpenses(parents, null)).toThrow();
-    expect(() => reviewRecurringExpenses(parents, [{ ...child, repeat_parent_id: id(99) }])).toThrow();
-    expect(() => reviewRecurringExpenses(parents, [{ ...child, building_id: id(99) }])).toThrow();
-    expect(() => reviewRecurringExpenses(parents, [{ ...child, organization_id: id(99) }])).toThrow();
+  it('phiếu bị ẩn hoặc sai liên kết không được suy thành thiếu chi', () => {
+    const unknown = { issues: [], unverified: true };
+    expect(recurring([])).toEqual(unknown);
+    expect(recurring([parent], [withChild])).toEqual(unknown);
+    expect(recurring([parent, { ...child, repeat_parent_id: id(99) }], [withChild])).toEqual(unknown);
+    expect(recurring([parent], [due], [])).toEqual(unknown);
+    expect(recurring([parent, { ...child, items: [fixed] }], [withChild], [type])).toEqual(unknown);
+    expect(recurring([{ ...parent, repeat_parent_id: id(99) }])).toEqual(unknown);
   });
 });
