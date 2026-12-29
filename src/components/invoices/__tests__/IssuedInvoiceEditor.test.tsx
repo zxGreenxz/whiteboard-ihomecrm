@@ -128,6 +128,14 @@ it.each(['form còn đó', 'lỗi về đúng lúc form đang bị gỡ', 'form 
   expect(mocks.toast).toHaveBeenCalledExactlyOnceWith('Chưa lưu xong điều chỉnh hoá đơn HD-11', { description: new InvoiceAdjustmentError({}).message, position: 'top-center' });
   expect(!!screen.queryByRole('alert')).toBe(when === 'form còn đó');
 });
+it('mô tả cọc chỉ có dấu cách: cả form lẫn hộp nổi nói bằng câu thường, chưa gửi gì', async () => {
+  render(<IssuedInvoiceEditor invoice={invoice} onOpenChange={() => {}} />);
+  fireEvent.change(screen.getByLabelText('Mô tả cọc'), { target: { value: '    ' } }); fillReason();
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu điều chỉnh' }));
+  expect((await screen.findByRole('alert')).querySelector('p')?.textContent).toBe('Nhập mô tả hạng mục');
+  expect(mocks.toast).toHaveBeenCalledExactlyOnceWith(expect.any(String), { description: 'Nhập mô tả hạng mục', position: 'top-center' });
+  expect(mocks.save).not.toHaveBeenCalled();
+});
 it.each(['40001', 'PT409'])('%s: refetch does not change edited snapshot; explicit conflict reload resets both document and token', async code => {
   mocks.save.mockRejectedValueOnce(new InvoiceAdjustmentError({ code }));
   const fresh = { ...invoice, adjustment_revision: 3, paid_amount: 1000, updated_at: '2026-09-12T11:00:00Z', notes: 'Mới từ server' };

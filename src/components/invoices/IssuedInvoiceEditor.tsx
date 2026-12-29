@@ -107,7 +107,9 @@ export default function IssuedInvoiceEditor({ invoice, onOpenChange }: Props) {
   }, [entry, snapshot]);
 
   const fail = (cause: unknown) => {
-    const reason = cause instanceof Error ? cause : new InvoiceAdjustmentError({});
+    // Ô chưa hợp lệ thì `message` của Zod là cả khối JSON: lấy câu của ô sai đầu tiên.
+    const reason = cause instanceof z.ZodError ? new Error(cause.issues[0]?.message || 'Kiểm tra lại nội dung hoá đơn.')
+      : cause instanceof Error ? cause : new InvoiceAdjustmentError({});
     setError(reason);
     setFailures(count => count + 1);
     return reason.message;

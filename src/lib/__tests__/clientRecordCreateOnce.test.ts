@@ -74,6 +74,17 @@ describe('createRecordOnce', () => {
     expect(second.row.id).toBe(io.ids[0]);
   });
 
+  it('ba mươi món cùng mất phản hồi: bấm lại món nào cũng nhận đúng bản của món đó, không ra bản thứ hai', async () => {
+    const names = Array.from({ length: 30 }, (_, index) => `Quạt ${index}`);
+    io.modes = names.map(() => 'drop-after');
+    for (const name of names) {
+      io.readFails = 1;
+      await expect(createRecordOnce(asset(name))).rejects.toMatchObject({ outcome: 'unknown' });
+    }
+    for (const name of names) await expect(createRecordOnce(asset(name))).resolves.toMatchObject({ replayed: true });
+    expect(io.rows).toHaveLength(30);
+  });
+
   it('tới nhưng mất phản hồi, đọc lại được ngay: nhận đúng bản ghi đó, không báo lỗi', async () => {
     io.modes = ['drop-after'];
     const created = await createRecordOnce(asset('Máy lạnh A'));
@@ -445,13 +456,22 @@ describe('nhiều lần gửi chưa rõ cùng khớp', () => {
       expect(io.rows).toHaveLength(1);
     });
 
-    // Mô phỏng ngẫu nhiên 29/12/2026: gửi lại mã thì dấu «đang gỡ» mất, nhưng bản đã đọc lúc lệnh gỡ còn trên đường thì vẫn có thể biến mất.
+    // Mô phỏng ngẫu nhiên và Codex, 29/12/2026: gửi lại mã thì dấu «đang gỡ» mất, nhưng bản đã đọc trước hay giữa lúc gỡ thì vẫn có thể biến mất.
     it.each([
       ['lệnh gỡ còn trên đường lúc hỏi, rồi lần khác gửi lại đúng mã đó', ['sent', 'removing', 'lost'], ['sent']],
       ['lần khác bắt đầu gỡ đúng mã đó', ['sent', 'lost'], ['sent', 'removing']],
       ['lệnh gỡ gửi đi rồi đứt, rồi lần khác nữa gửi lại đúng mã đó', ['sent', 'lost'], ['sent', 'removing', 'lost', 'sent']],
+      // Mã từng bị gỡ hụt một lần, rồi bộ nhớ quên nó giữa chừng: đếm lại số lệnh gỡ từ đầu thì ra đúng số lúc hỏi.
+      ['ba mươi lần lưu khác cùng mất mạng, rồi lần khác bắt đầu gỡ đúng mã đó', ['removing', 'part'], ['ba mươi lần khác', 'sent', 'removing']],
+      ['ba mươi lần lưu khác cùng mất mạng, rồi lệnh gỡ đứt và lần khác nữa gửi lại', ['removing', 'part'], ['ba mươi lần khác', 'sent', 'removing', 'lost', 'sent']],
+      ['lần khác ghi xong, có người xoá, rồi mã đó được gửi lại và gỡ', ['removing', 'part'], ['sent', 'known', 'sent', 'removing']],
     ] as const)('trong khi đang hỏi, %s: dặn đợi, không tin bản vừa đọc', async (_name, before, during) => {
-      const run = (steps: readonly ('sent' | 'removing' | 'lost')[]) => { for (const step of steps) recordStep('assets', 'u1', 'o1', { id: 'nhap', matchKeys: ['d:nhap'] }, step); };
+      const run = (steps: readonly ('sent' | 'removing' | 'lost' | 'part' | 'known' | 'ba mươi lần khác')[]) => {
+        for (const step of steps) {
+          if (step !== 'ba mươi lần khác') recordStep('assets', 'u1', 'o1', { id: 'nhap', matchKeys: ['d:nhap'] }, step);
+          else for (let index = 0; index < 30; index += 1) recordStep('assets', 'u1', 'o1', { id: `khac-${index}`, matchKeys: [`n:món ${index}`] }, 'lost');
+        }
+      };
       lost('cu', 'moi'); later(3);
       saved('nhap', 'Tủ lạnh'); run(before);
       io.afterRead = [() => { run(during); io.rows = []; }];
@@ -477,6 +497,14 @@ describe('nhiều lần gửi chưa rõ cùng khớp', () => {
     expect(pick('n:a', 'p:1').id).toBe('hai-khoa');
     expect(pick('n:a').id).toBe('sau-cung');
     expect(pick('n:b').reused).toBe(false);
+  });
+
+  it('để quá một ngày thì quên mã: món cùng tên là một lượt tạo mới', () => {
+    const reused = () => pickClientId('assets', 'u1', 'o1', ['n:máy giặt']).reused;
+    later(23 * 60);
+    expect(reused()).toBe(true);
+    later(2 * 60);
+    expect(reused()).toBe(false);
   });
 
   it('mã này mới có phần đầu, mã kia đang được lần khác gửi: dùng chung mã đang gửi vì lần đó sẽ ghi cả phần con', async () => {

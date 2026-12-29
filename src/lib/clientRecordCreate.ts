@@ -59,22 +59,21 @@ interface UnconfirmedCreate extends SentId {
   written: boolean;
   /** Đã gửi lệnh gỡ phần đầu rỗng mà chưa rõ kết quả. Lệnh đó tới trễ sẽ xoá cả thứ ghi sau nó, nên phải đợi rồi mới dùng lại mã. */
   removing: boolean;
-  /** Số lệnh gỡ đã gửi. Nhiều hơn lúc hỏi thì thứ vừa đọc có thể đã bị gỡ, kể cả khi lần lưu khác gửi lại mã đó và `removing` đã hết. */
-  removals: number;
   /** Lúc một lần gửi bắt đầu hoặc dừng gần nhất. */
   at: number;
 }
 const unconfirmed = new Map<string, readonly UnconfirmedCreate[]>();
+/** Số lệnh gỡ đã gửi của mỗi mã. Để riêng vì `unconfirmed` quên mã khi đã rõ kết quả: đếm lại từ đầu thì có thể ra đúng số lúc hỏi. */
+const removals = new Map<string, number>();
 /**
  * Một lần bấm đang hỏi máy chủ, hoặc đã phải dừng mà chưa gửi gì, cùng các mã nó phải xét. Lần lưu khác gửi mã nào thì mã đó cũng được ghi
  * vào đây, kể cả khi lần đó xong luôn và bộ nhớ chung đã quên mã; `pendingMatches` lọc lấy mã trùng khoá.
  */
 interface Watch { key: string; press: string; entries: readonly UnconfirmedCreate[]; stopped: boolean; answers: Map<string, Answer> }
-/** Máy chủ trả lời gì về một mã. `asked`: mã lúc sắp hỏi. `late`: lúc đó lệnh cũ mang mã này còn có thể tới. */
-interface Answer { asked?: UnconfirmedCreate; late: boolean; state: SavedMatch | 'missing' | 'unreadable' | 'deleted' }
+/** Máy chủ trả lời gì về một mã. `asked`: mã lúc sắp hỏi. `removed`: số lệnh gỡ lúc đó. `late`: lúc đó lệnh cũ mang mã này còn có thể tới. */
+interface Answer { asked?: UnconfirmedCreate; removed?: number; late: boolean; state: SavedMatch | 'missing' | 'unreadable' | 'deleted' }
 const watches = new Set<Watch>();
-/** Giữ tối đa chừng này lần gửi chưa rõ cho mỗi (bảng, người, công ty); cũ hơn một ngày thì bỏ. */
-const MEMORY_LIMIT = 20;
+/** Lần gửi chưa rõ cũ hơn một ngày thì bỏ. Không giới hạn số lần: bỏ bớt là quên mã còn đang cần, bấm lại sẽ ra bản thứ hai. */
 const MEMORY_TTL_MS = 24 * 60 * 60_000;
 
 /** Chuẩn hoá tên tiếng Việt để so: bỏ dấu, chữ thường, đ→d, gộp khoảng trắng. */
@@ -198,10 +197,10 @@ async function takeClientId<T extends Row>({ table, userId, organizationId, oper
   try {
     for (let next = entries; next.length; next = entries.filter(outdated)) {
       await Promise.all(next.map(async ({ id }) => {
-        const asked = inMemory(id);
+        const asked = inMemory(id), removed = removals.get(id);
         const late = !!asked && mayStillLand(asked);
         const read = await readRecordById<T>(table, id);
-        answers.set(id, { asked, late, state: read.state !== 'found' ? read.state : isDeleted(read.row) ? 'deleted' : await isSaved(read.row) });
+        answers.set(id, { asked, removed, late, state: read.state !== 'found' ? read.state : isDeleted(read.row) ? 'deleted' : await isSaved(read.row) });
       }));
       entries = watch.entries = pendingMatches(key, matchKeys, watch.entries);
     }
@@ -210,7 +209,7 @@ async function takeClientId<T extends Row>({ table, userId, organizationId, oper
       const sending = !!inMemory(entry.id)?.sending;
       const answer = answers.get(entry.id);
       // Lệnh gỡ còn trên đường lúc hỏi, hoặc gửi đi sau đó, thì câu trả lời không chắc, kể cả khi lần lưu khác vừa gửi lại mã đó.
-      const removing = !!answer?.asked?.removing || entry.removals !== (answer?.asked?.removals ?? 0);
+      const removing = !!answer?.asked?.removing || removals.get(entry.id) !== answer?.removed;
       return { entry, sending, removing, state: answer?.state, late: sending || !!answer?.late, own: isOwn(entry) };
     });
     const pick = (state: SavedMatch | 'missing' | 'unreadable', own = false) => checked.find(item => item.state === state && (item.own || !own));
@@ -256,14 +255,14 @@ export function recordStep(table: ClientCreateTable, userId: string, organizatio
   const lost = step === 'lost' || step === 'part' || (step !== 'known' && step !== 'removed' && !!old?.lost);
   const known = step === 'known', written = known || !!old?.written;
   const removing = step === 'removing' || (step === 'lost' && !!old?.removing);
-  const removals = (old?.removals ?? 0) + (step === 'removing' ? 1 : 0);
-  const entry: UnconfirmedCreate = { id, matchKeys, prints, sending, lost, known, written, removing, removals, at: Date.now() };
+  if (step === 'removing') removals.set(id, (removals.get(id) ?? 0) + 1);
+  const entry: UnconfirmedCreate = { id, matchKeys, prints, sending, lost, known, written, removing, at: Date.now() };
   for (const watch of watches) {
     if (watch.key === key) watch.entries = [...watch.entries.filter(item => item.id !== id), ...step === 'removed' ? [] : [entry]];
   }
   // Không có khoá thì lần sau không nhận ra được: khỏi nhớ.
   const kept = matchKeys.length && (sending || lost) ? [entry] : [];
-  unconfirmed.set(key, [...live.filter(item => item !== old), ...kept].slice(-MEMORY_LIMIT));
+  unconfirmed.set(key, [...live.filter(item => item !== old), ...kept]);
   return { id, matchKeys, prints };
 }
 
@@ -306,6 +305,7 @@ export async function loadLegacyPendingExit(namespace: string, businessKey: stri
 /** Xoá cả bộ nhớ (test, đổi tài khoản). */
 export function forgetUnconfirmedCreates(): void {
   unconfirmed.clear();
+  removals.clear();
   watches.clear();
 }
 
