@@ -26,6 +26,7 @@
     "src/components/bank-reconcile/Receipt.tsx",
     "src/components/bank-reconcile/ReconcileBoundary.tsx",
     "src/components/bank-reconcile/ReconcileProvider.tsx",
+    "src/components/bank-reconcile/ReconcileTasks.tsx",
     "src/components/bank-reconcile/Reconciliation.tsx",
     "src/components/bank-reconcile/TransferStatus.tsx",
     "src/lib/bank-reconcile/automatic.ts",

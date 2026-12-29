@@ -9,10 +9,8 @@ import type { SavedCollection } from '@/lib/bank-reconcile/collection';
 
 // Tệp này nằm trong gói tải ngay khi mở web nên giữ thật nhỏ. Thiếu chunk thì bỏ khối báo: không tải lại
 // trang (importInBackground), không hạ trang (catch). Lỗi lúc vẽ do ReconcileBoundary trong Receipt bắt.
-const Receipt = lazy<typeof import('./Receipt').default>(() =>
-  importInBackground(() => import('./Receipt')).catch(() => ({ default: () => null })));
-const AutoBills = lazy<typeof import('./AutoBills').default>(() =>
-  importInBackground(() => import('./AutoBills')).catch(() => ({ default: () => null })));
+const ReconcileTasks = lazy<typeof import('./ReconcileTasks').default>(() =>
+  importInBackground(() => import('./ReconcileTasks')).catch(() => ({ default: () => null })));
 type Batch = { owner: string; rows: SavedCollection[] };
 
 // Không tự tải quyền hay phiên. Bộ đọc chỉ kiểm tra cờ khi đã có quyền xem và ghép.
@@ -49,13 +47,13 @@ export function ReconcileProvider({ children }: { children: ReactNode }) {
       setBatch({ owner, rows });
     },
   } : null;
+  const automatic = !!scope && canUse(scope.rights, 'bank_reconcile', 'confirm') && canUse(scope.rights, 'bank_reconcile', 'view');
+  const rows = batch?.owner === owner ? batch.rows : undefined;
   return <ReconcileContext.Provider value={scope}>
     {children}
-    {scope && canUse(scope.rights, 'bank_reconcile', 'confirm') && canUse(scope.rights, 'bank_reconcile', 'view') &&
-      <Suspense fallback={null}><AutoBills key={owner} scope={scope} /></Suspense>}
-    {scope && batch?.owner === owner &&
-      <Suspense key={batch.rows[0].collectionId + ':' + scope.permissions} fallback={null}>
-        <Receipt scope={scope} rows={batch.rows} close={() => setBatch(undefined)} />
+    {scope && (automatic || rows) &&
+      <Suspense fallback={null}>
+        <ReconcileTasks key={owner} scope={scope} automatic={automatic} rows={rows} close={() => setBatch(undefined)} />
       </Suspense>}
   </ReconcileContext.Provider>;
 }
