@@ -31,6 +31,8 @@ const manager: ProfitManager = {
 const harness = vi.hoisted(() => ({
   search: "",
   phone: false,
+  selectedOrg: "org-a",
+  lockRender: vi.fn(),
   permissionHook: vi.fn(),
   shareholderHook: vi.fn(),
   managerHook: vi.fn(),
@@ -46,6 +48,10 @@ const harness = vi.hoisted(() => ({
 
 vi.mock("@/hooks/use-mobile", () => ({
   usePhoneViewport: () => harness.phone,
+}));
+
+vi.mock("@/contexts/OrganizationContext", () => ({
+  useOrganization: () => ({ selectedOrganizationId: harness.selectedOrg }),
 }));
 
 // `?tab=` của trang: chỉ cần useSearchParams (render tĩnh, không dựng Router).
@@ -107,8 +113,8 @@ vi.mock("@/pages/reports/finance/ProfitHubShell", () => ({
 }));
 
 vi.mock("@/pages/reports/finance/ProfitDistributionReport", () => ({
-  default: () => {
-    harness.reportRender();
+  default: (props: unknown) => {
+    harness.reportRender(props);
     return createElement("div", { "data-probe": "report" });
   },
 }));
@@ -124,7 +130,10 @@ vi.mock("@/components/shareholders/ProfitOverviewTab", () => ({
 }));
 
 vi.mock("@/components/shareholders/ProfitLockTab", () => ({
-  default: () => createElement("div"),
+  default: (props: unknown) => {
+    harness.lockRender(props);
+    return createElement("div", { "data-probe": "lock" });
+  },
 }));
 
 vi.mock("@/components/shareholders/ShareConfigTab", () => ({
@@ -173,6 +182,8 @@ function renderPage(url = "/reports/finance/profit-distribution") {
 describe("ProfitHubPage legacy permission behavior", () => {
   beforeEach(() => {
     harness.phone = false;
+    harness.selectedOrg = "org-a";
+    harness.lockRender.mockReset();
     harness.permissionHook.mockReset().mockReturnValue({
       data: {},
       isLoading: false,
@@ -314,7 +325,12 @@ describe("ProfitHubPage legacy permission behavior", () => {
 
     const html = renderPage();
 
-    for (const tab of ["report", "forecast", "overview", "lock", "config"]) expect(html).toContain(`data-tab="${tab}"`);
+    for (const tab of ["report", "forecast", "overview", "config"]) expect(html).toContain(`data-tab="${tab}"`);
+    expect(html).not.toContain('data-tab="lock"');
+    expect(renderPage("/reports/finance/profit-distribution?tab=lock")).toContain('data-active="report"');
+    expect(harness.reportRender).toHaveBeenLastCalledWith(expect.objectContaining({
+      openClose: true, closeOrganizations: [expect.objectContaining({organization_id: "org-a", can_lock: true})],
+    }));
     expect(html).not.toContain('data-tab="my-overview"');
     expect(html).not.toContain('data-tab="my-advance"');
   });
@@ -371,6 +387,52 @@ describe("ProfitHubPage legacy permission behavior", () => {
     expect(html).not.toContain('data-tab="my-salary"');
   });
 
+  it("chỉ mở khoá ở công ty đang chọn, không tải BC hoặc mở tổng quan khi thiếu quyền xem", () => {
+    const unlock = { organization_id: "org-a", can_lock: false, can_unlock: true };
+    harness.profitCloseHook.mockReturnValue({
+      data: [unlock, { organization_id: "org-b", can_lock: true, can_unlock: true }],
+    });
+    harness.permissionHook.mockReturnValue({ data: { reports_finance: { profit_distribution: true } } });
+    const html = renderPage("?tab=lock");
+    expect(html).toContain('data-active="lock"');
+    expect(harness.lockRender).toHaveBeenCalledWith({ organizations: [unlock] });
+    expect(harness.reportRender).not.toHaveBeenCalled();
+    expect(harness.overviewRender).not.toHaveBeenCalled();
+    expect(harness.buildingsHook).toHaveBeenLastCalledWith({ includeVirtual: true, enabled: false });
+    harness.phone = true;
+    renderPage("?tab=lock");
+    expect(harness.mobileRender).toHaveBeenLastCalledWith(expect.objectContaining({
+      closeOrganizations: [unlock], canViewManagedProfit: false, isManager: true,
+      canViewBuildingTotals: false, requestedTab: "lock",
+    }));
+  });
+
+  it("quyền chốt công ty khác không mở bảng hay làm mất tab tự xem", () => {
+    harness.shareholderHook.mockReturnValue({ data: shareholder });
+    harness.permissionHook.mockReturnValue({ data: {
+      reports_finance: { profit_distribution: true }, shareholder_profit: { view_building_totals: true },
+    } });
+    harness.profitCloseHook.mockReturnValue({ data: [{ organization_id: "org-b", can_lock: true }] });
+    expect(renderPage("?tab=lock")).toContain('data-active="my-overview"');
+    expect(harness.reportRender).toHaveBeenLastCalledWith({ closeOrganizations: [], openClose: false });
+    expect(harness.lockRender).not.toHaveBeenCalled();
+    harness.selectedOrg = "org-b";
+    expect(renderPage("?tab=lock")).toContain('data-active="report"');
+    expect(harness.reportRender).toHaveBeenLastCalledWith(expect.objectContaining({ openClose: true }));
+  });
+
+  it.each([false, true])("chặn cả quyền đã lưu khi nguồn kiểm quyền lỗi trên điện thoại %s", phone => {
+    harness.phone = phone;
+    harness.permissionHook.mockReturnValue({ data: { __superadmin: true } });
+    harness.profitCloseHook.mockReturnValue({
+      data: [{ organization_id: "org-a", can_lock: true }], isError: true, error: new Error("timeout"),
+    });
+    expect(renderPage("?tab=lock")).toContain("Chưa tải được quyền xem");
+    expect(harness.lockRender).not.toHaveBeenCalled();
+    expect(harness.reportRender).not.toHaveBeenCalled();
+    expect(harness.mobileRender).not.toHaveBeenCalled();
+  });
+
   it("passes the permission results (incl. the three Đợt 2 view flags and ?tab) to the mobile hub", () => {
     harness.phone = true;
     harness.permissionHook.mockReturnValue({
@@ -388,6 +450,8 @@ describe("ProfitHubPage legacy permission behavior", () => {
     expect(harness.mobileRender).toHaveBeenCalledWith({
       canReport: true,
       isManager: false,
+      canViewManagedProfit: false,
+      closeOrganizations: [],
       me: shareholder,
       myManager: manager,
       canViewBuildingTotals: false,

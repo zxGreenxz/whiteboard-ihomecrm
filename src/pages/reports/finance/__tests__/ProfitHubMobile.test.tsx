@@ -2,6 +2,7 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProfitManager } from "@/hooks/useProfitManagers";
+import type { ProfitCloseOrganizationScope } from "@/hooks/useShareholderProfit";
 import type { Shareholder } from "@/hooks/useShareholders";
 
 const shareholder: Shareholder = {
@@ -32,6 +33,7 @@ const harness = vi.hoisted(() => ({
   persistedTab: "report",
   setTab: vi.fn(),
   reportRender: vi.fn(),
+  lockRender: vi.fn(),
   overviewRender: vi.fn(),
   shareholderRender: vi.fn(),
   advanceRender: vi.fn(),
@@ -51,9 +53,16 @@ vi.mock("@/components/shareholders/profitMobileShared", () => ({
 }));
 
 vi.mock("@/pages/reports/finance/ProfitDistributionMobile", () => ({
-  default: () => {
-    harness.reportRender();
+  default: (props: unknown) => {
+    harness.reportRender(props);
     return createElement("div", { "data-probe": "report" });
+  },
+}));
+
+vi.mock("@/components/shareholders/ProfitLockTab", () => ({
+  default: (props: unknown) => {
+    harness.lockRender(props);
+    return createElement("div", { "data-probe": "lock" });
   },
 }));
 
@@ -97,6 +106,8 @@ import ProfitHubMobile from "../ProfitHubMobile";
 function renderMobile(props: {
   canReport: boolean;
   isManager: boolean;
+  canViewManagedProfit?: boolean;
+  closeOrganizations?: ProfitCloseOrganizationScope[];
   me: Shareholder | null;
   myManager: ProfitManager | null;
   canViewBuildingTotals?: boolean;
@@ -106,6 +117,7 @@ function renderMobile(props: {
   canSeeForecast?: boolean;
 }) {
   return renderToStaticMarkup(createElement(ProfitHubMobile, {
+    canViewManagedProfit: props.isManager,
     canViewBuildingTotals: false,
     canViewPercent: false,
     canAdvanceOwn: false,
@@ -118,6 +130,7 @@ describe("ProfitHubMobile legacy tab behavior", () => {
     harness.persistedTab = "report";
     harness.setTab.mockReset();
     harness.reportRender.mockReset();
+    harness.lockRender.mockReset();
     harness.overviewRender.mockReset();
     harness.shareholderRender.mockReset();
     harness.advanceRender.mockReset();
@@ -136,6 +149,38 @@ describe("ProfitHubMobile legacy tab behavior", () => {
     expect(html).toContain('data-probe="report"');
     expect(html).toContain("BC Thu Chi");
     expect(harness.reportRender).toHaveBeenCalledOnce();
+  });
+
+  const unlock = { organization_id: "o", organization_name: "Mẫu", organization_slug: "demo", can_lock: false, can_unlock: true };
+  it("?tab=lock thắng tab đã lưu và mở bảng trong BC Thu Chi khi có đủ quyền xem", () => {
+    harness.persistedTab = "salary";
+    const html = renderMobile({
+      canReport: true, canViewBuildingTotals: true, isManager: true, canViewManagedProfit: false,
+      myManager: manager, me: shareholder, requestedTab: "lock", closeOrganizations: [unlock],
+    });
+    expect(harness.reportRender).toHaveBeenCalledWith(expect.objectContaining({ openClose: true, closeOrganizations: [unlock] }));
+    expect(harness.lockRender).not.toHaveBeenCalled();
+    expect(html).not.toContain("Tổng quan");
+    expect(html).not.toContain("Của tôi");
+  });
+
+  it.each([[false, true], [true, false]])("không mở BC cho người chỉ được mở khoá (%s, %s)", (canReport, canViewBuildingTotals) => {
+    const html = renderMobile({
+      canReport, canViewBuildingTotals, isManager: true, canViewManagedProfit: false,
+      myManager: null, me: null, requestedTab: "lock", closeOrganizations: [unlock],
+    });
+    expect(html).toContain('data-probe="lock"');
+    expect(harness.lockRender).toHaveBeenCalledWith({ organizations: [unlock] });
+    expect(harness.reportRender).not.toHaveBeenCalled();
+    expect(harness.overviewRender).not.toHaveBeenCalled();
+  });
+
+  it("tab chốt đã nhớ và đường dẫn cũ không tự cấp quyền", () => {
+    harness.persistedTab = "lock";
+    const html = renderMobile({ canReport: false, isManager: false, myManager: null, me: null, requestedTab: "lock" });
+    expect(html).toContain("Bạn không có quyền");
+    expect(harness.lockRender).not.toHaveBeenCalled();
+    expect(harness.reportRender).not.toHaveBeenCalled();
   });
 
   it("Đợt 2: shareholder with report permission but no building-totals permission has no BC tab, only own view", () => {

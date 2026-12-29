@@ -82,6 +82,7 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "reservation-refund-evidence",
       "reservation-settlement-audit",
       "income-expenses",
+      "profit-close-preview", // Lịch lặp và mã phiếu con khi máy khác sinh phiếu hoặc dừng lịch.
       "deposit-dashboard",
       "reservation-deposits",
       ...reservationSettlementPrefixes,
@@ -210,6 +211,7 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "shareholder-forecast",
       "company-wallets",
       "income-expenses",
+      "profit-close-preview", // Đổi kỳ phân bổ của hạng mục có thể làm đổi chi phí tháng chốt.
       "income-expense-batches",
       "profit-verification",
       "profit-post-lock",

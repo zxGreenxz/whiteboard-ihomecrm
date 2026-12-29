@@ -23632,6 +23632,10 @@ export type Database = {
         Returns: Json
       }
       bank_rec_ai_v1: { Args: { o: string; x: Json }; Returns: Json }
+      bank_rec_bill_job_v1: {
+        Args: { a: string; o: string; x: Json }
+        Returns: Json
+      }
       bank_rec_claim_v1: { Args: { ticket: string }; Returns: Json }
       bank_rec_confirm_v1: {
         Args: { o: string; q: string; x: Json }

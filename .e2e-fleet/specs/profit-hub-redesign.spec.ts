@@ -4,13 +4,17 @@ import { login, trackConsoleErrors } from "./auth";
 /**
  * Kiểm tra bản THIẾT KẾ LẠI trang Báo cáo Lợi Nhuận (desktop):
  * dải hero xanh (thương hiệu + bước tháng + tab pill + KPI + chip cảnh báo),
- * sổ 2 cột Thu/Chi kiểu mới, và 5 tab đều dựng được không lỗi console.
+ * sổ 2 cột Thu/Chi kiểu mới, và bảng chốt theo quyền trên cả hai kích thước màn hình.
  *
  * Chạy trên build LOCAL (vite preview) khi thay đổi chưa deploy:
  *   FLEET_BASE_URL=http://localhost:4173 npx playwright test specs/profit-hub-redesign.spec.ts
  */
 
 const ROUTE = "/reports/finance/profit-distribution";
+const WRITE_RPCS = new Set([
+  "profit_close_v2", "profit_reclose_v2", "profit_unlock_v2", "profit_reset_checked_v2", "profit_reset_v2",
+  "landlord_settlement_close_v1", "landlord_settlement_reopen_v1",
+]);
 
 async function openHub(page: Page) {
   await login(page, "chunha");
@@ -19,14 +23,6 @@ async function openHub(page: Page) {
   await expect(page.locator(".ph-hero")).toBeVisible({ timeout: 45_000 });
   // Hero dựng ngay cả khi quyền chưa tải xong (tab rỗng) → chờ tab thật xuất hiện.
   await expect(page.getByRole("tab").first()).toBeVisible({ timeout: 45_000 });
-}
-
-/** Mở easter egg (nhấp 3 lần vào logo) để lộ các tab nhạy cảm. */
-async function revealSecretTabs(page: Page) {
-  const logo = page.locator(".ph-brand__icon");
-  await logo.click();
-  await logo.click();
-  await logo.click();
 }
 
 test("hero + sổ 2 cột dựng đúng hệ thiết kế mới", async ({ page }) => {
@@ -106,7 +102,6 @@ test("màn 1280 vẫn giữ sổ 2 cột và không tràn ngang", async ({ page 
 test("chuyển các tab báo cáo và giữ tháng Dự kiến khi quay lại", async ({ page }) => {
   const errors = trackConsoleErrors(page);
   await openHub(page);
-  await revealSecretTabs(page);
   await expect(page.getByRole("tab", { name: "Dự kiến", exact: true })).toBeVisible({ timeout: 30_000 });
 
   // Chấm "•" của tab nhạy cảm là aria-hidden → tên khả truy cập KHÔNG có nó.
@@ -114,7 +109,8 @@ test("chuyển các tab báo cáo và giữ tháng Dự kiến khi quay lại", 
     els.map((el) => (el.getAttribute("aria-label") ?? el.textContent ?? "").replace(/\s*•\s*$/, "").trim()),
   );
   expect(labels.length).toBeGreaterThanOrEqual(4);
-  expect(labels).toContain("Chốt LN tháng");
+  expect(labels).not.toContain("Chốt LN tháng");
+  expect(labels).toContain("BC Doanh Thu Chi Phí");
   expect(labels).toContain("Cổ đông & tỷ lệ");
   expect(labels).toContain("Dự kiến");
 
@@ -135,8 +131,8 @@ test("chuyển các tab báo cáo và giữ tháng Dự kiến khi quay lại", 
       const [year, monthNumber] = (await month.inputValue()).split("-").map(Number);
       selectedMonth = new Date(Date.UTC(year, monthNumber - 2, 1)).toISOString().slice(0, 7);
       await month.fill(selectedMonth);
-      await expect(panel.getByText("Phần góp quỹ", { exact: true }).or(
-        panel.getByText("Chưa có nhà góp vốn trong kỳ này.", { exact: true }),
+      await expect(panel.getByText("Góp theo nhà", { exact: true }).or(
+        panel.getByText(/^Chưa có nhà góp vốn thuộc diện chốt chung trong phạm vi được xem\./),
       )).toBeVisible({ timeout: 30_000 });
       if (process.env.FLEET_PROFIT_DEMO === "1") {
         const house = panel.locator("summary.forecast-row").filter({ hasText: "E2E-profit-" });
@@ -157,3 +153,100 @@ test("chuyển các tab báo cáo và giữ tháng Dự kiến khi quay lại", 
   await expect(page.getByLabel("Tháng báo cáo")).toHaveValue(selectedMonth);
   expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
 });
+
+for (const width of [1440, 390]) {
+  test(`Xem trước chốt trong Báo cáo thu chi ở ${width}px, không ghi`, async ({ page }, testInfo) => {
+    const errors = trackConsoleErrors(page);
+    const writes: string[] = [];
+    page.on("request", request => {
+      const rpc = new URL(request.url()).pathname.match(/\/rpc\/([^/]+)\/?$/)?.[1];
+      if (rpc && WRITE_RPCS.has(rpc)) writes.push(rpc);
+    });
+    await login(page, "chunha");
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(ROUTE + "?tab=report");
+    const trigger = page.getByRole("button", { name: "Chốt lợi nhuận tháng", exact: true });
+    await expect(trigger).toBeVisible({ timeout: 45_000 });
+    await trigger.click();
+    const panel = page.locator("#profit-month-close");
+    await expect(panel).toBeVisible();
+    const review = panel.getByRole("region", { name: "Kiểm tra trước khi chốt" });
+    await expect(review).toBeVisible({ timeout: 45_000 });
+    await expect(panel.getByRole("checkbox", {name:"Chọn tất cả nhà"})).toBeVisible();
+    await expect(panel.getByText(/sổ quỹ chưa chốt/i)).toHaveCount(0);
+    await expect(panel.getByText("Chuyển kỳ sau", { exact: true })).toHaveCount(0);
+    await expect(review.getByText(/Đang đối chiếu thu chi/)).toHaveCount(0, {timeout: 30_000});
+    await review.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: testInfo.outputPath("kiem-tra-chot-" + width + ".png") });
+    const heading = panel.getByRole("heading", { name: /^Chốt lợi nhuận · / });
+    const period = (await heading.innerText()).split(" · ")[1];
+    const [month, year] = period.split("/").map(Number);
+    const previous = new Date(Date.UTC(year, month - 2, 1));
+    const previousMonth = previous.toISOString().slice(0, 7);
+    const previousLabel = previousMonth.slice(5) + "/" + previousMonth.slice(0, 4);
+
+    // Bỏ một nhà đang chọn (có thể kéo theo cả nhóm lương), ghi nhận đúng tập còn lại.
+    const rows = panel.locator("tbody").getByRole("checkbox", { name: /^Chọn / });
+    const selected = panel.locator("tbody").getByRole("checkbox", { name: /^Chọn /, checked: true });
+    const selection = () => selected.evaluateAll(nodes => nodes.map(n => n.getAttribute("aria-label")).sort());
+    const before = await selection();
+    expect(before.length).toBeGreaterThan(0);
+    await selected.first().click();
+    await expect(rows.first()).toBeVisible();
+    const picked = await selection();
+    expect(picked.length).toBeLessThan(before.length);
+    const reasons = panel.getByRole("textbox", { name: /^Lý do điều chỉnh / });
+    const draft = reasons.first();
+    if (picked.length) await draft.fill("Kiểm tra nháp theo kỳ");
+    if (width === 390) {
+      await page.getByRole("button", { name: "Lọc", exact: true }).click();
+      await page.getByRole("button", { name: /Phân bổ theo kỳ áp dụng/ }).click();
+      await page.getByRole("button", { name: "Xong", exact: true }).click();
+    } else {
+      await page.locator("#accrual-mode").click();
+    }
+    await expect(panel.getByText(/^Chốt đủ thu và chi/)).toBeVisible({ timeout: 45_000 });
+    await expect(heading).toHaveText("Chốt lợi nhuận · " + period);
+    await expect(rows.first()).toBeVisible();
+    expect(await selection()).toEqual(picked);
+    if (picked.length) await expect(draft).toHaveValue("Kiểm tra nháp theo kỳ");
+
+    if (width === 390) {
+      await page.getByRole("button", { name: period, exact: true }).click();
+      if (month === 1) await page.getByRole("button", { name: "Năm trước" }).click();
+      await page.getByRole("button", { name: "Tháng " + (previous.getUTCMonth() + 1), exact: true }).click();
+    } else {
+      await page.getByRole("button", { name: "Tháng trước", exact: true }).click();
+    }
+    await expect(heading).toHaveText("Chốt lợi nhuận · " + previousLabel, { timeout: 45_000 });
+    await expect(rows.first()).toBeVisible();
+    expect(await reasons.evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).value)))
+      .not.toContain("Kiểm tra nháp theo kỳ");
+    await page.getByRole("button", {name:"Thu gọn bảng chốt"}).click();
+    await expect(panel).toBeHidden();
+    await trigger.click();
+    await expect(panel).toBeVisible();
+    // Fixture sổ lợi nhuận chỉ tạo nhà thuê. Kiểm liên kết khi kỳ này có nhà vận hành được phép xem.
+    const operated = panel.getByText(/^Chỉ chốt nhà thuê để cho thuê lại\./);
+    if (await operated.count()) {
+      const link = panel.getByRole("link", { name: "Xem quyết toán vận hành", exact: true }).first();
+      await expect(link).toBeVisible();
+      const name = (await link.locator("..").locator("span").innerText()).split(" · ")[0];
+      const target = new URL((await link.getAttribute("href"))!, page.url());
+      expect(target.pathname).toBe("/reports/finance/quyet-toan-van-hanh");
+      expect(target.searchParams.get("building")).toBeTruthy();
+      expect(target.searchParams.get("month")).toBe(previousMonth);
+      await link.click();
+      await expect(page).toHaveURL(target.href);
+      await expect(page.getByTestId("settlement-building-picker")).toContainText(name);
+      await expect(page.getByTestId("settlement-month-label")).toHaveText(
+        new RegExp("^T(?:háng )?" + (previous.getUTCMonth() + 1) + "/" + previous.getUTCFullYear() + "$"),
+      );
+    } else {
+      testInfo.annotations.push({ type: "fixture", description: "Kỳ này không có nhà vận hành để kiểm liên kết." });
+    }
+    expect(writes).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+}

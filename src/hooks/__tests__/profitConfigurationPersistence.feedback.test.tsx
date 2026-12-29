@@ -16,12 +16,14 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: (table: str
 import { useSaveManagerWithSalaries } from '../useProfitManagers';
 import { useSyncShareholderBuildings } from '../useShareholders';
 import { financialPending } from '@/lib/financialPending';
-const managerInput = { values: { name: 'An', auth_user_id: 'actor-a' }, rules: [{ label: 'Lương', form: 'FIXED', basis: 'PER_BUILDING', amount: 100, percent: 0, building_ids: ['b1', 'b2'] }] } as const;
+const scope = { organizationId: 'org-a', buildings: ['b1', 'b2', 'old-b'].map(id => ({ id, name: id })) };
+const oldRule = { id: 'old-r1', organization_id: 'org-a', manager_id: 'm1', label: null, form: 'FIXED' as const, basis: 'PER_BUILDING' as const, amount: 90, percent: 0, is_active: true, building_ids: ['old-b'] };
+const managerInput = { id: 'm1', scope, expectedRules: [oldRule], values: { name: 'An', auth_user_id: 'actor-a' }, rules: [{ label: 'Lương', form: 'FIXED', basis: 'PER_BUILDING', amount: 100, percent: 0, building_ids: ['b1', 'b2'] }] } as const;
 const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>{children}</QueryClientProvider>;
 function managerReply(table: string, operation: string, patch: unknown) {
  if (operation === 'lookup') return { data: null, error: null };
  if (table === 'profit_managers') return { data: operation === 'update' ? [{ id: 'm1', organization_id: 'org-a', ...patch as object }] : { id: 'm1', ...patch as object }, error: null };
- if (table === 'profit_manager_salaries' && operation === 'read') return { data: [{ id: 'old-r1' }], error: null };
+ if (table === 'profit_manager_salaries' && operation === 'read') return { data: [{ ...oldRule, profit_manager_salary_buildings: [{ building_id: 'old-b' }] }], error: null };
  if (table === 'profit_manager_salaries' && operation === 'delete') return { data: [{ id: 'old-r1' }], error: null };
  if (table === 'profit_manager_salaries') return { data: { id: 'r1', ...patch as object }, error: null };
  return { data: (patch as {building_id: string}[]).map((row, i) => ({ id: `rb${i}`, ...row })), error: null };
@@ -46,14 +48,15 @@ it('manager đủ profile/rule/delete/link receipts mới success và clear pend
 // Đợt 8: tỷ lệ toà đặt cả bộ (xoá toà bỏ đi + upsert theo duy nhất toà × cổ đông) nên chạy lại cho cùng kết quả. Biên
 // nhận upsert thiếu vẫn KHÔNG phải thành công (chưa rõ); lần sau (kể cả sau remount) chạy lại, không bị dấu chặn.
 it('share sync delete đúng IDs rồi upsert receipt thiếu: chưa rõ, không success, không chặn remount', async () => {
- m.reply.mockImplementation((_table, operation) => operation === 'read' ? { data: [{ id: 'old-share', building_id: 'old-b' }], error: null } : operation === 'delete' ? { data: [{ id: 'old-share' }], error: null } : { data: null, error: null });
- const first = renderHook(useSyncShareholderBuildings, { wrapper }); const input = {shareholder_id:'s1',rows:[{building_id:'b1',percent:30}]}; await act(async () => { await expect(first.result.current.mutateAsync(input)).rejects.toMatchObject({outcome:'unknown',repeatable:true}); }); first.unmount();
+ const expectedShares = [{ id: 'old-share', building_id: 'old-b', shareholder_id: 's1', organization_id: 'org-a', percent: 30, user_id: 'actor-a' }];
+ m.reply.mockImplementation((_table, operation) => operation === 'read' ? { data: expectedShares, error: null } : operation === 'delete' ? { data: [{ id: 'old-share' }], error: null } : { data: null, error: null });
+ const first = renderHook(useSyncShareholderBuildings, { wrapper }); const input = {scope,expectedShares,shareholder_id:'s1',rows:[{building_id:'b1',percent:30}]}; await act(async () => { await expect(first.result.current.mutateAsync(input)).rejects.toMatchObject({outcome:'unknown',repeatable:true}); }); first.unmount();
  const writes = m.calls.filter(c => c.operation !== 'read').length; const second = renderHook(useSyncShareholderBuildings, { wrapper }); await act(async () => { await expect(second.result.current.mutateAsync(input)).rejects.toMatchObject({outcome:'unknown'}); }); expect(m.calls.filter(c => c.operation === 'upsert')).toHaveLength(2); expect(m.calls.filter(c => c.operation !== 'read').length).toBeGreaterThan(writes);
  expect(financialPending.read({namespace:'shareholder-sync',userId:'actor-a',organizationId:'org-a',businessKey:'s1'})).toBeNull();
 });
 it('share sync đầy đủ returned IDs/values clear pending; empty confirmed config không phải rollback inference',async()=>{
  m.reply.mockImplementation((_table,operation,patch)=>operation==='read'?{data:[],error:null}:{data:(patch as object[]).map((row,i)=>({id:`share-${i}`,...row})),error:null});
- const hook=renderHook(useSyncShareholderBuildings,{wrapper});await act(async()=>{await expect(hook.result.current.mutateAsync({shareholder_id:'s1',rows:[{building_id:'b1',percent:30}]})).resolves.toBeUndefined();});
+ const hook=renderHook(useSyncShareholderBuildings,{wrapper});await act(async()=>{await expect(hook.result.current.mutateAsync({scope,expectedShares:[],shareholder_id:'s1',rows:[{building_id:'b1',percent:30}]})).resolves.toBeUndefined();});
  expect(financialPending.read({namespace:'shareholder-sync',userId:'actor-a',organizationId:'org-a',businessKey:'s1'})).toBeNull();
 });
 // Đợt 8: không còn dấu giữ mã dòng liên kết; lần lưu sau xoá toàn bộ quy tắc của quản lý (kéo theo liên kết) rồi tạo lại.
@@ -62,6 +65,6 @@ it('manager thiếu dòng liên kết: chưa rõ, không giữ dấu; lần lưu
  const hook=renderHook(useSaveManagerWithSalaries,{wrapper});await act(async()=>{await expect(hook.result.current.mutateAsync({...managerInput,rules:managerInput.rules.map(r=>({...r,building_ids:[...r.building_ids]}))})).rejects.toMatchObject({outcome:'unknown',repeatable:true});});
  expect(financialPending.read({namespace:'profit-manager-save',userId:'actor-a',organizationId:'org-a',businessKey:'new:actor-a'})).toBeNull();
  m.reply.mockImplementation(managerReply);m.calls=[];
- await act(async()=>{await expect(hook.result.current.mutateAsync({id:'m1',...managerInput,rules:managerInput.rules.map(r=>({...r,building_ids:[...r.building_ids]}))})).resolves.toMatchObject({managerId:'m1'});});
- expect(m.calls.map(c=>`${c.table}:${c.operation}`)).toEqual(['profit_managers:update','profit_manager_salaries:read','profit_manager_salaries:delete','profit_manager_salaries:insert','profit_manager_salary_buildings:insert']);
+ await act(async()=>{await expect(hook.result.current.mutateAsync({...managerInput,rules:managerInput.rules.map(r=>({...r,building_ids:[...r.building_ids]}))})).resolves.toMatchObject({managerId:'m1'});});
+ expect(m.calls.map(c=>`${c.table}:${c.operation}`)).toEqual(['profit_manager_salaries:read','profit_managers:update','profit_manager_salaries:read','profit_manager_salaries:delete','profit_manager_salaries:insert','profit_manager_salary_buildings:insert']);
 });

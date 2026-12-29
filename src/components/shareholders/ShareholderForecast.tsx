@@ -2,9 +2,12 @@ import { useState, type ReactNode } from "react";
 import { ForecastBreakdown } from "./ForecastBreakdown";
 import { ArrowDownLeft, ArrowUpRight, ChartNoAxesColumnIncreasing, ChevronDown, Landmark, Wallet } from "lucide-react";
 import { QueryRegion } from "@/components/errors/QueryRegion";
+import { LoadingState } from "@/components/loading/LoadingState";
 import { Button } from "@/components/ui/button";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { type ForecastHouse, useShareholderForecast } from "@/hooks/useShareholderForecast";
+import { useMyPermissions } from "@/hooks/useMyPermissions";
+import { canUse, type PermsLike } from "@/lib/permissionCheck";
 import { formatCurrency } from "@/lib/utils";
 import { vnTodayISO } from "@/lib/vnDate";
 import { FEE_KINDS } from "@/hooks/useFeeConfigMatrix";
@@ -44,20 +47,34 @@ function HouseDisclosure({ h, children }: { h: ForecastHouse; children: ReactNod
   </details>;
 }
 
+const canViewForecast = (perms: PermsLike, id?: string) =>
+  canUse(perms, "reports_finance", "profit_distribution", id) &&
+  canUse(perms, "shareholder_profit", "view_building_totals", id);
+
 export default function ShareholderForecast() {
-  const {selectedOrganizationId: org} = useOrganization();
-  return <ForecastPeriod key={org} org={org} />;
+  const { selectedOrganizationId: org } = useOrganization();
+  const permissions = useMyPermissions();
+  if (!org) return <p className="rounded-lg border p-4">Chọn công ty để xem dự kiến.</p>;
+  const perms = permissions.isError || permissions.isPlaceholderData ? undefined : permissions.data;
+  return <QueryRegion label="quyền xem dự kiến" queries={[{ ...permissions, data: perms }]}>
+    {canViewForecast(perms)
+      ? <ForecastPeriod key={org} org={org} perms={perms} />
+      : <p className="rounded-lg border p-4">Bạn chưa có quyền xem dự kiến.</p>}
+  </QueryRegion>;
 }
 
-function ForecastPeriod({ org }: { org: string | null }) {
+function ForecastPeriod({ org, perms }: { org: string; perms: PermsLike }) {
   const latest = vnTodayISO().slice(0,7);
   const [savedPeriod,setPeriod] = usePersistedState<string>('flt:shareholder-forecast:month:' + org, latest);
   const period = /^\d{4}-(0[1-9]|1[0-2])$/.test(savedPeriod) && savedPeriod <= latest ? savedPeriod : latest;
   const [subject,setSubject] = useState<string|null>(null);
-  const query = useShareholderForecast(org,period,subject);
-  // Lỗi sau thu hồi quyền phải ẩn cả kết quả đã cache.
-  const data = query.isError ? undefined : query.data;
-  const rows = [...(data?.houses ?? [])].sort((a,b)=>(b.share+b.pool)-(a.share+a.pool) || a.name.localeCompare(b.name,"vi"));
+  const query = useShareholderForecast(org, period, subject);
+  // RPC đã tách nhà vận hành theo kỳ trước khi phân bổ lương cho từng nhà.
+  const data = query.isError || query.isPlaceholderData ? undefined : query.data;
+  const rows = (data?.houses ?? [])
+    .filter(h => canViewForecast(perms, h.id))
+    .sort((a,b)=>(b.share+b.pool)-(a.share+a.pool) || a.name.localeCompare(b.name,"vi"));
+  const mixed = rows.filter(h => h.mixed_salary_group);
   const locked = rows.filter(r=>r.locked).length;
   const missing = rows.filter(r=>r.unknown_fees.length>0).length;
   const rentReview = rows.filter(r=>r.rent_needs_review).length;
@@ -68,7 +85,7 @@ function ForecastPeriod({ org }: { org: string | null }) {
     {label:"Chi phí", value:total(rows,"expense"), note:"Đã ghi nhận " + fmt(total(rows,"booked_cost")), icon:ArrowUpRight},
     {label:"Lợi nhuận", value:total(rows,"profit"), note:"Sau chi phí vận hành", icon:ChartNoAxesColumnIncreasing},
     {label:shareLabel, value:total(rows,"share"), note:"Phần nhận trực tiếp", icon:Wallet},
-    {label:"Phần góp quỹ", value:total(rows,"pool"), note:allLocked?"Đã phân bổ vào quỹ chung":"Dự kiến đưa vào quỹ chung", icon:Landmark},
+    {label:"Góp theo nhà", value:total(rows,"pool"), note:`${allLocked ? "Đã chốt" : "Dự kiến"} · Tách biệt với quỹ lợi nhuận`, icon:Landmark},
   ];
   return <section aria-label="Dự kiến doanh thu và lợi nhuận" className="space-y-4 text-foreground">
     <header className="flex flex-wrap items-end justify-between gap-3">
@@ -81,11 +98,16 @@ function ForecastPeriod({ org }: { org: string | null }) {
           onChange={e=>{const v=e.target.value;if(/^\d{4}-(0[1-9]|1[0-2])$/.test(v) && v<=latest)setPeriod(v);}} /></label>
       </div>
     </header>
-    {query.isError ? <div role="alert" className="rounded-lg border p-4 text-sm">Chưa đọc được dự báo trong phạm vi tài khoản và công ty đang chọn.
+    {query.isError ? <div role="alert" className="rounded-lg border p-4 text-sm">
+      Chưa đọc được dự báo trong phạm vi tài khoản và công ty đang chọn.
       <Button className="ml-2" variant="outline" size="sm" onClick={()=>void query.refetch()}>Tải lại</Button>
       {subject && <Button variant="ghost" size="sm" onClick={()=>setSubject(null)}>Về cổ đông mặc định</Button>}</div>
       : <QueryRegion label="dự kiến doanh thu và lợi nhuận" queries={[query]} skeleton="cards" rows={5}>
-      {data && (rows.length===0 ? <p className="rounded-lg border p-4">Chưa có nhà góp vốn trong kỳ này.</p> : <>
+      {!data && <LoadingState label="dự kiến doanh thu và lợi nhuận" variant="cards" rows={5} />}
+      {data && (rows.length===0 ? <p className="rounded-lg border p-4">Chưa có nhà góp vốn thuộc diện chốt chung trong phạm vi được xem. Nhà vận hành hộ được quyết toán riêng.</p> : <>
+        {mixed.length > 0 && <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          {mixed.map(h => h.name).join(", ")} đang chung nhóm lương với nhà vận hành hộ. Dự kiến chỉ phân bổ lương cho nhà chốt chung. Cần tách nhóm lương trước khi chốt.
+        </p>}
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
           {cards.map(({label,value,note,icon:Icon},i)=><div key={i} className={"min-w-0 rounded-xl border p-3 sm:p-4 " + (i===3?"border-emerald-900 bg-emerald-900 text-white":"bg-card")}>
             <div className="flex items-center gap-1.5 text-sm font-semibold"><Icon aria-hidden className="h-4 w-4 shrink-0" />{label}</div>
@@ -101,7 +123,7 @@ function ForecastPeriod({ org }: { org: string | null }) {
           <div className="forecast-row hidden bg-muted/55 py-2 text-right text-xs font-medium text-muted-foreground md:grid" aria-hidden><span className="text-left">Nhà góp vốn</span><span>Doanh thu</span><span>Chi phí</span><span>Lợi nhuận</span><span>Được chia</span><span /></div>
           <div key={[org,data.shareholder_id,period].join("/")}>{rows.map(h=><HouseDisclosure key={h.id} h={h}>
             <summary className="forecast-row relative grid cursor-pointer list-none grid-cols-4 items-center gap-y-2 py-3 hover:bg-muted/35 [&::-webkit-details-marker]:hidden">
-              {(h.contributes_to_pool ?? h.pool !== 0) && <span role="img" aria-label="Tòa góp quỹ" title="Tòa góp quỹ" className="absolute right-1 top-1 size-2 rounded-full bg-yellow-400 ring-1 ring-yellow-600" />}
+              {(h.contributes_to_pool ?? h.pool !== 0) && <span role="img" aria-label="Góp theo nhà" title="Góp theo nhà" className="absolute right-1 top-1 size-2 rounded-full bg-yellow-400 ring-1 ring-yellow-600" />}
               <div className="col-span-full flex items-center gap-2 md:col-span-1"><div className="min-w-0"><b className="break-words">{h.name}</b><div className="text-xs text-muted-foreground">{h.locked?"Đã chốt":h.rent_needs_review?"Cần đối chiếu tiền thuê":h.unknown_fees.length?"Ước tính · thiếu chi phí":"Ước tính"}</div></div>
                 {period===latest && <span className="text-[11px] text-muted-foreground" title="Phòng có khách hiện tại">{h.occupied_rooms}/{h.total_rooms} phòng có khách</span>}
                 <ChevronDown aria-hidden className="ml-auto h-4 w-4 shrink-0 group-open:rotate-180 md:hidden" /></div>

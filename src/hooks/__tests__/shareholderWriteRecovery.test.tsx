@@ -11,8 +11,19 @@ type Row = Record<string, unknown>;
 type Drop = 'drop-before' | 'drop-after';
 const io = vi.hoisted(() => ({ server: undefined as unknown as FakeRecordServer, upsertDrops: {} as Record<string, Drop[]>, upsertRejects: {} as Record<string, unknown[]>, upsertShort: {} as Record<string, boolean> }));
 
+function salaryBuildings(id: unknown) {
+  return (io.server.rows.profit_manager_salary_buildings ?? [])
+    .filter(link => link.salary_id === id).map(link => link.building_id);
+}
+
 /** Máy chủ giả chưa có `upsert`: thêm cục bộ, theo cột xung đột như PostgREST (`onConflict`). */
 function withUpsert(table: string) {
+  // Mô phỏng phép đọc quy tắc kèm danh sách nhà.
+  if (table === 'profit_manager_salaries') {
+    for (const row of io.server.rows[table] ?? []) {
+      row.profit_manager_salary_buildings = salaryBuildings(row.id).map(building_id => ({ building_id }));
+    }
+  }
   const query = io.server.from(table) as Row;
   query.upsert = (payload: Row | Row[], options?: { onConflict?: string }) => {
     const run = () => {
@@ -53,7 +64,9 @@ import { useSaveManagerWithSalaries } from '../useProfitManagers';
 import { RepeatableWriteUnknownError } from '@/lib/financialWorkflow';
 
 type Writer = (input: unknown) => Promise<unknown>;
-const writerOf = (hook: unknown) => (hook as { mutationFn: Writer }).mutationFn;
+const scope = { organizationId: 'org-a', buildings: ['b1', 'b2', 'b-old', 'b9'].map(id => ({ id, name: id })) };
+const writerOf = (hook: unknown, opened?: Row) => (input: Row) =>
+  (hook as { mutationFn: Writer }).mutationFn(opened ? { scope, ...opened, ...input } : input);
 const TEN_PHUT = 10 * 60_000;
 const scopeOf = (namespace: string, businessKey: string) => ({ namespace, userId: 'actor', organizationId: 'org-a', businessKey });
 
@@ -67,7 +80,10 @@ beforeEach(() => {
 });
 
 describe('đồng bộ tỷ lệ toà của cổ đông (cách A đặt cả bộ)', () => {
-  const sync = () => writerOf(renderHook(() => useSyncShareholderBuildings()).result.current);
+  // Mỗi lần dựng lại hook mô phỏng mở lại biểu mẫu sau một lượt ghi dở.
+  const sync = () => writerOf(renderHook(() => useSyncShareholderBuildings()).result.current, {
+    expectedShares: io.server.rows.building_shareholders.filter(row => row.shareholder_id === 's1').map(r => ({ ...r })),
+  });
   const input = { shareholder_id: 's1', rows: [{ building_id: 'b1', percent: 30 }, { building_id: 'b2', percent: 40 }] };
   const shares = () => io.server.rows.building_shareholders.filter(row => row.shareholder_id === 's1').map(row => `${row.building_id}:${row.percent}`).sort();
   beforeEach(() => {
@@ -76,6 +92,26 @@ describe('đồng bộ tỷ lệ toà của cổ đông (cách A đặt cả b�
       { id: 'bs-1', building_id: 'b1', shareholder_id: 's1', percent: 20, user_id: 'actor', organization_id: 'org-a' },
       { id: 'bs-x', building_id: 'b1', shareholder_id: 's2', percent: 50, user_id: 'actor', organization_id: 'org-a' },
     ];
+  });
+
+  it.each(['thêm ngoài quyền', 'thêm trong quyền', 'đổi tỷ lệ', 'đổi phiên bản', 'bớt dòng', 'đổi công ty'])('cổ đông từ chối lưu khi phiên khác %s', async change => {
+    const submit = sync();
+    const existing = io.server.rows.building_shareholders;
+    if (change.startsWith('thêm')) existing.push({ ...existing[0], id: 'late', building_id: change === 'thêm ngoài quyền' ? 'hidden' : 'b2' });
+    if (change === 'đổi tỷ lệ') existing[1].percent = 55;
+    if (change === 'đổi phiên bản') existing[0].updated_at = '2030-05-01';
+    if (change === 'bớt dòng') existing.shift();
+    if (change === 'đổi công ty') existing[0].organization_id = 'org-b';
+    const before = existing.map(row => ({ ...row }));
+    await expect(submit(input)).rejects.toMatchObject({ outcome: 'failure', message: expect.stringContaining('đã thay đổi') });
+    expect(io.server.rows.building_shareholders).toEqual(before);
+  });
+
+  it('chặn cả tỷ lệ gốc bị bỏ khỏi nháp và tòa mới ngoài phạm vi', async () => {
+    const limited = { ...scope, buildings: scope.buildings.slice(0, 2) };
+    await expect(sync()({ ...input, scope: limited })).rejects.toThrow('ngoài phạm vi');
+    await expect(sync()({ ...input, rows: [{ building_id: 'hidden', percent: 30 }] })).rejects.toThrow('ngoài phạm vi');
+    expect(shares()).toEqual(['b-old:10', 'b1:20']);
   });
 
   it('lệnh xoá không tới máy chủ: báo chưa rõ, không để dấu, bấm lại ra đúng bộ tỷ lệ', async () => {
@@ -151,10 +187,12 @@ describe('đồng bộ tỷ lệ toà của cổ đông (cách A đặt cả b�
 });
 
 describe('lưu quản lý và lương điều hành', () => {
-  const save = () => writerOf(renderHook(() => useSaveManagerWithSalaries()).result.current);
+  const save = () => writerOf(renderHook(() => useSaveManagerWithSalaries()).result.current, {
+    expectedRules: liveRules('m1').map(r => ({ ...r, building_ids: salaryBuildings(r.id) })),
+  });
   const rules = [{ label: 'Lương', form: 'FIXED', basis: 'PER_BUILDING', amount: 100, percent: 0, building_ids: ['b1', 'b2'] }];
   const editInput = { id: 'm1', values: { name: 'An mới', note: null, is_active: true, auth_user_id: 'acc1' }, rules };
-  const createInput = { values: { name: 'Bình', note: null, is_active: true, auth_user_id: 'acc2' }, rules };
+  const createInput = { values: { name: 'Bình', note: null, is_active: true, auth_user_id: 'acc2' }, rules, expectedRules: [] };
   const liveRules = (managerId: string) => io.server.rows.profit_manager_salaries.filter(row => row.manager_id === managerId);
   const liveLinks = (managerId: string) => {
     const ids = new Set(liveRules(managerId).map(row => row.id));
@@ -163,8 +201,63 @@ describe('lưu quản lý và lương điều hành', () => {
   const managersOf = (account: string) => io.server.rows.profit_managers.filter(row => row.auth_user_id === account);
   beforeEach(() => {
     io.server.rows.profit_managers = [{ id: 'm1', name: 'An', note: null, is_active: true, auth_user_id: 'acc1', deleted_at: null, organization_id: 'org-a', user_id: 'actor' }];
-    io.server.rows.profit_manager_salaries = [{ id: 'r-old', manager_id: 'm1', label: 'Cũ', form: 'FIXED', basis: 'PER_BUILDING', amount: 50, percent: 0, is_active: true }];
+    io.server.rows.profit_manager_salaries = [{ id: 'r-old', organization_id: 'org-a', manager_id: 'm1', label: 'Cũ', form: 'FIXED', basis: 'PER_BUILDING', amount: 50, percent: 0, is_active: true }];
     io.server.rows.profit_manager_salary_buildings = [{ id: 'l-old', salary_id: 'r-old', building_id: 'b9' }];
+  });
+
+  it.each(['thêm quy tắc', 'thêm nhà ngoài quyền', 'đổi lương', 'đổi phiên bản', 'bớt dòng'])('quản lý từ chối lưu khi phiên khác %s', async change => {
+    const submit = save();
+    const rows = io.server.rows.profit_manager_salaries;
+    if (change === 'thêm quy tắc') {
+      rows.push({ ...rows[0], id: 'late' });
+      io.server.rows.profit_manager_salary_buildings.push({ salary_id: 'late', building_id: 'hidden' });
+    }
+    if (change === 'thêm nhà ngoài quyền') io.server.rows.profit_manager_salary_buildings.push({ salary_id: 'r-old', building_id: 'hidden' });
+    if (change === 'đổi lương') rows[0].amount = 80;
+    if (change === 'đổi phiên bản') rows[0].updated_at = '2030-05-01';
+    if (change === 'bớt dòng') rows.pop();
+    const ids = rows.map(row => row.id);
+    await expect(submit(editInput)).rejects.toMatchObject({ outcome: 'failure', message: expect.stringContaining('đã thay đổi') });
+    expect(liveRules('m1').map(row => row.id)).toEqual(ids);
+    expect(io.server.rows.profit_managers[0].name).toBe('An');
+    expect(io.server.inserts).toHaveLength(0);
+  });
+
+  it('kiểm tra lại sau khi lưu hồ sơ nếu có quy tắc mới trong lúc ghi', async () => {
+    io.server.writable.profit_managers = () => {
+      io.server.rows.profit_manager_salaries.push({ id: 'late', manager_id: 'm1', organization_id: 'org-a' });
+      return true;
+    };
+    await expect(save()(editInput)).rejects.toMatchObject({
+      message: expect.stringContaining('đã thay đổi'), completed: [expect.objectContaining({ id: 'm1' })],
+    });
+    expect(liveRules('m1').map(r => r.id)).toEqual(['r-old', 'late']);
+    expect(io.server.inserts).toHaveLength(0);
+  });
+
+  it('chặn thay nhóm lương khi nhà cũ hoặc nhà mới ngoài phạm vi', async () => {
+    const limited = { ...scope, buildings: scope.buildings.slice(0, 2) };
+    await expect(save()({ ...editInput, scope: limited })).rejects.toThrow('ngoài phạm vi');
+    await expect(save()({ ...editInput, rules: [{ ...rules[0], building_ids: ['hidden'] }] })).rejects.toThrow('ngoài phạm vi');
+    expect(io.server.rows.profit_managers[0].name).toBe('An');
+    expect(liveRules('m1').map(r => r.id)).toEqual(['r-old']);
+  });
+
+  it('không xóa quy tắc mới thêm giữa lần đọc cuối và lệnh xóa', async () => {
+    const original = io.server.from;
+    io.server.from = table => {
+      const query = original(table) as Row;
+      if (table === 'profit_manager_salaries') {
+        const remove = query.delete as () => unknown;
+        query.delete = () => {
+          io.server.rows.profit_manager_salaries.push({ id: 'late', manager_id: 'm1', organization_id: 'org-a' });
+          return remove();
+        };
+      }
+      return query;
+    };
+    await save()(editInput);
+    expect(liveRules('m1').map(r => r.id)).toContain('late');
   });
 
   it('sửa: lệnh không tới máy chủ ⇒ báo chưa rõ, không để dấu, bấm lại ghi được đúng bộ quy tắc', async () => {
@@ -284,7 +377,7 @@ describe('lưu quản lý và lương điều hành', () => {
 
 describe('hồ sơ cổ đông (form lưu cổ đông bỏ dấu lồng)', () => {
   const create = () => writerOf(renderHook(() => useCreateShareholder()).result.current);
-  const update = () => writerOf(renderHook(() => useUpdateShareholder()).result.current);
+  const update = () => writerOf(renderHook(() => useUpdateShareholder()).result.current, { expectedShares: [] });
   const values = { name: 'Chi', note: null, is_active: true, auth_user_id: 'acc3' };
   beforeEach(() => {
     io.server.rows.shareholders = [{ id: 's1', name: 'An', note: null, is_active: true, auth_user_id: 'acc1', deleted_at: null, organization_id: 'org-a', user_id: 'actor' }];
@@ -318,6 +411,13 @@ describe('hồ sơ cổ đông (form lưu cổ đông bỏ dấu lồng)', () =>
     await expect(create()(values)).rejects.toBeTruthy();
     await expect(create()(values)).resolves.toMatchObject({ auth_user_id: 'acc3' });
     expect(io.server.rows.shareholders.filter(row => row.auth_user_id === 'acc3')).toHaveLength(1);
+  });
+
+  it('dừng trước khi sửa hồ sơ cổ đông nếu có tỷ lệ mới ngoài quyền', async () => {
+    const submit = update();
+    io.server.rows.building_shareholders = [{ id: 'late', shareholder_id: 's1', building_id: 'hidden', organization_id: 'org-a' }];
+    await expect(submit({ id: 's1', values })).rejects.toThrow('đã thay đổi');
+    expect(io.server.rows.shareholders[0].name).toBe('An');
   });
 
   it('sửa khớp 0 dòng (RLS / hồ sơ đã mất): từ chối rõ, không phải chưa rõ', async () => {

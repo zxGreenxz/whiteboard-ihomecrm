@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  closeReviewIssues,
   landlordOperatedBuildingIds,
   lockPrecheckSignature,
   resolveLockPrecheck,
@@ -106,6 +107,13 @@ describe('resolveLockPrecheck — lưới mềm trước khi chốt', () => {
     const c = checksFor(['b-a'], [], ['b-a']);
     expect(c.fixedFees.issues).toHaveLength(0);
   });
+});
+
+it('chỉ đối chiếu với 0 khi đã tải thành công và chi tiết thực sự rỗng', () => {
+  const rows = [{ building_id: 'b-a', revenue: 0, expense: 100_000, shareholder_percent_total: 100 }];
+  expect(closeReviewIssues(rows, null, undefined)).toEqual([]);
+  expect(closeReviewIssues(rows, null, [])).toMatchObject([{ kind: 'difference', label: 'Chênh chi phí' }]);
+  expect(closeReviewIssues(rows, null, [rent('b-a', 100_000, 'a'), rent('b-b', 50_000, 'b')])).toEqual([]);
 });
 
 describe('lockPrecheckSignature — đổi tập cảnh báo thì phải tick lại', () => {
