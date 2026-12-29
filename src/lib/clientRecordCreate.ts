@@ -46,32 +46,33 @@ export type ClientCreateTable =
 type Row = { id: string };
 
 /** Một mã, cùng khoá và dấu vân tay nội dung của MỌI lần đã gửi nó: chưa biết lần nào tới được máy chủ. */
-interface SentId { id: string; matchKeys: readonly string[]; prints?: readonly string[] }
+interface SentId {
+  id: string; matchKeys: readonly string[]; prints?: readonly string[];
+  /** Đã có lần lưu ghi xong cả bản ghi. Khác `known`: các bước sau của lần khác không đổi được điều này. */
+  written?: boolean;
+}
 /** Đổi gì cũng thay bằng một đối tượng MỚI: khác đối tượng là đã có lần lưu khác đụng vào mã này. */
 interface UnconfirmedCreate extends SentId {
+  written: boolean;
   /** Số lần gửi mã này còn đang chờ trả lời. */
   sending: number;
   /** Có lần gửi đã dừng mà chưa rõ kết quả. */
   lost: boolean;
   /** Kết quả vừa rõ hoặc vừa báo người dùng; chỉ còn giữ vì lần lưu khác đang gửi chung mã, nên lần tạo mới không khớp với nó nữa. */
   known: boolean;
-  /** Đã có lần lưu ghi xong cả bản ghi. Khác `known`: các bước sau của lần khác không đổi được điều này. */
-  written: boolean;
   /** Đã gửi lệnh gỡ phần đầu rỗng mà chưa rõ kết quả. Lệnh đó tới trễ sẽ xoá cả thứ ghi sau nó, nên phải đợi rồi mới dùng lại mã. */
   removing: boolean;
   /** Lúc một lần gửi bắt đầu hoặc dừng gần nhất. */
   at: number;
 }
 const unconfirmed = new Map<string, readonly UnconfirmedCreate[]>();
-/** Số lệnh gỡ đã gửi của mỗi mã. Để riêng vì `unconfirmed` quên mã khi đã rõ kết quả: đếm lại từ đầu thì có thể ra đúng số lúc hỏi. */
-const removals = new Map<string, number>();
 /**
  * Một lần bấm đang hỏi máy chủ, hoặc đã phải dừng mà chưa gửi gì, cùng các mã nó phải xét. Lần lưu khác gửi mã nào thì mã đó cũng được ghi
  * vào đây, kể cả khi lần đó xong luôn và bộ nhớ chung đã quên mã; `pendingMatches` lọc lấy mã trùng khoá.
  */
-interface Watch { key: string; press: string; entries: readonly UnconfirmedCreate[]; stopped: boolean; answers: Map<string, Answer> }
-/** Máy chủ trả lời gì về một mã. `asked`: mã lúc sắp hỏi. `removed`: số lệnh gỡ lúc đó. `late`: lúc đó lệnh cũ mang mã này còn có thể tới. */
-interface Answer { asked?: UnconfirmedCreate; removed?: number; late: boolean; state: SavedMatch | 'missing' | 'unreadable' | 'deleted' }
+interface Watch { key: string; press: string; entries: readonly UnconfirmedCreate[]; stopped: boolean }
+/** Máy chủ trả lời gì về một mã. `asked`: mã lúc sắp hỏi, nay thành đối tượng khác thì câu trả lời đã cũ. `late`: lúc đó lệnh cũ còn có thể tới. */
+interface Answer<T> { asked: UnconfirmedCreate; late: boolean; state: SavedMatch | 'missing' | 'unreadable' | 'deleted'; row?: T }
 const watches = new Set<Watch>();
 /** Lần gửi chưa rõ cũ hơn một ngày thì bỏ. Không giới hạn số lần: bỏ bớt là quên mã còn đang cần, bấm lại sẽ ra bản thứ hai. */
 const MEMORY_TTL_MS = 24 * 60 * 60_000;
@@ -150,8 +151,8 @@ export function pickClientId(table: ClientCreateTable, userId: string, organizat
 type SavedMatch = boolean | 'part';
 
 interface CreateScope { table: ClientCreateTable; userId: string; organizationId: string; operation: string }
-/** Mã đã chọn cho một lần bấm. */
-type SentChoice = SentId & ClientIdChoice;
+/** Mã đã chọn cho một lần bấm. `row`: vừa đọc thấy bản ghi mang mã đó. Có rồi thì khỏi gửi: nó vừa bị người dùng xoá thì gửi lại là dựng nó dậy. */
+type SentChoice<T> = SentId & ClientIdChoice & { row?: T };
 
 /** Lệnh đứt kết nối chưa quá 2 phút (cùng ngưỡng với dấu «chờ đối chiếu») thì còn có thể tới máy chủ. Lệnh đang gửi được xét riêng lúc chọn mã. */
 const mayStillLand = ({ at }: UnconfirmedCreate) => Math.abs(Date.now() - at) < PENDING_SETTLE_MS;
@@ -161,56 +162,54 @@ const mayStillLand = ({ at }: UnconfirmedCreate) => Math.abs(Date.now() - at) < 
  * nhau dùng chung một mã.
  *
  * NHIỀU lần gửi trước cùng khớp (khoá được gộp qua các lần sửa nên có thể giao nhau) thì phải hỏi máy chủ hết các mã đó rồi mới chọn, vì
- * khoá chính chỉ chặn được bản ghi thứ hai của ĐÚNG mã sắp gửi. Trong lúc hỏi mà lần lưu khác đổi một mã thì hỏi lại mã đó. Rồi chọn:
- * - bản ghi đã có thì theo nó, thứ tự: mã của chính lần nhập này đã ghi thứ KHÁC (gửi bằng mã đó thì người dùng được báo bản ghi ấy trước),
- *   mã đã ghi đúng thứ đang tạo, mã khác đã ghi thứ khác. Còn mã chưa đọc được mà nó có thể đứng trước trong thứ tự này thì dừng, chưa gửi gì.
- *   Lần lưu khác vừa ghi xong thứ khác và đã báo người dùng thì không tính;
+ * khoá chính chỉ chặn được bản ghi thứ hai của ĐÚNG mã sắp gửi. Trong lúc hỏi mà lần lưu khác đổi một mã thì hỏi lại mã đó, không bao giờ
+ * dùng câu trả lời cũ. Riêng mã chưa ai ghi xong mà đang được lần khác gửi thì khỏi hỏi lại, coi như lần đó sắp ghi. Rồi chọn:
+ * - bản ghi đã có thì theo nó, khỏi gửi, thứ tự: mã của chính lần nhập này đã ghi thứ KHÁC (người dùng được báo bản ghi ấy trước), mã đã ghi
+ *   đúng thứ đang tạo, mã khác đã ghi thứ khác. Còn mã chưa đọc được mà nó có thể đứng trước trong thứ tự này thì dừng, chưa gửi gì. Lần lưu
+ *   khác vừa ghi xong thứ khác và đã báo người dùng thì không tính;
  * - chưa có thì chọn trong các mã mới có phần đầu (dòng tới trễ là cộng tồn, còn đầu phiếu tới trễ chỉ là phiếu rỗng), rồi mới tới mã chưa có gì.
  *   Lệnh còn có thể tới trễ thì phải dùng lại ĐÚNG mã của nó, và mã lần lưu khác đang gửi thì luôn tính vì lần đó sẽ ghi cả phần con.
  *   Có từ hai lệnh như thế thì gửi mã nào cũng có thể ra hai bản: dừng và dặn đợi.
- * Có mã đang được gỡ mà lệnh gỡ còn có thể tới thì cũng dừng và dặn đợi, dù mới chỉ khớp một mã: thứ vừa đọc được hay sắp ghi vào đó sẽ bị xoá.
+ * Mã đã ghi xong mà nay đọc không thấy là có người xoá: không gửi lệnh tạo bằng mã đó nữa, kẻo dòng cũ của nó dính vào bản mới.
+ * Lệnh gỡ một mã còn có thể tới (thứ vừa đọc được hay sắp ghi vào đó sẽ bị xoá), hay lệnh cũ còn có thể dựng lại bản đã xoá, thì cũng dừng
+ * và dặn đợi, dù mới chỉ khớp một mã.
  */
-async function takeClientId<T extends Row>({ table, userId, organizationId, operation }: CreateScope, matchKeys: readonly string[], isSaved: (row: T) => SavedMatch | Promise<SavedMatch>, prints: readonly string[] = []): Promise<SentChoice> {
+async function takeClientId<T extends Row>({ table, userId, organizationId, operation }: CreateScope, matchKeys: readonly string[], isSaved: (row: T) => SavedMatch | Promise<SavedMatch>, prints: readonly string[] = []): Promise<SentChoice<T>> {
   const key = memoryKey(table, userId, organizationId);
-  const take = (entry?: UnconfirmedCreate): SentChoice => ({ reused: !!entry, ...rememberUnconfirmed(table, userId, organizationId,
-    { id: entry?.id ?? crypto.randomUUID(), matchKeys: [...entry?.matchKeys ?? [], ...matchKeys], prints: [...entry?.prints ?? [], ...prints] }) });
+  const take = (entry?: UnconfirmedCreate, row?: T): SentChoice<T> => ({ reused: !!entry, row, ...rememberUnconfirmed(table, userId, organizationId,
+    { id: entry?.id ?? crypto.randomUUID(), matchKeys: [...entry?.matchKeys ?? [], ...matchKeys], prints: [...entry?.prints ?? [], ...prints], written: entry?.written }) });
   const press = `${key}|${matchKeys.find(isEntryKey) ?? matchKeys.join()}`;
   const stopped = [...watches].find(item => item.press === press && item.stopped);
   if (stopped) watches.delete(stopped);
   let entries = pendingMatches(key, matchKeys, stopped?.entries);
   const isOwn = (entry: UnconfirmedCreate) => entry.matchKeys.some(item => isEntryKey(item) && matchKeys.includes(item));
-  // Lần lưu khác đã ghi xong mã này và đã báo người dùng. Mã còn chung với một lần mất mạng thì chỉ chắc được vậy khi lần nhập này có dấu riêng.
-  const toldOthers = (entry: UnconfirmedCreate) => entry.known || (entry.written && matchKeys.some(isEntryKey) && !isOwn(entry));
-  // Mã như thế thì phải hỏi, dù chỉ khớp mình nó: có thể là thứ khác trùng tên.
-  if (entries.length < 2 && !entries[0]?.removing && !(entries[0] && toldOthers(entries[0]))) return take(entries[0]);
+  // Mã không phải của lần nhập này: lần lưu khác đã ghi xong và đã báo người dùng. Lần nhập không có dấu riêng thì chưa chắc là của ai.
+  const toldOthers = (entry: UnconfirmedCreate) => entry.known || (entry.written && matchKeys.some(isEntryKey));
+  // Mã đã có lần lưu ghi xong thì phải hỏi, dù chỉ khớp mình nó: có thể là thứ khác trùng tên, hoặc bản đó đã bị xoá.
+  if (entries.length < 2 && !entries[0]?.removing && !entries[0]?.written) return take(entries[0]);
 
-  const inMemory = (id: string) => unconfirmed.get(key)?.find(item => item.id === id);
-  // `late` xét TRƯỚC khi hỏi: lệnh cũ tới nơi trong lúc đang đọc thì kết quả đọc không có nó, dù đọc xong thì nó đã quá hạn.
-  const answers = new Map<string, Answer>();
-  // Mã đang được gửi thì khỏi hỏi lại: chỉ có thể dùng lại chính nó, hoặc dừng.
-  const outdated = ({ id }: UnconfirmedCreate) => {
-    const [answer, now] = [answers.get(id), inMemory(id)];
-    return !answer || (answer.asked !== now && !now?.sending);
-  };
-  const watch: Watch = { key, press, entries, stopped: false, answers };
+  const answers = new Map<string, Answer<T>>();
+  // `entries` luôn giữ đối tượng mới nhất của mỗi mã, kể cả mã mà bộ nhớ chung đã quên.
+  const isFresh = (entry: UnconfirmedCreate) => answers.get(entry.id)?.asked === entry;
+  const mustAsk = (entry: UnconfirmedCreate) => !isFresh(entry) && (entry.written || !entry.sending || !answers.has(entry.id));
+  const watch: Watch = { key, press, entries, stopped: false };
   watches.add(watch);
   try {
-    for (let next = entries; next.length; next = entries.filter(outdated)) {
-      await Promise.all(next.map(async ({ id }) => {
-        const asked = inMemory(id), removed = removals.get(id);
-        const late = !!asked && mayStillLand(asked);
-        const read = await readRecordById<T>(table, id);
-        answers.set(id, { asked, removed, late, state: read.state !== 'found' ? read.state : isDeleted(read.row) ? 'deleted' : await isSaved(read.row) });
+    for (let next = entries; next.length; next = entries.filter(mustAsk)) {
+      await Promise.all(next.map(async asked => {
+        // Xét TRƯỚC khi hỏi: lệnh cũ tới nơi trong lúc đang đọc thì kết quả đọc không có nó, dù đọc xong thì nó đã quá hạn.
+        const late = (asked.sending > 0 || asked.lost) && mayStillLand(asked);
+        const read = await readRecordById<T>(table, asked.id);
+        answers.set(asked.id, read.state !== 'found' ? { asked, late, state: read.state } : { asked, late, row: read.row, state: isDeleted(read.row) ? 'deleted' : await isSaved(read.row) });
       }));
       entries = watch.entries = pendingMatches(key, matchKeys, watch.entries);
     }
     // Từ đây tới lúc nhớ mã được chọn không có bước chờ nào.
     const checked = entries.map(entry => {
-      const sending = !!inMemory(entry.id)?.sending;
-      const answer = answers.get(entry.id);
-      // Lệnh gỡ còn trên đường lúc hỏi, hoặc gửi đi sau đó, thì câu trả lời không chắc, kể cả khi lần lưu khác vừa gửi lại mã đó.
-      const removing = !!answer?.asked?.removing || removals.get(entry.id) !== answer?.removed;
-      return { entry, sending, removing, state: answer?.state, late: sending || !!answer?.late, own: isOwn(entry) };
+      const answer = isFresh(entry) ? answers.get(entry.id) : undefined;
+      const late = entry.sending > 0 || !!answer?.late;
+      const gone = answer?.state === 'missing' && entry.written;
+      return { entry, row: answer?.row, state: gone ? 'deleted' as const : answer?.state ?? 'missing', late, unsettled: late && (entry.removing || gone), own: isOwn(entry) };
     });
     const pick = (state: SavedMatch | 'missing' | 'unreadable', own = false) => checked.find(item => item.state === state && (item.own || !own));
     const known = pick(false, true) ?? pick('unreadable', true) ?? pick(true) ?? pick('unreadable') ?? checked.find(item => item.state === false && !toldOthers(item.entry));
@@ -219,12 +218,13 @@ async function takeClientId<T extends Row>({ table, userId, organizationId, oper
     // Nhận bản ghi của lần khác trong khi lệnh của CHÍNH lần nhập này còn trên đường thì bản ghi của nó tới sau mà không ai được báo.
     const accept = !!known && !(known.state === true && landing.some(item => item.own));
     const open = pick('part') ? 'part' : 'missing';
-    const racing = landing.filter(item => item.sending || item.state === open);
-    if (checked.some(item => item.removing && item.late) || (!accept && (known || racing.length > 1))) {
+    const racing = landing.filter(item => item.entry.sending || item.state === open);
+    if (checked.some(item => item.unsettled) || (!accept && (known || racing.length > 1))) {
       throw new FinancialWorkflowError(`Chưa ${operation}: lần lưu trước vừa mất kết nối và có thể còn đang tới máy chủ. Chưa gửi thêm gì để khỏi tạo trùng. Đợi khoảng 2 phút rồi bấm lưu lại.`, 'failure', []);
     }
     watches.delete(watch);
-    return take((accept ? known : racing[0] ?? pick(open))?.entry);
+    const chosen = accept ? known : racing[0] ?? pick(open);
+    return take(chosen?.entry, chosen?.row);
   } catch (error) {
     watch.stopped = true;
     throw error;
@@ -253,9 +253,8 @@ export function recordStep(table: ClientCreateTable, userId: string, organizatio
   const prints = both(old?.prints, sent.prints);
   const sending = Math.max(0, (old?.sending ?? 0) + (step === 'sent' ? 1 : step === 'removing' ? 0 : -1));
   const lost = step === 'lost' || step === 'part' || (step !== 'known' && step !== 'removed' && !!old?.lost);
-  const known = step === 'known', written = known || !!old?.written;
+  const known = step === 'known', written = known || !!old?.written || !!sent.written;
   const removing = step === 'removing' || (step === 'lost' && !!old?.removing);
-  if (step === 'removing') removals.set(id, (removals.get(id) ?? 0) + 1);
   const entry: UnconfirmedCreate = { id, matchKeys, prints, sending, lost, known, written, removing, at: Date.now() };
   for (const watch of watches) {
     if (watch.key === key) watch.entries = [...watch.entries.filter(item => item.id !== id), ...step === 'removed' ? [] : [entry]];
@@ -305,7 +304,6 @@ export async function loadLegacyPendingExit(namespace: string, businessKey: stri
 /** Xoá cả bộ nhớ (test, đổi tài khoản). */
 export function forgetUnconfirmedCreates(): void {
   unconfirmed.clear();
-  removals.clear();
   watches.clear();
 }
 
@@ -391,12 +389,12 @@ export async function insertWithClientId<T extends Row>(table: ClientCreateTable
  * Gửi lệnh tạo bằng mã đã chọn, rồi nhớ hay quên mã theo kết quả. `matchKeys`, `prints`: của riêng lần bấm này. `sameHead`: chỉ khai khi bản
  * ghi còn phần con do nơi gọi ghi tiếp; khi đó phần đầu đúng thì mã vẫn tính là đang gửi, nơi gọi ghi bước dừng bằng `recordStep`.
  */
-async function sendOnce<T extends Row>({ table, userId, organizationId, operation, payload }: CreateScope & { payload: Record<string, unknown> }, choice: SentChoice, matchKeys: readonly string[], prints?: readonly string[], sameHead?: (row: T) => boolean): Promise<{ outcome: ClientCreateOutcome<T>; sent: SentChoice }> {
-  let sent = choice;
+async function sendOnce<T extends Row>({ table, userId, organizationId, operation, payload }: CreateScope & { payload: Record<string, unknown> }, { row, ...choice }: SentChoice<T>, matchKeys: readonly string[], prints?: readonly string[], sameHead?: (row: T) => boolean): Promise<{ outcome: ClientCreateOutcome<T>; sent: SentChoice<T> }> {
+  let sent: SentChoice<T> = choice;
   // Đã báo người dùng một bản ghi còn phần con thì phần con đó vẫn chưa rõ: chỉ lần nhập này thôi dùng mã ấy.
   const told = () => (sameHead ? recordStep(table, userId, organizationId, { id: sent.id, matchKeys }, 'told') : recordStep(table, userId, organizationId, sent, 'known'));
   try {
-    let outcome = await insertWithClientId<T>(table, sent.id, payload, operation);
+    let outcome: ClientCreateOutcome<T> = row ? { row, replayed: true } : await insertWithClientId<T>(table, sent.id, payload, operation);
     if (outcome.deleted) {
       // Lần trước đã tạo rồi bị xoá: bản ghi đó không còn dùng được. Lần bấm này là một lần tạo mới, mã mới.
       forgetUnconfirmed(table, userId, organizationId, sent.id);
@@ -452,7 +450,7 @@ export type CreateWithMemoryOutcome<T> = { row: T; replayed: boolean; clientId: 
 export async function createWithClientMemory<T extends Row>(input: CreateWithMemoryInput): Promise<CreateWithMemoryOutcome<T>> {
   const matchKeys = [...memoryMatchKeys(input.person), ...(input.entryKey ? [`e:${input.entryKey}`] : [])];
   const prints = [payloadFingerprint(input.payload)];
-  const choice: SentChoice = input.clientId
+  const choice: SentChoice<T> = input.clientId
     ? { reused: false, ...rememberUnconfirmed(input.table, input.userId, input.organizationId, { id: input.clientId, matchKeys, prints }) }
     : await takeClientId<T>(input, matchKeys, row => samePerson(input.personOf(row as unknown as Record<string, unknown>), input.person), prints);
   const { outcome, sent } = await sendOnce<T>(input, choice, matchKeys, prints);

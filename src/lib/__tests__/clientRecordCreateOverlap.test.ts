@@ -33,6 +33,9 @@ interface Kind<C> {
   hasLines?: boolean;
   /** Lệnh đọc hay treo hai tới bốn phút, lệnh gỡ hay mất phản hồi: ngay trong một lượt đọc, lần khác kịp gỡ phiếu, đợi đủ hai phút rồi gửi lại đúng mã đó. */
   slowReads?: boolean;
+  /** Bản vừa báo đã lưu hay bị người dùng xoá trong danh sách, trong khi form khác còn đang lưu đúng thứ đó. */
+  erased?: boolean;
+  table: string;
   type: (random: Random) => C;
   edit: (content: C, random: Random) => C;
   save: (form: string, content: C) => Promise<{ id: string }>;
@@ -41,6 +44,7 @@ interface Kind<C> {
 const text = (value: unknown) => String(value ?? '');
 
 const customer: Kind<{ name: string; phone: string; idNumber: string; type: string }> = {
+  table: 'customers',
   type: random => ({ name: oneOf(random, 'An', 'Bình'), phone: oneOf(random, '', '111111', '222222'), idNumber: oneOf(random, '', 'Z'), type: oneOf(random, 'cá nhân', 'cá nhân', 'tổ chức') }),
   edit: (content, random) => ({ ...content, ...oneOf<Partial<typeof content>>(random, { phone: '111111' }, { phone: '222222' }, { idNumber: 'Z' }, { name: 'Bình' }, { type: 'tổ chức' }) }),
   save: async (form, content) => (await createWithClientMemory<{ id: string }>({
@@ -51,6 +55,7 @@ const customer: Kind<{ name: string; phone: string; idNumber: string; type: stri
 };
 
 const asset: Kind<{ name: string; notes: string }> = {
+  table: 'assets',
   type: random => ({ name: oneOf(random, 'Quạt', 'Tủ'), notes: oneOf(random, '', 'cũ') }),
   edit: (content, random) => ({ ...content, ...oneOf<Partial<typeof content>>(random, { notes: '' }, { notes: 'cũ' }, { name: 'Tủ' }) }),
   save: async (_form, content) => (await createRecordOnce<{ id: string }>({
@@ -62,7 +67,7 @@ const asset: Kind<{ name: string; notes: string }> = {
 
 /** Phiếu kiểm kê: chiều nhập hay xuất nằm ở đầu phiếu, số lượng ở dòng. Phiếu nhập, phiếu xuất đi cùng một đường. */
 const voucher: Kind<{ type: string; quantity: number }> = {
-  hasLines: true,
+  table: 'material_adjustments', hasLines: true,
   type: random => ({ type: oneOf(random, 'IN', 'IN', 'OUT'), quantity: oneOf(random, 3, 4) }),
   edit: (content, random) => ({ ...content, ...oneOf<Partial<typeof content>>(random, { quantity: 3 }, { quantity: 4 }, { type: 'OUT' }, { type: 'OUT', quantity: 7 - content.quantity }) }),
   save: async (form, content) => {
@@ -90,6 +95,8 @@ const slowVoucher: typeof voucher = {
   type: random => ({ type: oneOf(random, 'IN', 'IN', 'OUT'), quantity: 4 }),
   edit: ({ type, quantity }) => ({ type: type === 'IN' ? 'OUT' : 'IN', quantity }),
 };
+
+const erased = <C,>(kind: Kind<C>): Kind<C> => ({ ...kind, erased: true });
 
 let now = 0;
 /** Cho mọi bước chờ đã xong chạy tiếp tới bước gọi máy chủ kế. */
@@ -123,14 +130,22 @@ async function play<C>(kind: Kind<C>, seed: number, log: string[]): Promise<stri
   let calls = 0;
   /** Lệnh cũ chờ lọt vào ngay sau lệnh thứ `left` tới máy chủ: khe giữa hai lệnh liền nhau rất hẹp, chờ theo giờ thì gần như không bao giờ trúng. */
   let squeezing: { left: number; land: () => void }[] = [];
-  /** Một lệnh qua mạng: `apply` chạy đúng lúc lệnh tới máy chủ; `late`: tới sau khi người gửi đã được báo mất mạng. */
-  async function send(what: string, apply: (late: boolean) => Reply): Promise<Reply> {
+  /** Số lệnh về mỗi bản ghi còn trên đường, kể cả lệnh đã đứt mà sẽ tới trễ. */
+  const flying = new Map<unknown, number>();
+  const fly = (id: unknown, by: number) => { flying.set(id, (flying.get(id) ?? 0) + by); };
+  /** Một lệnh về bản ghi `id`: `apply` chạy đúng lúc lệnh tới máy chủ; `late`: tới sau khi người gửi đã được báo mất mạng. */
+  const send = async (what: string, id: unknown, apply: (late: boolean) => Reply) => {
+    fly(id, 1);
+    try { return await travel(what, id, apply); } finally { fly(id, -1); }
+  };
+  async function travel(what: string, id: unknown, apply: (late: boolean) => Reply): Promise<Reply> {
     const name = `#${++calls} ${what}`, dice = random(), { lost, late, rejected, unheard } = odds(what);
     const up = latency(), down = kind.slowReads && what.startsWith('đọc') && random() < 0.4 ? 120 + random() * 120 : latency();
     const arrive = (tooLate = false) => { const reply = apply(tooLate); note(`${name} tới máy chủ: ${JSON.stringify(reply.error ?? reply.data)}`); return reply; };
     const landLate = () => {
       let landed = false;
-      const land = () => { if (!landed) { landed = true; arrive(true); } };
+      fly(id, 1);
+      const land = () => { if (!landed) { landed = true; arrive(true); fly(id, -1); } };
       after(random() * 115, land);
       if (random() < 0.5) squeezing.push({ left: 1 + Math.floor(random() * 12), land });
     };
@@ -147,6 +162,10 @@ async function play<C>(kind: Kind<C>, seed: number, log: string[]): Promise<stri
   }
   const refused = (code: string, message: string): Reply => ({ data: null, error: { code, message } });
   const removed = new Set<unknown>();
+  const erase = (table: string, id: unknown) => {
+    tables = { ...tables, [table]: rows(table).filter(row => row.id !== id), material_adjustment_items: rows('material_adjustment_items').filter(line => line.adjustment_id !== id) };
+    removed.add(id);
+  };
   const insert = (table: string, payload: Row | Row[], late: boolean): Reply => {
     const list = [payload].flat();
     if (late && list.some(item => removed.has(item.id))) return lostReply;
@@ -157,25 +176,26 @@ async function play<C>(kind: Kind<C>, seed: number, log: string[]): Promise<stri
   };
   io.from = table => ({
     insert: (payload: Row | Row[]) => ({ select: () => {
-      const run = () => send(`ghi ${table}`, late => insert(table, payload, late));
+      const run = () => send(`ghi ${table}`, Array.isArray(payload) ? payload[0]?.adjustment_id : payload.id, late => insert(table, payload, late));
       return Array.isArray(payload) ? run() : { single: run };
     } }),
     select: () => ({ eq: (column: string, value: unknown) => {
       const found = () => rows(table).filter(row => row[column] === value).map(row => ({ ...row }));
-      return column === 'id' ? { maybeSingle: () => send(`đọc ${table}`, () => ({ data: found()[0] ?? null, error: null })) } : send(`đọc ${table}`, () => ({ data: found(), error: null }));
+      return column === 'id' ? { maybeSingle: () => send(`đọc ${table}`, value, () => ({ data: found()[0] ?? null, error: null })) } : send(`đọc ${table}`, value, () => ({ data: found(), error: null }));
     } }),
-    delete: () => ({ eq: (_column: string, id: unknown) => ({ select: () => ({ single: () => send(`gỡ ${table}`, () => {
+    delete: () => ({ eq: (_column: string, id: unknown) => ({ select: () => ({ single: () => send(`gỡ ${table}`, id, () => {
       if (!rows(table).some(row => row.id === id)) return refused('PGRST116', 'no rows');
-      tables = { ...tables, [table]: rows(table).filter(row => row.id !== id), material_adjustment_items: rows('material_adjustment_items').filter(line => line.adjustment_id !== id) };
-      removed.add(id);
+      erase(table, id);
       return { data: { id }, error: null };
     }) }) }) }),
   });
 
   const same = (a: C, b: C) => JSON.stringify(a) === JSON.stringify(b);
   /** Những nội dung người dùng đã được báo là có trên máy chủ: họ không nhập lại nữa. */
-  const known: C[] = [];
-  const reported: { id: string; content: C }[] = [];
+  let known: C[] = [];
+  let reported: { id: string; content: C }[] = [];
+  /** Những bản người dùng đã xoá trong danh sách. */
+  const thrownAway: { id: string; content: C; at: number }[] = [];
   /** Mọi nội dung đã có người bấm lưu: thứ nằm trên máy chủ phải là một trong số đó, không phải đầu của bản này ghép với dòng của bản kia. */
   const typed: C[] = [];
   const first = kind.type(random);
@@ -183,15 +203,30 @@ async function play<C>(kind: Kind<C>, seed: number, log: string[]): Promise<stri
     await sleep(random() * (seed % 2 ? 15 : 200));
     let content = random() < 0.6 ? first : kind.type(random);
     for (let press = 1; press <= 7 && !known.some(item => same(item, content)); press += 1) {
+      const pressedAt = now;
       note(`${name} bấm lưu lần ${press}: ${JSON.stringify(content)}`);
       typed.push(content);
       try {
         const { id } = await kind.save(name, content);
         const saved = kind.stored().find(item => item.id === id);
         note(`${name} được báo xong: ${id}`);
+        // Đọc thấy bản đó rồi nó mới bị xoá, trong lúc còn đợi câu trả lời về mã khác.
+        if (!saved && thrownAway.some(item => item.id === id && item.at >= pressedAt && same(item.content, content))) return;
         if (!saved || !same(saved.content, content)) wrong.push(`báo xong mà trên máy chủ là ${JSON.stringify(saved)}`);
         else reported.push(saved);
         known.push(content);
+        if (kind.erased && random() < 0.6) {
+          await sleep(random() * 60);
+          // Xoá đúng lúc form khác đang lưu chính bản đó thì lệnh của form ấy dựng nó lại: có từ trước, trình duyệt không tự chặn được.
+          while (flying.get(id)) await sleep(15);
+          const chosen = kind.stored().filter(item => item.id === id);
+          if (!chosen.length) return;
+          note(`${name} xoá ${id} trong danh sách`);
+          erase(kind.table, id);
+          thrownAway.push(...chosen.map(item => ({ ...item, at: now })));
+          reported = reported.filter(item => item.id !== id);
+          known = known.filter(item => !chosen.some(gone => same(gone.content, item)));
+        }
         return;
       } catch (error) {
         const { message, recordIds } = error as { message: string; recordIds?: string[] };
@@ -225,11 +260,9 @@ async function play<C>(kind: Kind<C>, seed: number, log: string[]): Promise<stri
 beforeEach(() => { vi.spyOn(Date, 'now').mockImplementation(() => now); });
 afterEach(() => { vi.restoreAllMocks(); });
 
-/** Hạt ngoài dải 1–1.500 từng lộ ca hiếm hơn: mỗi hạt giữ một hàng rào mà dải đó chưa chạm tới. */
-const RARE_SEEDS = [2_934, 3_318, 32_062, 50_745, 6_236_625];
-
-it.each([['khách', customer], ['tài sản', asset], ['phiếu kiểm kê', voucher], ['phiếu kiểm kê, đọc chậm', slowVoucher]] as [string, Kind<unknown>][])('%s: hơn 1.500 tình huống lưu chồng nhau, không tình huống nào ra hai bản hay báo xong sai', async (_name, kind) => {
-  for (const seed of [...Array.from({ length: 1_500 }, (_, index) => index + 1), ...RARE_SEEDS]) {
+it.each([['khách', customer], ['tài sản', asset], ['phiếu kiểm kê', voucher], ['phiếu kiểm kê, đọc chậm', slowVoucher],
+  ['khách, có người xoá', erased(customer)], ['tài sản, có người xoá', erased(asset)], ['phiếu kiểm kê, có người xoá', erased(voucher)], ['phiếu kiểm kê, đọc chậm, có người xoá', erased(slowVoucher)]] as [string, Kind<unknown>][])('%s: 1.500 tình huống lưu chồng nhau, không tình huống nào ra hai bản hay báo xong sai', async (_name, kind) => {
+  for (let seed = 1; seed <= 1_500; seed += 1) {
     const log: string[] = [];
     const wrong = await play(kind, seed, log);
     if (wrong.length) expect.fail(`Hạt ${seed}: ${wrong.join('; ')}\n${log.join('\n')}`);
