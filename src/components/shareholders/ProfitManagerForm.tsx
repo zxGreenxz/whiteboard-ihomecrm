@@ -35,6 +35,7 @@ import {
   useProfitManagers,
   useManagerSalaries,
   useSaveManagerWithSalaries,
+  type ManagerSalaryRule,
   type ProfitManager,
 } from "@/hooks/useProfitManagers";
 import type { SalaryForm, SalaryBasis } from "@/lib/managementSalary";
@@ -77,6 +78,7 @@ export default function ProfitManagerForm({ open, onOpenChange, manager, scope }
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const initialized = useRef<string | null>(null);
+  const openedRules = useRef<ManagerSalaryRule[]>([]);
   const entityKey = manager?.id ?? 'new';
   // Đợt 8: hồ sơ quản lý vừa tạo ở lượt trước của chính hộp này (quy tắc lương chưa xong) — lần bấm sau SỬA hồ sơ đó.
   const [createdId, setCreatedId] = useState<string | null>(null);
@@ -98,21 +100,18 @@ export default function ProfitManagerForm({ open, onOpenChange, manager, scope }
     setName(manager?.name ?? "");
     setNote(manager?.note ?? "");
     setIsActive(manager?.is_active ?? true);
-    if (manager) {
-      const mine = allRules
-        .filter((r) => r.manager_id === manager.id)
-        .map((r) => ({
-          label: r.label ?? "",
-          form: r.form,
-          basis: r.basis,
-          amount: r.amount,
-          percent: r.percent,
-          building_ids: r.building_ids,
-        }));
-      setRules(mine.length > 0 ? mine : [emptyRule()]);
-    } else {
-      setRules([emptyRule()]);
-    }
+    openedRules.current = manager
+      ? allRules.filter(r => r.manager_id === manager.id).map(r => ({ ...r, building_ids: [...r.building_ids] }))
+      : [];
+    const mine = openedRules.current.map(r => ({
+      label: r.label ?? "",
+      form: r.form,
+      basis: r.basis,
+      amount: r.amount,
+      percent: r.percent,
+      building_ids: [...r.building_ids],
+    }));
+    setRules(mine.length > 0 ? mine : [emptyRule()]);
   }, [open, manager, allRules, entityKey, allRulesQuery.isLoading, allRulesQuery.isError]);
 
   // Loại user đã gán cho quản lý KHÁC (auth_user_id là UNIQUE).
@@ -167,7 +166,12 @@ export default function ProfitManagerForm({ open, onOpenChange, manager, scope }
     if (Object.keys(nextErrors).length) { await focusFirstError(nextErrors,{root:dialogRef.current}); return; }
     if (!validateInputDrafts(dialogRef.current)) return;
     try {
-      await saveMut.mutateAsync({id:manager?.id ?? createdId ?? undefined,values:{name:name.trim(),note:note.trim()||null,is_active:isActive,auth_user_id:authUserId},rules:rules.map(r=>({...r,label:r.label.trim()||null}))});
+      await saveMut.mutateAsync({
+        id: targetId ?? undefined,
+        scope, expectedRules: openedRules.current,
+        values: { name: name.trim(), note: note.trim() || null, is_active: isActive, auth_user_id: authUserId },
+        rules: rules.map(r => ({ ...r, label: r.label.trim() || null })),
+      });
       onOpenChange(false);
     } catch(error) {
       setServerError(workflowErrorMessage(error,'lưu quản lý và lương điều hành'));

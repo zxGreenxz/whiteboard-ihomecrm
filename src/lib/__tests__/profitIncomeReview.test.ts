@@ -131,6 +131,16 @@ const term = { status: 'COMPLETED', approved_at: '2024-03-01', actual_move_out_d
 const ended = { status: 'TERMINATED', actual_end_date: end };
 const returns = { pending: new Map(), notes: new Map(), otherRent: undefined };
 
+it('thanh lý đã chốt tiền thuê và dư nợ bằng 0 chỉ miễn báo thiếu, vẫn rà ngày trùng', () => {
+  const rooms = [room({ ...ended, contract_terminations: term })];
+  const invoices = ['one', 'two'].map(id => invoice(id, {
+    status: 'PAID', paid_amount: 100, remaining_amount: 0, invoice_items: [rent(period, '2024-02-03')],
+  }));
+  expect(review({ rooms, invoices })).toMatchObject([{
+    label: 'Trùng ngày tính tiền thuê', contractId: 'lease', detail: expect.stringContaining('1–3 tháng 02/2024'),
+  }]);
+});
+
 it('chuẩn hoá thanh lý null, object và mảng, vẫn từ chối thiếu trường hoặc tiền không hợp lệ', () => {
   expect(room({ contract_terminations: null }).contracts[0].contract_terminations).toEqual([]);
   for (const contract_terminations of [term, [term]]) {

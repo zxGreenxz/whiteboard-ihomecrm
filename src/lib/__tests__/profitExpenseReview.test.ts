@@ -98,13 +98,13 @@ describe('Hoa hồng theo hợp đồng', () => {
 
 const type = { id: id(20), organization_id: org, name: 'Bảo dưỡng máy bơm', category: null, fee_category: null };
 const internet = { ...type, id: id(21), name: 'Internet', fee_category: 'internet' };
-const item = { accounting_class: 'PNL', income_expense_type_id: type.id };
+const item = { accounting_class: 'PNL', income_expense_type_id: type.id, amount: 100, start_date: null, end_date: null };
 const fixed = { ...item, income_expense_type_id: internet.id };
 const parent = {
   id: id(10), organization_id: org, building_id: building, code: 'GOC-MAU', repeat_parent_id: null,
-  business_result_accounting: null, items: [item],
+  voucher_date: '2028-01-15', business_result_accounting: null, items: [item],
 };
-const child = { ...parent, id: id(11), repeat_parent_id: parent.id };
+const child = { ...parent, id: id(11), repeat_parent_id: parent.id, voucher_date: '2028-02-15' };
 const due = { building_id: building, parent_id: parent.id, due_date: '2028-02-15', child_id: null };
 const withChild = { ...due, child_id: child.id };
 const recurring = (rows: unknown, schedules: Parameters<typeof reviewRecurringExpenses>[2] = [due],
@@ -112,13 +112,43 @@ const recurring = (rows: unknown, schedules: Parameters<typeof reviewRecurringEx
   reviewRecurringExpenses(org, building, schedules, rows, recurringExpenseTypes(org, types));
 
 describe('Lịch chi theo từng lần lặp của bộ sinh', () => {
-  it('cùng gốc, mỗi lần lặp đối chiếu riêng kể cả khi đã dời ngày chi', () => {
+  it('cùng gốc, mỗi lần lặp đối chiếu riêng kể cả khi dời ngày chi nhưng vẫn phân bổ vào tháng 2', () => {
     const earlier = { ...due, due_date: '2028-02-08' };
-    const result = recurring([parent, { ...child, voucher_date: '2028-03-01' }], [earlier, withChild]);
+    const allocated = { ...item, start_date: '2028-02-29', end_date: '2028-03-31' };
+    const result = recurring([parent, { ...child, voucher_date: '2028-03-01', items: [allocated] }], [earlier, withChild]);
     expect(result.unverified).toBe(false);
     expect(result.issues).toMatchObject([{ kind: 'expense', buildingId: building, voucherId: parent.id,
       key: `recurring:${parent.id}:2028-02-08`, detail: expect.stringContaining('08/02/2028') }]);
     expect(recurring([parent], [earlier, due]).issues).toHaveLength(2);
+  });
+
+  it('dời ngày chi sang tháng 3 khi không có đủ kỳ phân bổ thì tháng 2 chưa khớp', () => {
+    for (const line of [item, { ...item, start_date: '2028-02-01' }, { ...item, end_date: '2028-02-29' }]) {
+      const moved = { ...child, voucher_date: '2028-03-01', items: [line] };
+      expect(recurring([parent, moved], [withChild]).issues).toMatchObject([{
+        label: 'Hạng mục chi định kỳ chưa khớp', detail: expect.stringContaining('ngày chi'),
+      }]);
+    }
+  });
+
+  it('dời kỳ phân bổ sang tháng 3 dù ngày chi và mã bảo dưỡng vẫn đúng thì tháng 2 chưa khớp', () => {
+    const march = { ...item, start_date: '2028-03-01', end_date: '2028-03-31' };
+    const moved = { ...child, items: [march, fixed] };
+    const result = recurring([parent, moved], [withChild]);
+    expect(result.unverified).toBe(false);
+    expect(result.issues).toMatchObject([{
+      label: 'Hạng mục chi định kỳ chưa khớp', detail: expect.stringContaining(type.name),
+    }]);
+    expect(result.issues[0].detail).toContain('kỳ phân bổ');
+    expect(result.issues[0].detail).toContain('02/2028');
+    expect(recurring([parent, { ...child, items: [march, item] }], [withChild]).issues).toEqual([]);
+  });
+
+  it('không tính hạng mục có phần phân bổ bằng 0 trong tháng cần chốt', () => {
+    const rounded = { ...item, amount: '1', start_date: '2028-01-31', end_date: '2028-02-29' };
+    for (const line of [rounded, { ...item, amount: 0 }]) {
+      expect(recurring([parent, { ...child, items: [line] }], [withChild]).issues).toHaveLength(1);
+    }
   });
 
   it.each(FIXED_FEE_KINDS)('lọc riêng dòng $key và phát hiện hạng mục còn thiếu trên phiếu con', ({ key }) => {

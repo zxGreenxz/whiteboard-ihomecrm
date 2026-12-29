@@ -20,7 +20,7 @@ const m = vi.hoisted(() => ({
   me: null as Record<string, unknown> | null,
   selfAdvanceProps: [] as Record<string, unknown>[],
 }));
-const ok = (data: unknown) => ({ data, status: 'success', fetchStatus: 'idle', isLoading: false, isError: false, error: null, refetch: vi.fn() });
+const ok = (data: unknown) => ({ data, dataUpdatedAt: 123, status: 'success', fetchStatus: 'idle', isLoading: false, isError: false, error: null, refetch: vi.fn() });
 
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org-a', organization: { id: 'org-a', memberType: m.memberType } }) }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: m.perms }) }));
@@ -41,8 +41,8 @@ vi.mock('@/hooks/useShareholderProfit', () => ({
   useProfitMonthly: () => ok(m.split === 'none' ? [{ ...closed, unallocated_profit: 3_000, shareholder_allocated_amount: 7_000 }] : snapshots),
   useProfitAllocations: () => ok([
     allocation,
-    { ...allocation, shareholder_id: 'other', amount: 22_000 },
-    { ...allocation, profit_monthly_id: 'previous', period_month: `${year - 1}-09-01`, amount: 2_000 },
+    { ...allocation, id: 'other', shareholder_id: 'other', amount: 22_000 },
+    { ...allocation, id: 'prev', profit_monthly_id: 'previous', period_month: `${year - 1}-09-01`, amount: 2_000 },
     { ...allocation, profit_monthly_id: 'foreign', building_id: 'b3', amount: 31_000 },
     { ...allocation, profit_monthly_id: 'obsolete', amount: 41_000 },
   ]),
@@ -108,10 +108,10 @@ const chiOf = (id: string) => within(cardOf(id)).queryByRole('button', { name: '
 const renderMobile = () => render(<ProfitOverviewMobile year={2026} onYearChange={vi.fn()} />);
 
 const year = 2026;
-const closed = { id: 'current', organization_id: 'org-a', building_id: 'b1', period_month: `${year}-09-01`,
+const closed = { id: 'current', revision_number: 1, organization_id: 'org-a', building_id: 'b1', period_month: `${year}-09-01`,
   adjusted_profit: 10_000, management_salary: 0, unallocated_profit: 10_000,
   unallocated_disposition: 'RETAINED_EARNINGS', status: 'LOCKED' };
-const allocation = { shareholder_id: 's1', profit_monthly_id: closed.id, building_id: 'b1', period_month: closed.period_month, amount: 7_000, percent: 50 };
+const allocation = { id: 'a1', shareholder_id: 's1', profit_monthly_id: closed.id, building_id: 'b1', period_month: closed.period_month, amount: 7_000, percent: 50 };
 const snapshots = [
   closed,
   { ...closed, id: 'loss', building_id: 'b2', unallocated_profit: -2_000, adjusted_profit: -2_000 },
@@ -119,13 +119,21 @@ const snapshots = [
   { ...closed, id: 'foreign', organization_id: 'org-b', building_id: 'b3' },
 ];
 
-vi.mock('@/hooks/useLandlordSettlement', () => ({
-  useLandlordIhomeProfit: () => ({
+vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
+vi.mock('@tanstack/react-query', async importOriginal => ({
+  ...await importOriginal<typeof import('@tanstack/react-query')>(),
+  useQuery: () => ({
     isError: m.split === 'failed' || m.split === 'stale',
-    data: m.split === 'failed' || m.split === 'pending' ? undefined : m.split === 'none' ? [] : [{
-      building_id: 'b1', period_month: closed.period_month, status: 'CLOSED',
-      profit: 10_000, manager_share: 2_000, landlord_share: 8_000,
-    }],
+    data: m.split === 'failed' || m.split === 'pending' ? undefined : {
+      settlements: m.split === 'none' ? [] : [{ building_id: 'b1', period_month: closed.period_month, status: 'CLOSED' }],
+      buildings: [
+        { id: 'b1', profit_monthly: [
+          { id: 'current', revision_number: 1, profit_allocations: [{ id: 'a1' }, { id: 'other' }] },
+          { id: 'previous', revision_number: 1, profit_allocations: [{ id: 'prev' }] },
+        ] },
+        { id: 'b2', profit_monthly: [{ id: 'loss', revision_number: 1, profit_allocations: [] }] },
+      ],
+    },
   }),
 }));
 

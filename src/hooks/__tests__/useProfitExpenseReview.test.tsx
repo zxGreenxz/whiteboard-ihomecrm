@@ -3,7 +3,9 @@ import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { FINANCE_SYNC_ENTRIES } from '../realtime/finance';
 import { useProfitExpenseReview } from '../useProfitExpenseReview';
+import { useProfitClosePreview } from '../useShareholderProfit';
 
 const api = vi.hoisted(() => ({
   rpc: vi.fn(), from: vi.fn(), user: 'actor', authRetry: vi.fn(), organization: '', buildings: vi.fn(),
@@ -20,9 +22,10 @@ const org = id(1), a = id(2), b = id(3);
 const type = { id: id(15), organization_id: org, category: null, name: 'Máy bơm', fee_category: null };
 const parent = {
   organization_id: org, building_id: a, id: id(4), code: 'GOC-MAU', repeat_parent_id: null,
-  business_result_accounting: null, items: [{ accounting_class: 'PNL', income_expense_type_id: type.id }],
+  voucher_date: '2028-01-15', business_result_accounting: null,
+  items: [{ accounting_class: 'PNL', income_expense_type_id: type.id, amount: 100, start_date: null, end_date: null }],
 };
-const child = { ...parent, id: id(10), repeat_parent_id: parent.id };
+const child = { ...parent, id: id(10), repeat_parent_id: parent.id, voucher_date: '2028-02-15' };
 const due = { building_id: a, parent_id: parent.id, due_date: '2028-02-15', child_id: null };
 const scope = { organizationId: org, period: '2028-02-01', buildingIds: [a], enabled: true, recurringExpenses: [due] };
 const empty = { permissions: { __superadmin: true }, restricted: true, contracts: [], followups: [], vouchers: [], postings: [] };
@@ -39,8 +42,10 @@ const missing = { ...empty, contracts: [contract], followups: [{
 }] };
 const commissionRpc = 'profit_commission_checks_read_v1';
 const view = (...ids: string[]) => ({ view: { org_wide: false, building_ids: ids } });
+type Options = Parameters<typeof useProfitExpenseReview>[0];
 let permissions: unknown, commissionData: unknown, vouchers: (typeof parent | typeof child)[] | null, catalog: unknown[] | null;
 let filters: unknown[][][];
+let previewExpenses: Options['recurringExpenses'];
 
 function tableRead(table: string) {
   const calls: unknown[][] = [];
@@ -71,16 +76,26 @@ beforeEach(() => {
   vouchers = [parent];
   catalog = [type];
   filters = [];
+  previewExpenses = [due];
   api.rpc.mockImplementation((name: string) => {
     if (name === 'get_my_permissions_v2') return Promise.resolve(permissions).then(data => ({ data, error: null }));
     if (name === commissionRpc) return { abortSignal: async () => ({ data: await commissionData, error: null }) };
+    if (name === 'profit_close_preview_v2') return { error: null, data: {
+      organization_id: org, period_month: scope.period, source_hash: 'a'.repeat(32), recurring_expenses: previewExpenses,
+      blocking_vouchers: [], settlement_buildings: [], buildings: [{
+        building_id: a, building_name: 'Tòa mẫu', building_source_hash: 'b'.repeat(32),
+        source_revenue: 0, source_expense: 0, computed_profit: 0, adjustment_amount: 0, management_salary: 0,
+        distributable_profit: 0, shareholder_percent_total: 100, shareholder_allocated_amount: 0, unallocated_profit: 0,
+        unallocated_disposition: null, unallocated_disposition_reason: null, shareholder_allocations: [], manager_allocations: [],
+        current_snapshot: null, current_status: null, current_is_stale: false, current_stale_reason: null,
+      }],
+    } };
     throw new Error('Lệnh ngoài phạm vi');
   });
   api.from.mockImplementation(tableRead);
 });
 afterEach(cleanup);
 
-type Options = Parameters<typeof useProfitExpenseReview>[0];
 function show(patch: Partial<Options> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   const wrapper = ({ children }: { children: ReactNode }) =>
@@ -241,12 +256,44 @@ it('chỉ đọc gốc và con theo mã trong preview, đổi kỳ khi preview t
     ['eq', 'building_id', a], ['eq', 'type', 'EXPENSE'], ['is', 'deleted_at', null],
     ['in', 'approval_status', ['APPROVED', 'UNAPPROVED']], ['in', 'id', [parent.id]],
   ]));
-  expect(JSON.stringify(filters)).not.toMatch(/repeat_next_date|repeat_remaining|voucher_date/);
+  const fields = String(filters[1].find(([op]) => op === 'select')?.[1]);
+  expect(fields).toContain('voucher_date');
+  const itemFields = fields.match(/income_expense_items\(([^)]*)\)/)?.[1].split(',').map(field => field.trim());
+  expect(itemFields).toEqual(expect.arrayContaining(['amount', 'start_date', 'end_date']));
+  expect(JSON.stringify(filters)).not.toMatch(/repeat_next_date|repeat_remaining/);
   hook.rerender({ ...scope, recurringExpenses: [{ ...due, child_id: child.id }] });
   await settled(hook);
   expect(filters[3]).toContainEqual(['in', 'id', [parent.id, child.id]]);
   expect(hook.result.current.issues.map(i => i.kind)).toEqual(['commission']);
   expect(hook.result.current.errors).toEqual([]);
+});
+
+it.each(['sinh phiếu con', 'dừng lịch', 'sửa hạng mục'])('realtime cập nhật cả lịch và phiếu khi máy khác %s', async action => {
+  const editing = action === 'sửa hạng mục';
+  const table = editing ? 'income_expense_items' : 'income_expenses';
+  const generated = [{ ...due, child_id: child.id }];
+  if (editing) {
+    previewExpenses = generated;
+    vouchers = [parent, { ...child, items: [{ ...child.items[0], amount: 0 }] }];
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const hook = renderHook(() => {
+    const preview = useProfitClosePreview(org, scope.period, [], [a]);
+    return useProfitExpenseReview({ ...scope, recurringExpenses: preview.data?.recurring_expenses });
+  }, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+  await waitFor(() => expect(hook.result.current.issues).toMatchObject([{
+    label: editing ? 'Hạng mục chi định kỳ chưa khớp' : 'Lịch chi định kỳ đến hạn',
+  }]));
+
+  previewExpenses = action === 'dừng lịch' ? [] : generated;
+  vouchers = action === 'dừng lịch' ? [parent] : [parent, child];
+  const entry = FINANCE_SYNC_ENTRIES.find(e => e.table === table)!;
+  await act(async () => {
+    await Promise.all(entry.keys.map(queryKey => client.invalidateQueries({ queryKey })));
+  });
+  expect(api.rpc.mock.calls.filter(([name]) => name === 'profit_close_preview_v2')).toHaveLength(2);
+  await waitFor(() => expect(hook.result.current).toMatchObject({ issues: [], errors: [], isLoading: false }));
+  if (action === 'sinh phiếu con') expect(filters[filters.length - 1]).toContainEqual(['in', 'id', [parent.id, child.id]]);
 });
 
 it.each([{ value: null, errors: 1 }, { value: undefined, errors: 1 }, { value: [], errors: 0 }])(

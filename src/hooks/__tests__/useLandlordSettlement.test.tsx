@@ -14,6 +14,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: state.rpc } 
 import {
   landlordSettlementKeys,
   useConfirmLandlordMonth,
+  useLandlordIhomeProfit,
   useUpdateLandlordHandoverNote,
   useUpsertLandlordOperation,
 } from '@/hooks/useLandlordSettlement';
@@ -23,7 +24,27 @@ const SO = '00000000-0000-4000-8000-000000000021';
 let qc = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
 const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); qc = new QueryClient({ defaultOptions: { mutations: { retry: false } } }); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks(); qc = new QueryClient({ defaultOptions: { mutations: { retry: false } } }); });
+
+it('qua 00:00 giờ Việt Nam phải tải mô hình mới dù vừa xem tháng tương lai', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2025-01-31T23:59:59+07:00') });
+  const period = '2025-02-01';
+  const row = { building_id: TOA, period_month: period, status: 'OPEN', profit: 100, manager_share: 20, landlord_share: 80 };
+  state.rpc.mockResolvedValue({ data: [], error: null });
+  const { result, rerender } = renderHook(() => useLandlordIhomeProfit(period, period), { wrapper });
+  expect(state.rpc).not.toHaveBeenCalled();
+  // Kể cả khi nguồn khác đã ghi [] vào cache trong 30 giây còn mới.
+  qc.setQueriesData({ queryKey: ['landlord-settlement', 'ihome'] }, []);
+
+  state.rpc.mockResolvedValue({ data: [row], error: null });
+  vi.setSystemTime(new Date('2025-02-01T00:00:00+07:00'));
+  rerender();
+  expect(result.current.data).toBeUndefined();
+  expect(result.current.isFetching).toBe(true);
+  expect(state.rpc).toHaveBeenCalledWith('landlord_ihome_profit_v1', { p_from: period, p_to: period });
+  await waitFor(() => expect(result.current.data).toEqual([row]));
+  expect(state.rpc).toHaveBeenCalledOnce();
+});
 
 it('lưu cài đặt gửi % và tiền cố định đúng tên tham số, kèm tháng đang xem', async () => {
   state.rpc.mockResolvedValue({

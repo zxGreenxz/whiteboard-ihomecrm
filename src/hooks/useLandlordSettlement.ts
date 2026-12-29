@@ -9,6 +9,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { vnTodayISO } from '@/lib/vnDate';
 import {
   accountantLinkReceiptSchema,
   bookCodesReceiptSchema,
@@ -139,14 +140,17 @@ export const useLandlordShareLinks = (buildingId: string | null, enabled = true)
  * Phần chủ nhà theo toà × tháng cho dòng "Lợi nhuận của iHome" trên Báo cáo LN (tháng chốt = số đã chốt,
  * tháng mở = số tạm tính). Chỉ toà người gọi xem được. from/to: 'YYYY-MM-01'.
  */
-export const useLandlordIhomeProfit = (from: string | null, to: string | null) =>
-  useQuery({
+export const useLandlordIhomeProfit = (from: string | null, to: string | null) => {
+  // Cả dòng lợi nhuận và bảng chốt dùng chung cache. Qua 00:00 giờ VN phải đọc lại mô hình.
+  const future = !!from && from > vnTodayISO();
+  return useQuery<LandlordIhomeProfitRow[]>({
     meta: { label: 'lợi nhuận của iHome', errorDisplay: 'inline' },
-    queryKey: ['landlord-settlement', 'ihome', from ?? '', to ?? ''],
-    enabled: !!from && !!to,
+    queryKey: ['landlord-settlement', 'ihome', from ?? '', to ?? '', future],
+    enabled: !!from && !!to && !future,
+    placeholderData: future ? [] : undefined,
     queryFn: async () => {
       const rows: LandlordIhomeProfitRow[] = [];
-      if (!from || !to) return rows;
+      if (!from || !to || future) return rows;
       for (const range of landlordProfitRanges(from, to)) {
         const { data, error } = await goiRpcQuyetToan('landlord_ihome_profit_v1', range);
         if (error) throw error;
@@ -156,6 +160,7 @@ export const useLandlordIhomeProfit = (from: string | null, to: string | null) =
     },
     staleTime: 30_000,
   });
+};
 
 /**
  * Link chủ nhà hoặc kế toán — không cần đăng nhập. `null` = link sai hoặc đã thu hồi

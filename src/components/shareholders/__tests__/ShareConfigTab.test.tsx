@@ -111,11 +111,12 @@ function cells(name: string) {
 
 it("tính từ tòa thật, chỉ cộng cổ đông còn hiệu lực, giữ lại cả phần thiếu 1% và tòa chưa gán", () => {
   render(<ShareConfigTab />);
-  expect(screen.getByText("Tổng tỷ lệ theo tòa · 05/2030 · Công ty org-a")).toBeTruthy();
+  expect(screen.getByText("Cài đặt hiện tại (tháng đang dùng) · 05/2030 · Công ty org-a")).toBeTruthy();
+  expect(screen.getByRole("columnheader", { name: "Cài đặt hiện tại" })).toBeTruthy();
   expect(screen.getAllByRole("row")).toHaveLength(7); // 6 tòa và tiêu đề
   expect(cells("Tòa trống")).toEqual(["Tòa trống", "Chưa gán", "0%", "Giữ lại 100%"]);
   expect(cells("Tòa thiếu")).toEqual(["Tòa thiếu", "Cổ đông A1 49% · Cổ đông A2 50%", "99%", "Giữ lại 1%"]);
-  expect(cells("Tòa đủ").slice(2)).toEqual(["100%", "Đủ 100%"]);
+  expect(cells("Tòa đủ").slice(2)).toEqual(["100%", "Đã gán 100%"]);
   expect(screen.getByText(/quy tắc gom.*1%.*không chuyển vào quỹ chung/)).toBeTruthy();
   expect(screen.getByText(/Ngừng áp dụng · Không tính/)).toBeTruthy();
   expect(screen.queryByText(/Tòa ảo|Tòa đã xóa|Đã xóa|Tòa B|Cổ đông B|Quản lý B|Nhóm B/)).toBeNull();
@@ -124,12 +125,12 @@ it("tính từ tòa thật, chỉ cộng cổ đông còn hiệu lực, giữ l�
   expect(kpis.getByText("2 tòa giữ lại · 1 tòa vượt 100%")).toBeTruthy();
 });
 
-it("nêu đủ từng phần vượt, số cần giảm và chặn chốt, vẫn cho sửa cấu hình", () => {
+it("nêu phần vượt trong cài đặt hiện tại, vẫn cho sửa cấu hình", () => {
   render(<ShareConfigTab />);
   expect(cells("Tòa vượt")).toEqual([
-    "Tòa vượt", "Cổ đông A1 70,01% · Cổ đông A2 30,02%", "100,03%", "Vượt 0,03% · Không thể chốt",
+    "Tòa vượt", "Cổ đông A1 70,01% · Cổ đông A2 30,02%", "100,03%", "Vượt 0,03%",
   ]);
-  expect(screen.getByText(/1 tòa vượt 100%.*trước khi chốt/)).toBeTruthy();
+  expect(screen.getByText(/1 tòa vượt 100%.*Kiểm tra lại/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Sửa Cổ đông A1" }).hasAttribute("disabled")).toBe(false);
 });
 
@@ -202,6 +203,16 @@ it.each(["Sửa Cổ đông A1", "Sửa Quản lý A", "＋ Thêm cổ đông", 
 
 const poolRule = { building_id: "empty", from_month: period, share_percent: 44, retained_percent: 1 };
 
+it("hoán đổi 44% và 11% vẫn chỉ hiển thị phép cộng, cần xem trước theo người góp và kỳ chọn", () => {
+  state.pool.mockReturnValue(ok({ rules: [poolRule] }));
+  state.extraShares = [share("empty", "s1", 44), share("empty", "s2", 11), share("empty", "third", 44)];
+  render(<ShareConfigTab />);
+  expect(cells("Tòa trống")[1]).toContain("Cổ đông A2 11% · Cổ đông thứ ba 44%");
+  expect(cells("Tòa trống").slice(2)).toEqual(["99%", "Giữ lại 1% theo quy tắc"]);
+  expect(screen.getByText("Xem trước khi chốt").parentElement?.textContent).toMatch(/đối chiếu người góp.*kỳ cụ thể/);
+  expect(document.body.textContent).not.toMatch(/Khi chốt tháng|đúng hai người|hợp lệ|đủ điều kiện|có thể chốt|không thể chốt/i);
+});
+
 it("tách 44% × 2 khỏi trực tiếp đúng một lần và giữ 1% theo quy tắc hiệu lực", () => {
   state.pool.mockReturnValue(ok({ rules: [
     poolRule, { ...poolRule, from_month: "2030-03-01", share_percent: 40 },
@@ -211,15 +222,15 @@ it("tách 44% × 2 khỏi trực tiếp đúng một lần và giữ 1% theo quy
   state.extraShares = [share("empty", "s1", 44), share("empty", "s2", 44), share("empty", "third", 11)];
   const { rerender } = render(<ShareConfigTab />);
   expect(state.pool).toHaveBeenCalledWith("org-a", 10000);
-  expect(cells("Tòa trống")[1]).toContain("Trực tiếp 11% · Góp 88% (44% × 2) · Giữ lại 1%");
-  expect(cells("Tòa trống").slice(2)).toEqual(["99%", "Giữ lại 1%"]);
+  expect(cells("Tòa trống")[1]).toContain("Trực tiếp ước tính 11% · Góp theo quy tắc 88% (44% × 2) · Giữ lại 1%");
+  expect(cells("Tòa trống").slice(2)).toEqual(["99%", "Giữ lại 1% theo quy tắc"]);
   expect(cells("Tòa mở")[1]).not.toContain("Góp");
   expect(screen.queryByText(/chưa khớp quy tắc/)).toBeNull();
   state.extraShares[2] = share("empty", "third", 12);
   rerender(<ShareConfigTab />);
-  expect(cells("Tòa trống").slice(2)).toEqual(["100%", "Thừa 1% sau khi tính phần giữ lại · Không thể chốt"]);
+  expect(cells("Tòa trống").slice(2)).toEqual(["100%", "Thừa 1% sau khi tính phần giữ lại"]);
   expect(screen.getByText("1/4 tòa")).toBeTruthy();
-  expect(screen.getByText(/1 tòa chưa khớp quy tắc/)).toBeTruthy();
+  expect(screen.getByText(/1 tòa có tỷ lệ chưa khớp quy tắc/)).toBeTruthy();
   state.extraShares[2] = share("empty", "third", 10.99);
   rerender(<ShareConfigTab />);
   expect(cells("Tòa trống")[3]).toContain("Thiếu 0,01%");

@@ -26,9 +26,8 @@ const state = vi.hoisted(() => ({
   closeError: null as Error | null,
   closeVariables: null as { organizationId: string; periodMonth: string } | null,
   profitState: null as unknown,
-  settlements: [] as { building_id: string; period_month: string }[] | undefined,
-  settlementFetching: false,
-  settlementError: false,
+  stateFetching: false,
+  stateError: false,
   closingStatus: [] as unknown[],
   preview: undefined as ProfitClosePreview | undefined,
   closeCalls: [] as unknown[],
@@ -95,21 +94,14 @@ vi.mock("@/hooks/useShareholderProfit", () => ({
   useProfitCloseState: (organizationId?: string) => ({
     data: organizationId ? state.profitState : undefined,
     isLoading: false,
-    isFetching: false,
-    isError: false,
+    isFetching: state.stateFetching,
+    isError: state.stateError,
     error: null,
     refetch: vi.fn(),
   }),
   useProfitTotalGroupPeers: () => ({ data: {}, status: "success", fetchStatus: "idle", isLoading: false, isError: false, error: null, refetch: vi.fn() }),
 }));
 // Bộ dò chi cố định + toà vận hành (rà 21/10 F20/F07) — mock gọn một chỗ.
-vi.mock("@/hooks/useLandlordSettlement", () => ({
-  useLandlordIhomeProfit: () => ({
-    data: state.settlements, status: state.settlementError ? "error" : state.settlements ? "success" : "pending",
-    isLoading: !state.settlements && !state.settlementError, isFetching: state.settlementFetching,
-    isError: state.settlementError, refetch: vi.fn(),
-  }),
-}));
 vi.mock("@/hooks/useProfitLockChecks", () => ({
   useProfitLockChecks: () => state.lockChecks,
 }));
@@ -153,6 +145,7 @@ const dong = (buildingId: string, buildingName: string): ProfitCloseStateRow => 
   building_name: buildingName,
   is_virtual: false,
   building_deleted: false,
+  is_settlement: false,
   status: "LOCKED",
   computed_profit: 1_000_000,
   adjusted_profit: 1_000_000,
@@ -227,9 +220,8 @@ beforeEach(() => {
   state.closeError = null;
   state.closeVariables = null;
   state.profitState = TRANG_THAI;
-  state.settlements = [];
-  state.settlementFetching = false;
-  state.settlementError = false;
+  state.stateFetching = false;
+  state.stateError = false;
   state.preview = undefined;
   state.closeCalls = [];
   state.postLock = undefined;
@@ -291,6 +283,7 @@ describe("ProfitLockTab — mở khoá tháng có lý do", () => {
     expect(state.unlockCalls[0]).toEqual({
       organizationId: ORG,
       periodMonth: KY,
+      expectedStateHash: TRANG_THAI.state_hash,
       buildingIds: [B1, B2],
       reason: "Sửa phiếu PC2607001 nhập sai số tiền",
     });
@@ -315,17 +308,23 @@ describe("ProfitLockTab — mở khoá tháng có lý do", () => {
 });
 
 describe("Phạm vi mở khoá và đặt lại", () => {
-  it("chờ mô hình đúng tháng, bỏ qua tháng khác và loại nhà vận hành trước khi tự chọn", async () => {
-    state.settlements = undefined;
+  it("chỉ có quyền mở vẫn loại nhà vận hành theo snapshot, kể cả khi không xem được danh sách nhà", async () => {
+    state.profitState = readProfitState({
+      ...TRANG_THAI, rows: TRANG_THAI.rows.map(row => ({ ...row, is_settlement: undefined })),
+    }, ORG, KY);
     const { rerender } = render(<ProfitLockTab organizations={ORGS} />);
-    const unlock = await screen.findByRole("button", { name: /Mở khoá .* đã chọn/ });
-    expect((unlock as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: /Đặt lại .* đã chọn/ }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.queryByLabelText("Chọn 102LVT")).toBeNull();
-    fireEvent.click(unlock);
+    expect(await screen.findByLabelText("Chọn 102LVT")).toBeTruthy();
+    expect(screen.getByText(/chỉ có thể xem số liệu/)).toBeTruthy();
+    for (const name of [/Mở khoá .* đã chọn/, /Đặt lại .* đã chọn/]) {
+      const button = screen.getByRole("button", { name }) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+      fireEvent.click(button);
+    }
     expect(state.impactArgs.some(arg => arg.enabled)).toBe(false);
 
-    state.settlements = [{ building_id: B1, period_month: "2000-01-01" }, { building_id: B2, period_month: KY }];
+    state.profitState = readProfitState({ ...TRANG_THAI,
+      rows: [TRANG_THAI.rows[0], { ...TRANG_THAI.rows[1], is_settlement: true }],
+    }, ORG, KY);
     rerender(<ProfitLockTab organizations={ORGS} />);
     expect(screen.queryByLabelText("Chọn 102LVT")).toBeNull();
     fireEvent.click(await screen.findByRole("button", { name: "Mở khoá 1 nhà đã chọn" }));
@@ -333,7 +332,9 @@ describe("Phạm vi mở khoá và đặt lại", () => {
     expect(state.impactArgs.at(-1)?.buildingIds).toEqual([B1]);
     fireEvent.change(within(dialog).getByLabelText("Lý do mở khoá"), { target: { value: "Sửa thu chi cho 15KV" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Mở khoá 1 nhà" }));
-    await waitFor(() => expect(state.unlockCalls).toMatchObject([{ buildingIds: [B1] }]));
+    await waitFor(() => expect(state.unlockCalls).toMatchObject([{
+      buildingIds: [B1], expectedStateHash: TRANG_THAI.state_hash,
+    }]));
   });
 
   it.each(["Mở khoá", "Đặt lại"])("%s huỷ xác nhận cũ khi nhà chuyển sang vận hành hộ", async action => {
@@ -341,7 +342,7 @@ describe("Phạm vi mở khoá và đặt lại", () => {
     fireEvent.click(await screen.findByRole("button", { name: action + " 2 nhà đã chọn" }));
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Kiểm tra lại cả hai nhà" } });
-    state.settlements = [{ building_id: B2, period_month: KY }];
+    state.profitState = { ...TRANG_THAI, rows: [TRANG_THAI.rows[0], { ...TRANG_THAI.rows[1], is_settlement: true }] };
     rerender(<ProfitLockTab organizations={ORGS} />);
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(state.impactArgs.at(-1)?.enabled).toBe(false);
@@ -373,38 +374,131 @@ describe("Phạm vi mở khoá và đặt lại", () => {
     }
   });
 
-  it("huỷ đặt lại khi hash toàn kỳ đổi dù danh sách nhà giữ nguyên", async () => {
+  it.each(["Mở khoá", "Đặt lại"])("%s huỷ khi hash toàn kỳ đổi dù danh sách nhà giữ nguyên", async action => {
     const { rerender } = render(<ProfitLockTab organizations={ORGS} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Đặt lại 2 nhà đã chọn" }));
+    fireEvent.click(await screen.findByRole("button", { name: action + " 2 nhà đã chọn" }));
     await screen.findByRole("alertdialog");
     state.profitState = { ...TRANG_THAI, state_hash: "c".repeat(32) };
     rerender(<ProfitLockTab organizations={ORGS} />);
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(state.resetCalls).toEqual([]);
+    expect([...state.unlockCalls, ...state.resetCalls]).toEqual([]);
   });
 
   it("không dùng cache đang tải lại hoặc lỗi để mở khoá hay đặt lại", async () => {
-    state.settlementFetching = true;
+    state.stateFetching = true;
     const { rerender } = render(<ProfitLockTab organizations={ORGS} />);
     for (const action of ["Mở khoá", "Đặt lại"]) {
       expect((await screen.findByRole("button", { name: action + " 2 nhà đã chọn" }) as HTMLButtonElement).disabled).toBe(true);
     }
-    state.settlementFetching = false;
-    state.settlementError = true;
+    state.stateFetching = false;
+    state.stateError = true;
     rerender(<ProfitLockTab organizations={ORGS} />);
     for (const action of [/Mở khoá .* đã chọn/, /Đặt lại .* đã chọn/]) {
       expect((screen.getByRole("button", { name: action }) as HTMLButtonElement).disabled).toBe(true);
     }
   });
 
+  it.each(["Mở khoá", "Đặt lại"])("report.blocked đóng hộp %s, giữ vùng chọn và buộc xác nhận mới", async action => {
+    const report = { organizationId: ORG, period: KY, buildingIds: [B1, B2], partialView: false, filtered: false };
+    const tab = (blocked: boolean) => <ProfitLockTab organizations={ORGS} report={{ ...report, blocked }} />;
+    const { rerender } = render(tab(false));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Chọn 102LVT", checked: true }));
+    const name = action + " 1 nhà đã chọn";
+    fireEvent.click(screen.getByRole("button", { name }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Đối chiếu lại tháng này" } });
+
+    rerender(tab(true));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    const button = screen.getByRole("button", { name }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(state.impactArgs.at(-1)?.enabled).toBe(false);
+
+    rerender(tab(false));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "Chọn 102LVT", checked: false })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name }));
+    expect((within(await screen.findByRole("alertdialog")).getByRole("textbox") as HTMLTextAreaElement).value).toBe("");
+    expect([...state.unlockCalls, ...state.resetCalls]).toEqual([]);
+  });
+
+  it("report.blocked đóng hộp chốt và giữ số điều chỉnh, lý do, ghi chú cùng vùng chọn", async () => {
+    const report = { organizationId: ORG, period: KY, buildingIds: [B1, B2], partialView: false, filtered: false };
+    const tab = (blocked: boolean) => <ProfitLockTab organizations={CLOSE_ORGS} report={{ ...report, blocked }} />;
+    state.profitState = { ...TRANG_THAI, can_lock: true, rows: [], snapshot_count: 0, snapshot_ids: [], locked_count: 0 };
+    state.preview = { organization_id: ORG, period_month: KY, source_hash: "c".repeat(32), is_locked: false,
+      is_stale: false, rows: [previewRow(), { ...previewRow(), building_id: B2, building_name: "102LVT" }],
+      blocking_vouchers: [], settlement_buildings: [] };
+    const { rerender } = render(tab(false));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Chọn 102LVT", checked: true }));
+    fireEvent.change(screen.getByLabelText("Điều chỉnh lợi nhuận 15KV"), { target: { value: "-25000" } });
+    fireEvent.change(screen.getByLabelText("Lý do điều chỉnh 15KV"), { target: { value: "Sửa khoản chi 15KV" } });
+    fireEvent.change(screen.getByPlaceholderText("Không bắt buộc cho lần chốt đầu"), { target: { value: "Chốt riêng 15KV" } });
+    const name = "Chốt 1 nhà đã chọn";
+    const button = screen.getByRole("button", { name }) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    fireEvent.click(button);
+    await screen.findByRole("alertdialog");
+
+    rerender(tab(true));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(state.closeCalls).toEqual([]);
+
+    rerender(tab(false));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByDisplayValue("-25000")).toBeTruthy();
+    expect(screen.getByDisplayValue("Sửa khoản chi 15KV")).toBeTruthy();
+    expect(screen.getByDisplayValue("Chốt riêng 15KV")).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "Chọn 102LVT", checked: false })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Chốt 1 nhà" }));
+    await waitFor(() => expect(state.closeCalls).toMatchObject([{ buildingIds: [B1], reason: "Chốt riêng 15KV" }]));
+  });
+
+  it.each([true, false])("thiếu mô hình ngoài bộ lọc chặn mọi thao tác ghi (canLock=%s)", async canLock => {
+    state.profitState = { ...TRANG_THAI, can_lock: canLock,
+      rows: [TRANG_THAI.rows[0], { ...TRANG_THAI.rows[1], is_settlement: undefined }] };
+    state.preview = { organization_id: ORG, period_month: KY, source_hash: "c".repeat(32), is_locked: true,
+      is_stale: false, rows: [{ ...previewRow(), current_snapshot: TRANG_THAI.rows[0] }],
+      blocking_vouchers: [], settlement_buildings: [] };
+    const report = { organizationId: ORG, period: KY, buildingIds: [B1], partialView: true, filtered: true };
+    render(<ProfitLockTab organizations={canLock ? CLOSE_ORGS : ORGS} report={report} />);
+    expect(await screen.findByLabelText("Chọn 15KV")).toBeTruthy();
+    const actions = canLock ? ["Chốt lại", "Mở khoá", "Đặt lại"] : ["Mở khoá", "Đặt lại"];
+    for (const action of actions) {
+      expect((await screen.findByRole("button", { name: action + " 1 nhà đã chọn" }) as HTMLButtonElement).disabled).toBe(true);
+    }
+  });
+
+  it("nhà vận hành đã xoá mềm vắng ở preview không cản chốt chung hoặc bị đặt lại", async () => {
+    const deleted = { ...TRANG_THAI.rows[1], building_deleted: true, is_settlement: true };
+    state.profitState = { ...TRANG_THAI, can_lock: true, has_out_of_scope_snapshots: true,
+      rows: [deleted], snapshot_ids: [deleted.id], snapshot_count: 1, locked_count: 1, active_real_snapshot_count: 0 };
+    state.preview = { organization_id: ORG, period_month: KY, source_hash: "c".repeat(32), is_locked: false,
+      is_stale: false, rows: [previewRow()], blocking_vouchers: [], settlement_buildings: [] };
+    render(<ProfitLockTab organizations={CLOSE_ORGS} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Chốt 1 nhà đã chọn" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Chốt 1 nhà" }));
+    await waitFor(() => expect(state.closeCalls).toMatchObject([{ buildingIds: [B1] }]));
+    expect(screen.queryByText(/nhà ảo hoặc đã xoá/)).toBeNull();
+    expect((screen.getByRole("button", { name: "Đặt lại 0 nhà đã chọn" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("chỉ đặt lại nhà đã xoá ngoài bảng, kiểm hash và ID toàn kỳ, không đụng nhà vận hành hoặc nhà còn dùng", async () => {
     const deleted = { ...dong("old", "Nhà cũ"), building_deleted: true };
     const ids = [...TRANG_THAI.snapshot_ids, deleted.id];
     state.profitState = { ...TRANG_THAI, has_out_of_scope_snapshots: true,
-      rows: [...TRANG_THAI.rows, deleted], snapshot_count: 3, snapshot_ids: ids, can_lock: true };
+      rows: [TRANG_THAI.rows[0], { ...TRANG_THAI.rows[1], is_settlement: true, building_deleted: true }, deleted],
+      snapshot_count: 3, locked_count: 3, active_real_snapshot_count: 1, snapshot_ids: ids, can_lock: true };
     state.preview = { organization_id: ORG, period_month: KY, source_hash: "a".repeat(32), is_locked: true, is_stale: false,
       rows: [{ ...previewRow(), current_snapshot: TRANG_THAI.rows[0] }], blocking_vouchers: [],
-      settlement_buildings: [{ building_id: B2, building_name: "102LVT", closed: true }] };
+      settlement_buildings: [] };
     const report = { organizationId: ORG, period: KY, buildingIds: [B1], partialView: false, filtered: true };
     const { rerender } = render(<ProfitLockTab organizations={CLOSE_ORGS} report={report} />);
     const button = await screen.findByRole("button", { name: "Đặt lại 1 nhà ảo hoặc đã xoá" });
@@ -459,6 +553,24 @@ describe("ProfitLockTab — tháng chốt kiểu cũ (N-A3-01)", () => {
     expect(screen.queryByText('Chưa tải được số liệu chốt lợi nhuận.')).toBeNull();
     expect(state.closeCalls).toHaveLength(0);
     expect(state.unlockCalls).toHaveLength(0);
+  });
+
+  it.each(["CARRY_FORWARD", "RETAINED_EARNINGS"])("loại DRAFT %s khỏi KPI lịch sử và tổng chuyển kỳ", async disposition => {
+    state.profitState = readProfitState({ ...TRANG_THAI, locked_count: 1, draft_count: 1, rows: [
+      { ...TRANG_THAI.rows[0], shareholder_allocated_amount: 600_000, house_pool_amount: 100_000,
+        unallocated_profit: 300_000, unallocated_disposition: "RETAINED_EARNINGS" },
+      { ...TRANG_THAI.rows[1], status: "DRAFT", locked_at: null, shareholder_allocated_amount: 800_000,
+        house_pool_amount: 50_000, unallocated_profit: 150_000, unallocated_disposition: disposition },
+    ] }, ORG, KY);
+    const { container } = render(<ProfitLockTab organizations={ORGS} />);
+    expect(await screen.findByLabelText("Chọn 102LVT")).toBeTruthy();
+    expect(screen.getByText(/1\/2 nhà/)).toBeTruthy();
+    for (const selector of [".ph-kpi__value", ".ph-lock-total"]) {
+      const values = Array.from(container.querySelectorAll(selector), el => el.textContent);
+      expect(values.slice(-3)).toEqual([expect.stringMatching(/^1\.000\.000/), expect.stringMatching(/^700\.000/), expect.stringMatching(/^300\.000/)]);
+    }
+    expect(screen.queryByText(/^Chuyển kỳ sau 150\.000/)).toBeNull();
+    expect(screen.queryByTitle(/15KV · 102LVT/)).toBeNull();
   });
 
   it("tách chuyển kỳ có dấu khỏi phần giữ lại, cộng góp theo nhà đúng một lần", async () => {

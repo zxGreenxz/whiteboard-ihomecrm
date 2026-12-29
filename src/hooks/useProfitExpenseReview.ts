@@ -41,8 +41,8 @@ async function readRecurringExpenses(organizationId: string, due: readonly Profi
     for (const batch of chunks(schedules, 30)) {
       const ids = [...new Set(batch.flatMap(d => d.child_id ? [d.parent_id, d.child_id] : [d.parent_id]))];
       const rows = await fetchAllRows<unknown>((from, to) => supabase.from('income_expenses')
-        .select(`id,code,organization_id,building_id,repeat_parent_id,business_result_accounting,
-          items:income_expense_items(income_expense_type_id,accounting_class)`)
+        .select(`id,code,organization_id,building_id,repeat_parent_id,business_result_accounting,voucher_date,
+          items:income_expense_items(income_expense_type_id,accounting_class,amount,start_date,end_date)`)
         .eq('organization_id', organizationId).eq('building_id', buildingId).in('id', ids)
         .eq('type', 'EXPENSE').is('deleted_at', null).in('approval_status', ['APPROVED', 'UNAPPROVED'])
         .order('id').range(from, to).abortSignal(signal));

@@ -70,11 +70,13 @@ function billableSpan(c: Lease, start: string, end: string, today: string): Span
   const first = c.start_billing_date && c.start_billing_date > c.start_date ? c.start_billing_date : c.start_date;
   const planned = c.expected_move_out_date && c.expected_move_out_date < c.end_date ? c.expected_move_out_date : c.end_date;
   const last = c.actual_end_date ?? planned;
-  // Biên bản đã chốt cả tiền thuê và dư nợ bằng 0 chỉ miễn rà kỳ trả phòng.
-  if (c.status === 'TERMINATED' && last <= end && c.contract_terminations.some(t =>
-    t.status === 'COMPLETED' && t.approved_at && t.actual_move_out_date === last &&
-    t.prorated_rent === 0 && t.outstanding_debt === 0)) return;
   return daysInPeriod(start, end, first, last);
+}
+
+function exemptFromMissingRent(c: Lease, month: string) {
+  return c.status === 'TERMINATED' && c.actual_end_date?.slice(0, 7) === month && c.contract_terminations.some(t =>
+    t.status === 'COMPLETED' && t.approved_at && t.actual_move_out_date === c.actual_end_date &&
+    t.prorated_rent === 0 && t.outstanding_debt === 0);
 }
 
 // Cùng cách trừ ngày với Dự kiến. Không gộp min/max vì có thể bỏ sót khoảng trống giữa hai hoá đơn.
@@ -171,6 +173,7 @@ export function buildProfitIncomeIssues(data: IncomeReviewData): ProfitIncomeIss
           add('rent', room.building_id, `${c.id}:overlap`, room, 'Trùng ngày tính tiền thuê',
             `Nhiều hoá đơn cùng tính tiền thuê ngày ${duplicate} tháng ${monthLabel}.`, { contractId: c.id });
         }
+        if (exemptFromMissingRent(c, month)) continue;
         const days = dayRanges(span, d => !billed?.has(d));
         if (!days) continue;
         const invoiceId = withoutRent.get(c.id);

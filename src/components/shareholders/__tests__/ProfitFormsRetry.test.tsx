@@ -80,7 +80,7 @@ it('cổ đông mới: hồ sơ đã tạo mà tỷ lệ chưa xong ⇒ lần b�
   await waitFor(() => expect(close).toHaveBeenCalledWith(false));
   expect(m.create).toHaveBeenCalledTimes(1);
   expect(m.update).toHaveBeenCalledWith(expect.objectContaining({ id: 's-new' }));
-  expect(m.sync).toHaveBeenLastCalledWith({ shareholder_id: 's-new', rows: [] });
+  expect(m.sync).toHaveBeenLastCalledWith({ shareholder_id: 's-new', rows: [], scope, expectedShares: [] });
 });
 
 it('cổ đông: dấu lồng bản trước (shareholder-save) không chặn; lưu xong thì gỡ', async () => {
@@ -134,6 +134,32 @@ it('thêm theo khu chỉ lấy tòa được phép và chặn lưu khi mất quy
   fireEvent.click(saveButton());
   expect(m.update).not.toHaveBeenCalled();
   expect(m.sync).not.toHaveBeenCalled();
+});
+
+it('cổ đông giữ bản lúc mở khi tỷ lệ trong bộ nhớ đệm và bản nháp cùng thay đổi', async () => {
+  const original = { id: 's-b1', shareholder_id: 's1', organization_id: 'org-a', building_id: 'b1', percent: 44 };
+  m.shares = [original];
+  const props = { scope, open: true, onOpenChange: vi.fn(), shareholder };
+  const { rerender } = render(<ShareholderForm {...props} />);
+  fireEvent.change(screen.getByDisplayValue('44'), { target: { value: '43' } });
+  m.shares = [{ ...original, percent: 40 }];
+  rerender(<ShareholderForm {...props} />);
+  fireEvent.click(saveButton());
+  await waitFor(() => expect(m.sync).toHaveBeenCalledWith({
+    shareholder_id: 's1', scope, expectedShares: [original], rows: [{ building_id: 'b1', percent: 43 }],
+  }));
+  expect(m.update).toHaveBeenCalledWith(expect.objectContaining({ scope, expectedShares: [original] }));
+});
+
+it('quản lý gửi bản lúc mở dù đã tải lại nhóm lương trong khi sửa', async () => {
+  const original = { id: 'r1', manager_id: 'm1', organization_id: 'org-a', label: 'Lương', form: 'FIXED', basis: 'PER_BUILDING', amount: 100, percent: 0, is_active: true, building_ids: ['b1'] };
+  m.rules = [original];
+  const props = { scope, open: true, onOpenChange: vi.fn(), manager };
+  const { rerender } = render(<ProfitManagerForm {...props} />);
+  m.rules = [{ ...original, amount: 200 }];
+  rerender(<ProfitManagerForm {...props} />);
+  fireEvent.click(saveButton());
+  await waitFor(() => expect(m.save).toHaveBeenCalledWith(expect.objectContaining({ scope, expectedRules: [original] })));
 });
 
 it.each([['org-a','ngoai-quyen'], ['org-b','b1']])('giữ tỷ lệ cũ ngoài phạm vi %s/%s, không ghi cả hồ sơ', (organization_id, building_id) => {

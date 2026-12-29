@@ -19,7 +19,7 @@ type Row = Record<string, unknown>;
 const ORG = 'org-1';
 const PERIOD = '2026-10-01';
 const closeInput = (over: Row = {}) => ({ organizationId: ORG, periodMonth: PERIOD, buildingIds: ['b1'], adjustments: [], expectedSourceHash: 'a'.repeat(32), reason: '', reclose: false, ...over });
-const unlockInput = { organizationId: ORG, periodMonth: PERIOD, buildingIds: ['b1'], reason: 'Sửa phiếu tháng trước' };
+const unlockInput = { organizationId: ORG, periodMonth: PERIOD, expectedStateHash: 'a'.repeat(32), buildingIds: ['b1'], reason: 'Sửa phiếu tháng trước' };
 const resetInput = { organizationId: ORG, periodMonth: PERIOD, expectedStateHash: 'h', expectedSnapshotIds: ['s1'], reason: 'Đặt lại để chốt lại', targetBuildingIds: null };
 const mutate = (options: unknown, input: unknown) => (options as { mutationFn: (v: unknown) => Promise<Row> }).mutationFn(input);
 const keysOf = (name: string) => io.server.rpcCalls.filter(call => call.name === name).map(call => String(call.args.p_idempotency_key));
@@ -98,7 +98,18 @@ describe('chốt lợi nhuận (cách B, mã suy từ dấu)', () => {
 });
 
 describe('mở khoá lợi nhuận (cách B)', () => {
-  const unlockHash = (args: Row) => JSON.stringify([args.p_period_month, args.p_reason, args.p_building_ids]);
+  const unlockHash = (args: Row) => JSON.stringify([args.p_period_month, args.p_reason, args.p_building_ids, args.p_expected_source_hash]);
+  it('không gửi lại mã đang chờ với hash của lần chốt khác', async () => {
+    installProfit('profit_unlock_v2', unlockHash);
+    io.server.failNext('profit_unlock_v2', 'rpc', 'drop-after');
+    await expect(mutate(useUnlockProfitMonth(), unlockInput)).rejects.toBeTruthy();
+    await expect(mutate(useUnlockProfitMonth(), { ...unlockInput, expectedStateHash: 'b'.repeat(32) }))
+      .rejects.toMatchObject({ message: expect.stringContaining('đối chiếu') });
+    expect(keysOf('profit_unlock_v2')).toHaveLength(1);
+    await expect(mutate(useUnlockProfitMonth(), unlockInput)).resolves.toMatchObject({ idempotent_replay: true });
+    expect(writes).toBe(1);
+  });
+
   it('lệnh không tới máy chủ: gửi lại ngay đúng mã cũ', async () => {
     installProfit('profit_unlock_v2', unlockHash);
     io.server.failNext('profit_unlock_v2', 'rpc', 'drop-before');

@@ -92,7 +92,7 @@ import {
   resolveLockPrecheck,
 } from "@/lib/profitLockPrecheck";
 import { ProfitCloseChecks, blockingMessage, type CloseReviewActions } from "./ProfitCloseChecks";
-import { useLandlordIhomeProfit } from "@/hooks/useLandlordSettlement";
+import { isProfitHash } from "@/lib/profitReadModels";
 import { FixedFeeIssueList } from "@/components/reports/ProfitReportChecks";
 import { formatCurrency } from "@/lib/utils";
 import { useProfitUnlockSalaryImpact } from "@/hooks/profit-ledger/useProfitLedgerQueries";
@@ -108,6 +108,7 @@ interface ProfitLockTabProps {
     buildingIds: readonly string[];
     filtered: boolean;
     partialView: boolean;
+    blocked?: boolean;
   };
 }
 
@@ -191,6 +192,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const period = report?.period ?? periodOf(year, month);
+  const reportBlocked = report?.blocked === true;
   const [localOrganizationId, setOrganizationId] = useState("");
   const organizationId = report?.organizationId ?? localOrganizationId;
   const scopeKey = `${organizationId}:${period}`;
@@ -230,6 +232,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
   const [unlockGuard, setUnlockGuard] = useState<{
     organizationId: string;
     period: string;
+    expectedStateHash: string;
     buildingIds: string[];
     buildingNames: string[];
     signature: string;
@@ -306,20 +309,20 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
       ? previewQuery.data
       : undefined;
   const visibleIds = useMemo(() => report ? new Set(report.buildingIds) : null, [report?.buildingIds]);
-  const previewRows = useMemo(() => (preview?.rows ?? []).filter(r => !visibleIds || visibleIds.has(r.building_id)), [preview, visibleIds]);
+  // Phải biết mô hình của cả kỳ, kể cả nhà đã xoá hoặc nằm ngoài bộ lọc.
+  // Danh sách quyết toán theo quyền xem nhà có thể thiếu cả hai nhóm này.
+  const modelsReady = !!state && state.rows.every(row => typeof row.is_settlement === "boolean");
+  const stateReady = modelsReady && isProfitHash(state?.state_hash) && !stateQuery.isPlaceholderData;
+  const operatedInState = useMemo(() => new Set(
+    state?.rows.filter(row => row.is_settlement).map(row => row.building_id),
+  ), [state]);
+  const previewRows = useMemo(() => (preview?.rows ?? []).filter(row =>
+    !operatedInState.has(row.building_id) && (!visibleIds || visibleIds.has(row.building_id))),
+  [preview, visibleIds, operatedInState]);
   const separate = (preview?.settlement_buildings ?? []).filter(r => !visibleIds || visibleIds.has(r.building_id));
-  // Khi chỉ có quyền mở, máy chủ không trả phần xem trước. Bảo vệ cả bản cũ
-  // từng được chốt chung trước ngày tách mô hình.
   const unlockOnly = canUnlock && !canLock && !!organizationId;
-  const settlementQuery = useLandlordIhomeProfit(unlockOnly ? period : null, unlockOnly ? period : null);
-  const settlementReady = !unlockOnly || (settlementQuery.status === "success" && !!settlementQuery.data &&
-    !settlementQuery.isLoading && !settlementQuery.isPlaceholderData && !settlementQuery.isError);
-  const operatedKey = (unlockOnly
-    ? (settlementQuery.data ?? []).filter(r => r.period_month === period)
-    : preview?.settlement_buildings ?? []).map(r => r.building_id).sort().join(",");
-  const operatedInState = useMemo(() => new Set(operatedKey ? operatedKey.split(",") : []), [operatedKey]);
   const stateRows = useMemo<ProfitLockDisplayRow[]>(
-    () => (unlockOnly && settlementReady ? state?.rows ?? [] : []).filter(r =>
+    () => (unlockOnly ? state?.rows ?? [] : []).filter(r =>
       !r.is_virtual && !r.building_deleted && (!visibleIds || visibleIds.has(r.building_id))
       && !operatedInState.has(r.building_id)).map((row): ProfitLockDisplayRow => ({
       building_id: row.building_id,
@@ -362,7 +365,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
         locked_at: row.locked_at,
       },
     })),
-    [state, visibleIds, operatedInState, unlockOnly, settlementReady],
+    [state, visibleIds, operatedInState, unlockOnly],
   );
   // Người chỉ có quyền mở khoá không tải preview ⇒ đếm theo bảng ĐANG HIỂN THỊ (baseRows),
   // không theo previewRows (trước đây luôn rỗng ⇒ "Đã chốt toàn bộ" sai, không bao giờ báo lệch nguồn).
@@ -372,10 +375,11 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
   const sourceStale = statusRows.some(row => row.current_snapshot?.status === "LOCKED" && row.is_stale);
   const hasAnyLockedSnapshot = hasLocked;
   const hasSnapshots = (state?.snapshot_count ?? 0) > 0;
-  // Nhà đã chốt xen nhà chưa chốt giờ là trạng thái BÌNH THƯỜNG — đó chính là
-  // cái mà chốt-theo-từng-nhà tạo ra. Chỉ còn snapshot trên toà ảo/đã xoá mới là
-  // hỏng thật và vẫn phải "Đặt lại".
-  const mixedState = Boolean(state?.has_out_of_scope_snapshots);
+  // Snapshot vận hành cần bảo tồn, kể cả khi toà đã xoá. Chỉ các bản
+  // chốt chung ngoài phạm vi mới cần đặt lại trước khi tiếp tục chốt.
+  const outOfScopeRows = (state?.rows ?? []).filter(row =>
+    row.is_settlement === false && (row.is_virtual || row.building_deleted));
+  const mixedState = outOfScopeRows.length > 0;
   const peersQuery = useProfitTotalGroupPeers(canLock ? organizationId : undefined);
   const totalGroupPeers = useMemo(() => peersQuery.data ?? {}, [peersQuery.data]);
   const unallocatedProfitByBuilding = useMemo(
@@ -411,11 +415,9 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
     [selectedLockedRows],
   );
   // Nhà đang chọn CÓ snapshot — phạm vi của "Đặt lại" (xoá cả dòng DRAFT).
-  // Chỉ định đích tường minh, kể cả dòng ngoài bảng. Máy chủ kiểm lại mô hình
-  // khi ghi vì danh sách vận hành của người xem có thể thiếu nhà đã xoá.
-  const resetRows = mixedState
-    ? (state?.rows ?? []).filter(row => (row.is_virtual || row.building_deleted) && !operatedInState.has(row.building_id))
-    : selectedRows.filter(row => row.current_snapshot);
+  const currentByBuilding = new Map(state?.rows.map(row => [row.building_id, row]));
+  const resetRows = mixedState ? outOfScopeRows : selectedRows.filter(row =>
+    row.current_snapshot && currentByBuilding.get(row.building_id)?.is_settlement === false);
   const resetIds = resetRows.map(row => row.building_id).sort();
   const targetBuildingIds = useMemo(
     () => selectedRows.map((row) => row.building_id),
@@ -452,7 +454,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
   );
   const recloseMode = closeAction === "RECLOSE";
   // Không tự đổi phạm vi đã xác nhận khi có bản xem trước mới hoặc người khác chốt cùng lúc.
-  const closeSignature = JSON.stringify([scopeKey, preview?.source_hash, closeAction, targetBuildingIds, previewAdjustmentsKey,
+  const closeSignature = JSON.stringify([scopeKey, state?.state_hash, preview?.source_hash, closeAction, targetBuildingIds, previewAdjustmentsKey,
     blockers, selectedRows.map(r => [r.current_snapshot?.locked_at, r.unallocated_profit, r.management_salary])]);
   const [confirmedScope, setConfirmedScope] = useState("");
   const changedWhileConfirming = confirmOpen && confirmedScope !== closeSignature;
@@ -476,7 +478,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
     hasUnallocatedProfitResidual(row.unallocated_profit) &&
     activeDrafts[row.building_id]?.unallocatedDisposition !== DEFAULT_UNALLOCATED_DISPOSITION);
   const isEditing =
-    canLock && !mixedState && (closeAction === "CLOSE" || closeAction === "RECLOSE");
+    canLock && stateReady && !mixedState && (closeAction === "CLOSE" || closeAction === "RECLOSE");
   const rows = baseRows;
   // Rà 21/10 F06 (chủ chốt 22/10/2026): toà×tháng đã chốt có khoản tạo/duyệt SAU lúc chốt
   // (vd thu tiền hoá đơn của tháng đó) ⇒ nhãn "chưa cộng". Lỗi tải ⇒ không nhãn (Báo cáo LN
@@ -492,8 +494,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
     enabled: lockedRowIds.length > 0,
   });
   const postLockCells = useMemo(() => postLockByBuildingMonth(postLockQuery.data), [postLockQuery.data]);
-  const dataLoading = stateQuery.isLoading || (canLock && (previewQuery.isLoading || peersQuery.isLoading))
-    || (unlockOnly && !settlementReady && !settlementQuery.isError);
+  const dataLoading = stateQuery.isLoading || (canLock && (previewQuery.isLoading || peersQuery.isLoading));
   const displayedHash = canLock ? preview?.source_hash : state?.state_hash;
   const closeMutation = useCloseProfitPeriod();
   const resetMutation = useResetProfitPeriod();
@@ -549,8 +550,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
     />
   ) : null;
   const querySources = [stateQuery, ...(canLock ? [previewQuery] : []),
-    ...(canLock && !peerAccessDenied ? [peersQuery] : []),
-    ...(unlockOnly ? [settlementQuery] : [])];
+    ...(canLock && !peerAccessDenied ? [peersQuery] : [])];
   const sourceUnavailable = querySources.some(query=>query.isError);
   // Đợt 6: chốt, chốt lại, mở khoá và đặt lại tự đối chiếu ở lần bấm sau (gửi lại đúng mã của lần chưa rõ kết quả, máy chủ
   // trả kết quả cũ), nên kết quả CHƯA RÕ không còn khoá nút tới khi tải lại trang; câu báo của lượt trước vẫn hiện.
@@ -560,22 +560,20 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
   useEffect(()=>{setActionError('');setReasonErrors({});},[scopeKey]);
   // Kiểm ngay trong lần render nhận dữ liệu mới và cả khi gửi. Huỷ hộp cũ để
   // phạm vi đổi rồi trở lại cũng không dùng lại lý do hay xác nhận trước đó.
-  const scopeQuery = canLock ? previewQuery : settlementQuery;
   const refreshingScope = stateQuery.isFetching || stateQuery.fetchStatus === "paused" ||
-    scopeQuery.isFetching || scopeQuery.fetchStatus === "paused";
-  const scopeReady = canUnlock && state?.can_unlock && !!state.state_hash && state.snapshot_ids.length > 0 &&
-    !sourceUnavailable && !dataLoading && !stateQuery.isPlaceholderData && settlementReady &&
+    (canLock && (previewQuery.isFetching || previewQuery.fetchStatus === "paused"));
+  const writesBlocked = reportBlocked || !stateReady || sourceUnavailable || dataLoading;
+  const scopeReady = !writesBlocked && canUnlock && state?.can_unlock && state.snapshot_ids.length > 0 &&
     (!canLock || (!!preview && !previewStale && !previewInputPending));
   // Hai nguồn có thể hoàn tất khác lúc. Không lấy hash mới để đặt lại bản cũ còn trên bảng.
-  const currentByBuilding = new Map(state?.rows.map(row => [row.building_id, row]));
   const selectionCurrent = !canLock || selectedRows.every(row => {
     const current = currentByBuilding.get(row.building_id);
     const snapshot = row.current_snapshot;
     return !snapshot || (current?.id === snapshot.id && current.status === snapshot.status &&
-      current.locked_at === snapshot.locked_at && !current.building_deleted && !current.is_virtual);
+      current.locked_at === snapshot.locked_at && current.is_settlement === false && !current.building_deleted && !current.is_virtual);
   });
   const scopeSignature = JSON.stringify([
-    scopeKey, canLock, state?.state_hash, state?.snapshot_ids, preview?.source_hash, operatedKey, mixedState, report?.filtered,
+    scopeKey, canLock, state?.state_hash, state?.snapshot_ids, preview?.source_hash, [...operatedInState], mixedState, report?.filtered,
     selectedRows.map(row => [row.building_id, row.current_snapshot?.id, row.current_snapshot?.status, row.current_snapshot?.locked_at]),
     resetIds,
   ]);
@@ -586,6 +584,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
   const canOpenUnlock = unlockScopeReady && !refreshingScope;
   const canOpenReset = resetScopeReady && !refreshingScope;
   useEffect(() => {
+    if (reportBlocked) return;
     if (unlockOpen && !unlockValid && !unlockMutation.isPending) {
       setUnlockOpen(false);
       setUnlockGuard(null);
@@ -598,7 +597,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
       setResetReason("");
       toast.info("Dữ liệu hoặc phạm vi đặt lại đã thay đổi. Kiểm tra lại trước khi tiếp tục.");
     }
-  }, [unlockOpen, unlockValid, unlockMutation.isPending, resetOpen, resetValid, resetMutation.isPending]);
+  }, [reportBlocked, unlockOpen, unlockValid, unlockMutation.isPending, resetOpen, resetValid, resetMutation.isPending]);
 
   // Mã phiếu chỉ lấy từ preview được phân quyền, không lấy từ lỗi trigger.
   const closeErrorMessage: string | null =
@@ -609,7 +608,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
       : null;
 
   useEffect(() => {
-    if (!preview) return;
+    if (reportBlocked || !preview) return;
     setForm((previous) => {
       const sameScope = previous.scopeKey === scopeKey;
       const dirty = sameScope ? previous.dirty : {};
@@ -628,7 +627,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
       );
       return { scopeKey, drafts, dirty };
     });
-  }, [preview, previewRows, scopeKey]);
+  }, [preview, previewRows, scopeKey, reportBlocked]);
 
   // Đổi phạm vi ⇒ bỏ vùng chọn, lý do, lỗi và hộp thoại của phạm vi cũ. Effect này PHẢI khai
   // trước effect gieo vùng chọn: cùng một lần commit, nếu chạy sau thì nó xoá mất vùng chọn vừa
@@ -640,25 +639,31 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
     setSelectionError("");
     setPreviewSourceError('');
     setOverallReasonError(null);
+  }, [scopeKey]);
+
+  // Hộp xác nhận nằm ngoài bảng qua portal. Khi báo cáo tạm ẩn bảng,
+  // bỏ xác nhận cũ nhưng giữ điều chỉnh, ghi chú và vùng chọn cùng kỳ.
+  useEffect(() => {
     setConfirmOpen(false);
+    setConfirmedScope("");
     setResetOpen(false);
     setResetGuard(null);
     setResetReason("");
     setUnlockOpen(false);
     setUnlockGuard(null);
     setUnlockReason("");
-  }, [scopeKey]);
+  }, [scopeKey, reportBlocked]);
 
   // Gợi ý vùng chọn: mặc định là mọi nhà CHƯA chốt; tháng đã chốt hết thì gợi ý
   // toàn bộ nhà đã chốt (đúng cảm giác nút "Chốt lại tháng" cũ). Người dùng động
   // vào rồi thì thôi, không gieo đè.
   useEffect(() => {
-    if (baseRows.length === 0) return;
+    if (reportBlocked || baseRows.length === 0) return;
     setSelection((previous) => {
       if (previous.scopeKey === scopeKey && previous.touched) return previous;
       return { scopeKey, ids: defaultSelectionIds(baseRows), touched: false };
     });
-  }, [baseRows, scopeKey]);
+  }, [baseRows, scopeKey, reportBlocked]);
 
   // Nguồn đã xác nhận lại (preview có hash) ⇒ bỏ câu "Chưa xác nhận được dữ liệu nguồn".
   useEffect(() => {
@@ -798,7 +803,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
     void focusFirstError({ ...fields, ...(overallError ? { overallReason: overallError } : {}) });
   };
   const openCloseConfirmation = () => {
-    if(sourceUnavailable) return;
+    if (writesBlocked || refreshingScope || mixedState) return;
     if (mustFix) {
       focusReview();
       return;
@@ -845,7 +850,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
   };
 
   const confirmClose = async () => {
-    if (!preview || sourceUnavailable) return;
+    if (!preview || writesBlocked || refreshingScope) return;
     // Lưới mềm F20: đang dò thì chờ; còn cảnh báo thì phải tick "đã xem" (không chặn cứng).
     if (mustFix || precheck.blocksConfirm || !precheckAcked) return;
     // D2.11: chốt lại tháng đã trả qua lương — chờ kiểm xong + tick "tôi hiểu".
@@ -912,12 +917,13 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
   };
 
   const openUnlockConfirmation = () => {
-    if (!canOpenUnlock) return;
+    if (!state || !canOpenUnlock) return;
     setActionError("");
     setReasonErrors({});
     setUnlockGuard({
       organizationId,
       period,
+      expectedStateHash: state.state_hash,
       buildingIds: selectedLockedRows.map((row) => row.building_id).sort(),
       buildingNames: selectedLockedRows.map((row) => row.building_name),
       signature: scopeSignature,
@@ -933,6 +939,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
       await unlockMutation.mutateAsync({
         organizationId: unlockGuard.organizationId,
         periodMonth: unlockGuard.period,
+        expectedStateHash: unlockGuard.expectedStateHash,
         buildingIds: unlockGuard.buildingIds,
         reason: unlockReason,
       });
@@ -945,20 +952,22 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
   const staleCount = rows.filter(
     (row) => row.current_snapshot?.status === "LOCKED" && row.is_stale,
   ).length;
-  const totalDistributable = rows.reduce(
+  // Sau mở khoá, nháp còn số phân bổ cũ để tra cứu. Chỉ cộng bản đã chốt khi xem lịch sử.
+  const totalRows = canLock ? rows : rows.filter(row => row.current_snapshot?.status === "LOCKED");
+  const totalDistributable = totalRows.reduce(
     (sum, row) => sum + row.distributable_profit,
     0,
   );
-  const totalShareholderAllocated = rows.reduce(
+  const totalShareholderAllocated = totalRows.reduce(
     (sum, row) => sum + row.shareholder_allocated_amount + (row.house_pool_amount ?? 0),
     0,
   );
-  const carryForward = !canLock ? rows.filter(row => row.current_snapshot?.unallocated_disposition === "CARRY_FORWARD") : [];
-  const totalUnallocated = rows.reduce(
+  const carryForward = !canLock ? totalRows.filter(row => row.current_snapshot?.unallocated_disposition === "CARRY_FORWARD") : [];
+  const totalUnallocated = totalRows.reduce(
     (sum, row) => sum + row.unallocated_profit,
     0,
   );
-  const hasAnyResidual = rows.some((row) =>
+  const hasAnyResidual = totalRows.some((row) =>
     hasUnallocatedProfitResidual(row.unallocated_profit),
   );
   const shareholderTotals = useMemo(() => {
@@ -1011,7 +1020,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
   const lockedRowCount = rows.filter((row) => row.current_snapshot?.status === "LOCKED").length;
   const organizationName =
     organizations.find((o) => o.organization_id === organizationId)?.organization_name ?? "—";
-  const residualNote = rows.filter(row => hasUnallocatedProfitResidual(row.unallocated_profit))
+  const residualNote = totalRows.filter(row => hasUnallocatedProfitResidual(row.unallocated_profit))
     .map(row => row.building_name);
 
   return (
@@ -1111,7 +1120,6 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
             onClick={() => {
               void stateQuery.refetch();
               if (canLock) { void previewQuery.refetch(); void peersQuery.refetch(); lockChecks.refresh?.(); }
-              if (unlockOnly) void settlementQuery.refetch();
             }}
             disabled={
               !organizationId ||
@@ -1146,10 +1154,8 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
               className="ph-btn-primary"
               onClick={openCloseConfirmation}
               disabled={
-                sourceUnavailable || hasInvalidResidualDisposition || dataLoading ||
-                previewQuery.isFetching ||
-                previewStale ||
-                stateQuery.isFetching ||
+                writesBlocked || hasInvalidResidualDisposition ||
+                refreshingScope || previewStale ||
                 previewInputPending ||
                 closeMutation.isPending
               }
@@ -1171,8 +1177,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
 
           {/* MỞ KHOÁ — đi `profit_unlock_v2` qua hộp xác nhận BẮT BUỘC ghi lý
               do (8–1000 ký tự, lưu vào profit_close_runs + profit_close_revisions
-              cùng người mở). Không CAS source hash như "Đặt lại" vì mỗi nhà một
-              hash; nhà nào không còn LOCKED thì máy chủ từ chối cả lượt. Hậu
+              cùng người mở). Máy chủ kiểm tra hash trạng thái toàn kỳ. Hậu
               quả KHÔNG nhẹ: XOÁ `profit_allocations` + `profit_manager_allocations`,
               đặt `management_salary = 0` rồi lật snapshot về DRAFT — sửa xong
               phải chốt lại. Từ 25/09/2026 khoá tháng là TUYỆT ĐỐI: mọi phiếu có
@@ -1261,6 +1266,11 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
       <QueryRegion label="số liệu chốt lợi nhuận" queries={organizationId ? querySources : []} skeleton="table" rows={8}>
       <>
 
+      {state && !modelsReady && (
+        <p role="alert" className="rounded-md border p-3 text-sm">
+          Chưa xác định đủ mô hình từng nhà trong tháng. Bạn chỉ có thể xem số liệu. Hãy tải lại số nguồn trước khi thao tác.
+        </p>
+      )}
       {canLock && selectedRows.length > 0 && !mixedState && (
         <ProfitCloseChecks
           buildings={selectedRows} blockers={blockers} groupMessage={groupMessage} issues={reviewIssues}
@@ -1730,7 +1740,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
       </QueryRegion>
       </div>
 
-      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+      <AlertDialog open={confirmOpen && !reportBlocked} onOpenChange={setConfirmOpen}>
         <AlertDialogContent className="max-h-[90dvh] overflow-y-auto">
           <AlertDialogHeader>
             <AlertDialogTitle>
@@ -1821,9 +1831,9 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
             <AlertDialogAction
               onClick={(event)=>{event.preventDefault();void confirmClose();}}
               disabled={
-                closeMutation.isPending || sourceUnavailable ||
+                closeMutation.isPending || writesBlocked || !isEditing ||
                 previewInputPending ||
-                previewQuery.isFetching ||
+                refreshingScope ||
                 previewStale ||
                 changedWhileConfirming || mustFix || hasInvalidResidualDisposition ||
                 precheck.blocksConfirm ||
@@ -1841,7 +1851,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
         </AlertDialogContent>
       </AlertDialog>
 
-      <AlertDialog open={resetOpen} onOpenChange={setResetOpen}>
+      <AlertDialog open={resetOpen && !reportBlocked} onOpenChange={setResetOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
@@ -1894,7 +1904,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
       </AlertDialog>
 
       <AlertDialog
-        open={unlockOpen}
+        open={unlockOpen && !reportBlocked}
         onOpenChange={(open) => {
           // Đang gửi thì không cho đóng — đóng giữa chừng là mất câu trả lời.
           if (!open && unlockMutation.isPending) return;

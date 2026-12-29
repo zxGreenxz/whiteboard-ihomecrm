@@ -36,6 +36,21 @@ const statePayload = (patch: Record<string, unknown> = {}) => ({
   active_real_snapshot_count: 1, has_out_of_scope_snapshots: false, rows: [{ ...stateRow, ...patch }],
 });
 
+describe('mô hình của từng snapshot', () => {
+  it.each([true, false])('giữ is_settlement=%s của nhà đã xoá', is_settlement => {
+    const result = readProfitState(statePayload({ is_settlement, building_deleted: true }), ORG, '2026-05-01');
+    expect(result.rows[0].is_settlement).toBe(is_settlement);
+  });
+
+  it('máy chủ cũ thiếu mô hình vẫn đọc được, không mặc định là nhà chốt chung', () => {
+    expect(readProfitState(statePayload(), ORG, '2026-05-01').rows[0].is_settlement).toBeUndefined();
+  });
+
+  it.each([null, 'false', 0])('từ chối mô hình sai kiểu %j', is_settlement => {
+    expect(() => readProfitState(statePayload({ is_settlement }), ORG, '2026-05-01')).toThrow('Invalid profit read payload');
+  });
+});
+
 describe('chi tiết nguồn của bản chốt', () => {
   it.each(['source_revenue', 'source_expense'])('%s nhận NULL nhưng vẫn giữ số 0 và chuỗi số', field => {
     for (const [input, expected] of [[null, null], [0, 0], ['1500000.25', 1500000.25]] as const) {

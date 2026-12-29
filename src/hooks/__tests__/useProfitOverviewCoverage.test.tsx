@@ -5,8 +5,12 @@ import { ProfitCoverageCard, ProfitCoverageMobile } from '@/components/sharehold
 import { useProfitOverviewCoverage } from '../useProfitOverviewCoverage';
 
 const read = vi.hoisted(() => ({
+  verify: vi.fn(),
   org: vi.fn(), permissions: vi.fn(), buildings: vi.fn(), accrual: vi.fn(), settlements: vi.fn(),
 }));
+vi.mock('@tanstack/react-query', () => ({ useQuery: read.verify }));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
+vi.mock('@/hooks/useShareholderProfit', () => ({ useProfitAllocations: vi.fn() }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: read.org }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: read.permissions }));
 vi.mock('@/hooks/useBuildings', () => ({ useBuildings: read.buildings }));
@@ -36,6 +40,10 @@ beforeEach(() => {
   read.buildings.mockReturnValue(loaded(buildings));
   read.accrual.mockReturnValue(loaded([]));
   read.settlements.mockReturnValue(loaded([]));
+  read.verify.mockImplementation(({ queryKey }) => {
+    const query = read.settlements(queryKey[2], queryKey[3]);
+    return { ...query, data: query.data && { settlements: query.data, buildings } };
+  });
 });
 afterEach(() => {
   cleanup();
@@ -63,6 +71,16 @@ it('đọc quyết toán theo đầu tháng, dồn tích đến cuối tháng v�
   expect(c).toMatchObject({ lockedCount: 0, lockedSource: 0, openCount: 1, openNet: 20, virtualNet: 20 });
   expect(c?.unverifiedNote).toMatch(/1 kỳ chốt .*02\/2024.*chưa xác minh/);
   expect(c?.byMonth[0]).toMatchObject({ unsettledNames: ['Toà A'], settledNames: [] });
+});
+
+it('bỏ tòa vừa xóa mềm khỏi ma trận, cả tiền đã chốt và dồn tích dù danh mục cache còn tòa', () => {
+  read.verify.mockReturnValue(loaded({ settlements: [], buildings: [buildings[1]] }));
+  read.accrual.mockReturnValue(loaded([{ building_id: 'a', month: '2024-02-01', is_virtual: false, net: 500 }]));
+  const { result } = renderHook(() => useProfitOverviewCoverage(2024, 2, [snap('a'), snap('b')]));
+  expect(result.current.coverage).toMatchObject({
+    buildings: [{ id: 'b' }], lockedCount: 1, lockedSource: 100, lockedCurrent: 0, openNet: 0,
+  });
+  expect(result.current.coverage?.unverifiedNote).toMatch(/1 kỳ chốt .*chưa xác minh/);
 });
 
 it('cả năm dừng ở tháng hiện tại, năm cũ đủ 12 tháng, kỳ tương lai tắt cả hai nguồn', () => {

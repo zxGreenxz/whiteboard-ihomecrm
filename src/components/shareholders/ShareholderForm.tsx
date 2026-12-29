@@ -29,6 +29,7 @@ import {
   useShareholders,
   useBuildingShareholders,
   useSyncShareholderBuildings,
+  type BuildingShareholder,
   type Shareholder,
 } from "@/hooks/useShareholders";
 
@@ -68,6 +69,7 @@ export default function ShareholderForm({ open, onOpenChange, shareholder, scope
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const initialized = useRef<string | null>(null);
+  const openedShares = useRef<BuildingShareholder[]>([]);
   const entityKey = shareholder?.id ?? 'new';
   // Đợt 8: hồ sơ cổ đông vừa tạo ở lượt trước của chính hộp này (tỷ lệ chưa lưu xong) — lần bấm sau SỬA hồ sơ đó theo mã.
   const [createdId, setCreatedId] = useState<string | null>(null);
@@ -99,15 +101,11 @@ export default function ShareholderForm({ open, onOpenChange, shareholder, scope
     setName(shareholder?.name ?? "");
     setNote(shareholder?.note ?? "");
     setIsActive(shareholder?.is_active ?? true);
-    if (shareholder) {
-      setRows(
-        allShares
-          .filter((s) => s.shareholder_id === shareholder.id)
-          .map((s) => ({ building_id: s.building_id, percent: s.percent }))
-      );
-    } else {
-      setRows([]);
-    }
+    // Giữ nguyên bản lúc mở, kể cả khi bộ nhớ đệm được cập nhật trong lúc nhập.
+    openedShares.current = shareholder
+      ? allShares.filter(s => s.shareholder_id === shareholder.id).map(s => ({ ...s }))
+      : [];
+    setRows(openedShares.current.map(({ building_id, percent }) => ({ building_id, percent })));
   }, [open, shareholder, allShares, entityKey, allSharesQuery.isLoading, allSharesQuery.isError]);
 
   // Loại user đã gán cho cổ đông KHÁC (auth_user_id là UNIQUE).
@@ -197,13 +195,21 @@ export default function ShareholderForm({ open, onOpenChange, shareholder, scope
     let confirmedId: string | undefined;
     saving.current = true;
     try {
-      if(targetId){await updateMut.mutateAsync({id:targetId,values});confirmedId=targetId;}
-      else {const created=await createMut.mutateAsync(values);if(!created?.id)throw new TypeError('Unconfirmed shareholder profile');confirmedId=created.id;setCreatedId(created.id);}
-      await syncMut.mutateAsync({shareholder_id:confirmedId,rows});
+      const check = { scope, expectedShares: openedShares.current };
+      if (targetId) {
+        await updateMut.mutateAsync({ id: targetId, values, ...check });
+        confirmedId = targetId;
+      } else {
+        const created = await createMut.mutateAsync(values);
+        if (!created?.id) throw new TypeError('Unconfirmed shareholder profile');
+        confirmedId = created.id;
+        setCreatedId(created.id);
+      }
+      await syncMut.mutateAsync({ shareholder_id: confirmedId, rows, ...check });
     } catch(error) {
       const failure=confirmedId?new FinancialWorkflowError(error instanceof RepeatableWriteUnknownError
         ?`Đã lưu hồ sơ cổ đông (mã ${confirmedId}) nhưng chưa xác nhận được tỷ lệ tòa nhà. Bấm Lưu lại để ghi lại đúng bộ tỷ lệ này: hồ sơ sửa theo mã, tỷ lệ đặt cả bộ nên không tạo thêm cổ đông hay dòng tỷ lệ.`
-        :`Đã lưu hồ sơ cổ đông (mã ${confirmedId}) nhưng chưa lưu được tỷ lệ tòa nhà: ${workflowErrorMessage(error,'lưu tỷ lệ tòa nhà')} Kiểm tra rồi bấm Lưu lại; hồ sơ sửa theo mã nên không tạo thêm cổ đông.`,
+        :`Đã lưu hồ sơ cổ đông (mã ${confirmedId}) nhưng chưa lưu được tỷ lệ tòa nhà. ${workflowErrorMessage(error,'lưu tỷ lệ tòa nhà')}`,
         'failure',[{id:confirmedId,label:'Đã lưu hồ sơ cổ đông'}],error):error;
       setServerError(workflowErrorMessage(failure,'lưu cổ đông và tỷ lệ tòa nhà'));
       setSavedSteps(failure instanceof FinancialWorkflowError?failure.completed:[]);

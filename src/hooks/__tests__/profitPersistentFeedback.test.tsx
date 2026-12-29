@@ -12,7 +12,7 @@ import { useCloseProfitPeriod, useResetProfitPeriod, useUnlockProfitMonth, type 
 import { financialPending } from '@/lib/financialPending';
 const org = 'dddd0000-0000-4000-8000-000000000001';
 type ProfitInput = CloseProfitPeriodInput & ResetProfitPeriodInput & UnlockProfitMonthInput;
-const base: ProfitInput = { organizationId: org, periodMonth: '2026-07-01', buildingIds: ['b1'], reason: 'Đối chiếu lại phiếu thu chi', expectedSourceHash: 'source-hash', adjustments: [], expectedStateHash: 'state-hash', expectedSnapshotIds: ['s1'], targetBuildingIds: ['b1'], reclose: false };
+const base: ProfitInput = { organizationId: org, periodMonth: '2026-07-01', buildingIds: ['b1'], reason: 'Đối chiếu lại phiếu thu chi', expectedSourceHash: 'source-hash', adjustments: [], expectedStateHash: 'b'.repeat(32), expectedSnapshotIds: ['s1'], targetBuildingIds: ['b1'], reclose: false };
 // Đợt 6: chốt lần đầu tách khoá thành profit-first-close (dấu chung profit-close bản trước chỉ còn đọc).
 const cases = [ ['profit-first-close', useCloseProfitPeriod], ['profit-unlock', useUnlockProfitMonth], ['profit-reset', useResetProfitPeriod] ] as const;
 function mount(hook: typeof useCloseProfitPeriod | typeof useResetProfitPeriod | typeof useUnlockProfitMonth) {

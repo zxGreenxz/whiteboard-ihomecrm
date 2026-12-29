@@ -143,7 +143,7 @@ function CompanyShareConfig({ organizationId, companyName, canManage, canReadPoo
         </div>
         <div className="ph-kpi__div" />
         <div className="ph-kpi ph-kpi--flex">
-          <div className="ph-kpi__label">Tỷ lệ gán đủ 100%</div>
+          <div className="ph-kpi__label">Tòa đã gán 100%</div>
           <div className={`ph-kpi__value ${config.over || config.invalid ? "ph-kpi__value--peach" : "ph-kpi__value--mint"}`}>
             {config.eligible && poolRules ? `${config.full}/${config.eligible} tòa` : "—"}
           </div>
@@ -152,7 +152,7 @@ function CompanyShareConfig({ organizationId, companyName, canManage, canReadPoo
           ) : config.eligible ? (
             <div className={`ph-kpi__sub ${config.over ? "ph-kpi__sub--peach" : ""}`}>
               {config.under} tòa giữ lại · {config.over} tòa vượt 100%
-              {config.invalid > 0 && ` · ${config.invalid} tòa sai tỷ lệ góp`}
+              {config.invalid > 0 && ` · ${config.invalid} tòa lệch tỷ lệ theo quy tắc`}
             </div>
           ) : (
             <div className="ph-kpi__sub">{operatedIds ? "Không có tòa chia cổ đông" : "Chưa thể đối chiếu"}</div>
@@ -165,11 +165,13 @@ function CompanyShareConfig({ organizationId, companyName, canManage, canReadPoo
         <div className="ph-card__head">
           <div>
             <div className="ph-card__title">
-              Tổng tỷ lệ theo tòa · {periodToLabel(period)}{companyName && ` · ${companyName}`}
+              Cài đặt hiện tại (tháng đang dùng) · {periodToLabel(period)}{companyName && ` · ${companyName}`}
             </div>
             <p className="ph-card__note">
-              Chỉ cộng tỷ lệ của cổ đông còn hiệu lực. Sau khi trừ lương điều hành, công ty giữ lại phần chưa chia.
-              Ở nhà có quy tắc gom, tỷ lệ đã gán gồm cả phần góp theo nhà. Phần chênh dù chỉ 1% vẫn giữ lại, không chuyển vào quỹ chung.
+              Bảng chỉ cộng tỷ lệ của cổ đông còn hiệu lực. Với tòa có quy tắc gom, tổng đã gán bao gồm phần góp. Phần giữ lại dù chỉ 1% cũng không chuyển vào quỹ chung.
+            </p>
+            <p className="ph-card__note">
+              Tổng tỷ lệ chưa xác nhận ai là người góp. Mở <strong>Xem trước khi chốt</strong> để đối chiếu người góp và quy tắc áp dụng cho kỳ cụ thể bạn chọn.
             </p>
           </div>
           {landlordQuery.isError ? (
@@ -185,19 +187,16 @@ function CompanyShareConfig({ organizationId, companyName, canManage, canReadPoo
               Chưa tải được quy tắc góp theo nhà.
               <Button type="button" variant="outline" size="sm" onClick={() => void poolQuery.refetch()}>Tải lại</Button>
             </div>
-          ) : !poolRules ? <p role="status" className="ph-card__note">Đang kiểm tra phần góp theo nhà…</p>
-            : config.rows.some(row => row.pool) && (
-              <p className="ph-card__note">Bảng đối chiếu tỷ lệ góp. Bước xem trước khi chốt sẽ kiểm tra đúng hai người góp.</p>
-            )}
+          ) : !poolRules && <p role="status" className="ph-card__note">Đang kiểm tra phần góp theo nhà…</p>}
           {config.invalid > 0 && (
             <p role="alert" className="text-sm font-semibold text-destructive">
-              {config.invalid} tòa chưa khớp quy tắc góp theo nhà. Kiểm tra tỷ lệ từng cổ đông và phần giữ lại trước khi chốt.
+              {config.invalid} tòa có tỷ lệ chưa khớp quy tắc góp hiện tại. Kiểm tra tỷ lệ từng cổ đông và phần giữ lại.
             </p>
           )}
           {config.over > 0 && (
             <p role="alert" className="flex items-center gap-2 text-sm font-semibold text-destructive">
               <AlertTriangle className="h-4 w-4" />
-              {config.over} tòa vượt 100%. Giảm tỷ lệ ở các tòa này trước khi chốt lợi nhuận.
+              {config.over} tòa vượt 100%. Kiểm tra lại tỷ lệ đã gán ở các tòa này.
             </p>
           )}
         </div>
@@ -408,22 +407,22 @@ function CompanyShareConfig({ organizationId, companyName, canManage, canReadPoo
 
 type ConfigRow = ReturnType<typeof shareConfigSummary>["rows"][number];
 
-function closingEffect({ operated, total, pool }: ConfigRow, poolReady: boolean) {
+function currentAllocation({ operated, total, pool }: ConfigRow, poolReady: boolean) {
   if (operated === undefined) return "Chưa rõ mô hình";
   if (operated) return "Vận hành hộ · Quyết toán riêng, không chia cổ đông. Cấu hình vẫn được giữ.";
-  if (total > 100) return <strong className="bad">Vượt {percent(total - 100)} · Không thể chốt</strong>;
+  if (total > 100) return <strong className="bad">Vượt {percent(total - 100)}</strong>;
   if (!poolReady) return "Chưa đối chiếu phần góp";
   if (pool) {
-    if (pool.direct === null) return <strong className="bad">Cần hai tỷ lệ {percent(pool.each)} · Không thể chốt</strong>;
+    if (pool.direct === null) return <strong className="bad">Cần hai tỷ lệ {percent(pool.each)} theo quy tắc hiện tại</strong>;
     if (pool.invalid) return (
       <strong className="bad">
-        {pool.difference > 0 ? "Thừa" : "Thiếu"} {percent(Math.abs(pool.difference))} sau khi tính phần giữ lại · Không thể chốt
+        {pool.difference > 0 ? "Thừa" : "Thiếu"} {percent(Math.abs(pool.difference))} sau khi tính phần giữ lại
       </strong>
     );
-    return pool.retained ? `Giữ lại ${percent(pool.retained)}` : "Đủ 100%";
+    return `Giữ lại ${percent(pool.retained)} theo quy tắc`;
   }
   if (total < 100) return `Giữ lại ${percent(100 - total)}`;
-  return <span className="pos">Đủ 100%</span>;
+  return "Đã gán 100%";
 }
 
 function BuildingShareTable({ rows, poolReady }: { rows: ConfigRow[]; poolReady: boolean }) {
@@ -436,7 +435,7 @@ function BuildingShareTable({ rows, poolReady }: { rows: ConfigRow[]; poolReady:
             <th>Tòa nhà</th>
             <th>Cổ đông còn hiệu lực</th>
             <th className="num">Tổng đã gán</th>
-            <th>Khi chốt tháng</th>
+            <th>Cài đặt hiện tại</th>
           </tr>
         </thead>
         <tbody>
@@ -447,14 +446,14 @@ function BuildingShareTable({ rows, poolReady }: { rows: ConfigRow[]; poolReady:
                 {row.holders.map(h => `${h.name} ${percent(h.percent)}`).join(" · ") || "Chưa gán"}
                 {row.pool && (
                   <div className="ph-card__note">
-                    Trực tiếp {row.pool.direct === null ? "chưa rõ" : percent(row.pool.direct)}
-                    {" · "}Góp {percent(row.pool.contribution)} ({percent(row.pool.each)} × 2)
+                    Trực tiếp {row.pool.direct === null ? "chưa rõ" : `ước tính ${percent(row.pool.direct)}`}
+                    {" · "}Góp theo quy tắc {percent(row.pool.contribution)} ({percent(row.pool.each)} × 2)
                     {" · "}Giữ lại {percent(row.pool.retained)}
                   </div>
                 )}
               </td>
               <td className="num strong">{percent(row.total)}</td>
-              <td>{closingEffect(row, poolReady)}</td>
+              <td>{currentAllocation(row, poolReady)}</td>
             </tr>
           ))}
         </tbody>

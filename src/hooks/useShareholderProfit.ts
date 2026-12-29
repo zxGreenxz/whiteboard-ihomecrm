@@ -1,4 +1,4 @@
-import {readProfitMonthly,readProfitAllocations,readManagerAllocations,readShareholderDistributions,readManagerPayouts,readAccrualByBuilding,readProfitScopes,readProfitPeers,readProfitState,readProfitPreview,profitRows,profitString} from '@/lib/profitReadModels';
+import {readProfitMonthly,readProfitAllocations,readManagerAllocations,readShareholderDistributions,readManagerPayouts,readAccrualByBuilding,readProfitScopes,readProfitPeers,readProfitState,readProfitPreview,profitRows,profitString,isProfitHash} from '@/lib/profitReadModels';
 import { persistentFinancialWorkflow } from '@/lib/persistentFinancialWorkflow';
 import { useRef } from "react";
 import { FinancialAlreadyRecordedError, FinancialWorkflowError, type PendingReconciliation } from "@/lib/financialWorkflow";
@@ -403,6 +403,8 @@ export interface ProfitCloseStateRow {
   building_name: string;
   is_virtual: boolean;
   building_deleted: boolean;
+  /** Máy chủ cũ thiếu mô hình theo kỳ, chỉ dùng để hiển thị. */
+  is_settlement?: boolean;
   status: "DRAFT" | "LOCKED";
   computed_profit: number;
   adjusted_profit: number;
@@ -674,6 +676,8 @@ export interface UnlockProfitMonthInput {
   organizationId: string;
   /** Kỳ dạng 'YYYY-MM-01'. */
   periodMonth: string;
+  /** state_hash toàn kỳ tại thời điểm mở hộp xác nhận. */
+  expectedStateHash: string;
   /** Chỉ những nhà ĐANG Đã chốt — máy chủ từ chối cả lượt nếu có nhà không LOCKED. */
   buildingIds: string[];
   /** Lý do mở khoá 8–1000 ký tự (sau khi cắt khoảng trắng) — được lưu lại. */
@@ -691,7 +695,11 @@ export interface UnlockProfitMonthResult {
  * Câu tiếng Việt cho các lỗi `profit_unlock_v2` người dùng có thể gặp. Bộ hàm
  * chốt V2 báo lỗi bằng tiếng Anh; chỉ giữ nội dung nghiệp vụ đã xác minh.
  */
+const unlockConflict = /^PROFIT_SOURCE_CONFLICT\b/;
 export function unlockProfitMonthErrorMessage(message: string | null | undefined): string {
+  if (unlockConflict.test(message ?? "")) {
+    return "Trạng thái tháng đã thay đổi. Tải lại số nguồn và kiểm tra các nhà đã chọn trước khi mở khoá.";
+  }
   if(message === 'reason must contain 8..1000 characters') return 'Lý do mở khoá phải có 8–1000 ký tự';
   return profitActionErrorMessage({message},'mở khóa lợi nhuận');
 }
@@ -716,10 +724,8 @@ export function unlockProfitMonthErrorMessage(message: string | null | undefined
  * 25/09/2026; migration 20260925083655_dong_duong_cu_sua_phieu gỡ hàm cũ khỏi máy
  * chủ (áp sau khi web mới lên).
  *
- * KHÔNG gửi `p_expected_source_hash`: máy chủ so MỘT hash với `source_hash` của
- * TỪNG nhà, mà mỗi nhà một hash riêng — mở từ hai nhà trở lên là chắc chắn lệch.
- * Trạng thái đổi dưới tay thì máy chủ tự chặn: nhà nào không còn LOCKED là cả lượt
- * bị từ chối (55000).
+ * Tiền tố "state:" yêu cầu kiểm tra trạng thái toàn kỳ, kể cả khi nhà vừa
+ * được chốt lại và trạng thái vẫn là LOCKED.
  *
  * `p_building_ids` luôn khác NULL: NULL nghĩa là MỌI snapshot của kỳ, kể cả dòng
  * legacy trên toà ảo — phạm vi phải do người dùng tick ra.
@@ -735,6 +741,9 @@ export const useUnlockProfitMonth = () => {
   return useMutation({
     mutationFn: async (input: UnlockProfitMonthInput): Promise<UnlockProfitMonthResult> => {
       if (!input.organizationId) throw new FinancialWorkflowError("Không xác định được tổ chức", 'failure', []);
+      if (!isProfitHash(input.expectedStateHash)) {
+        throw new FinancialWorkflowError("Thiếu hoặc sai mã trạng thái tháng để mở khoá. Tải lại số liệu.", 'failure', []);
+      }
       let resend = false;
       return workflow.current.run(`${input.organizationId}:${input.periodMonth}`, "mở khóa lợi nhuận", async progress => {
       if (!/^\d{4}-\d{2}-01$/.test(input.periodMonth)) {
@@ -751,15 +760,23 @@ export const useUnlockProfitMonth = () => {
         p_period_month: input.periodMonth,
         p_reason: reason,
         p_idempotency_key: `profit-unlock-${progress.requestKey}`,
+        p_expected_source_hash: "state:" + input.expectedStateHash,
         p_building_ids: buildingIds,
       });
+      if (error && unlockConflict.test(error.message)) {
+        throw new FinancialWorkflowError(unlockProfitMonthErrorMessage(error.message), 'failure', [], error);
+      }
       if (error) throw resend ? profitAlreadyRecorded(error, 'mở khoá lợi nhuận', input.periodMonth) : error;
       return readProfitActionResult(data,buildingIds.length);
     }, async pending => {
       const verdict = profitResend(pending);
       resend = verdict !== null;
       return verdict;
-    }, input.organizationId, { meta: { [PROFIT_KEYED]: true } });
+    }, input.organizationId, {
+      meta: { [PROFIT_KEYED]: true, expectedStateHash: input.expectedStateHash },
+      priorMismatch: pending => pending.meta?.expectedStateHash === input.expectedStateHash ? null
+        : "Cần đối chiếu lần mở khoá trước vì trạng thái tháng đã đổi hoặc thiếu mã trạng thái.",
+    });
     },
     onSuccess: (result, input) => {
       invalidateProfitCloseQueries(qc);

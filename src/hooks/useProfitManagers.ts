@@ -12,6 +12,7 @@ import { getSessionUser } from "@/lib/authSession";
 import { toast } from "sonner";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { withOrg, withOrgAll } from "@/lib/orgPayload";
+import type { ShareFormScope } from "@/lib/profitReportScope";
 import { repeatableWrite, settleZeroRowDelete } from "@/lib/recordWriteOutcome";
 import type { SalaryForm, SalaryBasis } from "@/lib/managementSalary";
 
@@ -32,6 +33,7 @@ export interface ProfitManager {
 export interface ManagerSalaryRule {
   id: string;
   organization_id?: string;
+  updated_at?: string;
   manager_id: string;
   label: string | null;
   form: SalaryForm;
@@ -127,6 +129,7 @@ export const useManagerSalaries = () => {
       return requireReadRows<Omit<ManagerSalaryRule, "building_ids"> & {profit_manager_salary_buildings: {building_id: string}[]}>(data, salaryRuleRow).map((r) => ({
         id: r.id,
         organization_id: r.organization_id,
+        updated_at: r.updated_at,
         manager_id: r.manager_id,
         label: r.label ?? null,
         form: r.form,
@@ -157,19 +160,29 @@ function managerSaveFailure(error: unknown, operation: string, managerId: string
     ? `Đã lưu hồ sơ quản lý (mã ${managerId}); quy tắc lương cũ có thể đã bị xoá mà quy tắc mới chưa xác nhận được đã ghi, nên quản lý có thể đang chưa có quy tắc lương nào (lợi nhuận tạm chưa trừ lương điều hành). Bấm Lưu lại: quy tắc xoá rồi tạo lại cả bộ nên không nhân đôi.`
     : undefined);
   const done = rulesCleared ? `Đã lưu hồ sơ quản lý (mã ${managerId}) và xoá quy tắc lương cũ nhưng chưa ghi lại đủ quy tắc mới` : `Đã lưu hồ sơ quản lý (mã ${managerId}) nhưng chưa lưu xong quy tắc lương`;
-  return new FinancialWorkflowError(`${done}: ${workflowErrorMessage(error, 'lưu quy tắc lương điều hành')} Bấm Lưu lại để ghi lại đúng bộ quy tắc này: hồ sơ sửa theo mã, quy tắc xoá rồi tạo lại cả bộ nên không nhân đôi.`, 'failure', [saved], error);
+  const advice = rulesCleared ? ' Mở lại hồ sơ để kiểm tra các quy tắc còn lại trước khi bấm Lưu lại.' : '';
+  return new FinancialWorkflowError(`${done}. ${workflowErrorMessage(error, 'lưu quy tắc lương điều hành')}${advice}`, 'failure', [saved], error);
 }
 
-// Lưu 1 quản lý + toàn bộ quy tắc lương của họ. Quy tắc KHÔNG bị tham chiếu bởi
-// snapshot (profit_manager_allocations gắn manager_id, không gắn rule id) → an toàn
-// xoá-tạo lại toàn bộ quy tắc mỗi lần lưu (khỏi diff).
-//
-// Đợt 8 (sát tiền: quy tắc lương điều hành trừ vào lợi nhuận trước khi chia). SỬA (cách A): đặt hồ sơ theo mã, rồi xoá
-// MỌI quy tắc của quản lý và tạo lại cả bộ, nên chạy lại cho đúng bộ quy tắc, kể cả khi lượt trước dở ở bất kỳ bước nào
-// (quy tắc dở của lượt trước bị xoá cùng). THÊM (cách D): production có chỉ mục duy nhất `profit_managers(auth_user_id)`
-// (toàn cục, đo 26/11/2026): tra hồ sơ của tài khoản trước khi chèn; đã có ⇒ báo mã, không tạo quản lý thứ hai. Không giữ
-// dấu «chờ đối chiếu»; chưa rõ thì báo và cho lưu lại. Chưa nguyên tử (nhiều lệnh, không có duy nhất theo quy tắc): hai lượt
-// cùng hồ sơ chạy song song có thể nhân đôi quy tắc ⇒ chặn bấm đúp trong bộ nhớ; hàm máy chủ nguyên tử thuộc đợt 10.
+// Thứ tự trả về của các nhà có thể đổi dù quy tắc không đổi.
+async function checkSalaryRules(managerId: string, expected: readonly ManagerSalaryRule[]) {
+  const { data, error } = await supabase.from('profit_manager_salaries')
+    .select('*, profit_manager_salary_buildings(building_id)').eq('manager_id', managerId);
+  if (error) throw error;
+  const current = new Map((data ?? []).map(r => [r.id, r]));
+  if (!data || current.size !== expected.length || data.length !== expected.length || expected.some(rule => {
+    const row = current.get(rule.id);
+    if (!row || row.organization_id !== rule.organization_id || row.updated_at !== rule.updated_at
+      || row.form !== rule.form || row.basis !== rule.basis || row.label !== rule.label
+      || row.amount !== rule.amount || row.percent !== rule.percent || row.is_active !== rule.is_active) return true;
+    const ids = row.profit_manager_salary_buildings.map(b => b.building_id).sort();
+    return ids.length !== rule.building_ids.length || [...rule.building_ids].sort().some((id, i) => ids[i] !== id);
+  })) {
+    throw new FinancialWorkflowError('Quy tắc lương đã thay đổi. Đóng biểu mẫu và mở lại để kiểm tra trước khi lưu.', 'failure', []);
+  }
+}
+
+// Lưu nhiều bước. Chỉ xóa các mã đã đối chiếu, kể cả khi có người thêm quy tắc ngay sau lần đọc.
 export const useSaveManagerWithSalaries = () => {
   const qc = useQueryClient();
   const { selectedOrganizationId } = useOrganization();
@@ -180,8 +193,17 @@ export const useSaveManagerWithSalaries = () => {
       id?: string;
       values: ProfitManagerFormValues;
       rules: SalaryRuleInput[];
+      scope: ShareFormScope;
+      expectedRules: readonly ManagerSalaryRule[];
     }) => {
       const operation = 'lưu quản lý và lương điều hành';
+      const { scope, expectedRules } = input;
+      const allowed = new Set(scope.buildings.map(b => b.id));
+      if (!selectedOrganizationId || scope.organizationId !== selectedOrganizationId
+        || expectedRules.some(r => r.organization_id !== selectedOrganizationId || r.manager_id !== input.id)
+        || [...expectedRules, ...input.rules].some(r => r.building_ids.some(id => !allowed.has(id)))) {
+        throw new FinancialWorkflowError('Có quy tắc lương ngoài phạm vi quản lý. Hãy tải lại danh sách quản lý.', 'failure', []);
+      }
       if (Object.keys({...validateProfitPerson(input.values.name, input.values.auth_user_id ?? ''), ...validateSalaryRules(input.rules)}).length) throw new FinancialWorkflowError('Kiểm tra tài khoản, tên và từng quy tắc lương trước khi lưu', 'failure', []);
       // Cùng khoá với dấu bản trước (`profit-manager-save`, công ty đang chọn).
       const key = input.id ?? `new:${input.values.auth_user_id ?? ''}`;
@@ -201,6 +223,7 @@ export const useSaveManagerWithSalaries = () => {
           // Công ty của hồ sơ quản lý vừa ghi/sửa — quy tắc lương và liên kết nhà dùng đúng công ty này.
           let managerOrg: string | null | undefined;
           if (input.id) {
+            await checkSalaryRules(input.id, expectedRules);
             const patch: any = {
               name: input.values.name,
               note: input.values.note ?? null,
@@ -211,6 +234,7 @@ export const useSaveManagerWithSalaries = () => {
               .from("profit_managers" as any)
               .update(patch)
               .eq("id", input.id)
+              .eq("organization_id", selectedOrganizationId)
               .select('*');
             if (error) throw error;
             // Khớp 0 dòng (RLS, hồ sơ đã mất): chưa ghi gì, không đụng quy tắc lương.
@@ -252,24 +276,22 @@ export const useSaveManagerWithSalaries = () => {
           if (!managerId) throw new TypeError("Unconfirmed manager result");
           const savedManagerId = managerId;
 
-          // 2) Xoá toàn bộ quy tắc cũ (cascade buildings) rồi tạo lại.
-          const { data: oldRules, error: oldError } = await supabase.from('profit_manager_salaries' as any).select('id').eq('manager_id', savedManagerId);
-          if (oldError) throw oldError;
-          const expectedOldRules = requireProfitRows(oldRules).map(row => row.id as string);
-          if (expectedOldRules.length) rulesMaybeCleared = true;
-          const { data: deletedRules, error: delErr } = await supabase
-            .from('profit_manager_salaries' as any)
-            .delete()
-            .eq('manager_id', savedManagerId)
-            .select('id');
-          if (delErr) throw delErr;
-          const deletedIds = requireProfitRows(deletedRules).map(row => row.id as string);
-          if (deletedIds.length) rulesCleared = true;
-          // Biên nhận có mã ngoài các quy tắc vừa đọc: không tin (chưa rõ), không chèn bộ mới lên trên.
-          if (deletedIds.some(id => !expectedOldRules.includes(id))) throw new TypeError('Unexpected salary rule deletion receipt');
-          // Xoá thiếu dòng đã đọc: dòng đó đã bị xoá ở nơi khác (đúng đích) hoặc RLS không cho xoá (từ chối rõ, không chèn tiếp).
-          const missing = expectedOldRules.filter(id => !deletedIds.includes(id));
-          if (missing.length) await settleZeroRowDelete('xoá quy tắc lương cũ', () => supabase.from('profit_manager_salaries').select('id').in('id', missing));
+          // 2) Kiểm tra lại sau khi ghi hồ sơ, ngay trước khi thay quy tắc.
+          await checkSalaryRules(savedManagerId, expectedRules);
+          const expectedOldRules = expectedRules.map(row => row.id);
+          if (expectedOldRules.length) {
+            rulesMaybeCleared = true;
+            const { data: deletedRules, error: delErr } = await supabase
+              .from('profit_manager_salaries').delete()
+              .eq('organization_id', selectedOrganizationId).eq('manager_id', savedManagerId)
+              .in('id', expectedOldRules).select('id');
+            if (delErr) throw delErr;
+            const deletedIds = requireProfitRows(deletedRules).map(row => row.id as string);
+            if (deletedIds.length) rulesCleared = true;
+            if (deletedIds.some(id => !expectedOldRules.includes(id))) throw new TypeError('Unexpected salary rule deletion receipt');
+            const missing = expectedOldRules.filter(id => !deletedIds.includes(id));
+            if (missing.length) await settleZeroRowDelete('xoá quy tắc lương cũ', () => supabase.from('profit_manager_salaries').select('id').in('id', missing));
+          }
 
           // 3) Tạo quy tắc mới + tập nhà từng quy tắc.
           for (const rule of input.rules) {
@@ -306,6 +328,7 @@ export const useSaveManagerWithSalaries = () => {
         catch { /* Dấu bản trước không còn chặn gì; gỡ hỏng thì lần lưu sau gỡ lại. */ }
         return result;
       } catch (error) {
+        qc.invalidateQueries({ queryKey: ["manager-salaries"] });
         // Lần tạo trước đã ghi (tra theo tài khoản thấy hồ sơ): báo mã và gỡ dấu bản trước, không tạo lần mới (luật 4).
         if (error instanceof FinancialAlreadyRecordedError) {
           try { const { forgetLegacyPending } = await import('@/lib/legacyPendingExit'); await forgetLegacyPending({ namespace: 'profit-manager-save', businessKey: key }); }

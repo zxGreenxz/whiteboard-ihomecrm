@@ -232,6 +232,11 @@ export function useProfitReportClose({
   const expanded = panel === "open";
   const Icon = closeOrg.can_lock ? Lock : LockOpen;
   const label = closeOrg.can_lock ? "Chốt lợi nhuận tháng" : "Mở khoá tháng";
+  const report = panel !== "initial" && {
+    organizationId: selectedOrganizationId, period, buildingIds: leaseIds,
+    filtered: scope.filtered, partialView, blocked,
+    ...(!blocked && actions.closeActions(leaseIds)),
+  };
   return {
     control: !blocked && (
       <button
@@ -251,7 +256,7 @@ export function useProfitReportClose({
       <section id="profit-month-close" aria-label={label} hidden={!expanded || blocked} aria-busy={blocked}
         {...(blocked && { inert: "", onClickCapture: blockCloseAction, onSubmitCapture: blockCloseAction })}
         className={mobile ? "ph !m-0 !min-h-0 max-h-[70dvh] w-full min-w-0 overflow-auto rounded-xl border p-3 [&_.ph-card__foot]:flex-wrap" : "min-w-0"}>
-        {panel !== "initial" && (
+        {report && (
           <>
             {!blocked && operated.length > 0 && (
               <div className="mb-3 rounded-lg bg-white p-3 text-sm">
@@ -262,11 +267,7 @@ export function useProfitReportClose({
             <ProfitLockTab
               key={`${scopeKey}:${activeKey}`}
               organizations={[closeOrg]}
-              report={{
-                organizationId: selectedOrganizationId, period, buildingIds: leaseIds,
-                filtered: scope.filtered, partialView,
-                ...(!blocked && actions.closeActions(leaseIds)),
-              }}
+              report={report}
             />
           </>
         )}

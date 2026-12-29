@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import type { readProfitCommissionChecks } from '@/hooks/useProfitCommissionChecks';
 import type { ProfitRecurringExpense } from '@/hooks/useShareholderProfit';
+import { allocateAmountByMonth } from './accrualAllocation';
+import { financialReadNumber } from './financialReadValidation';
 import { commissionCheckLabel, type CommissionCheckContract } from './profitCommissionChecks';
 import { buildFeeKeyContext, resolveFixedFeeKey } from './profitReportChecks';
 import { settlementTypeMatches } from './settlementTypes';
@@ -94,8 +96,12 @@ const expenseType = z.object({
 });
 const voucher = z.object({
   id, organization_id: id, building_id: id, repeat_parent_id: id.nullable(), code: z.string().nullable(),
-  business_result_accounting: z.boolean().nullable(),
-  items: z.array(z.object({ income_expense_type_id: id, accounting_class: z.string() })).min(1),
+  business_result_accounting: z.boolean().nullable(), voucher_date: date,
+  items: z.array(z.object({
+    income_expense_type_id: id, accounting_class: z.string(),
+    amount: z.union([z.number(), z.string()]).transform(financialReadNumber),
+    start_date: date.nullable(), end_date: date.nullable(),
+  })).min(1),
 });
 
 /** Khóa đã gắn ở hạng mục khác trong công ty cũng tắt khớp tên cho khoản đó. */
@@ -113,7 +119,17 @@ function businessItems(row: z.infer<typeof voucher>) {
   return row.items.filter(i => row.business_result_accounting ?? (i.accounting_class === 'PNL'));
 }
 
-/** Một lô chỉ thuộc một tòa. Kỳ và liên kết con do bộ sinh xác nhận, kể cả khi ngày phiếu đã dời. */
+// Như useAccrualReport, chỉ dùng ngày chi khi hạng mục thiếu một trong hai mốc phân bổ.
+function itemsInMonth(row: z.infer<typeof voucher>, month: string) {
+  return businessItems(row).filter(({ amount, start_date, end_date }) => {
+    if (start_date && end_date) {
+      return allocateAmountByMonth(amount, start_date, end_date).some(p => p.month === month && p.amount !== 0);
+    }
+    return row.voucher_date.slice(0, 7) === month && amount !== 0;
+  });
+}
+
+/** Bộ sinh xác nhận lần lặp và phiếu con. Chỉ đối chiếu phần chi của phiếu con trong tháng đến hạn. */
 export function reviewRecurringExpenses(
   organizationId: string, buildingId: string, due: readonly ProfitRecurringExpense[],
   data: unknown, types: ReturnType<typeof recurringExpenseTypes>,
@@ -135,7 +151,7 @@ export function reviewRecurringExpenses(
       continue;
     }
     const counts = new Map<string, number>();
-    for (const { income_expense_type_id: key } of child ? businessItems(child) : []) {
+    for (const { income_expense_type_id: key } of child ? itemsInMonth(child, due_date.slice(0, 7)) : []) {
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
     const missing: string[] = [];
@@ -146,10 +162,14 @@ export function reviewRecurringExpenses(
       if (count > 0) counts.set(key, count - 1);
       else missing.push(name);
     }
-    if (missing.length) issues.push({
+    if (!missing.length) continue;
+    const hint = child
+      ? 'Trước khi chi thêm, hãy kiểm tra kỳ phân bổ của từng hạng mục. Nếu thiếu ngày bắt đầu hoặc kết thúc, đối chiếu theo ngày chi.'
+      : 'Đối chiếu chứng từ của kỳ này trước khi chi thêm.';
+    issues.push({
       kind: 'expense', key: `recurring:${parent_id}:${due_date}`, buildingId, voucherId: parent_id,
       label: child ? 'Hạng mục chi định kỳ chưa khớp' : 'Lịch chi định kỳ đến hạn',
-      detail: `${parent.code || 'Phiếu gốc'} · Ngày lặp ${formatISODateVN(due_date)} · ${missing.join(', ')}. Đối chiếu chứng từ của kỳ này trước khi chi thêm.`,
+      detail: `${parent.code || 'Phiếu gốc'} · Ngày lặp ${formatISODateVN(due_date)} · ${missing.join(', ')}. ${hint}`,
     });
   }
   return { issues, unverified };

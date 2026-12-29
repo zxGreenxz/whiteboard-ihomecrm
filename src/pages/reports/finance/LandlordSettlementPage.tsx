@@ -133,7 +133,9 @@ export default function LandlordSettlementPage() {
     // Chọn lại hoặc lưu cài đặt cùng toà không làm mất kỳ mở từ báo cáo.
     if (id === buildingId) return;
     if (linkedBuilding !== null || linkedMonth !== null) {
-      setParams(month ? {building: id, month} : {building: id}, {replace: true});
+      // Khi đổi liên tiếp, tổng quan toà trung gian chưa về nên month có thể tạm rỗng.
+      const targetMonth = linkedMonth ?? month;
+      setParams(targetMonth ? {building: id, month: targetMonth} : {building: id}, {replace: true});
     }
   };
   const selectMonth = (value: string) => {

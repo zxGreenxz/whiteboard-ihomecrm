@@ -50,7 +50,8 @@ vi.mock("@/hooks/useProfitPostLock", () => ({
 }));
 vi.mock("@/hooks/useLandlordSettlement", () => ({
   useLandlordIhomeProfit: () => ({
-    data: state.error === "pending" ? undefined : state.managed, isError: state.error === "managed", refetch: state.retry,
+    data: state.error === "pending" ? undefined : state.error === "refreshModel" ? state.empty : state.managed,
+    isFetching: state.error === "refreshModel", isError: state.error === "managed", refetch: state.retry,
   }),
   useLandlordOperations: () => ({ data: {
     can_manage: true,
@@ -147,7 +148,7 @@ const renderPage = (org = closeOrg, openClose = true) => (
   <MemoryRouter><ProfitDistributionReport closeOrganizations={[org]} openClose={openClose} /></MemoryRouter>
 );
 
-afterEach(() => { cleanup(); sessionStorage.clear(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); sessionStorage.clear(); vi.clearAllMocks(); });
 describe.each([false, true])("Chốt trong báo cáo, điện thoại %s", phone => {
   const prefix = phone ? "flt:rpt-profit-dist-mb:" : "flt:rpt-profit-dist:";
   const pick = (...ids: string[]) => sessionStorage.setItem(prefix + "buildingIds", JSON.stringify(ids));
@@ -205,17 +206,21 @@ describe.each([false, true])("Chốt trong báo cáo, điện thoại %s", phone
       page.rerender(renderPage());
       expect(screen.queryByLabelText("Nháp chốt")).toBe(draft);
       expect(draft.closest("section")?.hasAttribute("inert")).toBe(true);
-      expect(report().buildingIds).toEqual(["a", "c"]);
+      expect(report()).toMatchObject({ buildingIds: ["a", "c"], blocked: true });
       expect(report().onCreateExpense).toBeUndefined();
       fireEvent.click(screen.getByText("Xác nhận mẫu"));
       expect(state.confirm).not.toHaveBeenCalled();
+      if (step === "managed") {
+        fireEvent.click(screen.getByRole("button", { name: "Tải lại" }));
+        expect(state.retry).toHaveBeenCalledOnce();
+      }
     }
     state.error = "";
     page.rerender(renderPage());
     expect(screen.getByDisplayValue("-25000")).toBe(draft);
     expect(screen.getByRole("checkbox", { name: "Chọn a", checked: true })).toBeTruthy();
     expect(screen.getByRole("checkbox", { name: "Chọn c", checked: false })).toBeTruthy();
-    expect(report()).toMatchObject({ period: "2025-02-01", buildingIds: ["a", "c"], partialView: true });
+    expect(report()).toMatchObject({ period: "2025-02-01", buildingIds: ["a", "c"], partialView: true, blocked: false });
     fireEvent.click(screen.getByText("Xác nhận mẫu"));
     expect(state.confirm).toHaveBeenCalledOnce();
   });
@@ -243,6 +248,25 @@ describe.each([false, true])("Chốt trong báo cáo, điện thoại %s", phone
     expect(state.lock).not.toHaveBeenCalled();
     expect(screen.getByText(/Chưa thể chốt lợi nhuận cho tháng tương lai/)).toBeTruthy();
     expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("qua giao tháng giờ Việt Nam vẫn chặn chốt khi đang xác minh lại mô hình", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2025-01-31T23:59:59+07:00") });
+    pick("b");
+    const page = render(renderPage());
+    expect(screen.getByText(/Chưa thể chốt lợi nhuận cho tháng tương lai/)).toBeTruthy();
+
+    vi.setSystemTime(new Date("2025-02-01T00:00:00+07:00"));
+    state.error = "refreshModel";
+    page.rerender(renderPage());
+    expect(screen.queryByText(/tháng tương lai/)).toBeNull();
+    expect(screen.queryByText("Chốt lợi nhuận tháng")).toBeNull();
+    expect(state.lock).not.toHaveBeenCalled();
+
+    state.error = "";
+    page.rerender(renderPage());
+    expect(screen.getByRole("link", { name: "Xem quyết toán vận hành" })).toBeTruthy();
+    expect(state.lock).not.toHaveBeenCalled();
   });
 
   it("không giữ bảng cũ khi quyền chốt bị thu hồi trong lúc tải lại", () => {

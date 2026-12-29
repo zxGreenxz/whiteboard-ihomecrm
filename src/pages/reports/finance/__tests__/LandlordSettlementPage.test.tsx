@@ -7,7 +7,7 @@ import type { SettlementScreen } from "@/components/landlord-settlement/Settleme
 import { settlementReportLink } from "@/lib/profitLockPrecheck";
 import LandlordSettlementPage from "../LandlordSettlementPage";
 
-const state = vi.hoisted(() => ({ month: vi.fn(), overview: vi.fn(), canManage: true }));
+const state = vi.hoisted(() => ({ month: vi.fn(), overview: vi.fn(), canManage: true, loadingB: false }));
 
 vi.mock("@/hooks/useLandlordSettlement", () => ({
   useLandlordOperations: () => ({ data: {
@@ -16,6 +16,7 @@ vi.mock("@/hooks/useLandlordSettlement", () => ({
   } }),
   useLandlordSettlementOverview: (id: string | null) => {
     state.overview(id);
+    if (id === "b" && state.loadingB) return { isLoading: true };
     return { data: id ? { effective_from: "2025-01-01", current_month: "2025-04-01", totals: {} } : undefined };
   },
   useLandlordSettlementMonth: (id: string | null, month: string | null) => {
@@ -53,6 +54,7 @@ function openLink(id = "a", period = "2025-02-01") {
 
 beforeEach(() => {
   state.canManage = true;
+  state.loadingB = false;
   sessionStorage.setItem("flt:quyet-toan-van-hanh:toa", JSON.stringify("b"));
   sessionStorage.setItem("flt:quyet-toan-van-hanh:thang", JSON.stringify("2025-04"));
 });
@@ -73,6 +75,21 @@ it.each(["chọn lại", "lưu cài đặt"])("mở tháng 02 từ báo cáo r�
   fireEvent.click(screen.getByText("Tháng 3"));
   expect(screen.getByText("?building=a&month=2025-03")).toBeTruthy();
   expect(state.month).toHaveBeenLastCalledWith("a", "2025-03-01");
+});
+
+it("giữ tháng từ liên kết khi đổi A → B → A trước khi tổng quan B tải xong", () => {
+  state.loadingB = true;
+  openLink();
+  fireEvent.click(screen.getByTestId("settlement-building-picker"));
+  fireEvent.click(screen.getByRole("option", { name: "Nhà b" }));
+  expect(screen.getByText("?building=b&month=2025-02")).toBeTruthy();
+  expect(state.month).toHaveBeenLastCalledWith("b", null);
+
+  fireEvent.click(screen.getByTestId("settlement-building-picker"));
+  fireEvent.click(screen.getByRole("option", { name: "Nhà a" }));
+  expect(screen.getByText("?building=a&month=2025-02")).toBeTruthy();
+  expect(state.month).toHaveBeenLastCalledWith("a", "2025-02-01");
+  expect(state.month).not.toHaveBeenCalledWith("a", "2025-04-01");
 });
 
 it.each([["ngoài-scope", "2025-02-01"], ["a", "2024-12-01"]])("không thay đích sai %s %s bằng nhà hoặc tháng đã nhớ", (id, period) => {
