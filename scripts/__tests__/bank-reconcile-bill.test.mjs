@@ -36,6 +36,8 @@ beforeAll(async () => {
   } finally { await client.query('ROLLBACK'); client.release(); }
   await apply(migration);
   await apply(buildTransaction(migration,{rollback:true,lanChay:2}));
+  // Chạy lại toàn bộ luồng trên trình duyệt với bộ kiểm dùng chung trên máy chủ.
+  await apply(readFileSync('supabase/migrations/20261229155010_doi_soat_bill_nen.sql','utf8'));
   const fresh=await n.mot('INSERT INTO app_private.bank_settings(organization_id,updated_by) VALUES($1,$2) RETURNING auto_bill',[CTY_KHAC,CHU]);
   expect(fresh.auto_bill).toBe(false);
   expect((await n.sql(SQL_STABLE_FN_LOCKS)).rows.filter(r=>r.fn_name.includes('bank_rec_'))).toEqual([]);

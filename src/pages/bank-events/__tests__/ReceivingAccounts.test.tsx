@@ -129,3 +129,36 @@ it('lỗi quyền đọc tài khoản không hiển thị như danh sách trốn
   expect(button('Tìm tài khoản').hasAttribute('disabled')).toBe(true);
   expect(screen.queryByText(/Chưa có tài khoản để gắn/)).toBeNull();
 });
+
+it('chọn riêng một nguồn để dò, còn sổ nhận chờ chủ xác nhận và không ảnh hưởng sổ đã gắn', async () => {
+  const mail = { ...fixtureSource, id: 'mail-source', name: 'Email nhận tiền' };
+  const acb: Account = { ...row, bankCode: 'ACB', tail4: '4567', accountKey: 'email-key',
+    sourceId: mail.id, channels: [{ ...channel, channel: 'email', senderRule: 'acb.com.vn' }] };
+  const run = vi.fn().mockResolvedValue(undefined);
+  vi.mocked(inspect).mockReturnValue(run);
+  vi.mocked(catalog).mockResolvedValueOnce({ ...empty, mappings: [linked] })
+    .mockResolvedValue({ ...empty, mappings: [linked], rows: [acb, { ...row, tail4: '8901' }] });
+  show(true, [fixtureSource, mail]);
+  await screen.findByText(/1 tài khoản đã gắn sổ/);
+  fireEvent.click(button('Kết nối tài khoản'));
+  expect(button('Dò nguồn này').hasAttribute('disabled')).toBe(true);
+  fireEvent.change(screen.getByLabelText('Chọn nguồn nhận tin'), { target: { value: mail.id } });
+  fireEvent.click(button('Dò nguồn này'));
+  const pick = await screen.findByRole('combobox', { name: /Sổ quỹ ACB.*4567/ });
+  expect(inspect).toHaveBeenCalledWith([mail.id], '2026-12-26');
+  expect(run).toHaveBeenCalledOnce();
+  expect(screen.getByText(/Email nhận tiền · 1 tài khoản chờ chọn sổ/)).toBeTruthy();
+  expect(screen.queryByRole('combobox', { name: /8901/ })).toBeNull();
+  expect(button('Đổi sổ')).toBeTruthy();
+  expect((pick as HTMLSelectElement).value).toBe('');
+  expect(button('Gắn sổ').hasAttribute('disabled')).toBe(true);
+  fireEvent.change(pick, { target: { value: 'book' } });
+  fireEvent.click(button('Gắn sổ'));
+  const dialog = screen.getByRole('dialog');
+  expect(dialog.textContent).toContain(mail.name);
+  expect(dialog.textContent).toContain('4567');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Hủy' }));
+  expect(bindAccount).not.toHaveBeenCalled();
+  fireEvent.click(button('Xem tất cả nguồn'));
+  expect(screen.getByRole('combobox', { name: /8901/ })).toBeTruthy();
+});

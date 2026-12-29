@@ -98,6 +98,7 @@ export default function ReceivingAccounts(props: Props) {
 export function Panel({ sources, today, company, scope, canView = false }: Props & {
   company: string; scope: Scope; canView?: boolean;
 }) {
+  const [sourceId, choose] = useState<string | null>(null);
   const [decision, setDecision] = useState<Decision>();
   const [pending, setPending] = useState<Job>();
   const [issue, setIssue] = useState('');
@@ -137,6 +138,10 @@ export function Panel({ sources, today, company, scope, canView = false }: Props
   const data = query.isError ? undefined : query.data;
   const disabled = busy || !!pending || query.isFetching;
   const scanning = !!data?.inspecting;
+  const connecting = sourceId !== null;
+  const selected = available.find(s => s.id === sourceId);
+  const unbound = data?.rows.filter(row => !data.mappings.some(m => m.mappingId === row.mappingId)) ?? [];
+  const waiting = selected ? unbound.filter(row => row.sourceId === selected.id) : unbound;
   const mapped = new Set(data?.mappings.map(item => item.receiverId)).size;
   const ready = !!data && (data.rows.length > 0 || mapped > 0);
   const status = !data ? query.isError ? 'Chưa tải được tài khoản. ' + errorMessage(query.error) : 'Đang kiểm tra nguồn…'
@@ -151,7 +156,8 @@ export function Panel({ sources, today, company, scope, canView = false }: Props
         </span>
         <div className="min-w-0">
           <h2 className="text-base font-semibold">Tài khoản nhận và đối soát</h2>
-          <p className="break-words text-[13px] text-muted-foreground">{company} · {mapped} tài khoản đã gắn sổ</p>
+          <p className="break-words text-[13px] text-muted-foreground">{company} · {mapped} tài khoản đã gắn sổ
+            {unbound.length > 0 && <span className="font-semibold text-amber-800 dark:text-amber-300"> · {unbound.length} chờ chọn sổ</span>}</p>
         </div>
       </div>
       <Button variant="outline" className="min-h-11" disabled={busy || query.isFetching}
@@ -169,13 +175,38 @@ export function Panel({ sources, today, company, scope, canView = false }: Props
                 available.length + ' nguồn đang bật · Từ 09/10/2026 đến ' + dateText(today)}
             </p>
           </div>
-          <Button className="min-h-11 shrink-0" variant={ready ? 'outline' : 'default'}
-            disabled={disabled || scanning || !available.length || !data}
-            onClick={() => void execute(() => inspect(available.map(s => s.id), today))}>
-            {scanning ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <Search aria-hidden />}
-            {scanning ? 'Đang tìm…' : ready ? 'Tìm lại tài khoản' : 'Tìm tài khoản'}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button className="min-h-11" variant="outline"
+              disabled={disabled || scanning || !available.length || !data}
+              onClick={() => { choose(null); void execute(() => inspect(available.map(s => s.id), today)); }}>
+              {scanning ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <Search aria-hidden />}
+              {scanning ? 'Đang tìm…' : ready ? 'Tìm lại tài khoản' : 'Tìm tài khoản'}
+            </Button>
+            <Button className="min-h-11" disabled={disabled || scanning || !available.length || !data}
+              aria-expanded={connecting} aria-controls={connecting ? 'connect-bank-source' : undefined}
+              onClick={() => choose(connecting ? null : available.length === 1 ? available[0].id : '')}>
+              <Landmark aria-hidden />{connecting ? 'Xem tất cả nguồn' : 'Kết nối tài khoản'}
+            </Button>
+          </div>
         </div>
+        {connecting && <div id="connect-bank-source" className="space-y-2 rounded-lg border bg-muted/30 p-3">
+          <label className="block font-medium" htmlFor="connect-bank-picker">Chọn nguồn nhận tin</label>
+          <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
+            <select id="connect-bank-picker" className="h-11 min-w-0 rounded-md sm:flex-1 border bg-background px-2 text-sm"
+              disabled={disabled || scanning} value={selected?.id ?? ''} onChange={event => choose(event.target.value)}>
+              <option value="">Chọn nguồn</option>
+              {available.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+            <Button className="min-h-11" disabled={!selected || disabled || scanning || !data}
+              onClick={() => selected && void execute(() => inspect([selected.id], today))}>
+              <Search aria-hidden />Dò nguồn này
+            </Button>
+          </div>
+          <p className="text-[13px] leading-5 text-muted-foreground">
+            Chọn nguồn có tin tiền vào, rồi chọn đúng sổ ở bước 2. Nếu chưa thấy tài khoản, bấm Dò nguồn này.
+            Chỉ gắn sổ sau khi bạn xác nhận.
+          </p>
+        </div>}
         {data && (data.remaining > data.inspecting || data.paused > 0 || data.errors > 0) && (
           <details className="text-[13px] text-muted-foreground">
             <summary className="cursor-pointer rounded-md py-2 font-medium text-foreground">
@@ -194,12 +225,16 @@ export function Panel({ sources, today, company, scope, canView = false }: Props
           <Button className="min-h-11" variant="outline" onClick={() => { setPending(undefined); setIssue(''); void query.refetch(); }}>Xem lại</Button>
         </div>
       </div>}
-      <Step number={2} title="Gắn tài khoản vào sổ quỹ" done={mapped > 0}>
+      <Step number={2} title="Gắn tài khoản vào sổ quỹ" done={mapped > 0 && !unbound.length}>
         {scanning && <p className="rounded-lg bg-primary/5 px-3 py-2 leading-5">
           Đợi tìm xong rồi chọn sổ. Gắn sổ chỉ cho biết tiền về đâu, chưa ghi thu hóa đơn.
         </p>}
-        {ready && <AccountList data={data} sources={sources} org={scope.org} disabled={disabled || scanning} decide={setDecision} />}
-        {!ready && !scanning && <p className="text-muted-foreground">{!data ? 'Chờ tải thông tin tài khoản ở bước 1.'
+        {selected && data && !scanning && <p role="status" className={waiting.length ? 'sr-only' : 'break-words'}>
+          {selected.name} · {waiting.length ? waiting.length + ' tài khoản chờ chọn sổ'
+            : 'Chưa có tài khoản mới để gắn. Kiểm tra tin tiền vào và các sổ đã gắn.'}
+        </p>}
+        {ready && (!!waiting.length || mapped > 0) && <AccountList data={data} unbound={waiting} sources={sources} org={scope.org} disabled={disabled || scanning} decide={setDecision} />}
+        {!selected && !ready && !scanning && <p className="text-muted-foreground">{!data ? 'Chờ tải thông tin tài khoản ở bước 1.'
           : 'Chưa có tài khoản để gắn. Kiểm tra nguồn đã có tin tiền vào rồi tìm ở bước 1.'}</p>}
       </Step>
       <CompanySwitches scope={scope} wrap={(controls, enabled) =>
@@ -220,10 +255,9 @@ export function Panel({ sources, today, company, scope, canView = false }: Props
 }
 
 type ListProps = { data: Catalog; sources: BankSource[]; disabled: boolean; org: string; decide: (d: Decision) => void };
-function AccountList({ data, sources, ...props }: ListProps) {
+function AccountList({ data, sources, unbound, ...props }: ListProps & { unbound: Account[] }) {
   const groups = new Map<string, Mapping[]>();
   for (const m of data.mappings) groups.set(m.receiverId, [...(groups.get(m.receiverId) ?? []), m]);
-  const unbound = data.rows.filter(r => !data.mappings.some(m => m.mappingId === r.mappingId));
   const books = [...new Map(data.rows.flatMap(row => row.books).map(b => [b.accountId, b])).values()];
   const source = (id: string) => sources.find(s => s.id === id);
   return <div className="min-w-0 divide-y overflow-hidden rounded-lg border [overflow-wrap:anywhere]">
@@ -256,6 +290,9 @@ function NewAccount({ row, source, org, disabled, decide }: Controls & { row: Ac
   const blocked = !row.active || row.status === 'ambiguous_account' || row.status === 'review_held';
   return <article className="grid min-w-0 grid-cols-1 items-center gap-3 p-3 text-sm lg:grid-cols-2">
     <div>
+      <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
+        {blocked ? 'Cần kiểm tra' : 'Chờ chọn sổ'}
+      </p>
       <h3 className="font-semibold">{label}</h3>
       <p className="break-words text-[13px] text-muted-foreground">{source?.name} · {row.channels.map(c => channels[c.channel]).join(', ')}</p>
       <p>{row.n} tin tiền vào · Từ {dateText(row.firstDay)}</p>
