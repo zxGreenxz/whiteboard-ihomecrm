@@ -118,20 +118,24 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
     INSERT INTO app_private.bank_event_credentials(source_id,digest,fingerprint) VALUES('${source}','${hash(secret)}','fixture');
     ${seed}
     COMMIT;`);
-  async function send(amount: number, name: string, balance = amount * 2) {
+  async function ingest(message:
+    | { event: 'sms.received'; sender: string; subscriptionId: null; body: string }
+    | { event: 'notification.received'; packageName: string; appName: string; title: string; body: string }) {
     const id = hash(randomUUID());
     const response = await fetch(api.url + '/functions/v1/bank-event-ingest', {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(25000),
       headers: { authorization: 'Bearer ' + secret, 'content-type': 'application/json', 'x-idempotency-key': id },
-      body: JSON.stringify({ id, deviceId, schemaVersion: 1, receivedAt: new Date().toISOString(),
-        event: 'sms.received', sender: 'VCB', subscriptionId: null,
-        body: `TK 0000001101 +${amount} VND. SD sau GD: ${balance} VND. ND: ${name} chuyen tien` }),
+      body: JSON.stringify({ id, deviceId, schemaVersion: 1, receivedAt: new Date().toISOString(), ...message }),
     });
     expect(response.status).toBe(201);
     return uuid((await response.json()).data.eventId);
   }
+  function send(amount: number, name: string, balance = amount * 2) {
+    return ingest({ event: 'sms.received', sender: 'VCB', subscriptionId: null,
+      body: `TK 0000001101 +${amount} VND. SD sau GD: ${balance} VND. ND: ${name} chuyen tien` });
+  }
   // Chỉ lấy vé thuộc đúng nguồn mới tạo. Không chạy dispatch chung của TEST.
-  async function waitForEvent(id: string, state: 'unmapped' | 'done') {
+  async function waitForEvent(id: string, state: 'unmapped' | 'done' | 'ignored') {
     await expect.poll(async () => {
       const [entry] = await sql<{ state: string; ticket: string | null }>(`WITH issued AS (
           UPDATE app_private.bank_transaction_events SET ticket=gen_random_uuid(),ticket_until=now()+interval '90 seconds'
@@ -181,8 +185,15 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
     });
     await test.step('Khảo sát, gắn sổ, bật và chờ báo có qua Edge TEST', async () => {
       const sample = await send(31700, 'MAU VAN AN');
+      const promo = await ingest({ event: 'notification.received', packageName: 'com.mbmobile', appName: 'MB',
+        title: 'Tặng bạn cổ phiếu', body: 'Nhận 2 cổ phiếu, giao dịch 15 triệu nhận thêm 18 cổ phiếu. Tham gia ngay!' });
       await map('inspect', sample);
       await waitForEvent(sample, 'unmapped');
+      await waitForEvent(promo, 'ignored');
+      const [ad] = await sql<{ excluded: boolean }>(`SELECT reason='excluded' AND direction IS NULL AND amount IS NULL
+        AND bank_code IS NULL AND mapping_id IS NULL AND tx_id IS NULL AS excluded
+        FROM app_private.bank_transaction_events WHERE event_id='${promo}' AND source_id='${source}';`, true);
+      expect(ad?.excluded).toBe(true);
       await map('bind', sample);
       // Trang Thu chi đang mở, cờ tắt. Chủ không cần quyền xem nguồn toàn hệ thống.
       await page.getByRole('button', { name: 'Cài đặt đối soát', exact: true }).click();

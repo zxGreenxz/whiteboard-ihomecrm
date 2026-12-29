@@ -1,5 +1,5 @@
 import {bearer,boundedText,decryptPayload,Dependencies,Environment,failed,JsonObject,newToken,object,readJson,reply,RequestError,rpcError,runtimeDependencies,sha256,UUID,validTimestamp} from '../_shared/bank-events.ts';
-import {summarizeBankPayload} from '../_shared/bank-events-parse.ts';
+import {summarizeInbox} from './inbox.ts';
 const EVENT_TYPES=['sms.received','notification.received','gateway.test','email.received'];
 const fields:Record<string,string[]>={list_sources:[],status:[],create_source:['name','kind'],rotate_source:['sourceId'],set_source_enabled:['sourceId','enabled'],revoke_source:['sourceId'],get_event:['eventId'],list_events:['limit','cursor','sourceId','eventType','query','from','to']};
 function validatedInput(value:unknown):{action:string;input:JsonObject;limit:number} {
@@ -41,7 +41,7 @@ async function summarized(env:Environment,row:unknown):Promise<JsonObject> {
   catch {return {...event,summary:null,summaryStatus:'unavailable'};}
   // Bộ tách không được ném lỗi; nếu có thì tin vẫn hiện là chưa tách được và log chỉ có mã tin, không có nội dung.
   let summary:unknown=null;
-  try {summary=object(payload)?summarizeBankPayload(payload):null;}
+  try {summary=object(payload)?summarizeInbox(payload):null;}
   catch {console.error('bank-event summary parser failed',{eventId:event.id});}
   return {...event,summary,summaryStatus:summary?'parsed':'unparsed'};
 }
