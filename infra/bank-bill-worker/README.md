@@ -34,12 +34,17 @@ Theo Project Contract, áp migration bằng forward lane sau review, triển kha
 docker build --pull=false -t "ihome-bank-bill:$REV" infra/bank-bill-worker
 docker run --rm --network none --read-only --memory=704m --memory-swap=704m --cpus=0.65 "ihome-bank-bill:$REV" node --test worker.test.mjs
 node infra/bank-bill-worker/synthetic.mjs | docker run --rm -i --network none --read-only --memory=704m --memory-swap=704m --cpus=0.65 "ihome-bank-bill:$REV" node smoke.mjs
-docker run -d --name ihome-bank-bill-worker --restart unless-stopped --init --stop-timeout 135 \
+docker run -d --name ihome-bank-bill-worker --restart unless-stopped --init --stop-timeout 180 \
   --env-file /etc/ihome-bank-bill-worker.env --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=8m,mode=1777 \
   --cap-drop ALL --security-opt no-new-privileges --memory 704m --memory-swap 704m \
   --cpus 0.65 --pids-limit 48 --log-opt max-size=1m --log-opt max-file=2 "ihome-bank-bill:$REV"
 ```
 
-Khi tạo lại dịch vụ, giữ giới hạn 704 MiB cho cả tiến trình chính và tiến trình đọc ảnh cộng lại. Mức 560 MiB đã khiến hệ điều hành dừng tiến trình đọc ảnh trong lần quét lịch sử dù dịch vụ vẫn báo khỏe. Kiểm tra bộ nhớ trống của máy chủ trước khi chạy. Trên máy dùng cgroup v2, so sánh bộ đếm `oom_kill` trong `memory.events` của dịch vụ trước và sau khi quét. Nếu bộ đếm tăng, kiểm tra các phiếu phải thử lại cho đến khi có kết quả. Không tự đánh dấu đã ghép để xóa việc chờ.
+Khi tạo lại dịch vụ, giữ giới hạn 704 MiB cho cả tiến trình chính và tiến trình đọc ảnh cộng lại. Mức 560 MiB đã khiến hệ điều hành dừng tiến trình đọc ảnh trong lần quét lịch sử dù dịch vụ vẫn báo khỏe. Kiểm tra bộ nhớ trống của máy chủ trước khi chạy.
 
-Không mở cổng vào. Kiểm trạng thái bằng `docker ps --filter name=ihome-bank-bill-worker` và `docker logs --tail 20 ihome-bank-bill-worker`. Nhật ký chỉ có trạng thái, số phiếu và lỗi chung. Đối chiếu trên CRM bằng chi tiết ghép và dấu giờ. Nếu cần dừng riêng máy đọc, dùng `docker stop -t 130 ihome-bank-bill-worker` và thu hồi mã băm trên Edge. Nếu cần lùi, giữ liên kết và nhật ký, quay lại image hoặc bản Edge trước, giữ tương thích luồng vé ngân hàng. Gỡ cặp sai qua chức năng **Gỡ ghép** của CRM.
+## Theo dõi và dừng dịch vụ
+
+- Không mở cổng vào. Kiểm trạng thái bằng `docker ps --filter name=ihome-bank-bill-worker` và `docker logs --tail 20 ihome-bank-bill-worker`. Nhật ký chỉ có trạng thái, số phiếu và lỗi chung. Đối chiếu trên CRM bằng chi tiết ghép và dấu giờ.
+- Trên máy dùng cgroup v2, so sánh bộ đếm `oom_kill` trong `memory.events` của dịch vụ trước và sau khi quét. Nếu bộ đếm tăng, kiểm tra các phiếu phải thử lại cho đến khi có kết quả. Không tự đánh dấu đã ghép để xóa việc chờ.
+- Để dừng riêng máy đọc, dùng `docker stop -t 180 ihome-bank-bill-worker` rồi thu hồi mã băm trên Edge. Dành 180 giây kể cả với bản cũ có thời gian dừng ngắn hơn. Khi nhận tín hiệu dừng trong lúc tải ảnh, tiến trình có thể còn cần 38 giây tải, 100 giây đọc và 23 giây trả việc để thử lại.
+- Nếu cần lùi, giữ liên kết và nhật ký, quay lại image hoặc bản Edge trước, giữ tương thích luồng vé ngân hàng. Gỡ cặp sai qua chức năng **Gỡ ghép** của CRM.
