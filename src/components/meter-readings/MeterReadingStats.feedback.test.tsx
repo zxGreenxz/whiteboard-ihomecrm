@@ -6,7 +6,7 @@ vi.mock('@/hooks/useMeterReadings', () => ({ useMeterReadingStats: () => ({ data
 import { MeterReadingStats } from './MeterReadingStats';
 afterEach(cleanup);
 it('không hiển thị năm số 0 khi thống kê công tơ lỗi; có tải lại', () => {
-  render(<MeterReadingStats />);
+  render(<MeterReadingStats filters={{ building_id: null, room_id: null, month: '2026-12', meter_type: null, status: null }} />);
   expect(screen.getByRole('alert').textContent).toContain('Không tải được thống kê chỉ số');
   expect(screen.queryByText('0 kWh')).toBeNull();
   screen.getByRole('button', { name: /Tải lại/ }).click();

@@ -643,6 +643,62 @@
       ]
     },
     {
+      "id": "meter-reading-filters-browser",
+      "sourcePaths": [
+        "src/pages/meter-readings/MeterReadingsPage.tsx",
+        "src/pages/meter-readings/MeterReadingsMobilePage.tsx",
+        "src/components/meter-readings/MeterReadingFilters.tsx",
+        "src/components/meter-readings/useMeterReadingFilters.ts",
+        "src/components/meter-readings/MeterReadingList.tsx",
+        "src/components/meter-readings/MeterReadingStats.tsx",
+        "src/hooks/useMeterReadings.ts",
+        "src/hooks/useMeterReadingsHelpers.ts",
+        ".e2e-fleet/specs/meter-reading-filters.spec.ts"
+      ],
+      "suiteId": "e2e-fleet",
+      "testPatterns": [
+        ".e2e-fleet/specs/meter-reading-filters.spec.ts"
+      ],
+      "viewports": [
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
+      "id": "meter-reading-filters-unit",
+      "sourcePaths": [
+        "src/pages/meter-readings/MeterReadingsPage.tsx",
+        "src/pages/meter-readings/MeterReadingsMobilePage.tsx",
+        "src/components/meter-readings/MeterReadingFilters.tsx",
+        "src/components/meter-readings/useMeterReadingFilters.ts",
+        "src/components/meter-readings/MeterReadingList.tsx",
+        "src/components/meter-readings/MeterReadingStats.tsx",
+        "src/hooks/useMeterReadings.ts",
+        "src/hooks/useMeterReadingsHelpers.ts"
+      ],
+      "suiteId": "app-unit",
+      "testPatterns": [
+        "src/pages/meter-readings/MeterReadingsPage.filters.test.tsx",
+        "src/hooks/__tests__/meterReadingFilters.contract.test.ts",
+        "src/components/meter-readings/MeterReadingStats.feedback.test.tsx"
+      ]
+    },
+    {
+      "id": "meter-reading-form-unit",
+      "sourcePaths": [
+        "src/components/meter-readings/MeterReadingForm.tsx",
+        "src/components/meter-readings/meterReadingFormUtils.ts",
+        "src/hooks/useMeters.ts",
+        "src/lib/meterReadingValidation.ts"
+      ],
+      "suiteId": "app-unit",
+      "testPatterns": [
+        "src/components/meter-readings/__tests__/MeterReadingForm.feedback.test.tsx",
+        "src/hooks/__tests__/meterOutcome.test.ts",
+        "src/lib/__tests__/meterReadingValidation.property.test.ts"
+      ]
+    },
+    {
       "id": "bank-reconcile-live-browser",
       "sourcePaths": [
         "src/components/bank-reconcile/**",
