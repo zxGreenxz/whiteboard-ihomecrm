@@ -12,6 +12,7 @@ import {
   validTimestamp,
 } from '../_shared/bank-events.ts';
 import { normalize } from './normalize.ts';
+import { billRequest } from './bill.ts';
 
 export function createHandler(deps: Dependencies = {}) {
   const { env, rpc } = runtimeDependencies(deps);
@@ -65,6 +66,7 @@ export function createHandler(deps: Dependencies = {}) {
   }
   return async (request: Request): Promise<Response> => {
     if (request.method !== 'POST') return reply(405, { error: 'method_not_allowed' });
+    if (new URL(request.url).pathname.endsWith('/bill')) return billRequest(request, env, rpc);
     try {
       const body = await readJson(request);
       if (

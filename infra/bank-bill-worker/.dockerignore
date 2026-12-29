@@ -1,0 +1,11 @@
+*
+!Dockerfile
+!package.json
+!package-lock.json
+!.build/
+!.build/**
+!scan.mjs
+!scan-child.mjs
+!run.mjs
+!worker.test.mjs
+!smoke.mjs

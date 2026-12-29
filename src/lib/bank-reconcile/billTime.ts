@@ -10,6 +10,22 @@ export type BillStamp = {
   payer: string;
 };
 export type BillReading = BillStamp | { status: 'unclear' | 'different' };
+
+async function digest(data: ArrayBuffer | string) {
+  const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+  const result = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(result), n => n.toString(16).padStart(2, '0')).join('');
+}
+
+export async function billEvidence(result: BillStamp, source: Blob) {
+  // Không đưa ảnh, tên, số tài khoản đầy đủ hay văn bản OCR vào RPC/cache.
+  const [accountTag, payerTag, photo] = await Promise.all([
+    digest('MB:' + result.account), digest(result.payer), source.arrayBuffer().then(digest),
+  ]);
+  return { amount: result.amount, at: result.at, status: result.status, bank: 'MB',
+    tail: result.account.slice(-4), accountTag, payerTag, photo };
+}
+
 const unclear = { status: 'unclear' } as const;
 const different = { status: 'different' } as const;
 const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase()

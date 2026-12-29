@@ -589,11 +589,13 @@
       "id": "bank-event-gateway",
       "sourcePaths": [
         "infra/bank-event-gateway/**",
+        "infra/bank-bill-worker/**",
         "extensions/sms-webhook/receiver/**"
       ],
       "suiteId": "bank-event-gateway",
       "testPatterns": [
         "infra/bank-event-gateway/*.test.mjs",
+        "infra/bank-bill-worker/*.test.mjs",
         "extensions/sms-webhook/receiver/*.test.mjs"
       ]
     },
@@ -2787,11 +2789,12 @@
       "ciExecutor": "gate-registry",
       "runner": "node --test",
       "ciJob": "quality-gates",
-      "command": "node --test infra/bank-event-gateway/server.test.mjs extensions/sms-webhook/receiver/server.test.mjs",
+      "command": "node --test infra/bank-event-gateway/server.test.mjs infra/bank-bill-worker/worker.test.mjs extensions/sms-webhook/receiver/server.test.mjs",
       "runtime": "node 24.18.0",
       "risk": "infrastructure",
       "includes": [
         "infra/bank-event-gateway/*.test.mjs",
+        "infra/bank-bill-worker/*.test.mjs",
         "extensions/sms-webhook/receiver/*.test.mjs"
       ],
       "ciJobs": [

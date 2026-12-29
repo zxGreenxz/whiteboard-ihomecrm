@@ -1,4 +1,5 @@
 import { bankMessage, bankSender, fold, reconciliationFields, summarizeBankPayload } from '../_shared/bank-events-parse.ts';
+import { summarizeInbox } from '../bank-event-admin/inbox.ts';
 import { JsonObject, sha256 } from '../_shared/bank-events.ts';
 
 // Cùng quy tắc với bank_rec_payer_v1. Không lấy tên bên phải động từ (có thể là người nhận).
@@ -51,6 +52,55 @@ function senderOf(event: JsonObject, channel: string) {
 
 type Result = { reason: string; senderRule?: string } | { observation: JsonObject; balance: number | null };
 
+// Gmail bọc chữ đậm bằng dấu *. ACB gửi phần tiếng Anh lặp lại cùng một
+// giao dịch và ghi "Miễn phí" riêng ở dòng tổng đài. Chỉ nhận đúng mẫu này.
+// Ngày "tính đến" của số dư và giờ trong lời nhắn không phải giờ ngân hàng.
+async function acbEmail(event: JsonObject, senderRule: string): Promise<Result> {
+  const skip = { reason: 'excluded' };
+  const summary = summarizeInbox(event);
+  if (!summary || summary.bank !== 'ACB' || typeof event.body !== 'string' || event.body.length > 8192 ||
+      !/^(?:[^@<>]*<mailalert@acb\.com\.vn>|mailalert@acb\.com\.vn)$/i.test(String(event.from).trim())) return skip;
+  const body = event.body.normalize('NFC').replaceAll('\r\n', '\n');
+  // Đọc hai bản bằng nhãn độc lập. Không lấy số tài khoản trong lời nhắn,
+  // số dư làm số tiền hay phần dịch làm giao dịch thứ hai.
+  const account = /^ACB trân trọng thông báo tài khoản\s+\*(\d{6,32})\*\s+của Quý khách đã thay đổi số\s+dư như sau:[ \t]*$/gim;
+  const english = /^ACB respectfully updates your\s+\*(\d{6,32})\*\s+account balance, as follows:[ \t]*$/gim;
+  const change = /^Giao dịch mới nhất:\s*Ghi (có|nợ)\s*\*([+-])((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.00)?)\s+VND\*\.?[ \t]*$/gim;
+  const repeat = /^Latest transaction:\s*(Credit|Debit)\s*\*([+-])((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.00)?)\s+VND\*\.?[ \t]*$/gim;
+  const balance = /^Số dư mới của tài khoản trên là:\s*\*([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.00)?)\s+VND\*\s+tính đến\s+\*(\d{2}\/\d{2}\/\d{4})\*\.?[ \t]*$/gim;
+  const translated = /^Updated account balance:\s*\*([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.00)?)\s+VND\*\s+up to\s+\*(\d{2}\/\d{2}\/\d{4})\*\.?[ \t]*$/gim;
+  function one(pattern: RegExp) {
+    const matches = [...body.matchAll(pattern)];
+    return matches.length === 1 ? matches[0] : null;
+  }
+  const a = one(account), b = one(english), c = one(change), d = one(repeat), v = one(balance), w = one(translated);
+  if (!a || !b || a[1] !== b[1] || !c || !d || c[2] !== d[2] || c[3] !== d[3] ||
+      !v || !w || v[1] !== w[1] || v[2] !== w[2] || !(a.index < v.index && v.index < c.index &&
+        c.index < b.index && b.index < w.index && w.index < d.index) ||
+      (c[1].toLowerCase() === 'có') !== (c[2] === '+') || (d[1].toLowerCase() === 'credit') !== (d[2] === '+') ||
+      Number(c[3].replaceAll(',', '')) !== summary.amount || Number(v[1].replaceAll(',', '')) !== summary.balance ||
+      !Number.isSafeInteger(summary.amount) || !summary.amount || !Number.isSafeInteger(summary.balance) ||
+      !summary.account?.endsWith(a[1].slice(-4))) return skip;
+  const rest = body.replace(account, '').replace(english, '').replace(change, '').replace(repeat, '')
+    .replace(balance, '').replace(translated, '')
+    .replace(/^[ \t]*\d{4,12} \(Miễn phí - Dành cho KH ưu tiên\)[ \t]*$/gim, '');
+  const fields = reconciliationFields(rest);
+  if (fields.blocked || fields.multipleTransfers || fields.credit ||
+      /(?:\b(?:ghi co|ghi no|debit|credit|tien vao|tien ra)\s*[:=]?\s*\*?[+-]?\s*\d|[+-]\s*\d[\d.,]*\s*vnd\b)/.test(fields.plain) ||
+      /\b(?:giao dich moi nhat|latest transaction|updated account balance|so du moi cua tai khoan|acb respectfully updates|acb tran trong thong bao tai khoan|that bai|khong thanh cong|dang (?:xu ly|cho)|cho (?:duyet|xu ly|xac nhan)|da huy|pending|failed|rejected|reversed|cancelled|usd|eur|jpy|gbp|aud|sgd|cny|krw|thb|hkd|cad|chf)\b|[$€£¥]/.test(fields.plain)) return skip;
+  if (summary.direction === 'out') return { reason: 'out' };
+  if (summary.direction !== 'in' || c[2] !== '+') return skip;
+  return {
+    observation: {
+      channel: 'email', senderRule, bankCode: 'ACB', tail4: a[1].slice(-4),
+      accountTag: await sha256('ACB:' + a[1]), direction: 'in', amount: String(summary.amount),
+      bankAt: null, precision: 'device', payerName: payer(summary.description),
+      roomCode: roomCode(summary.description), balanceLabel: 'so_du_moi', refType: null, refCode: null,
+    },
+    balance: summary.balance,
+  };
+}
+
 export async function normalize(event: JsonObject): Promise<Result> {
   const channel = event.event === 'sms.received'
     ? 'sms'
@@ -63,6 +113,9 @@ export async function normalize(event: JsonObject): Promise<Result> {
   const senderRule = senderOf(event, channel);
   const bankCode = bankSender(channel, senderRule);
   if (!bankCode || !/^[a-z0-9._ -]{1,128}$/.test(senderRule)) return { reason: 'sender' };
+  if (channel === 'email' && bankCode === 'ACB' && /^ACB-Dich vu bao so du tu dong$/i.test(String(event.subject).trim())) {
+    return acbEmail(event, senderRule);
+  }
   const message = bankMessage(event);
   if (message === null) return { reason: 'excluded' };
   const text = [event.title ?? event.subject, message.body].filter(Boolean).join('\n').normalize('NFC');

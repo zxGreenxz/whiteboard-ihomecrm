@@ -83,7 +83,7 @@ export function CompanySwitches({ scope, wrap, nextStep }: Props) {
           locked={busy || !canManage || !enabled || !confirmEnabled || !options.aiEnabled}
           toggle={value => void change({ rev, autoBill: value })}>
           {confirmEnabled && options.aiEnabled
-            ? 'Khi chủ công ty mở CRM, thiết bị tự đọc ảnh của 90 ngày gần nhất. Chỉ ghép khi số tiền, ngày giờ, người chuyển và tài khoản nhận khớp duy nhất. Ảnh được đọc ngay trên máy.'
+            ? 'Máy chủ iHome tự dò sổ đã kết nối kể cả khi đóng CRM. Khi mở CRM, thiết bị cũng có thể đọc ảnh trong 90 ngày gần nhất. Chỉ ghép khi số tiền, ngày giờ, người chuyển và tài khoản nhận khớp duy nhất. Tắt để dừng cả hai.'
             : 'Bật Cho xác nhận ghép và AI đối soát trước. Tắt một trong hai sẽ dừng tự ghép.'}
         </Option>}
       </div>

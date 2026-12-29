@@ -1,9 +1,9 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2467,
-  "soFileDocBangFs": 620,
-  "tongLoiGoi": 1623,
+  "tongSoFileTest": 2470,
+  "soFileDocBangFs": 621,
+  "tongLoiGoi": 1628,
   "khongPhanLoaiDuoc": 729,
   "theoLoai": {
     "ma-nguon": {
@@ -11,7 +11,7 @@
       "moTa": "Đọc mã nguồn rồi khẳng định trên văn bản — thứ cần chuyển sang data-driven."
     },
     "manifest": {
-      "soFile": 86,
+      "soFile": 87,
       "moTa": "Đọc manifest/cấu hình. Hợp lệ: đây đúng là dữ liệu, và lệch manifest là thứ cần canh."
     },
     "tai-lieu": {
@@ -19,7 +19,7 @@
       "moTa": "Đọc tài liệu/asset."
     },
     "sql": {
-      "soFile": 269,
+      "soFile": 270,
       "moTa": "Đọc migration/SQL. Thường hợp lệ: SQL không import được, và nội dung CHÍNH LÀ hợp đồng."
     },
     "powershell": {
@@ -873,6 +873,24 @@
       "khongPhanLoaiDuoc": 4
     },
     {
+      "file": "scripts/__tests__/bank-reconcile-bill-worker.test.mjs",
+      "soGoi": 4,
+      "loai": {
+        "sql": 3,
+        "manifest": 1
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "scripts/__tests__/bank-reconcile-bill.test.mjs",
+      "soGoi": 4,
+      "loai": {
+        "sql": 3,
+        "manifest": 1
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
       "file": "scripts/__tests__/check-copilot-forbidden-actions.test.mjs",
       "soGoi": 4,
       "loai": {},
@@ -1153,15 +1171,6 @@
         "manifest": 1
       },
       "khongPhanLoaiDuoc": 2
-    },
-    {
-      "file": "scripts/__tests__/bank-reconcile-bill.test.mjs",
-      "soGoi": 3,
-      "loai": {
-        "sql": 2,
-        "manifest": 1
-      },
-      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "scripts/__tests__/check-agent-contract.test.mjs",
