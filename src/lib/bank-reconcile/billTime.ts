@@ -73,7 +73,10 @@ export function readBillClock(raw: OcrLine[], amount?: string): BillClock | unde
   if (headers.length > 1 || adverse.test(rows.map(l => l.text).join(' '))) return;
   const start = headers.length ? rows.indexOf(headers[0]) + 1 : 0;
   const body = rows.slice(start).map(l => ({
-    ...l, text: l.text.replace(/\b(\d{1,2}[./-]\d{1,2}[./-]20\d\d)(?=(?:[01]\d|2[0-3]):[0-5]\d\b)/g, '$1 '),
+    ...l,
+    text: l.text
+      .replace(/^(\d{1,2}) TH(?:G|ANG)?\s*(\d{1,2}),? (20\d\d) LUC (\d{1,2}:\d\d(?::\d\d)?)$/, '$1/$2/$3 $4')
+      .replace(/\b(\d{1,2}[./-]\d{1,2}[./-]20\d\d)(?=(?:[01]\d|2[0-3]):[0-5]\d\b)/g, '$1 '),
   }));
   const lines = body.filter(l => [...l.text.matchAll(datePattern)].length && [...l.text.matchAll(timePattern)].length);
   if (lines.length !== 1 || !confident(lines[0])) return;

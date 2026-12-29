@@ -38,6 +38,9 @@ it('chỉ gợi ý giờ của chi tiết có nhãn, không dùng ngày lọc ha
 
 it.each([
   ['18/03/202509:08:43', '09:08:43'],
+  ['18 thg 3, 2025 lúc 9:08', '09:08'],
+  ['18 tháng 03, 2025 lúc 09:08:43', '09:08:43'],
+  ['18 Th3, 2025 lúc 09:08', '09:08'],
   ['09:08 Thứ Ba 18/03/2025', '09:08'],
   ['18/03/2025 09:08 • 86AC429DP', '09:08'],
   ['18/03/2025 09:08 · 65432109', '09:08'],
@@ -52,6 +55,11 @@ it('so thứ với ngày trên ảnh và từ chối số giờ không rõ', () 
   expect(readBillClock(direct('18/03/202509:08:99'))).toBeUndefined();
   expect(readBillClock(direct('18/03/202509:08 - 09:09'))).toBeUndefined();
   expect(readBillClock(direct('18/03/202509:08 PM'))).toBeUndefined();
+  expect(readBillClock(direct('31 thg 2, 2025 lúc 9:08'))).toBeUndefined();
+  expect(readBillClock(direct('18 thg 3, 2025 lúc 9:08 PM'))).toBeUndefined();
+  expect(readBillClock(direct('18 thg 3, 2025'))).toBeUndefined();
+  expect(readBillClock([line('18 thg 3, 2025 lúc 9:08')])).toBeUndefined();
+  expect(readBillClock([...direct(), line('18 thg 3, 2025 lúc 9:08')])).toBeUndefined();
 });
 
 it('khi thiếu tiêu đề chỉ gợi ý nếu có dấu hiệu chuyển khoản và tiền in gần giờ', () => {
