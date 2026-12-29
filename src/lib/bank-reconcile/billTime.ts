@@ -39,23 +39,52 @@ function stamp(line: string): BillClock | undefined {
   return { day, time: pad(time[1]) + ':' + time[2] + (time[3] ? ':' + time[3] : '') };
 }
 
+// Chỉ dành cho giờ gợi ý trên phiếu. Bản xác nhận vẫn đọc nguyên văn
+// bằng stamp() và không chấp nhận sửa ký tự hay bỏ mã tham chiếu.
+function suggestedClock(text: string) {
+  const line = text.replace(/\s*[-|•·]\s*(?:MA GIAO DICH:\s*#?\d{6,30}|FT[A-Z0-9]{6,30}|(?=[A-Z0-9]*\d)[A-Z0-9]{6,32})$/, '');
+  const weekday = /\b(?:CHU NHAT|THU (?:HAI|BA|TU|NAM|SAU|BAY))\b/.exec(line)?.[0];
+  const result = stamp(weekday ? line.replace(weekday, ' ') : line);
+  if (!weekday || !result) return result;
+  const names = ['CHU NHAT', 'THU HAI', 'THU BA', 'THU TU', 'THU NAM', 'THU SAU', 'THU BAY'];
+  if (names[new Date(result.day + 'T00:00:00Z').getUTCDay()] === weekday) return result;
+}
+
+function hasReceiptAmount(body: OcrLine[], at: number, amount?: string) {
+  if (!amount || !body.some(l => /\b(?:GIAO DICH|CHUYEN TIEN|CHUYEN KHOAN|NOI DUNG)\b/.test(l.text))) return false;
+  if (body.some((l, i) => i !== at && ([...l.text.matchAll(datePattern)].length ||
+    (i > at && [...l.text.matchAll(timePattern)].length) ||
+    /\b(?:TU NGAY|DEN NGAY|NGAY TAO|THOI GIAN TAO|HET HAN|NGAY IN)\b/.test(l.text)))) return false;
+  // Chỉ dùng để gợi ý khi mẫu bill không có tiêu đề quen thuộc. Không dùng
+  // một dãy số trần (có thể là số tài khoản) làm căn cứ nhận diện số tiền.
+  return body.some((l, i) => {
+    if (Math.abs(i - at) > 5 || !confident(l, 0.97)) return false;
+    const printed = vnd.exec(l.text)?.[1] ?? /^\d{1,3}(?:[., ]\d{3})+$/.exec(l.text)?.[0];
+    return printed?.replace(/[., ]/g, '') === amount;
+  });
+}
+
 // Gợi ý chỉ để người dùng so bằng mắt khi chưa đủ chứng cứ ghép. Chi tiết
 // ngân hàng có thể chứa ngày lọc và một dòng "Thời gian" riêng. Không dùng
 // giờ đứng một mình và không đưa gợi ý này vào yêu cầu xác nhận.
-export function readBillClock(raw: OcrLine[]): BillClock | undefined {
+export function readBillClock(raw: OcrLine[], amount?: string): BillClock | undefined {
   const rows = raw.map(l => ({ ...l, text: fold(l.text) })).filter(l => l.text);
   const headers = rows.filter(l => completed.test(l.text));
   if (headers.length > 1 || adverse.test(rows.map(l => l.text).join(' '))) return;
   const start = headers.length ? rows.indexOf(headers[0]) + 1 : 0;
-  const body = rows.slice(start);
+  const body = rows.slice(start).map(l => ({
+    ...l, text: l.text.replace(/\b(\d{1,2}[./-]\d{1,2}[./-]20\d\d)(?=(?:[01]\d|2[0-3]):[0-5]\d\b)/g, '$1 '),
+  }));
   const lines = body.filter(l => [...l.text.matchAll(datePattern)].length && [...l.text.matchAll(timePattern)].length);
   if (lines.length !== 1 || !confident(lines[0])) return;
   const line = lines[0], at = body.indexOf(line);
   const labeled = [body[at - 1], body[at + 1]].some(l => l && confident(l) &&
     /^THOI GIAN(?: GIAO DICH| CHUYEN TIEN)?:?$/.test(l.text) && Math.abs(l.box[0][1] - line.box[0][1]) < 20);
-  if (!labeled && !/^THOI GIAN\b/.test(line.text) &&
-      (!headers.length || !confident(headers[0]) || body.some(l => l !== line && [...l.text.matchAll(timePattern)].length))) return;
-  return stamp(line.text.replace(/\s*[-|]\s*(?:MA GIAO DICH:\s*#?\d{6,30}|FT[A-Z0-9]{6,30})$/, ''));
+  const success = headers.length && confident(headers[0]) &&
+    !body.some(l => l !== line && [...l.text.matchAll(timePattern)].length);
+  if (!labeled && !/^THOI GIAN\b/.test(line.text) && !success &&
+      (headers.length || !hasReceiptAmount(body, at, amount))) return;
+  return suggestedClock(line.text);
 }
 
 function recipient(lines: OcrLine[]) {

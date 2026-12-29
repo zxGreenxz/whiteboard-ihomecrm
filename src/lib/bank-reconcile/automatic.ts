@@ -76,7 +76,7 @@ export async function compareBills(scope: Scope, group: Batch, reader: OcrScanne
     signal.throwIfAborted();
     if (scan.status === 'image-invalid') { blocked ??= 'unclear'; continue; }
     if (scan.status !== 'lines') throw new BankError(scan.status);
-    const clock = readBillClock(scan.lines);
+    const clock = readBillClock(scan.lines, group.amount);
     if (clock) show?.(item.id, clock);
     // Đọc hết từng ảnh để hiện giờ trên đúng phiếu, dù một ảnh khác đã
     // loại cả nhóm. Gợi ý giờ không tham gia tạo bằng chứng tự ghép.

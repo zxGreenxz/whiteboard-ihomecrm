@@ -36,6 +36,43 @@ it('chỉ gợi ý giờ của chi tiết có nhãn, không dùng ngày lọc ha
   expect(readBillClock(direct('18/03/2025'))).toBeUndefined();
 });
 
+it.each([
+  ['18/03/202509:08:43', '09:08:43'],
+  ['09:08 Thứ Ba 18/03/2025', '09:08'],
+  ['18/03/2025 09:08 • 86AC429DP', '09:08'],
+  ['18/03/2025 09:08 · 65432109', '09:08'],
+])('chỉ hiện giờ cho mẫu có ngày sát giờ, thứ hoặc mã tham chiếu %s', (s, time) => {
+  expect(readBillClock(direct(s), expected.amount)).toEqual({ day: expected.day, time });
+  expect(readBillTime(direct(s), expected).status).toBe('unclear');
+});
+
+it('so thứ với ngày trên ảnh và từ chối số giờ không rõ', () => {
+  expect(readBillClock(direct('09:08 Thứ Hai 18/03/2025'), expected.amount)).toBeUndefined();
+  expect(readBillClock(direct('09:08 Chủ nhật 16/03/2025'))).toEqual({ day: '2025-03-16', time: '09:08' });
+  expect(readBillClock(direct('18/03/202509:08:99'))).toBeUndefined();
+  expect(readBillClock(direct('18/03/202509:08 - 09:09'))).toBeUndefined();
+  expect(readBillClock(direct('18/03/202509:08 PM'))).toBeUndefined();
+});
+
+it('khi thiếu tiêu đề chỉ gợi ý nếu có dấu hiệu chuyển khoản và tiền in gần giờ', () => {
+  const bill = ['17:32', 'Nội dung', '974.210', '09:08 - 18/03/2025 - Mã giao dịch: #12345678'].map(t => line(t));
+  expect(readBillClock(bill, expected.amount)).toEqual({ day: expected.day, time: '09:08' });
+  expect(readBillTime(bill, expected).status).toBe('unclear');
+  expect(readBillClock(bill, '974211')).toBeUndefined();
+  // Dòng giờ còn in rõ nhãn “Mã giao dịch”, kể cả khi không có dòng “Nội dung”.
+  const referenced = bill.slice(2);
+  expect(readBillClock(referenced, expected.amount)).toEqual({ day: expected.day, time: '09:08' });
+  expect(readBillTime(referenced, expected).status).toBe('unclear');
+  expect(readBillClock([bill[2], line('09:08 - 18/03/2025')], expected.amount)).toBeUndefined();
+  for (const extra of ['Ngày tạo', 'Từ ngày 18/03/2025', 'Đang xử lý', 'Hết hạn', '09:07']) {
+    expect(readBillClock([...bill, line(extra)], expected.amount)).toBeUndefined();
+  }
+  bill[2] = line('974210');
+  expect(readBillClock(bill, expected.amount)).toBeUndefined();
+  bill[2] = line('974.210', 0.66);
+  expect(readBillClock(bill, expected.amount)).toBeUndefined();
+});
+
 it('lấy giờ ngay cạnh ngày sau dòng thành công, không lấy giờ điện thoại', () => {
   expect(readBillTime(direct(), expected)).toEqual({
     status: 'success', amount: expected.amount, at: '2025-03-18T09:08', account: '150000123456', payer: 'NGUYEN VAN HUY',
