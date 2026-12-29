@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ReconcileBoundary } from './ReconcileBoundary';
+import { listenBills } from '@/lib/bank-reconcile/billProgress';
 import { ContractReceipt } from './ContractReceipt';
 import { Button } from '@/components/ui/button';
 import { bank, BankError, type DetailLine } from '@/lib/bank-reconcile/service';
@@ -24,6 +25,15 @@ function SavedReceipt({ scope, rows, close }: Props) {
   const [claims, setClaims] = useState<Record<string, string>>({});
   const [refresh, setRefresh] = useState(0);
   const enabled = flag.data?.enabled === true && !flag.isError;
+  const tracked = Object.values(results).flatMap(r => r.lines)
+    .filter(l => l.voucherId && !l.match.link).map(l => l.voucherId).join(',');
+  useEffect(() => {
+    if (!enabled || !flag.data?.autoBill || !tracked) return;
+    const ids = tracked.split(',');
+    return listenBills({ org: scope.org, actor: scope.actor, permissions: scope.permissions }, ids, (id, status) => {
+      if (status === 'linked' && ids.includes(id)) setRefresh(r => r + 1);
+    });
+  }, [scope.org, scope.actor, scope.permissions, enabled, flag.data?.autoBill, tracked]);
   useEffect(() => {
     if (!hasNotice && (flag.data?.enabled === false || flag.isError)) close();
   }, [flag.data, flag.isError, close, hasNotice]);
@@ -47,7 +57,7 @@ function SavedReceipt({ scope, rows, close }: Props) {
   }, [scope.org, rows, refresh, enabled, denied]);
 
   const actionable = ({ match, canConfirm, voucherId }: DetailLine) =>
-    ['used', 'review', 'review_held'].includes(match.state) ||
+    ['used', 'review', 'review_held'].includes(match.state) || (match.state === 'linked' && match.byBillTime) ||
     (match.state === 'suggested' && canConfirm && voucherId &&
       match.candidates.filter(c => c.selectable && c.txId && c.version).length === 1);
   const showMatches = enabled && Object.values(results).some(r => r.lines.some(actionable));
@@ -116,6 +126,7 @@ function Pair({ denied, org, line, reload, claims, claim, linked }: {
       setState(error instanceof BankError && ['42501', 'PT409'].includes(error.code) ? 'expired' : 'error');
     }
   }
+  if (match.state === 'linked' && match.byBillTime) return <p role="status">Đã tự ghép theo giờ trên bill.</p>;
   if (state === 'linked') return <p role="status">{messages.linked}</p>;
   if (owner && owner !== voucherId) return <p role="status">{messages.claimed}</p>;
   if (state === 'expired') return <>

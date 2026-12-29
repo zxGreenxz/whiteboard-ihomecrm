@@ -55,7 +55,7 @@ scope.onmessage = async ({ data }: MessageEvent<OcrRequest>) => {
     }
     stage = "runtime";
     send({ type: "progress", requestId, stage: "loading" });
-    const runtime = await initializeOcr();
+    const runtime = await initializeOcr(data.mode);
     stage = "reading";
     send({ type: "progress", requestId, stage: "reading" });
     const result = await readOcrCard(

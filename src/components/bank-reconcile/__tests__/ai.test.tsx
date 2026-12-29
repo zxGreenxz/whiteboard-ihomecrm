@@ -278,6 +278,21 @@ it('khi AI tạm nghỉ thì vẫn có thể nhập và thấy kết quả SQL',
   expect(await screen.findByText(/AI đang tạm nghỉ/)).toBeTruthy();
   expect(screen.getByText(/Đã thấy tiền vào/)).toBeTruthy();
 });
+it.each([[true, true, true], [true, false, true], [true, true, false], [false, true, true]])(
+  'tự ghép cần quyền chủ %s và hai cờ xác nhận %s, AI %s', async (canManage, confirmEnabled, aiEnabled) => {
+    const client = new QueryClient();
+    const settings = vi.spyOn(bank, 'settings').mockResolvedValue({
+      enabled: true, canManage, confirmEnabled, aiEnabled, autoBill: false, rev: 2,
+    });
+    render(<QueryClientProvider client={client}><CompanySwitches scope={scope} /></QueryClientProvider>);
+    const option = await screen.findByRole('switch', { name: 'Tự ghép theo giờ bill MB' }) as HTMLButtonElement;
+    const enabled = canManage && confirmEnabled && aiEnabled;
+    expect(option.disabled).toBe(!enabled);
+    fireEvent.click(option);
+    await waitFor(() => expect(settings).toHaveBeenCalledTimes(enabled ? 2 : 1));
+    if (enabled) expect(settings).toHaveBeenLastCalledWith('o', expect.any(String), { rev: 2, autoBill: true });
+  });
+
 it.each([true, false])('chỉ chủ bật AI, canManage=%s', async (canManage) => {
   const client = new QueryClient();
   const settings = vi.spyOn(bank, 'settings').mockResolvedValue({
@@ -300,8 +315,9 @@ it.each([true, false])('chỉ chủ bật AI, canManage=%s', async (canManage) =
 });
 
 it.each([
-  ['2026-12-25T02:33:01Z', 'bank', 1, 'Trùng giờ và số tiền với báo có lúc 09:33'],
-  ['2026-12-25T02:37:58Z', 'bank', 1, 'Trùng giờ'],
+  ['2026-12-25T02:32:00Z', 'bank', 1, 'Trùng giờ và số tiền với báo có lúc 09:32'],
+  ['2026-12-25T02:33:01Z', 'bank', 1, 'Gần giờ báo có lúc 09:33 nhưng lệch phút'],
+  ['2026-12-25T02:37:58Z', 'bank', 1, 'Gần giờ báo có lúc 09:37 nhưng lệch phút'],
   ['2026-12-25T02:37:59Z', 'bank', 1, 'khác giờ'],
   ['2026-12-25T02:33:01Z', 'bank', 2, ''],
   ['2026-12-25T13:32:58Z', 'occurred', 1, ''],
@@ -314,7 +330,8 @@ it.each([
   render(<AIResult {...props} image={null} match={{ ...match, candidates }} attachments={['stored']} />);
   await screen.findByText('Theo ảnh bill:');
   if (text) expect(document.body.textContent).toContain(text);
-  else expect(document.body.textContent).not.toMatch(/Trùng giờ|khác giờ/);
+  else expect(document.body.textContent).not.toMatch(/Trùng giờ|Gần giờ|khác giờ/);
+  if (text.startsWith('Gần giờ')) expect(document.body.textContent).not.toContain('Trùng giờ');
   expect(screen.queryByRole('button', { name: /Ghép/ })).toBeNull();
 });
 it.each([true, false])('04. hai khoản cùng tiền 09:12 và 09:32, có mã %s, gỡ ảnh mất căn cứ, không chọn thay', async (hasRef) => {

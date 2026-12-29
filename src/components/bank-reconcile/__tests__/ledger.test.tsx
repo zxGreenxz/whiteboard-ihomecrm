@@ -15,13 +15,14 @@ import { useLedgerRoute } from '@/lib/bank-reconcile/useLedgerRoute';
 import { BankBadge, LedgerDetail, LedgerSetup } from '../LedgerSlot';
 import Reconciliation from '../Reconciliation';
 import Comparison from '../Comparison';
+import { registerBills } from '@/lib/bank-reconcile/billProgress';
 
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc } }));
 vi.mock('@/components/ui/storage-image', () => ({ StorageImage: () => null }));
 vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: [{ id: 'a', name: 'Sổ mẫu', organization_id: 'o' }] }) }));
 vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => ({ data: [{ id: 'b', name: 'Nhà mẫu', organization_id: 'o' }] }) }));
-const scope = { org: 'o', actor: 'actor', permissions: 1, afterSave: vi.fn(), owner: false, confirm: true, aiEnabled: false };
+const scope = { org: 'o', actor: 'actor', permissions: 1, afterSave: vi.fn(), owner: false, confirm: true, aiEnabled: false, autoBill: false };
 const v = { id: 'v', organization_id: 'o', type: 'INCOME', invoice_id: 'inv', account_id: 'a', building_id: 'b',
   voucher_date: '2026-12-24', total_amount: 100, approval_status: 'APPROVED', posting_status: 'POSTED' } as IncomeExpenseWithRelations;
 const props = { voucher: v, attachments: [], viewImage: vi.fn(), open: vi.fn() };
@@ -55,6 +56,20 @@ beforeEach(() => {
   vi.spyOn(bank, 'confirm').mockResolvedValue({ state: 'linked', linkId: 'l', rev: 1, replayed: false });
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks(); });
+
+it('chủ công ty nhìn thấy giờ đọc từ ảnh khi chưa ghép, không biến thành giờ xác nhận', async () => {
+  vi.mocked(bank.flags).mockResolvedValue({ enabled: true, confirmEnabled: true, canManage: true, autoBill: true, aiEnabled: true });
+  const wake = vi.fn();
+  const runner = registerBills(scope, wake);
+  try {
+    mount(<Comparison {...props} attachments={['test.png']} />);
+    await waitFor(() => expect(wake).toHaveBeenCalledWith(['v']));
+    act(() => runner.emit('v', 'unclear', { day: '2025-03-18', time: '15:08:29' }));
+    expect(screen.getByText(/Giờ đọc từ ảnh/).textContent).toContain('15:08:29 ngày 18/03/2025');
+    expect(screen.queryByText('Tự ghép theo giờ trên bill')).toBeNull();
+    expect(bank.confirm).not.toHaveBeenCalled();
+  } finally { runner.stop(); }
+});
 
 it.each([false, true])('thiếu V hoặc tắt thì không đọc danh sách và chi tiết (%s)', async view => {
   vi.mocked(bank.flags).mockResolvedValue({ enabled: false });
@@ -389,6 +404,20 @@ it('phân trang đúng con trỏ, giữ bộ lọc, thiếu quyền cả sổ kh
   fireEvent.click(screen.getByText('Áp dụng'));
   await screen.findByText('Chỉ xem được theo từng phiếu');
   expect(incoming).toHaveBeenCalledOnce();
+});
+
+it('chi tiết tách giờ trên ảnh và giờ ngân hàng khỏi thời điểm tự ghép, vẫn có thể gỡ', async () => {
+  const data = detail('linked', { canUnlink: true });
+  data.lines[0].match.link = { id: 'l', rev: 8, txId: 't', voucherId: 'v', confirmedBy: 'actor',
+    confirmedAt: candidate.at, forgotten: false };
+  data.lines[0].match.byBillTime = { day: '2025-03-18', slip: '15:08:29', bank: '15:08' };
+  vi.mocked(bank.detail).mockResolvedValue(data);
+  mount(<Comparison {...props} />);
+  await screen.findByText('Tự ghép theo giờ trên bill');
+  expect(screen.getByText('Giờ trên bill').nextElementSibling?.textContent).toBe('15:08:29');
+  expect(screen.getByText('MB báo có').nextElementSibling?.textContent).toBe('15:08');
+  expect(screen.getByText('Gỡ ghép')).toBeTruthy();
+  expect(bank.confirm).not.toHaveBeenCalled();
 });
 
 it.each([['Gỡ ghép', 'unlink', 'wrong_pair'], ['Quên người chuyển này', 'forget', 'privacy']])(

@@ -527,6 +527,12 @@
       "tu": "20261226132500_doi_soat_chuyen_khoan_bo_do.sql",
       "thongDiep": "type \"app_private.bank_transactions\" does not exist",
       "why": "Diễn tập PostgreSQL 17.10 ngày 27/12/2026 trên dbf565fd. Khi dựng từ schema rỗng, 20261226132500 dừng theo sổ vì thiếu public.phieu_thu_chi_v1, nên không tạo được kiểu dòng bank_transactions. Khai báo biến trong hàm báo tiền vào tại dòng 219 của luồng phục hồi dừng đúng lỗi này và hoàn tác cả tệp. Trên cụm tạm có đủ DDL ngân hàng gốc và trên Supabase TEST 5, toàn bộ tệp chạy hai lượt thành công."
+    },
+    "20261229101856_tu_ghep_theo_gio_bill.sql": {
+      "kyVong": "cascade",
+      "tu": "20261226132500_doi_soat_chuyen_khoan_bo_do.sql",
+      "thongDiep": "relation \"app_private.bank_settings\" does not exist",
+      "why": "Restore Drill 52522479565 trên PostgreSQL 17.6, PR #831. Bản dựng từ schema rỗng thiếu public.phieu_thu_chi_v1 nên 20261226132500 lùi cả giao dịch, gồm bảng bank_settings ở dòng 16. Khối đầu của bản ghép giờ bill dừng khi khoá bảng này, trước khi thêm cột. Trên Supabase TEST có bảng gốc đã kiểm tra chạy lại, xác nhận và hoàn tác ghép. Bản áp dụng chính thức có biên nhận 20261229101856."
     }
   }
 }

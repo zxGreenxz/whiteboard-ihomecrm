@@ -36,8 +36,7 @@ export function CompanySwitches({ scope, wrap, nextStep }: Props) {
   const { org, actor, permissions } = scope;
   useEffect(() => {
     if (query.isError || !query.data) return;
-    const { enabled, aiEnabled, canManage } = query.data;
-    client.setQueryData(flagKey({ org, actor, permissions }), { enabled, aiEnabled, canManage });
+    client.setQueryData(flagKey({ org, actor, permissions }), query.data);
   }, [client, org, actor, permissions, query.data, query.isError]);
   const writing = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -50,7 +49,7 @@ export function CompanySwitches({ scope, wrap, nextStep }: Props) {
     try {
       const next = await bank.settings(scope.org, crypto.randomUUID(), x);
       client.setQueryData(queryKey, next);
-      client.setQueryData(flagKey(scope), { enabled: next.enabled, aiEnabled: next.aiEnabled, canManage: next.canManage });
+      client.setQueryData(flagKey(scope), next);
       if (next.enabled) void client.invalidateQueries({ queryKey: ledgerRoot(scope) });
     } catch (error) {
       setIssue(errorMessage(error));
@@ -66,11 +65,11 @@ export function CompanySwitches({ scope, wrap, nextStep }: Props) {
   const controls = (
     <fieldset className="min-w-0 space-y-2 text-sm">
       <legend className="sr-only">Cài đặt đối soát của công ty</legend>
-      <div className="grid gap-2 lg:grid-cols-3">
+      <div className="grid gap-2 lg:grid-cols-2">
         <Option label="Dò tiền vào" active={enabled} locked={busy || (!enabled && !canManage)}
           toggle={value => void change({ rev, enabled: value })}>
           Tìm tiền vào trên các sổ đã gắn để so với phiếu thu. {enabled
-            ? 'Tắt mục này cũng tắt xác nhận ghép và AI.' : 'Bật trước để mở hai lựa chọn còn lại.'}
+            ? 'Tắt mục này cũng tắt ghép phiếu và AI.' : 'Bật trước để mở các lựa chọn còn lại.'}
         </Option>
         <Option label="Cho xác nhận ghép" active={confirmEnabled} locked={busy || !canManage || !enabled}
           toggle={value => void change({ rev, confirmEnabled: value })}>
@@ -80,8 +79,15 @@ export function CompanySwitches({ scope, wrap, nextStep }: Props) {
           toggle={value => void change({ rev, aiEnabled: value })}>
           Tùy chọn. 9router có thể so tên người chuyển với tên khách. Chỉ khi bạn bấm gửi, 9router mới nhận toàn bộ ảnh bill.
         </Option>
+        {options.autoBill !== undefined && <Option label="Tự ghép theo giờ bill MB" active={options.autoBill}
+          locked={busy || !canManage || !enabled || !confirmEnabled || !options.aiEnabled}
+          toggle={value => void change({ rev, autoBill: value })}>
+          {confirmEnabled && options.aiEnabled
+            ? 'Khi chủ công ty mở CRM, thiết bị tự đọc ảnh của 90 ngày gần nhất. Chỉ ghép khi số tiền, ngày giờ, người chuyển và tài khoản nhận khớp duy nhất. Ảnh được đọc ngay trên máy.'
+            : 'Bật Cho xác nhận ghép và AI đối soát trước. Tắt một trong hai sẽ dừng tự ghép.'}
+        </Option>}
       </div>
-      {!canManage && <p className="text-muted-foreground">Chỉ chủ công ty có thể bật dò tiền, cho xác nhận ghép hoặc bật AI.</p>}
+      {!canManage && <p className="text-muted-foreground">Chỉ chủ công ty có thể bật dò tiền, cho xác nhận ghép, bật AI hoặc tự ghép.</p>}
       {saving && <p role="status">Đang lưu cài đặt…</p>}
       {issue && <p role="alert" className="text-destructive">{issue}</p>}
     </fieldset>

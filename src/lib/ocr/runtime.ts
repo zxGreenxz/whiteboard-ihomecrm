@@ -17,13 +17,14 @@ type Runtime = {
   cv: typeof Cv;
   det: Ort.InferenceSession;
   rec: Ort.InferenceSession;
-  encoder: Ort.InferenceSession;
-  decoder: Ort.InferenceSession;
+  encoder?: Ort.InferenceSession;
+  decoder?: Ort.InferenceSession;
   latin: string[];
   vocab: string[];
 };
 type Quad = [number, number][];
 let initialization: Promise<Runtime> | null = null;
+let cardInitialization: Promise<Runtime> | null = null;
 let attempt = 0;
 let ortModule: Promise<typeof Ort> | null = null;
 function loadOrt(): Promise<typeof Ort> {
@@ -83,7 +84,7 @@ export async function assetBytes(
   }
   throw Error("OCR asset unavailable");
 }
-export function initializeOcr(): Promise<Runtime> {
+function initializeLines(): Promise<Runtime> {
   if (initialization) return initialization;
   initialization = (async () => {
     const ort = await loadOrt();
@@ -102,11 +103,9 @@ export function initializeOcr(): Promise<Runtime> {
         sessions.push(value);
         return value;
       };
-      // Serial model allocation avoids four concurrent fetch/session peaks.
+      // Dò khung và chữ Latin đủ cho readText. Không nạp hai mô hình tên, địa chỉ CCCD.
       const det = await session("ch_PP-OCRv5_det_mobile.onnx"),
         rec = await session("latin_PP-OCRv5_rec_mobile.onnx");
-      const encoder = await session("encoder_qdq.onnx"),
-        decoder = await session("decoder_int8.onnx");
       const latin: unknown = JSON.parse(
           new TextDecoder().decode(await assetBytes("latin-dict.json")),
         ),
@@ -126,8 +125,6 @@ export function initializeOcr(): Promise<Runtime> {
         cv: cv as unknown as typeof Cv,
         det,
         rec,
-        encoder,
-        decoder,
         latin,
         vocab: ["pad", "sos", "eos", "unk", ...vocabulary],
       };
@@ -140,6 +137,26 @@ export function initializeOcr(): Promise<Runtime> {
     throw error;
   });
   return initialization;
+}
+
+export function initializeOcr(mode: OcrMode = "card"): Promise<Runtime> {
+  if (mode === "lines") return initializeLines();
+  cardInitialization ??= initializeLines().then(async runtime => {
+    const options = { executionProviders: ["wasm"], logSeverityLevel: 4 } as const;
+    const load = async (name: keyof typeof assets.files) =>
+      runtime.ort.InferenceSession.create(await assetBytes(name), options);
+    const encoder = await load("encoder_qdq.onnx");
+    try {
+      return { ...runtime, encoder, decoder: await load("decoder_int8.onnx") };
+    } catch (error) {
+      await encoder.release();
+      throw error;
+    }
+  }).catch((error: unknown) => {
+    cardInitialization = null;
+    throw error;
+  });
+  return cardInitialization;
 }
 
 /** Bounded DB detector + CTC labels/numbers + Vietnamese name/residence reader.
@@ -417,6 +434,7 @@ export async function readOcrCard(
   async function vietLine(
     line: Cv.Mat,
   ): Promise<{ text: string; truncated: boolean }> {
+    if (!encoder || !decoder) throw Error("OCR card model unavailable");
     const scaled = own(new cv.Mat()),
       rgb = own(new cv.Mat());
     const width64 = Math.round(line.cols * Math.max(1, 64 / line.rows)),
