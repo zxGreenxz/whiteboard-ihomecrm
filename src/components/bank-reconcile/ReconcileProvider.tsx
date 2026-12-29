@@ -3,6 +3,7 @@ import type { PermissionsMap } from '@/hooks/useMyPermissions';
 import { notifyManager, useQueryClient } from '@tanstack/react-query';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { importInBackground } from '@/lib/chunkReload';
+import { canUse } from '@/lib/permissionCheck';
 import { flagKey, flagLifetime, ReconcileContext } from '@/lib/bank-reconcile/context';
 import type { SavedCollection } from '@/lib/bank-reconcile/collection';
 
@@ -10,9 +11,11 @@ import type { SavedCollection } from '@/lib/bank-reconcile/collection';
 // trang (importInBackground), không hạ trang (catch). Lỗi lúc vẽ do ReconcileBoundary trong Receipt bắt.
 const Receipt = lazy<typeof import('./Receipt').default>(() =>
   importInBackground(() => import('./Receipt')).catch(() => ({ default: () => null })));
+const AutoBills = lazy<typeof import('./AutoBills').default>(() =>
+  importInBackground(() => import('./AutoBills')).catch(() => ({ default: () => null })));
 type Batch = { owner: string; rows: SavedCollection[] };
 
-// Chỉ theo dõi cache hiện có. Không tải quyền, phiên hay cờ khi mở ứng dụng.
+// Không tự tải quyền hay phiên. Bộ đọc chỉ kiểm tra cờ khi đã có quyền xem và ghép.
 export function ReconcileProvider({ children }: { children: ReactNode }) {
   const { selectedOrganizationId: org } = useOrganization();
   const client = useQueryClient();
@@ -48,6 +51,8 @@ export function ReconcileProvider({ children }: { children: ReactNode }) {
   } : null;
   return <ReconcileContext.Provider value={scope}>
     {children}
+    {scope && canUse(scope.rights, 'bank_reconcile', 'confirm') && canUse(scope.rights, 'bank_reconcile', 'view') &&
+      <Suspense fallback={null}><AutoBills key={owner} scope={scope} /></Suspense>}
     {scope && batch?.owner === owner &&
       <Suspense key={batch.rows[0].collectionId + ':' + scope.permissions} fallback={null}>
         <Receipt scope={scope} rows={batch.rows} close={() => setBatch(undefined)} />

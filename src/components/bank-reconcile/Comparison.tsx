@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -13,8 +13,19 @@ import { bank, BankError, type Confirm, type DetailLine, type Match } from '@/li
 import { methodText, dateText, errorMessage, messages, moneyText, matchText, paymentText, vnDay, vnTime } from '@/lib/bank-reconcile/messages';
 import { BankBadge, type ComparisonProps } from './LedgerSlot';
 import { ReconcileBoundary } from './ReconcileBoundary';
+import { listenBills } from '@/lib/bank-reconcile/billProgress';
+import type { BillState } from '@/lib/bank-reconcile/automatic';
+import type { BillClock } from '@/lib/bank-reconcile/billTime';
 
 const AIResult = lazy(() => importInBackground(() => import('./AIResult')));
+const localNote: Record<BillState, string> = {
+  reading: 'Đang đọc giờ giao dịch trên bill bằng thiết bị này…',
+  unclear: 'Có bill chưa đủ thông tin để tự ghép. Hãy so lại ảnh và báo có.',
+  different: 'Có bill chưa khớp ngày giờ hoặc số tiền với báo có. Hãy kiểm tra lại.',
+  review: 'Chưa xác định được một cặp duy nhất. Hãy so lại người chuyển và tài khoản nhận.',
+  error: 'Chưa tự đối chiếu được ảnh. Bạn vẫn có thể kiểm tra và ghép thủ công.',
+  linked: 'Đã tự ghép theo giờ trên bill.',
+};
 
 type Candidate = Match['candidates'][number];
 type Choice =
@@ -41,6 +52,15 @@ function ReadComparison({ voucher: v, access, attachments, viewImage, open }: Co
   useDenied(access, query.error);
   const line = query.isError ? undefined : query.data?.lines.find(l => l.voucherId === v.id);
   const match = line?.match;
+  const [local, setLocal] = useState<{ id: string; state: BillState; clock?: BillClock }>();
+  const canRead = access.owner && access.confirm && access.aiEnabled && access.autoBill && attachments.length > 0 &&
+    !match?.link && (match?.state === 'review' || match?.state === 'suggested');
+  useEffect(() => {
+    setLocal(undefined);
+    if (!canRead) return;
+    return listenBills({ org: access.org, actor: access.actor, permissions: access.permissions }, [v.id],
+      (id, state, clock) => { if (id === v.id) setLocal({ id, state, clock }); });
+  }, [canRead, v.id, v.updated_at, access.org, access.actor, access.permissions]);
   // Lần đầu bỏ trống cả hai ngưỡng để SQL dùng cấu hình công ty, kể cả khi khác 1 ngày.
   const defaults = line?.defaults ?? { days: 1, delta: 0 } as const;
   const shown = { days: range.days ?? defaults.days, delta: range.delta ?? defaults.delta };
@@ -88,7 +108,15 @@ function ReadComparison({ voucher: v, access, attachments, viewImage, open }: Co
           </div>
           <div className="min-w-0 space-y-2">
             <h4 className={heading}>Tiền vào ngân hàng</h4>
-            {match.link && <p>Ghép lúc {vnTime(match.link.confirmedAt)} ngày {dateText(vnDay(match.link.confirmedAt))}.</p>}
+            {match.link && match.byBillTime && <div className="space-y-1 rounded-lg bg-muted p-2">
+              <p className="font-medium">Tự ghép theo giờ trên bill</p>
+              <p className="text-xs">{dateText(match.byBillTime.day)}</p>
+              <dl className="grid grid-cols-[1fr_auto] gap-x-2 tabular-nums">
+                <dt>Giờ trên bill</dt><dd>{match.byBillTime.slip}</dd>
+                <dt>MB báo có</dt><dd>{match.byBillTime.bank}</dd>
+              </dl>
+            </div>}
+            {match.link && <p className={match.byBillTime ? 'text-xs text-muted-foreground' : undefined}>Ghép lúc {vnTime(match.link.confirmedAt)} ngày {dateText(vnDay(match.link.confirmedAt))}.</p>}
             {['not_seen', 'unavailable', 'review_held', 'used'].includes(match.state) && <p>{matchText(match)}</p>}
             {match.candidates.map(row => <CandidateCard key={row.txId} row={row} line={line} access={access}
               open={open} choose={setChoice} />)}
@@ -99,6 +127,12 @@ function ReadComparison({ voucher: v, access, attachments, viewImage, open }: Co
             </p>}
           </div>
         </div>
+        {canRead && local?.id === v.id && <p role="status" className="rounded-md bg-muted p-2 text-sm">
+          {local.clock && local.state !== 'linked' && <strong className="block tabular-nums">
+            Giờ đọc từ ảnh · {local.clock.time} ngày {dateText(local.clock.day)}
+          </strong>}
+          {localNote[local.state]}
+        </p>}
         {access.aiEnabled && (attachments.length > 0 || match.state === 'review') &&
           <ReconcileBoundary><Suspense fallback={null}>
             <AIResult scope={access} target={{voucherId:v.id, ...range}} attachments={attachments}

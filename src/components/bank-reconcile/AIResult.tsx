@@ -43,10 +43,12 @@ function EvidenceLine({ item, match, day, amount }: { item: Evidence } & Pick<Pr
   if (f.status === 'pending') issues.push('Bill báo đang xử lý.');
   if (item.reused) issues.push('Ảnh đã dùng ở phiếu khác.');
   const bank = match.candidates.filter((c) => c.basis === 'bank');
-  const same = at ? bank.filter((c) => Math.abs(Date.parse(c.at) - Date.parse(at)) <= 300_000) : [];
+  const same = at ? bank.filter(c => vnDay(c.at) === vnDay(at) && vnTime(c.at) === vnTime(at)) : [];
+  const near = at && !same.length ? bank.filter(c => vnDay(c.at) === vnDay(at) &&
+    Math.abs(Date.parse(c.at) - Date.parse(at)) <= 300_000) : [];
   const ref = item.refMatch && match.candidates.find((c) => c.txId === item.refMatch);
   if (at && vnDay(at) !== day) issues.push('Ngày trên bill khác ngày thu.');
-  if (at && bank.length && bank.length === match.candidates.length && !same.length) issues.push('Giờ trên bill khác giờ báo có.');
+  if (at && bank.length && bank.length === match.candidates.length && !same.length && !near.length) issues.push('Giờ trên bill khác giờ báo có.');
   const showTime = !match.candidates.length || bank.length > 0;
   const details = [
     f.amount && moneyText(f.amount),
@@ -73,6 +75,9 @@ function EvidenceLine({ item, match, day, amount }: { item: Evidence } & Pick<Pr
       {f.status === 'success' && !ref && !issues.length && same.length === 1 && at && f.amount === amount &&
         same[0].amount === amount &&
         <p>Trùng giờ và số tiền với báo có lúc {vnTime(same[0].at)}. Hãy kiểm tra trước khi ghép.</p>}
+      {f.status === 'success' && !ref && !issues.length && near.length === 1 && f.amount === amount &&
+        near[0].amount === amount &&
+        <p>Gần giờ báo có lúc {vnTime(near[0].at)} nhưng lệch phút. Hãy kiểm tra trước khi ghép.</p>}
     </div>
   );
 }

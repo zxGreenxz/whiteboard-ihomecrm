@@ -4,6 +4,7 @@ import { supabase } from '@/integrations/supabase/client';
 const id = z.guid();
 const version = z.string().regex(/^[a-f0-9]{64}$/);
 const time = z.iso.datetime({ offset: true });
+const clock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/);
 const candidate = z.object({
   reports: z.int().positive().optional(), usedVoucherId: id.optional(), groupId: id.optional(),
   members: z.array(z.object({ txId: id, rev: z.int(), dupState: z.string(), at: time })).optional(),
@@ -23,6 +24,7 @@ export const matchSchema = z.object({
     estimated: z.boolean(), from: z.iso.date(), to: z.iso.date(),
     missing: z.array(z.object({ from: time, to: time })),
   }).nullable(),
+  byBillTime: z.object({ day: z.iso.date(), slip: clock, bank: clock }).optional(),
   link: z.object({ id, rev: z.int(), txId: id, voucherId: id, confirmedBy: id, confirmedAt: time, forgotten: z.boolean() }).nullable(),
   version: version.nullish(),
 });
@@ -42,8 +44,9 @@ export type Confirm = {
   voucherId: string; txId: string; version: string; days: 0 | 1 | 3;
   delta: 0 | 1000 | 5000 | 10000; reason?: 'verified_independently' | 'bank_reference' | 'receipt_checked';
 };
-export type SettingChange = { rev: number; enabled?: boolean; confirmEnabled?: boolean; aiEnabled?: boolean };
+export type SettingChange = { rev: number; enabled?: boolean; confirmEnabled?: boolean; aiEnabled?: boolean; autoBill?: boolean };
 const settings = z.object({
+  autoBill: z.boolean().optional(),
   enabled: z.boolean(), canManage: z.boolean(), confirmEnabled: z.boolean(), aiEnabled: z.boolean(), rev: z.int().nonnegative(),
 });
 export type Settings = z.infer<typeof settings>;
@@ -80,7 +83,8 @@ export async function readBank<T>(name: Name, args: object, schema: z.ZodType<T>
 
 export const bank = {
   flags: (o: string) => readBank('settings', { o, q: null, x: null },
-    z.object({ enabled: z.boolean(), aiEnabled: z.boolean().optional(), canManage: z.boolean().optional() })),
+    z.object({ enabled: z.boolean(), aiEnabled: z.boolean().optional(), canManage: z.boolean().optional(),
+      autoBill: z.boolean().optional(), confirmEnabled: z.boolean().optional() })),
   enabled: async (o: string) => (await bank.flags(o)).enabled,
   settings: (o: string, q: string | null = null, x: SettingChange | null = null) => readBank('settings', { o, q, x }, settings),
   preview: (o: string, x: Preview, signal: AbortSignal) =>

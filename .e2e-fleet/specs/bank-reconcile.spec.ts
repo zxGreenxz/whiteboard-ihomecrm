@@ -219,6 +219,7 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
       await confirm.click();
       await expect(confirm).toBeChecked();
       await expect(setup.getByRole('switch', { name: 'AI đối soát' })).not.toBeChecked();
+      await expect(setup.getByRole('switch', { name: 'Tự ghép theo giờ bill MB' })).toBeDisabled();
       await setup.getByRole('button', { name: 'Đóng', exact: true }).click();
       await expect(tab(page)).toBeVisible();
       await waitForEvent(sample, 'done');
@@ -545,6 +546,25 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
 
       await expectRights(page, 'Chủ lúc AI tắt', {});
       await switchAI(true);
+      await test.step('Chủ bật tự ghép riêng, CRM tự dò và dừng khi tắt', async () => {
+        const option = page.getByRole('switch', { name: 'Tự ghép theo giờ bill MB' });
+        await expect(option).toBeEnabled();
+        await expect(option).not.toBeChecked();
+        await page.bringToFront();
+        const polled = page.waitForResponse(response => {
+          const req = response.request();
+          return req.method() === 'POST' && new URL(response.url()).pathname === '/rest/v1/rpc/bank_rec_ai_v1' &&
+            req.postDataJSON()?.x?.kind === 'bill_queue';
+        });
+        await option.click();
+        await expect(option).toBeChecked();
+        const response = await polled;
+        expect(response.ok()).toBe(true);
+        expect(await response.json()).toMatchObject({ ok: true, data: { rows: [] } });
+        await option.click();
+        await expect(option).not.toBeChecked();
+        expect(await ask(page, { kind: 'bill_queue', actorId: actor })).toMatchObject(denied);
+      });
       const ownerDraft = draft();
       const owned = await ask(page, ownerDraft);
       expect(owned).toMatchObject({ status: 200, body: { data: { state: 'queued', actorId: actor } } });
