@@ -59,6 +59,8 @@ interface UnconfirmedCreate extends SentId {
   written: boolean;
   /** Đã gửi lệnh gỡ phần đầu rỗng mà chưa rõ kết quả. Lệnh đó tới trễ sẽ xoá cả thứ ghi sau nó, nên phải đợi rồi mới dùng lại mã. */
   removing: boolean;
+  /** Số lệnh gỡ đã gửi. Nhiều hơn lúc hỏi thì thứ vừa đọc có thể đã bị gỡ, kể cả khi lần lưu khác gửi lại mã đó và `removing` đã hết. */
+  removals: number;
   /** Lúc một lần gửi bắt đầu hoặc dừng gần nhất. */
   at: number;
 }
@@ -207,8 +209,8 @@ async function takeClientId<T extends Row>({ table, userId, organizationId, oper
     const checked = entries.map(entry => {
       const sending = !!inMemory(entry.id)?.sending;
       const answer = answers.get(entry.id);
-      // Lúc hỏi còn lệnh gỡ trên đường thì câu trả lời không chắc, kể cả khi lần lưu khác vừa gửi lại mã đó.
-      const removing = entry.removing || !!answer?.asked?.removing;
+      // Lệnh gỡ còn trên đường lúc hỏi, hoặc gửi đi sau đó, thì câu trả lời không chắc, kể cả khi lần lưu khác vừa gửi lại mã đó.
+      const removing = !!answer?.asked?.removing || entry.removals !== (answer?.asked?.removals ?? 0);
       return { entry, sending, removing, state: answer?.state, late: sending || !!answer?.late, own: isOwn(entry) };
     });
     const pick = (state: SavedMatch | 'missing' | 'unreadable', own = false) => checked.find(item => item.state === state && (item.own || !own));
@@ -254,7 +256,8 @@ export function recordStep(table: ClientCreateTable, userId: string, organizatio
   const lost = step === 'lost' || step === 'part' || (step !== 'known' && step !== 'removed' && !!old?.lost);
   const known = step === 'known', written = known || !!old?.written;
   const removing = step === 'removing' || (step === 'lost' && !!old?.removing);
-  const entry: UnconfirmedCreate = { id, matchKeys, prints, sending, lost, known, written, removing, at: Date.now() };
+  const removals = (old?.removals ?? 0) + (step === 'removing' ? 1 : 0);
+  const entry: UnconfirmedCreate = { id, matchKeys, prints, sending, lost, known, written, removing, removals, at: Date.now() };
   for (const watch of watches) {
     if (watch.key === key) watch.entries = [...watch.entries.filter(item => item.id !== id), ...step === 'removed' ? [] : [entry]];
   }

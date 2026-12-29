@@ -268,8 +268,6 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
       water_overridden: false,
       pdv_amount: 0,
     });
-    // Rời hợp đồng nào thì bỏ ngày thuê và ghi chú của hợp đồng đó; thứ gõ trước khi chọn hợp đồng thì giữ.
-    return () => seed({ period_start_date: null, period_end_date: null, notes: '' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedContract?.id, seed]);
 
@@ -533,7 +531,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
       return;
     }
     if (selectedContract?.id !== data.contract_id) return;
-    const where = `Phòng ${[buildingName, selectedContract.room?.name].filter(Boolean).join(' - ')}, kỳ ${monthLabel(data.billing_month)}`;
+    const where = `Phòng ${[buildingName, selectedContract.room?.name].filter(Boolean).join(' - ')}, hợp đồng ${selectedContract.contract_number || selectedContract.id.slice(0, 8)}, kỳ ${monthLabel(data.billing_month)}`;
     // Có câu này là lệnh ghi chỉ số đã đi: đã vào sổ, hoặc chưa rõ vào chưa.
     let readingNote = '';
     // [A5] Lý do KHÔNG chốt được chỉ số. Cố ý KHÔNG toast ở đây: hoá đơn mãi

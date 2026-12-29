@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { onlineManager, QueryClient, QueryObserver } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import type { InvoiceWithRelations } from '@/types/invoice';
 import IssuedInvoiceEditor from '../IssuedInvoiceEditor';
 import { InvoiceAdjustmentError } from '@/lib/invoiceAdjustmentRpc';
@@ -94,7 +95,6 @@ it('keeps error visible and preserves retry key for unchanged request; changed n
   await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(3));
   expect(mocks.save.mock.calls[2]?.[0].idempotencyKey).not.toBe(mocks.save.mock.calls[0]?.[0].idempotencyKey);
   expect(close).not.toHaveBeenCalled();
-  expect(mocks.toast).not.toHaveBeenCalled();
 });
 it('hai lần hỏng liền nhau cùng một câu, máy báo ngay: lần nào cũng kéo câu báo vào tầm mắt', async () => {
   render(<IssuedInvoiceEditor invoice={invoice} onOpenChange={() => {}} />); fillReason();
@@ -106,15 +106,27 @@ it('hai lần hỏng liền nhau cùng một câu, máy báo ngay: lần nào c�
     await waitFor(() => expect(vi.mocked(HTMLElement.prototype.scrollIntoView).mock.contexts).toHaveLength(count));
   }
 });
-it('xoay máy lúc đang lưu nên form bị dựng lại, rồi lần lưu hỏng: báo bằng hộp nổi, nói rõ hoá đơn nào và phải xem gì', async () => {
-  let fail: (error: Error) => void = () => {};
+// Xoay máy thì trang dựng lại và form mất: hộp nổi là chỗ duy nhất còn nói được, nên lần hỏng nào cũng phải có, không đoán form còn hay mất.
+it.each(['form còn đó', 'lỗi về đúng lúc form đang bị gỡ', 'form đã mất từ trước'])('lưu điều chỉnh hỏng, %s: hộp nổi nói hoá đơn nào và vì sao', async when => {
+  let fail: (error: Error) => void = () => {}, leave: () => void = () => {};
   mocks.save.mockReturnValue(new Promise((_resolve, reject) => { fail = reject; }));
-  const view = render(<IssuedInvoiceEditor invoice={{ ...invoice, invoice_number: 'HD-11' }} onOpenChange={() => {}} />); fillReason();
+  function Page() {
+    const [shown, setShown] = useState(true);
+    leave = () => setShown(false);
+    return shown ? <IssuedInvoiceEditor invoice={{ ...invoice, invoice_number: 'HD-11' }} onOpenChange={() => {}} /> : null;
+  }
+  render(<Page />); fillReason();
   fireEvent.click(screen.getByRole('button', { name: 'Lưu điều chỉnh' }));
   await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
-  view.unmount();
-  fail(new InvoiceAdjustmentError({}));
-  await waitFor(() => expect(mocks.toast).toHaveBeenCalledExactlyOnceWith('Chưa lưu xong điều chỉnh hoá đơn HD-11', { description: 'Mở lại hoá đơn, xem phiên bản mới nhất rồi mới điều chỉnh tiếp.' }));
+  if (when === 'form đã mất từ trước') act(leave);
+  // Trong `act` thì React chưa vẽ lại: lỗi về sau lệnh gỡ form mà trước khi form mất thật.
+  await act(async () => {
+    if (when !== 'form còn đó') leave();
+    fail(new InvoiceAdjustmentError({}));
+    await new Promise(resolve => { setTimeout(resolve); });
+  });
+  expect(mocks.toast).toHaveBeenCalledExactlyOnceWith('Chưa lưu xong điều chỉnh hoá đơn HD-11', { description: new InvoiceAdjustmentError({}).message, position: 'top-center' });
+  expect(!!screen.queryByRole('alert')).toBe(when === 'form còn đó');
 });
 it.each(['40001', 'PT409'])('%s: refetch does not change edited snapshot; explicit conflict reload resets both document and token', async code => {
   mocks.save.mockRejectedValueOnce(new InvoiceAdjustmentError({ code }));

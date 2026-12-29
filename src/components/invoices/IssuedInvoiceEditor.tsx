@@ -1,6 +1,6 @@
 import { readIssuedInvoice } from './readIssuedInvoice';
 import { representativeName } from '@/lib/invoiceRepresentative';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
@@ -64,8 +64,6 @@ export default function IssuedInvoiceEditor({ invoice, onOpenChange }: Props) {
   const [paymentsOpen, setPaymentsOpen] = useState(false);
   const [stale, setStale] = useState(false);
   const inFlight = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const retryKey = useRef(createAdjustmentRetryKey());
   const mutation = useAdjustInvoice();
   const { refetch } = useInvoice(invoice.id);
@@ -109,8 +107,10 @@ export default function IssuedInvoiceEditor({ invoice, onOpenChange }: Props) {
   }, [entry, snapshot]);
 
   const fail = (cause: unknown) => {
-    setError(cause instanceof Error ? cause : new InvoiceAdjustmentError({}));
+    const reason = cause instanceof Error ? cause : new InvoiceAdjustmentError({});
+    setError(reason);
     setFailures(count => count + 1);
+    return reason.message;
   };
 
   const submit = handleSubmit(async (data) => {
@@ -127,10 +127,8 @@ export default function IssuedInvoiceEditor({ invoice, onOpenChange }: Props) {
       await mutation.mutateAsync({ ...request, idempotencyKey: retryKey.current(request) });
       onOpenChange(false);
     } catch (cause) {
-      fail(cause);
-      // Xoay máy giữa lúc lưu thì trang dựng lại và form này không còn: báo bằng hộp nổi.
-      if (!mounted.current) toast.error(`Chưa lưu xong điều chỉnh hoá đơn ${opened.invoice.invoice_number || opened.invoice.id.slice(0, 8)}`,
-        { description: 'Mở lại hoá đơn, xem phiên bản mới nhất rồi mới điều chỉnh tiếp.' });
+      // Luôn có thêm hộp nổi: xoay máy giữa lúc lưu thì trang dựng lại và câu báo trong form mất theo form. Để ở trên, vì ở dưới thì che nút lưu.
+      toast.error(`Chưa lưu xong điều chỉnh hoá đơn ${opened.invoice.invoice_number || opened.invoice.id.slice(0, 8)}`, { description: fail(cause), position: 'top-center' });
       if ((cause instanceof InvoiceAdjustmentError && cause.kind === 'conflict') || cause instanceof AdjustmentKeptLineMissingError) setStale(true);
     } finally { inFlight.current = false; setBusy(false); }
   });

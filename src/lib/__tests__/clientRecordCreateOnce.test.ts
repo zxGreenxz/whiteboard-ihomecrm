@@ -449,6 +449,7 @@ describe('nhiều lần gửi chưa rõ cùng khớp', () => {
     it.each([
       ['lệnh gỡ còn trên đường lúc hỏi, rồi lần khác gửi lại đúng mã đó', ['sent', 'removing', 'lost'], ['sent']],
       ['lần khác bắt đầu gỡ đúng mã đó', ['sent', 'lost'], ['sent', 'removing']],
+      ['lệnh gỡ gửi đi rồi đứt, rồi lần khác nữa gửi lại đúng mã đó', ['sent', 'lost'], ['sent', 'removing', 'lost', 'sent']],
     ] as const)('trong khi đang hỏi, %s: dặn đợi, không tin bản vừa đọc', async (_name, before, during) => {
       const run = (steps: readonly ('sent' | 'removing' | 'lost')[]) => { for (const step of steps) recordStep('assets', 'u1', 'o1', { id: 'nhap', matchKeys: ['d:nhap'] }, step); };
       lost('cu', 'moi'); later(3);

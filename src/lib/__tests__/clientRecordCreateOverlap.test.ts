@@ -31,6 +31,8 @@ const rows = (table: string) => (tables[table] ??= []);
 interface Kind<C> {
   /** Có đầu và dòng ghi bằng hai lệnh. */
   hasLines?: boolean;
+  /** Lệnh đọc hay treo hai tới bốn phút, lệnh gỡ hay mất phản hồi: ngay trong một lượt đọc, lần khác kịp gỡ phiếu, đợi đủ hai phút rồi gửi lại đúng mã đó. */
+  slowReads?: boolean;
   type: (random: Random) => C;
   edit: (content: C, random: Random) => C;
   save: (form: string, content: C) => Promise<{ id: string }>;
@@ -82,6 +84,13 @@ const voucher: Kind<{ type: string; quantity: number }> = {
   }),
 };
 
+/** Phiếu kiểm kê, bốn form chỉ giành nhau hai nội dung: nhập 4 hay xuất 4. */
+const slowVoucher: typeof voucher = {
+  ...voucher, slowReads: true,
+  type: random => ({ type: oneOf(random, 'IN', 'IN', 'OUT'), quantity: 4 }),
+  edit: ({ type, quantity }) => ({ type: type === 'IN' ? 'OUT' : 'IN', quantity }),
+};
+
 let now = 0;
 /** Cho mọi bước chờ đã xong chạy tiếp tới bước gọi máy chủ kế. */
 const settle = () => new Promise<void>(resolve => { setImmediate(resolve); });
@@ -103,10 +112,11 @@ async function play<C>(kind: Kind<C>, seed: number, log: string[]): Promise<stri
   const lostReply: Reply = { data: null, error: { message: 'TypeError: Load failed', details: '', hint: '', code: '' } };
   // Một phần ba số hạt của phiếu: mạng tốt, trừ lệnh ghi dòng hay tới trễ hoặc bị từ chối, và người dùng hay sửa phiếu. Có vậy mới đủ ca gỡ phiếu
   // tạm trong lúc dòng cũ còn trên đường.
-  const troubledLines = !!kind.hasLines && seed % 3 === 0;
+  const troubledLines = !!kind.hasLines && (!!kind.slowReads || seed % 3 === 0);
   /** Ngưỡng của một lệnh: đứt hẳn, đứt mà sẽ tới trễ, bị từ chối, và từ đâu thì tới nơi nhưng mất phản hồi. */
   const odds = (what: string) => {
     if (what.startsWith('đọc')) { const lost = troubledLines ? 0.05 : 0.22; return { lost, late: lost, rejected: lost, unheard: 1 }; }
+    if (kind.slowReads && what.startsWith('gỡ')) return { lost: 0.05, late: 0.1, rejected: 0.12, unheard: 0.55 };
     if (!troubledLines) return { lost: 0.24, late: 0.42, rejected: 0.47, unheard: 0.8 };
     return what.endsWith('_items') ? { lost: 0.05, late: 0.4, rejected: 0.75, unheard: 0.95 } : { lost: 0.05, late: 0.1, rejected: 0.12, unheard: 0.95 };
   };
@@ -116,7 +126,7 @@ async function play<C>(kind: Kind<C>, seed: number, log: string[]): Promise<stri
   /** Một lệnh qua mạng: `apply` chạy đúng lúc lệnh tới máy chủ; `late`: tới sau khi người gửi đã được báo mất mạng. */
   async function send(what: string, apply: (late: boolean) => Reply): Promise<Reply> {
     const name = `#${++calls} ${what}`, dice = random(), { lost, late, rejected, unheard } = odds(what);
-    const [up, down] = [latency(), latency()];
+    const up = latency(), down = kind.slowReads && what.startsWith('đọc') && random() < 0.4 ? 120 + random() * 120 : latency();
     const arrive = (tooLate = false) => { const reply = apply(tooLate); note(`${name} tới máy chủ: ${JSON.stringify(reply.error ?? reply.data)}`); return reply; };
     const landLate = () => {
       let landed = false;
@@ -197,7 +207,7 @@ async function play<C>(kind: Kind<C>, seed: number, log: string[]): Promise<stri
       }
     }
   }
-  const everyone = Promise.all(Array.from({ length: 2 + Math.floor(random() * 3) }, (_, index) => form(`form ${index + 1}`)));
+  const everyone = Promise.all(Array.from({ length: kind.slowReads ? 4 : 2 + Math.floor(random() * 3) }, (_, index) => form(`form ${index + 1}`)));
   for (await settle(); queue.length; await settle()) {
     const next = queue.reduce((soonest, item) => (item.at < soonest.at ? item : soonest));
     queue = queue.filter(item => item !== next);
@@ -218,7 +228,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 /** Hạt ngoài dải 1–1.500 từng lộ ca hiếm hơn: mỗi hạt giữ một hàng rào mà dải đó chưa chạm tới. */
 const RARE_SEEDS = [2_934, 3_318, 32_062, 50_745, 6_236_625];
 
-it.each([['khách', customer], ['tài sản', asset], ['phiếu kiểm kê', voucher]] as [string, Kind<unknown>][])('%s: hơn 1.500 tình huống lưu chồng nhau, không tình huống nào ra hai bản hay báo xong sai', async (_name, kind) => {
+it.each([['khách', customer], ['tài sản', asset], ['phiếu kiểm kê', voucher], ['phiếu kiểm kê, đọc chậm', slowVoucher]] as [string, Kind<unknown>][])('%s: hơn 1.500 tình huống lưu chồng nhau, không tình huống nào ra hai bản hay báo xong sai', async (_name, kind) => {
   for (const seed of [...Array.from({ length: 1_500 }, (_, index) => index + 1), ...RARE_SEEDS]) {
     const log: string[] = [];
     const wrong = await play(kind, seed, log);
