@@ -64,6 +64,7 @@ Nếu điện thoại không bắt được vị trí dù đã ra chỗ thoáng,
 | **Tất cả →** | Mở trang **Công việc** để xem toàn bộ việc được giao. |
 | **Tôi đã hiểu** | Xác nhận đã đọc tóm tắt cách tính lương mới (hiện một lần). |
 | **Cài đặt** => **Việc của quản lý** | Chỉ chủ công ty và super admin thấy. Mở màn **Cả đội**: công, KPI và việc của từng quản lý. Dùng được trên cả máy tính và điện thoại. |
+| **Cài đặt** => **Thời hạn kiểm tra nhà** | Chỉ chủ công ty thấy. Đặt số ngày tối đa giữa hai lần kiểm tra FULL cho từng quản lý, từ 1 tới 30 ngày; chưa đặt thì là 3 ngày. Lưu là áp dụng ngay cho mọi toà người đó phụ trách; rút ngắn thì hạn sớm nhất là ngày làm việc kế tiếp. |
 
 ## Tình huống & lỗi thường gặp
 

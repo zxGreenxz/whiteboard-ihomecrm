@@ -14,8 +14,8 @@ HERE = Path(__file__).resolve().parent
 
 def _environment():
     fields = ("APPDATA", "LOCALAPPDATA", "USERPROFILE", "SystemRoot", "HOMEDRIVE", "HOMEPATH",
-              "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "TEMP", "TMP", "USERNAME", "COMSPEC",
-              "PATHEXT", "WINDIR", "OS", "PROCESSOR_ARCHITECTURE")
+              "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "TEMP", "TMP", "USERNAME",
+              "COMSPEC", "PATHEXT", "WINDIR", "OS", "PROCESSOR_ARCHITECTURE")
     env = {name: os.environ[name] for name in fields if os.environ.get(name)}
     programs = Path(env["ProgramFiles"])
     system = Path(env["SystemRoot"]) / "System32"

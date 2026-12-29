@@ -1,21 +1,21 @@
 {
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
-    "sourceCallSites": 3974,
-    "catalogFunctions": 1842,
+    "sourceCallSites": 3978,
+    "catalogFunctions": 1844,
     "schemas": [
       "public",
       "api"
     ]
   },
   "counts": {
-    "calledRpcs": 468,
+    "calledRpcs": 470,
     "byRisk": {
-      "normal": 373,
+      "normal": 375,
       "financial": 94,
       "infrastructure": 1
     },
-    "securityDefiner": 432
+    "securityDefiner": 434
   },
   "missingOnServer": [],
   "rpcs": {
@@ -2387,6 +2387,25 @@
       ],
       "callers": [
         "src/hooks/useFeeConfigMatrix.ts"
+      ],
+      "risk": "normal"
+    },
+    "get_full_cycle_days_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useFullCycleDays.ts"
       ],
       "risk": "normal"
     },
@@ -6922,6 +6941,25 @@
         "src/hooks/income-expenses/forfeitKqkd.ts"
       ],
       "risk": "financial"
+    },
+    "set_full_cycle_days_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid, p_user uuid, p_days integer, p_expected_days integer",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useFullCycleDays.ts"
+      ],
+      "risk": "normal"
     },
     "set_ie_accounting_standard_v1": {
       "definitions": [

@@ -2425,6 +2425,8 @@
     "src/lib/fullInspection.ts",
     "src/hooks/staff-day/useFullQuestion.ts",
     "src/components/tasks/FullQuestionCard.tsx",
+    "src/components/my-day/FullCycleDaysSheet.tsx",
+    "src/hooks/staff-day/useFullCycleDays.ts",
     "src/lib/lostConnectionText.ts",
     "src/lib/beforeWrite.ts",
     "src/lib/sentFields.ts"

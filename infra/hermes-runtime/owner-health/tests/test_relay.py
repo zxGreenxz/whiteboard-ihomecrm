@@ -240,8 +240,10 @@ class DesktopBoundary(unittest.TestCase):
 
     def test_no_inherited_tokens_or_runtime_injection(self):
         with patch.dict(os.environ, {"USERPROFILE": "fake", "SystemRoot": "system", "ProgramFiles": "program",
-                                     "GH_TOKEN": "secret", "NODE_OPTIONS": "--inspect", "OPENAI_API_KEY": "secret",
+                                     "ProgramData": "shared system data", "GH_TOKEN": "secret",
+                                     "NODE_OPTIONS": "--inspect", "OPENAI_API_KEY": "secret",
                                      "PYTHONPATH": "unknown", "PATH": "untrusted"}):
             child = relay._environment()
         self.assertFalse(set(child) & {"GH_TOKEN", "NODE_OPTIONS", "OPENAI_API_KEY", "PYTHONPATH"})
         self.assertNotIn("untrusted", child["PATH"])
+        self.assertEqual(child["ProgramData"], "shared system data")
