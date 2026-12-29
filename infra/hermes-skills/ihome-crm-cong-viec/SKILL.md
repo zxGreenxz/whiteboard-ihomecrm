@@ -1,6 +1,6 @@
 ---
 name: ihome-crm-cong-viec
-description: "Công việc CRM: giao, sửa, huỷ, định kỳ, theo dõi việc."
+description: "Giao việc CRM gồm VP/chung, sửa, huỷ, định kỳ, theo dõi."
 version: 1.0.0
 author: iHome CRM
 metadata:
@@ -35,6 +35,12 @@ Khi người dùng chuyển tiếp tin khách báo việc cần xử lý hoặc 
 - `params`: `buildingName`, `roomName` (bỏ trống = cả toà), `content` (bắt buộc, mở đầu bằng cụm việc chính người dùng nói,
   không nhét hạn vào), `description`, `jobType`, `assigneeName`, `deadline` / `deadlineTime`, `deadlinePhrase`, `priority`
   (NORMAL / URGENT / LOW).
+- “Công việc chung”, “việc chung”, “không thuộc tòa nào” hoặc mã tòa `vp` / `chung` đều chỉ **Kho Văn Phòng Chung**.
+  Khi giao việc, dùng `buildingName: "VP"`, bỏ `roomName`. Nếu đây là câu trả lời cho “ở tòa nào?”, giữ nguyên nội dung,
+  người nhận và hạn đã nêu. Không chuyển sang nhắc riêng. “Hành lang chung” ở một tòa cụ thể vẫn thuộc tòa đó.
+- Nếu đã rõ là việc chung mà `name_unresolved` báo không thấy tòa VP, đừng hỏi lại tòa hay tự chọn tòa khác.
+  Nói rõ chưa tạo được qua Hermes. Đưa dòng nhập nhanh `tn vp <loại việc> <nội dung>` để dán vào Công việc hoặc Hôm nay
+  và nhắc chọn đúng người nhận. Ví dụ với loại “làm” và hạn hôm nay, dùng `tn vp làm tạo tài khoản làm việc 0`.
 - `jobType`: chỉ khi người dùng nêu đúng tên một loại việc (kể cả gõ không dấu); không nêu thì bỏ trống, không tự đặt. Máy chủ
   hỏi chọn loại ⇒ nêu đề xuất đầu tiên trước; người dùng đáp "ok" ⇒ dùng đề xuất đầu tiên.
 - `assigneeName`: "tôi" CHỈ khi người dùng tự giao cho mình ("giao tôi", "toi lam", "để mình làm"…). "anh/chị" đứng một mình là
