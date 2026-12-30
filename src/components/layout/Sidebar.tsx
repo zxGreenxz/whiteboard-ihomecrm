@@ -155,7 +155,7 @@ export const navigationGroups: NavGroup[] = [
       // máy tính. Route /my-day không bọc RequirePermission (ai đăng nhập cũng có ngày công của
       // mình) ⇒ không khai `module`, luôn hiện như ô launcher.
       { title: 'Hôm nay', href: '/my-day', icon: Sun },
-      { title: 'Lưu trữ của tôi', href: '/luu-tru', icon: FolderLock, requiresCompanyOwnerOrSuperAdmin: true },
+      { title: 'Lưu trữ của tôi', href: '/luu-tru', icon: FolderLock },
       ...navFieldsFor('map').map((x) => ({ ...x, icon: Map }) satisfies NavItem),
     ],
   },
@@ -376,7 +376,7 @@ const Sidebar = ({
     if (item.requiresCompanyOwnerOrSuperAdmin) {
       return superAdmin.data === true || companyOwner.data === true;
     }
-    return canShowSurface(item, perms, !superAdmin.isError && !superAdmin.isLoading && !superAdmin.isPending && superAdmin.data === true);
+    return canShowSurface(item, perms, !superAdmin.isError && !superAdmin.isLoading && !superAdmin.isPending && superAdmin.data === true, user?.email);
   };
 
   const tab = new URLSearchParams(location.search).get('tab');

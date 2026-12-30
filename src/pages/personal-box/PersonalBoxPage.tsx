@@ -3,7 +3,7 @@
 // Bấm «Chia sẻ» trên một mục mới sinh ID + mật khẩu cho người khác nick (trang /xem-file).
 // =============================================================================
 import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
-import { Copy, Paperclip, Send, Share2, Trash2, UploadCloud, X } from "lucide-react";
+import { Copy, Images, Paperclip, Send, Share2, Trash2, UploadCloud, X } from "lucide-react";
 import { toast } from "sonner";
 import MainLayout from "@/components/layout/MainLayout";
 import { SkeletonBar } from "@/components/loading/LoadingState";
@@ -116,6 +116,7 @@ function Composer({ userId, area, onSent }: { userId: string; area: RefObject<HT
   const [files, setFiles] = useState<DraftFile[]>([]);
   const [progress, setProgress] = useState(0);
   const draftId = useRef(crypto.randomUUID());
+  const album = useRef<HTMLInputElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const send = useSendBoxItem();
 
@@ -126,6 +127,17 @@ function Composer({ userId, area, onSent }: { userId: string; area: RefObject<HT
     const added = fit.slice(0, PERSONAL_BOX_MAX_FILES).map((file) => ({ key: crypto.randomUUID(), file }));
     if (added.length) setFiles((current) => [...current, ...added].slice(0, PERSONAL_BOX_MAX_FILES));
   }, [files.length]);
+  const chooseFiles = (input: HTMLInputElement) => {
+    const picked = Array.from(input.files ?? []);
+    input.value = "";
+    if (input === album.current) {
+      const images = picked.filter((file) => file.type.startsWith("image/"));
+      if (images.length < picked.length) toast.error("Chỉ chọn ảnh từ album. Với tệp khác, hãy bấm Tệp.");
+      addFiles(images);
+    } else {
+      addFiles(picked);
+    }
+  };
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
     if (send.isPending || (!text.trim() && !files.length)) return;
@@ -159,13 +171,22 @@ function Composer({ userId, area, onSent }: { userId: string; area: RefObject<HT
           </ul>
         )}
         <div className="flex items-end gap-2">
+          <input ref={album} type="file" accept="image/*" multiple hidden disabled={send.isPending} data-testid="box-photo-input"
+            onChange={(event) => chooseFiles(event.currentTarget)} />
           <input ref={picker} type="file" multiple hidden disabled={send.isPending} data-testid="box-file-input"
-            onChange={(event) => { addFiles(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
-          <Button type="button" variant="outline" size="icon" className="h-11 w-11 shrink-0" aria-label="Chọn tệp" disabled={send.isPending} onClick={() => picker.current?.click()}>
+            onChange={(event) => chooseFiles(event.currentTarget)} />
+          <Button type="button" variant="outline" size="icon" className="h-11 w-11 shrink-0 flex-col gap-0.5 text-xs lg:hidden"
+            aria-label="Chọn ảnh từ album" disabled={send.isPending} onClick={() => album.current?.click()}>
+            <Images className="h-5 w-5" aria-hidden="true" />
+            Ảnh
+          </Button>
+          <Button type="button" variant="outline" size="icon" className="h-11 w-11 shrink-0 flex-col gap-0.5 text-xs"
+            aria-label="Chọn tệp" disabled={send.isPending} onClick={() => picker.current?.click()}>
             <Paperclip className="h-5 w-5" aria-hidden="true" />
+            <span className="lg:hidden">Tệp</span>
           </Button>
           <Textarea value={text} onChange={(event) => setText(event.target.value)} maxLength={PERSONAL_BOX_MAX_TEXT} rows={1} disabled={send.isPending}
-            aria-label="Nội dung" placeholder="Nhập hoặc dán vào đây" className="max-h-40 min-h-[44px] flex-1 resize-none text-base"
+            aria-label="Nội dung" placeholder="Nhập nội dung" className="max-h-40 min-h-[44px] min-w-0 flex-1 resize-none text-base"
             onKeyDown={(event) => {
               if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || window.matchMedia("(pointer: coarse)").matches) return;
               event.preventDefault();
@@ -209,10 +230,15 @@ function ShareDialog({ share, busy, onRenew, onStop, onClose }: { share: BoxShar
 
 export default function PersonalBoxPage() {
   const { data: user } = useAuth();
+  // Đổi nick phải bỏ cả danh sách tạm khi phân trang, bản nháp và hộp thoại đang mở.
+  return user ? <PersonalBox key={user.id} userId={user.id} /> : null;
+}
+
+function PersonalBox({ userId }: { userId: string }) {
   const [limit, setLimit] = useState(PAGE);
   const [sharingId, setSharingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<BoxItem | null>(null);
-  const box = useBoxItems(user?.id, limit);
+  const box = useBoxItems(userId, limit);
   const share = useShareBoxItem();
   const remove = useDeleteBoxItem();
   const area = useRef<HTMLDivElement>(null);
@@ -259,10 +285,10 @@ export default function PersonalBoxPage() {
             {box.data && items.length < box.data.total && (
               <Button type="button" variant="ghost" size="sm" className="mx-auto" disabled={box.isFetching} onClick={() => setLimit(limit + PAGE)}>Xem mục cũ hơn</Button>
             )}
-            {box.data && !items.length && <p className="py-10 text-center text-sm text-muted-foreground">Chưa có gì. Nhập nội dung hoặc chọn tệp ở dưới để lưu.</p>}
+            {box.data && !items.length && <p className="py-10 text-center text-sm text-muted-foreground">Chưa có gì. Nhập nội dung, chọn ảnh hoặc tệp ở dưới để lưu.</p>}
             {items.map((item) => (
               <article key={item.id} className="ml-auto w-fit min-w-[220px] max-w-[88%] rounded-2xl border bg-card p-3 shadow-sm" data-testid="box-item">
-                {user && <BoxContent scope={user.id} body={item.body} files={item.files} />}
+                <BoxContent scope={userId} body={item.body} files={item.files} />
                 <div className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
                   <time dateTime={item.created_at} className="mr-auto pr-2">{boxTimeLabel(item.created_at)}</time>
                   {item.body && (
@@ -279,7 +305,7 @@ export default function PersonalBoxPage() {
             <div ref={end} />
           </div>
         </div>
-        {user && !(box.isError && !box.data) && <Composer key={user.id} userId={user.id} area={area} onSent={() => end.current?.scrollIntoView({ block: "end" })} />}
+        {!(box.isError && !box.data) && <Composer userId={userId} area={area} onSent={() => end.current?.scrollIntoView({ block: "end" })} />}
       </div>
       {sharingId && sharing && (
         <ShareDialog share={sharing} busy={share.isPending} onClose={() => setSharingId(null)}

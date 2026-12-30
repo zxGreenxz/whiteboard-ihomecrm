@@ -105,6 +105,12 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('liên kết điều hướng', () => {
+  it('nhân viên vào được kho riêng, vẫn không thấy quyết toán của chủ công ty', () => {
+    mount();
+    expect(within(nav()).getByText('Lưu trữ của tôi').closest('a')?.getAttribute('href')).toBe('/luu-tru');
+    expect(menuText()).not.toContain('Quyết toán vận hành');
+  });
+
   it('mỗi mục chỉ có một điểm dừng Tab và lương nhân viên vẫn mở ở tab mới', () => {
     io.perms = { salary: { view: true } };
     const view = mount(undefined, '/finance/salary');
