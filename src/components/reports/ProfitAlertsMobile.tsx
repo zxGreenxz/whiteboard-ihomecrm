@@ -1,12 +1,13 @@
 import { useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Info, X } from "lucide-react";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
-import { ProfitCheckDetail } from "@/components/reports/ProfitReportChecks";
+import { ProfitCheckDetail, type FeeActionsFor } from "@/components/reports/ProfitReportChecks";
+import type { ProfitRoomPanel } from "@/components/reports/ProfitRoomReview";
 import ProfitCommissionChecks from "@/components/reports/ProfitCommissionChecks";
 import { PostLockList } from "@/components/reports/ProfitPostLockNotice";
 import { useProfitCommissionChecks, type ProfitCommissionScope } from "@/hooks/useProfitCommissionChecks";
 import { POST_LOCK_HOW_TO_ADD, type PostLockVoucher } from "@/lib/profitPostLock";
-import type { FixedFeeCell, ProfitReportChecksResult, RoomNotesSummary } from "@/lib/profitReportChecks";
+import type { ProfitReportChecksResult, RoomNotesSummary } from "@/lib/profitReportChecks";
 import {
   buildMobileProfitAlerts,
   commissionAlertCounts,
@@ -25,6 +26,7 @@ import { cn } from "@/lib/utils";
 // =============================================================================
 
 export interface ProfitAlertsMobileProps {
+  roomReview?: ProfitRoomPanel;
   monthLabel: string;
   checks: ProfitReportChecksResult | null | undefined;
   roomSummary: RoomNotesSummary | null | undefined;
@@ -34,8 +36,7 @@ export interface ProfitAlertsMobileProps {
   verifyIssue: boolean;
   /** Mở thanh kiểm chứng trên trang (mục "Số tổng lệch với kiểm chứng"). */
   onOpenVerify: () => void;
-  /** "Lập phiếu" ở một khoản chi cố định thiếu; không truyền (thiếu quyền) thì không có nút. */
-  onCreateExpense?: (cell: FixedFeeCell) => void;
+  actionsFor?: FeeActionsFor;
   pageLoading: boolean;
   /** Bộ dò không chạy được vì lỗi tải dữ liệu (vd "chi cố định"). */
   unchecked: readonly string[];
@@ -43,8 +44,8 @@ export interface ProfitAlertsMobileProps {
 }
 
 const GROUPS: { key: MobileAlertGroup; title: string; dot: string }[] = [
-  { key: "skew", title: "Làm lệch số lợi nhuận", dot: "bg-[#d6453f]" },
-  { key: "todo", title: "Việc cần xử lý", dot: "bg-[#e0911f]" },
+  { key: "skew", title: "Cần kiểm chứng", dot: "bg-[#d6453f]" },
+  { key: "todo", title: "Nên đối chiếu", dot: "bg-[#e0911f]" },
   { key: "info", title: "Để biết", dot: "bg-[#b5ae9f]" },
 ];
 
@@ -65,15 +66,19 @@ function useCommissionAlertState(scope: ProfitCommissionScope): CommissionAlertS
 }
 
 export default function ProfitAlertsMobile(props: ProfitAlertsMobileProps) {
-  const { monthLabel, checks, roomSummary, postLock, commissionScope, pending, verifyIssue, onOpenVerify, onCreateExpense, pageLoading, unchecked, fmt } = props;
+  const { monthLabel, checks, roomSummary, postLock, commissionScope, pending, verifyIssue, onOpenVerify, actionsFor, pageLoading, unchecked, fmt } = props;
   const commission = useCommissionAlertState(commissionScope);
   // Thuần và rẻ (vài chục phép so) — tính lại mỗi lần vẽ.
   const alerts = buildMobileProfitAlerts({
-    checks, room: roomSummary, commission, pending, verifyIssue, pageLoading, unchecked, fmt,
+    checks, room: roomSummary, commission, pending, verifyIssue, pageLoading: pageLoading || !!props.roomReview?.loading, unchecked, fmt,
+    roomItems: props.roomReview?.groups.map(({ key, tone, title, hint }) => ({
+      key, title, sub: hint, group: tone === "warn" ? "todo" : "info", detail: key, counted: true, value: null,
+    })),
     postLock: { count: postLock.count, income: postLock.income, expense: postLock.expense, isError: postLock.isError },
   });
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<MobileAlertDetail>(null);
+  const room = props.roomReview?.groups.find(group => group.key === view);
 
   // Việc mở hộp khác (form phiếu chi, thanh kiểm chứng) chạy SAU khi tấm đóng hẳn (onCloseAutoFocus) — tránh hai
   // hộp Radix chồng nhau lúc tấm còn chạy hiệu ứng đóng và tấm trả focus về dải đè lên form vừa mở.
@@ -83,7 +88,6 @@ export default function ProfitAlertsMobile(props: ProfitAlertsMobileProps) {
     if (it.detail === "verify") { close(onOpenVerify); return; }
     setView(it.detail);
   };
-  const createExpense = onCreateExpense ? (cell: FixedFeeCell) => close(() => onCreateExpense(cell)) : undefined;
 
   const { bar } = alerts;
   if (bar.kind === "none") return null;
@@ -162,10 +166,16 @@ export default function ProfitAlertsMobile(props: ProfitAlertsMobileProps) {
             <p key={t} className="mt-3 text-[11.5px] text-[#6b6559]">{t}</p>
           ))}
 
-          {(view === "missing" || view === "duplicate" || view === "stale") && checks && (
+          {(view === "missing" || view === "short" || view === "duplicate" || view === "over" || view === "review" || view === "stale") && checks && (
             <div className="-mx-4 mt-1 border-t">
-              <ProfitCheckDetail section={view} checks={checks} onCreateExpense={createExpense} />
+              <ProfitCheckDetail section={view} checks={checks} actionsFor={actionsFor} launch={close} />
             </div>
+          )}
+          {view?.startsWith("room-") && (
+            room ? <div className="mt-2">
+              <h3 className="pb-2 text-sm font-semibold">{room.title}</h3>
+              {room.render(close)}
+            </div> : <p role="status">Dữ liệu vừa thay đổi. Quay lại danh sách để xem kết quả mới.</p>
           )}
           {view === "postLock" && (
             <div className="-mx-4 mt-1 border-t">
@@ -194,7 +204,7 @@ function AlertRow({ item, tone, onPick }: { item: MobileAlertItem; tone: MobileA
   const body = (
     <>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13.5px] font-bold text-[#1b1813]">{item.title}</span>
+        <span className="block break-words text-[13.5px] font-bold text-[#1b1813]">{item.title}</span>
         <span className="block truncate text-[11.5px] text-[#6b6559]">{item.sub}</span>
       </span>
       {item.value && (

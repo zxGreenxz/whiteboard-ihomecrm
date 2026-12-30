@@ -455,11 +455,14 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
   // Không tự đổi phạm vi đã xác nhận khi có bản xem trước mới hoặc người khác chốt cùng lúc.
   const signatureOf = (scope: ReturnType<typeof scopeOf>) => JSON.stringify([
     scopeKey, state?.state_hash, preview?.source_hash, scope.action, scope.ids, previewAdjustmentsKey,
+    scope.houses.map(house => [house.id, house.tasks.map(t => [t.key, t.stamp, t.mark?.at])]),
     scope.rows.map(r => [r.current_snapshot?.locked_at, r.unallocated_profit, r.management_salary])]);
   const [confirmedScope, setConfirmedScope] = useState("");
   const changedWhileConfirming = confirmOpen && confirmedScope !== signatureOf(confirming);
-  const errorsKey = JSON.stringify(review.errors);
-  const errorsAcked = !review.errors.length || errorsAck === errorsKey;
+  const limits = [...review.errors, ...confirming.houses.flatMap(house => house.incompleteFees.length
+    ? [`${house.name} chưa kiểm đủ căn cứ cho ${house.incompleteFees.join(", ")}.`] : [])];
+  const errorsKey = JSON.stringify([confirming.ids, limits]);
+  const errorsAcked = !limits.length || errorsAck === errorsKey;
   // Việc mới hiện ra trong lúc hộp đang mở: phải quay lại xử lý, không xác nhận lướt trong hộp.
   const reopened = confirming.open.length > 0 || !!confirming.groupMessage;
   const hasInvalidResidualDisposition = (scopeRows: readonly ProfitLockDisplayRow[]) => scopeRows.some(row =>
@@ -1156,7 +1159,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
         adjustmentOpen={adjustId === row.building_id || !!rowErrors[row.building_id]}
         onAdjustment={() => setAdjustId(id => id === row.building_id ? "" : row.building_id)}
         actions={reportBlocked ? undefined : report}
-        busy={review.marking || review.marksFailed}
+        busy={review.checking || reportBlocked}
         onMark={(tasks, kept) => review.mark({ buildingId: row.building_id, tasks, kept })}
         onBack={() => {
           setPage("list");
@@ -1896,11 +1899,11 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
                   ))}
                 </ul>
               </div>
-            ) : !review.checking && !review.errors.length && !reopened && (
+            ) : !review.checking && !limits.length && !reopened && (
               <p className="text-muted-foreground">Không còn mục nào cần xem ở {houseNames(confirming.rows)}.</p>
             )}
             {review.checking && <p role="status" className="text-muted-foreground">Đang kiểm tra lại các nhà sắp chốt…</p>}
-            {review.errors.length > 0 && (
+            {limits.length > 0 && (
               <label className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900">
                 <Checkbox
                   checked={errorsAcked}
@@ -1908,7 +1911,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
                   aria-label="Đã tự đối chiếu phần máy chưa kiểm được"
                   disabled={closeMutation.isPending}
                 />
-                <span>{review.errors.join(" ")} Tôi đã tự đối chiếu phần này.</span>
+                <span className="max-h-36 overflow-y-auto"><strong>Chưa kiểm đủ · </strong>{limits.join(" ")} Tôi đã tự đối chiếu phần này.</span>
               </label>
             )}
             {monthNotEnded && (

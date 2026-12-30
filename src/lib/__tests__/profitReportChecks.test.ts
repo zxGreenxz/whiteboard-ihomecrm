@@ -43,6 +43,10 @@ const row = (p: Partial<ProfitCheckRow> & { buildingId: string | null }): Profit
   category: p.category ?? null,
   income: p.income ?? 0,
   expense: p.expense ?? 0,
+  originalAmount: p.expense ?? 0,
+  originalStart: '2026-10-01',
+  originalEnd: '2026-10-31',
+  cashState: 'PAID',
   countsInBusinessResult: p.countsInBusinessResult ?? true,
   approvalStatus: p.approvalStatus ?? 'APPROVED',
   countedInProfit: p.countedInProfit ?? (p.approvalStatus ?? 'APPROVED') === 'APPROVED',
@@ -92,35 +96,33 @@ describe('resolveFixedFeeKey — mirror SQL fee_type_matches + fee_category', ()
 });
 
 describe('classifyFixedFee — ngưỡng 70% / 130%', () => {
-  const v = (voucherId: string, amount: number) => ({ voucherId, amount });
-  it('thiếu hẳn', () => {
-    expect(classifyFixedFee(0, 1_000_000, [])).toEqual({ status: 'MISSING', gap: 1_000_000 });
-    expect(classifyFixedFee(0, null, [])).toEqual({ status: 'MISSING', gap: 0 });
+  it('thiếu hẳn chỉ ước giá không phải trần', () => {
+    expect(classifyFixedFee(0, 1_000_000)).toEqual({ status: 'MISSING', gap: 1_000_000 });
+    expect(classifyFixedFee(0, null)).toEqual({ status: 'MISSING', gap: 0 });
+    expect(classifyFixedFee(0, 1_000_000, { basis: 'CEILING' })).toEqual({ status: 'MISSING', gap: 0 });
+    expect(classifyFixedFee(0, 1_000_000, { utility: true })).toEqual({ status: 'MISSING', gap: 0 });
   });
-  it('thiếu số dưới 70%; đúng 70% là đủ', () => {
-    expect(classifyFixedFee(690_000, 1_000_000, [v('a', 690_000)])).toEqual({ status: 'SHORT', gap: 310_000 });
-    expect(classifyFixedFee(700_000, 1_000_000, [v('a', 700_000)]).status).toBe('OK');
+  it('thiếu số dưới 70%, đúng 70% là đủ', () => {
+    expect(classifyFixedFee(699_999, 1_000_000)).toEqual({ status: 'SHORT', gap: 300_001 });
+    expect(classifyFixedFee(700_000, 1_000_000).status).toBe('OK');
   });
-  it('trên 130% là có thể trùng; đúng 130% là đủ', () => {
-    expect(classifyFixedFee(1_310_000, 1_000_000, [v('a', 1_310_000)])).toEqual({
-      status: 'POSSIBLE_DUPLICATE',
-      gap: 310_000,
-      duplicateReason: 'OVER_RATE',
-    });
-    expect(classifyFixedFee(1_300_000, 1_000_000, [v('a', 1_300_000)]).status).toBe('OK');
+  it('trên 130% là vượt, đúng 130% không vượt', () => {
+    expect(classifyFixedFee(1_300_001, 1_000_000)).toEqual({ status: 'OVER', gap: 300_001 });
+    expect(classifyFixedFee(1_300_000, 1_000_000).status).toBe('OK');
   });
-  it('chưa khai mức: hai phiếu khác nhau cùng số tiền là nghi trùng, một phiếu là đủ', () => {
-    expect(classifyFixedFee(600_000, null, [v('a', 300_000), v('b', 300_000)])).toEqual({
-      status: 'POSSIBLE_DUPLICATE',
-      gap: 0,
-      duplicateReason: 'SAME_AMOUNT',
-    });
-    expect(classifyFixedFee(600_000, null, [v('a', 200_000), v('b', 400_000)]).status).toBe('OK');
-    expect(classifyFixedFee(0.5, null, [v('a', 0.5)]).status).toBe('OK');
+  it('ngưỡng truyền vào chỉ dùng với gợi ý', () => {
+    expect(classifyFixedFee(800_000, 1_000_000, { shortRatio: 0.9 }).status).toBe('SHORT');
+    expect(classifyFixedFee(1_100_000, 1_000_000, { overRatio: 1.05 }).status).toBe('OVER');
   });
-  it('ngưỡng truyền vào được tôn trọng', () => {
-    expect(classifyFixedFee(800_000, 1_000_000, [], { shortRatio: 0.9 }).status).toBe('SHORT');
-    expect(classifyFixedFee(1_100_000, 1_000_000, [], { overRatio: 1.05 }).status).toBe('POSSIBLE_DUPLICATE');
+  it.each(['CEILING','COMMITMENT'] as const)('chỉ so trên cho %s, không nới dù một đồng', basis => {
+    expect(classifyFixedFee(1, 1_000_000, { basis }).status).toBe('OK');
+    expect(classifyFixedFee(1_000_000, 1_000_000, { basis }).status).toBe('OK');
+    expect(classifyFixedFee(1_000_001, 1_000_000, { basis })).toEqual({ status: 'OVER', gap: 1 });
+  });
+  it.each([-1, 1])('giá công bố so 2 chiều, dung sai 1.000 đ (hướng %i)', sign => {
+    expect(classifyFixedFee(1_000_000 + sign * 1000, 1_000_000, {basis:'PUBLISHED'}).status).toBe('OK');
+    expect(classifyFixedFee(1_000_000 + sign * 1001, 1_000_000, {basis:'PUBLISHED'}))
+      .toEqual({status:sign > 0 ? 'OVER' : 'SHORT', gap:1001});
   });
 });
 
@@ -142,7 +144,7 @@ describe('computeFixedFeeChecks — quét MỌI toà', () => {
   ];
   const rows: ProfitCheckRow[] = [
     rent('A', 30_000_000, { buildingName: 'Toà A' }),
-    rent('B', 20_000_000, { voucherId: 'auto', voucherName: 'Tiền nhà (tự động lập)', approvalStatus: 'UNAPPROVED' }),
+    rent('B', 20_000_000, { voucherId: 'auto', voucherName: 'Tiền nhà (tự động lập)', approvalStatus: 'UNAPPROVED', cashState: 'UNPAID' }),
     rent('B', 20_000_000, { voucherId: 'tay', voucherName: 'Tiền nhà tháng 10' }),
     rent('C', 5_000_000),
     // Không được tính: dòng thu, dòng ngoài KQKD, dòng không có toà.
@@ -159,11 +161,12 @@ describe('computeFixedFeeChecks — quét MỌI toà', () => {
     const res = run();
     expect(status(res, 'A', 'tien_nha')).toBe('OK');
     expect(status(res, 'A', 'dien')).toBe('MISSING');
-    expect(status(res, 'B', 'tien_nha')).toBe('POSSIBLE_DUPLICATE');
+    expect(status(res, 'B', 'tien_nha')).toBe('OVER');
     expect(status(res, 'C', 'tien_nha')).toBe('SHORT');
     expect(status(res, 'D', 'tien_nha')).toBe('MISSING');
     const b = res.cells.find((c) => c.buildingId === 'B')!;
-    expect(b).toMatchObject({ actual: 40_000_000, pendingAmount: 20_000_000, gap: 20_000_000, ratio: 2 });
+    expect(b).toMatchObject({ actual: 40_000_000, profitAmount: 20_000_000, paidAmount: 20_000_000,
+      pendingAmount: 20_000_000, gap: 20_000_000, ratio: 2, duplicateReason: 'SAME_PERIOD_AMOUNT' });
     expect(b.vouchers.map((v) => [v.voucherId, v.pending])).toEqual([['auto', true], ['tay', false]]);
     const c = res.cells.find((x) => x.buildingId === 'C')!;
     expect(c).toMatchObject({ actual: 5_000_000, gap: 5_000_000 });
@@ -177,6 +180,8 @@ describe('computeFixedFeeChecks — quét MỌI toà', () => {
       checkedBuildingCount: 4,
       missingBuildingCount: 3, // A (điện), C (thiếu số), D
       duplicateBuildingCount: 1,
+      overBuildingCount: 1,
+      overCount: 1,
       missingCount: 2,
       shortCount: 1,
       duplicateCount: 1,
@@ -230,7 +235,157 @@ describe('computeFixedFeeChecks — quét MỌI toà', () => {
       buildings: [{ id: 'Z', hidden_fixed_expenses: ALL_KEYS.filter((k) => k !== 'tien_nha') }],
       expenseTypes: TYPES,
     });
-    expect(res.cells).toEqual([expect.objectContaining({ buildingName: 'Toà từ phiếu', status: 'OK', expected: null, ratio: null })]);
+    expect(res.cells).toEqual([expect.objectContaining({ buildingName: 'Toà từ phiếu', status: 'REVIEW', incomplete: true, expected: null, ratio: null })]);
+  });
+});
+
+describe('kiểm chi theo kỳ, công tơ, mức áp dụng và hạn', () => {
+  const testFee = (rows: ProfitCheckRow[], opts: Partial<Parameters<typeof computeFixedFeeChecks>[0]> = {}) =>
+    computeFixedFeeChecks({
+      rows, buildings: [building('A', ['tien_nha'], { organization_id: 'org' })], expenseTypes: TYPES,
+      period: '2026-10-01', today: '2026-11-01',
+      feeRates: [{buildingId:'A', feeCategory:'tien_nha', defaultAmount:1_000_000}], ...opts,
+    });
+  const electric = (meter: string | null, amount: number, extra: Partial<ProfitCheckRow> = {}) =>
+    row({ buildingId:'A', expense:amount, typeId:'t-elec', utilityType:'ELECTRIC', utilityAccountId:meter, ...extra });
+  const utilities = (rows: ProfitCheckRow[]) => testFee(rows, {
+    buildings:[building('A', ['dien'])], feeRates:[{buildingId:'A',feeCategory:'dien',defaultAmount:1_000_000}],
+  });
+  it('cùng kỳ gốc và tiền gốc chỉ nghi trùng khi tổng vượt 100% hoặc chưa có mức', () => {
+    expect(testFee([rent('A',500_000),rent('A',500_000)]).issues).toEqual([]);
+    const pair = [rent('A',600_000),rent('A',600_000)];
+    expect(testFee(pair)).toMatchObject({ duplicateCount:1, overCount:0, excessAmount:0 });
+    expect(testFee(pair,{feeRates:[]})).toMatchObject({ duplicateCount:1, incompleteCount:1, excessAmount:0 });
+    expect(testFee(pair,{feeRates:[{buildingId:'A',feeCategory:'tien_nha',defaultAmount:0}]}).duplicateCount).toBe(1);
+    expect(testFee(pair,{feeRates:[{buildingId:'A',feeCategory:'tien_nha',defaultAmount:1,basis:'UNVERIFIED'}]}))
+      .toMatchObject({ duplicateCount:0, incompleteCount:1, excessAmount:0 });
+    expect(testFee([rent('A',600_000),rent('A',600_001)]).duplicateCount).toBe(0);
+  });
+  it('không nhập nhằng giữa lần chi, dòng cùng phiếu và kỳ phân bổ', () => {
+    const repeated = [rent('A',800_000,{voucherId:'one'}),rent('A',800_000,{voucherId:'one'})];
+    const cell = testFee(repeated).cells[0];
+    expect(cell).toMatchObject({status:'OVER',actual:1_600_000,gap:600_000});
+    expect(cell.vouchers).toHaveLength(1);
+    expect(cell.duplicateReason).toBeUndefined();
+    expect(testFee([...repeated,rent('A',1_600_000)]).duplicateCount).toBe(1);
+    const single = rent('A',600_000);
+    const quarterly = rent('A',600_000,{originalAmount:1_800_000,originalStart:'2026-08-01'});
+    expect(testFee([single,quarterly]).duplicateCount).toBe(0);
+    expect(testFee([single,rent('A',600_000,{originalStart:null})]).cells[0]).toMatchObject({status:'REVIEW',incomplete:true});
+    expect(testFee([single,rent('A',600_000,{organizationId:'other'})]).cells[0].actual).toBe(600_000);
+    expect(testFee([single,rent('B',600_000)]).duplicateCount).toBe(0);
+  });
+  it('điện nước chỉ lệch gợi ý ở chi tiết, nghi trùng cần cùng công tơ và kỳ', () => {
+    const first = electric('X',900_000);
+    expect(utilities([electric('X',1_500_000)])).toMatchObject({issues:[],excessAmount:0});
+    expect(utilities([first,electric('Y',900_000)]).issues).toEqual([]);
+    expect(utilities([first,electric('X',800_000)]).issues[0]).toMatchObject({status:'POSSIBLE_DUPLICATE',duplicateReason:'SAME_METER',gap:0});
+    expect(utilities([first,electric('X',900_000,{originalEnd:'2026-11-30'})]).duplicateCount).toBe(0);
+    expect(utilities([first,electric('X',900_000,{utilityType:'WATER'})])).toMatchObject({duplicateCount:0,incompleteCount:1});
+    expect(utilities([first,electric(null,900_000)])).toMatchObject({duplicateCount:0,incompleteCount:1});
+  });
+  it('tách chi đã lập, lợi nhuận và chi qua sổ, không suy từ đã duyệt', () => {
+    const unpaid = rent('A',1_000_000,{approvalStatus:'UNAPPROVED',countedInProfit:true,cashState:'UNPAID'});
+    expect(testFee([unpaid]).cells[0]).toMatchObject({actual:1_000_000,profitAmount:1_000_000,paidAmount:0,status:'OK'});
+    expect(testFee([{...unpaid,approvalStatus:'APPROVED'}]).cells[0].paidAmount).toBe(0);
+    expect(testFee([{...unpaid,cashState:null}]).cells[0]).toMatchObject({paidAmount:null,status:'REVIEW'});
+    expect(testFee([{...unpaid,cashState:'INTERNAL'}]).cells[0]).toMatchObject({paidAmount:0,pendingAmount:0});
+    const needsReview = testFee([{...unpaid,needsReview:true,countedInProfit:false}]).cells[0];
+    expect(needsReview).toMatchObject({status:'REVIEW',actual:1_000_000,profitAmount:0,paidAmount:0});
+    expect(fixedFeePrefillAmount(needsReview)).toBe(0);
+  });
+  it('chỉ cam kết, không có giá thì không ước được tiền thiếu', () => {
+    const fee = {buildingId:'A',feeCategory:'tien_nha',defaultAmount:null,amount:1_000_000,basis:'COMMITMENT' as const};
+    const missing = testFee([],{feeRates:[fee]});
+    expect(missing).toMatchObject({missingAmount:0,missingCount:1});
+    expect(fixedFeePrefillAmount(missing.cells[0])).toBe(0);
+    expect(testFee([rent('A',1_000_001)],{feeRates:[fee]}).excessAmount).toBe(1);
+    expect(testFee([rent('A',1_000_001)],{feeRates:[{...fee,canReadLimits:false}]}).cells[0])
+      .toMatchObject({expected:null,ratio:null,basis:'UNVERIFIED',incomplete:true,status:'REVIEW'});
+  });
+  it('có cam kết vẫn kiểm thiếu theo gợi ý, bỏ 130% và không nới một đồng cho cam kết', () => {
+    const fee = {buildingId:'A',feeCategory:'tien_nha',defaultAmount:1_000_000,amount:1_500_000,basis:'COMMITMENT' as const};
+    const review = (amount: number) => testFee(amount ? [rent('A',amount)] : [], {feeRates:[fee]}).cells[0];
+    expect(review(0)).toMatchObject({status:'MISSING',basis:'SUGGESTION',gap:1_000_000});
+    expect(review(699_999)).toMatchObject({status:'SHORT',gap:300_001});
+    expect(review(700_000).status).toBe('OK');
+    expect(review(1_500_000).status).toBe('OK');
+    expect(review(1_500_001)).toMatchObject({status:'OVER',basis:'COMMITMENT',gap:1});
+    const higher = testFee([],{feeRates:[{...fee,defaultAmount:2_000_000}]}).cells[0];
+    expect(higher).toMatchObject({exceedsCommitment:true,gap:2_000_000});
+    expect(fixedFeePrefillAmount(higher)).toBe(0);
+  });
+  it('so hai chiều theo giá công bố song song cam kết, chỉ tính chênh một lần', () => {
+    const fee = {buildingId:'A',feeCategory:'tien_nha',defaultAmount:500_000,amount:1_500_000,
+      basis:'COMMITMENT' as const,publishedAmount:1_000_000};
+    const review = (amount: number) => testFee([rent('A',amount)], {feeRates:[fee]});
+    expect(review(998_999).cells[0]).toMatchObject({status:'SHORT',basis:'PUBLISHED',gap:1001});
+    expect(review(999_000).issues).toEqual([]);
+    expect(review(1_001_000).issues).toEqual([]);
+    expect(review(1_001_001).cells[0]).toMatchObject({status:'OVER',basis:'PUBLISHED',gap:1001});
+    const both = review(1_500_001);
+    expect(both).toMatchObject({overCount:1,excessAmount:1,cells:[{status:'OVER',basis:'COMMITMENT',gap:1}]});
+    expect(both.cells[0].note).toContain('Giá công bố 1.000.000 đ · Vượt 500.001 đ');
+  });
+  it('không suy ra cam kết bị che từ gợi ý hoặc số giới hạn gửi nhầm', () => {
+    const hidden = {buildingId:'A',feeCategory:'tien_nha',defaultAmount:1_000_000,amount:123_456,
+      basis:'COMMITMENT' as const,canReadLimits:false};
+    const feeRates = [hidden];
+    const result = testFee([rent('A',2_000_000)],{feeRates}).cells[0];
+    expect(result).toMatchObject({status:'REVIEW',basis:'SUGGESTION',expected:1_000_000,gap:0,incomplete:true});
+    expect(result.note).not.toContain('123.456');
+    expect(testFee([rent('A',500_000)],{feeRates}).cells[0]).toMatchObject({status:'SHORT',gap:500_000,incomplete:true});
+    expect(testFee([rent('A',1_200_000)],{feeRates:[{...hidden,publishedAmount:1_000_000}]}).cells[0])
+      .toMatchObject({status:'OVER',basis:'PUBLISHED',gap:200_000,incomplete:true});
+  });
+  const capped = (rows: ProfitCheckRow[], mode = 'TRAN') => testFee(rows, {
+    buildings:[building('A',['dien'])], expenseTypes:[{id:'t-elec',fee_category:'dien',spend_mode:mode}],
+    feeRates:[{buildingId:'A',feeCategory:'dien',defaultAmount:500_000,basis:'CEILING',amount:1_000_000}],
+  });
+  it('trần theo từng phiếu, không cộng nhiều công tơ hoặc bù phần dưới trần với phần vượt', () => {
+    const valid = capped([electric('X',800_000),electric('Y',800_000)]);
+    expect(valid).toMatchObject({issues:[],excessAmount:0,cells:[{actual:1_600_000,ratio:null}]});
+    const over = capped([electric('X',1_000_001),electric('Y',100_000),electric('Z',1_200_000)]);
+    expect(over).toMatchObject({overCount:1,excessAmount:200_001,cells:[{gap:200_001,ratio:null}]});
+    expect(over.cells[0].vouchers.find(v => v.utilityAccountId === 'X')?.ceilingCheck)
+      .toEqual({amount:1_000_001,excess:1});
+  });
+  it('cộng đúng các dòng cùng phiếu và tháng bắt đầu gốc, không lấy phần phân bổ để so trần', () => {
+    const multi = capped([electric('X',300_000,{voucherId:'p',originalAmount:600_000,originalEnd:'2026-11-30'}),
+      electric('X',500_000,{voucherId:'p',originalStart:'2026-10-10'})]);
+    expect(multi.cells[0]).toMatchObject({actual:800_000,status:'OVER',gap:100_000,
+      vouchers:[{ceilingCheck:{amount:1_100_000,excess:100_000}}]});
+    expect(capped([electric('X',1_000_000.49)]).overCount).toBe(0);
+    expect(capped([electric('X',1_000_000.5)]).excessAmount).toBe(1);
+  });
+  it('không đoán trần khi thiếu công tơ, sai loại chi, thiếu kỳ hoặc kỳ bắt đầu ở tháng khác', () => {
+    for (const result of [
+      capped([electric(null,1_500_000)]), capped([electric('X',1_500_000)],'TUNG_PHIEU'),
+      capped([electric('X',1_500_000,{originalStart:null})]),
+      capped([electric('X',1_500_000,{originalStart:'2026-09-01'})]),
+    ]) {
+      expect(result).toMatchObject({incompleteCount:1,excessAmount:0,cells:[{status:'REVIEW',ratio:null}]});
+      expect(result.cells[0].note).toContain('Chưa kiểm đủ trần');
+    }
+  });
+  it('hạn ngày 31 trong tháng ngắn, sau hạn, chưa đặt hạn và chốt sớm', () => {
+    const rate = {buildingId:'A',feeCategory:'tien_nha',defaultAmount:1_000_000,dueDay:31};
+    const opts = {period:'2028-02-01',today:'2028-02-29',feeRates:[rate]};
+    expect(testFee([],opts)).toMatchObject({issues:[],deferredCount:1,missingAmount:0,cells:[{dueDate:'2028-02-29'}]});
+    expect(testFee([],{...opts,today:'2028-03-01'}).missingAmount).toBe(1_000_000);
+    expect(testFee([],{...opts,closing:true}).missingCount).toBe(1);
+    expect(testFee([],{...opts,feeRates:[]}).deferredCount).toBe(1);
+    expect(testFee([],{...opts,feeRates:[{...rate,dueDay:15}],today:'2028-02-16'}).missingCount).toBe(1);
+    expect(testFee([rent('A',1)],opts).issues).toEqual([]);
+    expect(testFee([rent('A',2_000_000)],opts).overCount).toBe(1);
+  });
+  it('giữ căn cứ đúng kỳ và rà chi phát sinh ở khoản đã tắt', () => {
+    const hidden = {buildingId:'A',feeCategory:'tien_nha',defaultAmount:1_000_000,notApplicable:true,ruleVersion:'v1'};
+    expect(testFee([],{feeRates:[hidden]}).cells).toEqual([]);
+    expect(testFee([rent('A',1_000_000)],{feeRates:[hidden]}).issues[0])
+      .toMatchObject({status:'REVIEW',ruleVersion:'v1',gap:0});
+    const prior = testFee([],{buildings:[building('A',[])],feeRates:[{...hidden,notApplicable:false,ruleVersion:'v0'}]});
+    expect(prior.issues[0]).toMatchObject({status:'MISSING',ruleVersion:'v0',gap:1_000_000});
   });
 });
 
@@ -286,7 +441,7 @@ describe('computeProfitReportChecks', () => {
       expenseTypes: TYPES,
       today: '2026-10-22',
     });
-    expect(stale.fixedFees.issues).toEqual([]);
+    expect(stale.fixedFees.issues).toEqual([expect.objectContaining({ status: 'REVIEW', actual: 30_000_000, profitAmount: 0 })]);
     expect(stale.stalePending.count).toBe(1);
     expect(stale.hasWarnings).toBe(true);
   });

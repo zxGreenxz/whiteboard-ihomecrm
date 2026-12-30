@@ -69,7 +69,16 @@ describe('báo cáo dùng chi tiết phiếu đầy đủ', () => {
 
   it('chia kỳ nhiều tháng, chỉ lấy phần của tháng đang xem', async () => {
     tra([phieu(1, { items: [item(1, { start_date: '2026-08-01', end_date: '2026-10-31' })] })]);
-    expect((await run()).totalExpense).toBe(300);
+    const result = await run();
+    expect(result.totalExpense).toBe(300);
+    expect(result.rows[0]).toMatchObject({ expense: 300, organizationId: ORG,
+      originalAmount: 900, originalStart: '2026-08-01', originalEnd: '2026-10-31' });
+  });
+
+  it('không điền kỳ ghi nhận thay kỳ gốc còn trống của dòng chi', async () => {
+    tra([phieu(1, { branch: 'INVOICE', invoice_id: HD, items: [item(1, { start_date: null, end_date: null })] })]);
+    expect((await run()).rows[0]).toMatchObject({ expense: 900, startDate: '2026-09-01',
+      endDate: '2026-09-30', originalAmount: 900, originalStart: null, originalEnd: null });
   });
 
   it('phiếu gắn hoá đơn cộng trọn vào tháng hoá đơn, bỏ hạng mục cọc', async () => {

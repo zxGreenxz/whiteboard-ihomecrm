@@ -7,6 +7,9 @@ export interface PendingReturn {
   roomId: string;
   month: string;
   kind: ExitKind;
+  caseId?: string;
+  version?: number;
+  moveOutOn?: string;
 }
 
 export function pendingReturnLabel(pending: PendingReturn | undefined, roomId: string | null | undefined, month: string) {

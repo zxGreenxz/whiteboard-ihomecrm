@@ -32,7 +32,7 @@ const view = (...building_ids: string[]) => ({ view: { org_wide: false, building
 const rows: Record<string, unknown[]> = {};
 const calls: { source: string; ops: unknown[][] }[] = [];
 
-function mount(options = args) {
+function mount(options: typeof args & { preview?: boolean } = args) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return renderHook(props => useProfitIncomeReview(props), {
     initialProps: options, wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
@@ -98,6 +98,56 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
+
+it('đầu báo cáo chia sẻ dư nợ thực và chỉ đọc hoá đơn đúng kỳ, không rà tiền thuê liên kỳ', async () => {
+  rows.month = [{ ...invoice, invoice_number: 'HD01', due_date: '2024-02-07', is_overdue: true }];
+  const { result } = mount({ ...args, preview: true });
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  expect(result.current.issues.map(i => [i.kind, i.amount])).toEqual([['debt', 40], ['adjustment', undefined]]);
+  expect(result.current.roomSources).toMatchObject({ debtComplete: true,
+    invoices: [{ invoice_number: 'HD01', due_date: '2024-02-07', is_overdue: true }] });
+  expect(calls.some(c => c.source === 'overlap')).toBe(false);
+});
+
+it.each([true, false])('khi tải nền chỉ giữ chi tiết ở đầu báo cáo, không chốt từ số cũ (xem trước %s)', async preview => {
+  const options = { ...args, preview };
+  const { result, rerender } = mount(options);
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  mocks.pending.mockReturnValue({ ...query(new Map()), isFetching: true });
+  mocks.notes.mockReturnValue({ ...query(new Map()), isFetching: true });
+  rerender(options);
+  expect(result.current.isLoading).toBe(!preview);
+  if (preview) expect(result.current.issues.find(i => i.kind === 'debt')?.amount).toBe(40);
+  mocks.buildings.mockReturnValue(query([]));
+  rerender(options);
+  expect(result.current.issues).toEqual([]);
+  expect(result.current.errors.join()).toContain('quyền xem');
+  expect(result.current.roomSources?.invoices).toBeUndefined();
+});
+
+it.each([true, false])('từ chối dữ liệu đã lưu khi nguồn trả phòng hoặc phạm vi bị tạm ngưng (xem trước %s)', async preview => {
+  const options = { ...args, preview };
+  const { result, rerender } = mount(options);
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  const pending = new Map([['c', { roomId: 'r', month: '2024-02', kind: 'FORFEIT' }]]);
+  mocks.pending.mockReturnValue({ ...query(pending), fetchStatus: 'paused' });
+  rerender(options);
+  expect(result.current.errors.join()).toContain('hồ sơ trả phòng');
+  expect(result.current.issues.find(i => i.kind === 'return')).toBeUndefined();
+  mocks.buildings.mockReturnValue({ ...query([{ id: 'a', organization_id: 'org' }]), fetchStatus: 'paused' });
+  rerender(options);
+  expect(result.current.errors.join()).toContain('quyền và phạm vi');
+  expect(result.current.issues).toEqual([]);
+});
+
+it('không lấy dư nợ trên hoá đơn thay cho nguồn công nợ thực bị thiếu ở đầu báo cáo', async () => {
+  rows.debt = [];
+  const { result } = mount({ ...args, preview: true });
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  expect(result.current.roomSources?.debtComplete).toBe(false);
+  expect(result.current.issues.map(i => i.kind)).toEqual(['adjustment']);
+  expect(result.current.errors.join()).toContain('công nợ thực');
+});
 
 it('chỉ đọc đúng công ty, toà, tháng và các dòng RENT giao kỳ, đọc đủ trang', async () => {
   rows.month.push({ ...invoice, id: 'second', adjustment_review_status: 'NONE' });

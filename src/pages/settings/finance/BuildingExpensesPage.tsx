@@ -19,6 +19,7 @@ import { describeExpensePolicy } from '@/lib/buildingExpensePolicy';
 import { normalizeVietnamese } from '@/lib/utils';
 import { currentMonthVN } from '@/lib/collect';
 import FeeDetails from './FeeDetails';
+import ProfitReminderEditor from './ProfitReminderEditor';
 import { CommitmentEditor, RulesTab, SelfApprovedTab, ShadowTab, SpendStatus, SwitchesTab } from './SpendControls';
 
 const money = (value?: number) => value == null ? '—' : value.toLocaleString('vi-VN') + 'đ';
@@ -67,6 +68,7 @@ function BuildingFees({ orgId, buildingId, month, access }: {
       }}>Tải lại quy tắc</Button>
     </div>}
     <div className="space-y-3">
+      {canManage && <ProfitReminderEditor orgId={orgId} buildingId={buildingId} month={month} />}
       <div className="flex justify-end"><Button type="button" variant="outline" size="sm" onClick={reload}>Tải lại bảng</Button></div>
       <div className="overflow-x-auto rounded-lg border">
         <Table><TableHeader className="max-sm:sr-only"><TableRow>

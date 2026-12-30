@@ -33,6 +33,7 @@ const rent = (buildingId: string, expense: number, voucherId: string): ProfitChe
   expense,
   countsInBusinessResult: true,
   approvalStatus: 'APPROVED',
+  cashState: 'PAID',
   countedInProfit: true,
 });
 const TYPES = [{ id: 't-rent', fee_category: 'tien_nha' }];
@@ -58,8 +59,15 @@ describe('dò đúng nhà sắp chốt', () => {
     expect(c.fixedFees.issues).toHaveLength(0);
   });
 
-  it('vượt 130% mức khai là có thể trùng', () => {
-    expect(checksFor(['b-b'], [rent('b-b', 10_000_000, 'v1'), rent('b-b', 10_000_000, 'v2')]).fixedFees.duplicateCount).toBe(1);
+  it('vượt 130% mức khai chưa chứng minh trùng khi thiếu kỳ gốc', () => {
+    const f = checksFor(['b-b'], [rent('b-b', 10_000_000, 'v1'), rent('b-b', 10_000_000, 'v2')]).fixedFees;
+    expect(f.overCount).toBe(1);
+    expect(f.duplicateCount).toBe(0);
+  });
+
+  it('thiếu quyền xem phiếu không kết luận thiếu chi hoặc lệch với 0', () => {
+    const b = [{ building_id: 'b-a', revenue: 0, expense: 100_000, shareholder_percent_total: 100 }];
+    expect(closeReviewIssues(b, checksFor(['b-a'], []), [], [], ['b-a'])).toEqual([]);
   });
 
   it('toà vận hành cho chủ nhà không bị đòi Tiền nhà', () => {

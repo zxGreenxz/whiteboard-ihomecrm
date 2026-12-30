@@ -29,6 +29,21 @@ const review = (changes: Partial<Data> = {}) => buildProfitIncomeIssues({
 });
 
 describe('Ngày tính tiền thuê', () => {
+  it('đổi giá thuê, chứng từ hoặc tiền trên dòng đã tính phải rà lại dù cùng ngày thiếu', () => {
+    const baseline = invoice('a', { invoice_items: [{ ...rent(period, '2024-02-09'), id: 'a1', amount: 50 }] });
+    const across = first('2024-02-03');
+    const facts = (current = baseline, previous = across, price = 100) =>
+      review({ rooms: [room({ rent_price: price })], invoices: [current], otherRent: [previous] });
+    const saved = facts();
+    expect(saved).toHaveLength(2);
+    for (const change of [facts(baseline, across, 101), facts({ ...baseline, id: 'b' }), facts(baseline, { ...across, id: 'c' }),
+      facts({ ...baseline, invoice_items: [{ ...baseline.invoice_items[0], amount: 51 }] })]) {
+      expect(change.map(i => i.detail)).toEqual(saved.map(i => i.detail));
+      expect(change[0].basis).not.toBe(saved[0].basis);
+      expect(change[1].basis).not.toBe(saved[1].basis);
+    }
+  });
+
   it('trừ hoá đơn đầu vắt tháng và các khoảng của cùng hợp đồng, kể cả sau khi đổi phòng', () => {
     const invoices = [invoice('middle', {
       status: 'PAID', room_id: 'previous', invoice_items: [rent('2024-02-08', '2024-02-20'), rent('2024-02-01', '2024-02-03')],
@@ -138,6 +153,14 @@ const term = { status: 'COMPLETED', approved_at: '2024-03-01', actual_move_out_d
   prorated_rent: '0', outstanding_debt: 0 };
 const ended = { status: 'TERMINATED', actual_end_date: end };
 const returns = { pending: new Map(), notes: new Map(), otherRent: undefined };
+
+it('hồ sơ trả phòng đổi ngày, phiên bản hoặc giá không dùng xác nhận cũ dù cùng tháng, cùng loại', () => {
+  const item = { roomId: 'room', month: '2024-02', kind: 'FORFEIT' as const, caseId: 'a', version: 1, moveOutOn: period };
+  const basis = (changes = {}, rent_price = 100) => review({
+    ...returns, rooms: [room({ rent_price })], pending: new Map([['lease', { ...item, ...changes }]]),
+  })[0].basis;
+  expect(new Set([basis(), basis({ caseId: 'b' }), basis({ version: 2 }), basis({ moveOutOn: end }), basis({}, 120)]).size).toBe(5);
+});
 
 it('thanh lý đã chốt tiền thuê và dư nợ bằng 0 chỉ miễn báo thiếu, vẫn rà ngày trùng', () => {
   const rooms = [room({ ...ended, contract_terminations: term })];

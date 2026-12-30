@@ -66,6 +66,24 @@ describe('phiếu phải xử lý', () => {
   it('phiếu đã nằm ở mức phải xử lý thì không nhắc lại ở mục chờ lâu', () => {
     const list = tasks([issue('stale', 'v1', { voucherId: 'v1' }), issue('stale', 'v2', { voucherId: 'v2' })], [chan('INCOME', 'v1', 'PT-01')]);
     expect(list.map(t => [t.key, t.rows.length])).toEqual([['block:income', 0], ['stale', 1]]);
+    expect(list[0].see).toContain('Chi tiết');
+  });
+
+  it('một hoá đơn có hai lý do, giữ từng dòng gốc và tính nợ một lần', () => {
+    const debt = issue('debt', 'no', { invoiceId: 'hd', amount: 500_000 });
+    const list = tasks([debt, { ...debt, key: 'no-2' }, issue('adjustment', 'sua', { invoiceId: 'hd' })]);
+    expect(list.map(t => t.key)).toEqual(['adjustment', 'debt']);
+    expect(list[1].title).toMatch(/^1 hoá đơn còn nợ 500\.000/);
+    expect(list.flatMap(t => t.rows)).toHaveLength(3);
+  });
+
+  it('89 dòng của 16 nhà vẫn mở được sau khi gom', () => {
+    const rows = Array.from({ length: 89 }, (_, i) => issue(i % 2 ? 'meter' : 'rent', String(i), {
+      buildingId: String(i % 16), roomId: String(i),
+    }));
+    const all = Array.from({ length: 16 }, (_, i) => tasks(rows.filter(r => r.buildingId === String(i))));
+    expect(all).toHaveLength(16);
+    expect(new Set(all.flat(1).flatMap(t => t.rows.map(r => r.key))).size).toBe(89);
   });
 });
 
@@ -73,12 +91,24 @@ describe('chi cố định nói rõ sai theo chiều nào', () => {
   it('thiếu phiếu làm lợi nhuận cao hơn thật, ghi dư làm thấp hơn', () => {
     expect(one(fee({}))).toMatchObject({ over: 100_000, under: 0, title: 'Chưa có phiếu Điện' });
     expect(one(fee({ status: 'SHORT', actual: 40_000, gap: 60_000 }))).toMatchObject({ over: 60_000, under: 0 });
-    expect(one(fee({ status: 'POSSIBLE_DUPLICATE', actual: 160_000, gap: 60_000, vouchers: [phieu(1, 160_000)] }))).toMatchObject({ over: 0, under: 60_000 });
+    const higher = one(fee({ status: 'OVER', actual: 160_000, gap: 60_000, vouchers: [phieu(1, 160_000)] }));
+    expect(higher).toMatchObject({ over: 0, under: 60_000 });
+    expect(higher.title).toContain('Vượt gợi ý');
+    expect(higher.title).not.toMatch(/trùng/);
   });
 
-  it('chưa khai mức mà có hai phiếu cùng số tiền thì phần nghi dư là một phiếu', () => {
-    expect(one(fee({ status: 'POSSIBLE_DUPLICATE', duplicateReason: 'SAME_AMOUNT', expected: null, gap: 0, actual: 170_000,
-      vouchers: [phieu(1, 70_000), phieu(2, 70_000), phieu(3, 30_000)] }))).toMatchObject({ under: 70_000, keep: 'Giữ tất cả phiếu' });
+  it('chưa có mức, có dấu hiệu trùng theo kỳ và công tơ vẫn không ước tiền chênh', () => {
+    expect(one(fee({ status: 'POSSIBLE_DUPLICATE', duplicateReason: 'SAME_METER', expected: null, gap: 0, actual: 170_000,
+      vouchers: [phieu(1, 70_000), phieu(2, 70_000), phieu(3, 30_000)] }))).toMatchObject({ under: 0, keep: 'Giữ tất cả phiếu' });
+  });
+
+  it('phiếu đã lập chưa tính lợi nhuận không mời lập thêm hay suy ra đã trả', () => {
+    const t = one(fee({ status: 'REVIEW', actual: 80_000, profitAmount: 0, paidAmount: null,
+      vouchers: [phieu(1, 80_000)] }));
+    expect(t.actions.some(a => a.do === 'expense')).toBe(false);
+    expect(t.see).toContain('Tính lợi nhuận 0 đ');
+    expect(t.see).toContain('Đã chi chưa xác minh');
+    expect(t.rows[0].actions[0]).toMatchObject({ do: 'voucher', id: 'v1' });
   });
 });
 
@@ -106,10 +136,26 @@ describe('lần xác nhận chỉ còn đúng khi số liệu chưa đổi', () 
   });
 
   it('thêm phiếu cùng tổng vẫn là nội dung khác', () => {
-    const hai = one(fee({ status: 'POSSIBLE_DUPLICATE', duplicateReason: 'SAME_AMOUNT', actual: 2, vouchers: [phieu(1, 1), phieu(2, 1)] }));
-    const khac = one(fee({ status: 'POSSIBLE_DUPLICATE', duplicateReason: 'SAME_AMOUNT', actual: 2, vouchers: [phieu(1, 1), phieu(3, 1)] }));
+    const hai = one(fee({ status: 'POSSIBLE_DUPLICATE', duplicateReason: 'SAME_METER', actual: 2, vouchers: [phieu(1, 1), phieu(2, 1)] }));
+    const khac = one(fee({ status: 'POSSIBLE_DUPLICATE', duplicateReason: 'SAME_METER', actual: 2, vouchers: [phieu(1, 1), phieu(3, 1)] }));
     expect(khac.stamp).not.toBe(hai.stamp);
     expect(closeTaskStamp(['a'])).not.toBe(closeTaskStamp(['b']));
+  });
+
+  it('đổi quy tắc, chứng từ, phần phân bổ hoặc nhóm phải chốt cùng thì xác nhận hết hiệu lực', () => {
+    const before = fee({ ruleVersion: 'v1', vouchers: [phieu(1, 20), phieu(2, 30)], actual: 50, status: 'SHORT' });
+    const saved = one(before);
+    const next = (data: Partial<FixedFeeCell>) => one({ ...before, fee: { ...before.fee!, ...data } });
+    for (const t of [next({ ruleVersion: 'v2' }), next({ vouchers: [phieu(1, 25), phieu(2, 25)] }),
+      next({ vouchers: [{ ...phieu(1, 20), voucherCode: 'new' }, phieu(2, 30)] }),
+      closeTasksOf({ period: '2026-12-01', blockers: [], salaryScope: ['a', 'b'], issues: [before] })[0]]) {
+      expect(apply(t, [mark(saved)])).toHaveProperty('outdated');
+    }
+    expect(next({ vouchers: [phieu(2, 30), phieu(1, 20)] }).stamp).toBe(saved.stamp);
+    expect(next({ paidAmount: 20, vouchers: [{ ...phieu(1, 20), cashState: 'PAID',
+      pending: false, evidenceVersion: 'posted' }, phieu(2, 30)] }).stamp).toBe(saved.stamp);
+    expect(one({ ...before, detail: 'Đã chi 20 đ', fee: { ...before.fee!, basis: 'UNVERIFIED',
+      expected: null, incomplete: true } }).stamp).toBe(saved.stamp);
   });
 
   it('không dùng xác nhận của nhà khác, và mục phải xử lý không bỏ qua được bằng xác nhận', () => {

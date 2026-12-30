@@ -13,7 +13,8 @@ const state = vi.hoisted(() => ({
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 vi.mock("@/contexts/OrganizationContext", () => ({ useOrganization: () => ({ selectedOrganizationId: state.org }) }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: { id: "viewer" } }) }));
-vi.mock("@/hooks/useMyPermissions", () => ({
+vi.mock("@/hooks/useMyPermissions", async importOriginal => ({
+  ...await importOriginal<typeof import("@/hooks/useMyPermissions")>(),
   useMyPermissions: () => ({ data: { __superadmin: state.admin }, isSuccess: true }),
 }));
 vi.mock("@/hooks/useBuildings", () => ({

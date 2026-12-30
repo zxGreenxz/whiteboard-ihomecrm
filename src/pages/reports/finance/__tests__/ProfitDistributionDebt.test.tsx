@@ -50,6 +50,11 @@ vi.mock('@/hooks/useProfitReportInvoices', () => ({ useProfitReportInvoices: () 
 vi.mock('@/hooks/useProfitPendingReturns', () => ({ useProfitPendingReturns: () => ({ data: data.pending }) }));
 vi.mock('@/hooks/useInvoices', () => ({ useInvoice: () => ({}) }));
 vi.mock('@/hooks/useFeeConfigMatrix', () => ({ useFeeConfigMatrix: () => ({}) }));
+vi.mock('@/hooks/useProfitReminderSettings', () => ({
+  useProfitReminderSettings: () => ({ data: [] }),
+  useProfitReviewRates: (_period: string, _enabled: boolean, base: unknown) => ({ data: base, refetch: vi.fn() }),
+}));
+vi.mock('@/hooks/useProfitIncomeReview', () => ({ useProfitIncomeReview: () => ({ errors: [], issues: [] }) }));
 vi.mock('@/hooks/useProfitCashReport', () => ({ useProfitCashReport: () => ({ stats: {} }) }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: {
   reports_finance: { profit_distribution: true }, shareholder_profit: { view_building_totals: true },
@@ -98,6 +103,7 @@ it.each([true, false])('bên hoá đơn đã tách cột chỉ có một nhãn c
   expect(within(invoice).getAllByTestId('income-part-cell')).toHaveLength(4);
   expect(screen.queryByText(/chưa thanh lý|Bỏ cọc|Còn hợp đồng/)).toBeNull();
   expect(data.summary).toHaveBeenCalledWith(expect.objectContaining({
+    roomReview: phone ? { loading: false, groups: [] } : true,
     roomSummary: expect.objectContaining({ endedUnsettled: 0 }),
   }), expect.anything());
 });

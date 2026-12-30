@@ -35,6 +35,7 @@
 .pc-dot { width: 9px; height: 9px; border-radius: 50%; }
 .pc-chip[data-state="chan"] .pc-dot, .pc-bar [data-state="chan"] { background: var(--ph-red); }
 .pc-chip[data-state="xem"] .pc-dot, .pc-bar [data-state="xem"] { background: #e3a02f; }
+.pc-chip[data-state="thieu"] .pc-dot, .pc-bar [data-state="thieu"] { background: #347caa; }
 .pc-chip[data-state="xong"] .pc-dot, .pc-bar [data-state="xong"] { background: var(--ph-green); }
 .pc-chip[data-state="dong"] .pc-dot, .pc-bar [data-state="dong"] { background: var(--ph-ink-2); }
 .pc-progress { flex: 1 1 190px; display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--ph-ink-2); white-space: nowrap; }
@@ -67,7 +68,8 @@
 
 .pc-state { padding: 2px 9px; border-radius: 99px; background: #eaf1f6; color: #31536b; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .pc-state[data-state="chan"], .pc-state[data-state="lech"] { background: #fdeeee; color: var(--ph-red-d); }
-.pc-state:is([data-state="xem"], [data-state="cho"], [data-state="thieu"]) { background: #fff4dd; color: #92400e; }
+.pc-state:is([data-state="xem"], [data-state="cho"]) { background: #fff4dd; color: #92400e; }
+.pc-limit { padding: 10px 12px; border: 1px solid #bdd9ec; border-radius: 10px; background: #eef7fc; color: #27536e; }
 .pc-state[data-state="xong"] { background: #e3f3ea; color: var(--ph-green-d); }
 .pc-state[data-state="dong"] { background: var(--ph-ink-2); color: #fff; }
 

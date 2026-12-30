@@ -771,6 +771,42 @@ describe("ProfitLockTab — rà 21/10 (F20 dò chi cố định, F07 nhãn, F60 
     await waitFor(() => expect(state.closeCalls).toHaveLength(1));
   });
 
+  it("lưu ghi chú cùng từng mục và ghi nhận mới khi thay phiên bản giá cùng số tiền", async () => {
+    const config = thieuTienNha();
+    state.lockChecks = { ...state.lockChecks, checks: config };
+    const { nha, chot, rerender } = await moTungNha();
+    const note = within(nha).getByLabelText("Ghi chú cho Chưa có phiếu Tiền nhà");
+    fireEvent.change(note, { target: { value: "  Chủ nhà miễn tháng này  " } });
+    fireEvent.click(within(nha).getByRole("button", { name: "Tháng này không có khoản này" }));
+    expect(state.marks[0].answer).toBe("Tháng này không có khoản này · Chủ nhà miễn tháng này");
+    expect(chot.disabled).toBe(false);
+    config.fixedFees.issues[0].ruleVersion = "mức-mới";
+    rerender();
+    expect(chot.disabled).toBe(true);
+    expect(within(nha).getByText(/Đã xác nhận nhưng số liệu vừa đổi/)).toBeTruthy();
+    expect((within(nha).getByLabelText("Ghi chú cho Chưa có phiếu Tiền nhà") as HTMLInputElement).value).toBe("");
+  });
+
+  it("nhà không đủ giá chỉ hỏi xác nhận giới hạn của nhà đang chốt", async () => {
+    const config = thieuTienNha();
+    Object.assign(config.fixedFees.issues[0], {
+      status: "REVIEW", expected: null, actual: 500_000, profitAmount: 500_000, incomplete: true,
+      vouchers: [{ voucherId: "v1", amount: 500_000, periods: [] }],
+    });
+    state.lockChecks = { ...state.lockChecks, checks: config };
+    const { nha, chot } = await moTungNha([previewRow(), nhaKhac()]);
+    expect(within(nha).getByText("Chưa kiểm đủ")).toBeTruthy();
+    expect(within(nha).queryByText("Máy không thấy mục nào cần xem")).toBeNull();
+    fireEvent.click(chot);
+    const hop = await screen.findByRole("alertdialog");
+    expect(within(hop).getByText(/15KV chưa kiểm đủ căn cứ cho Tiền nhà/)).toBeTruthy();
+    expect((within(hop).getByRole("button", { name: "Chốt 15KV" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(hop).getByRole("button", { name: "Để sau" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^102LVT/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Chốt 102LVT" }));
+    expect(within(await screen.findByRole("alertdialog")).queryByRole("checkbox")).toBeNull();
+  });
+
   it("đang dò thì chờ; dò lỗi thì phải tự đối chiếu rồi tick (không chặn cứng)", async () => {
     state.lockChecks = { ...state.lockChecks, checks: null, isLoading: true };
     const dang = await moTungNha();
@@ -783,6 +819,7 @@ describe("ProfitLockTab — rà 21/10 (F20 dò chi cố định, F07 nhãn, F60 
     state.lockChecks = { ...state.lockChecks, checks: null, isLoading: false, isError: true };
     const { nha, chot } = await moTungNha();
     expect(within(nha).getByText("Chưa kiểm đủ")).toBeTruthy();
+    expect(within(nha).queryByText("Máy không thấy mục nào cần xem")).toBeNull();
     fireEvent.click(chot);
     const hop = await screen.findByRole("alertdialog");
     expect(within(hop).getByText(/Chưa đối chiếu được chi cố định/)).toBeTruthy();

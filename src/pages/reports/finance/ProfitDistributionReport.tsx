@@ -22,12 +22,17 @@ import { ihomeLineTitle, pendingBuildingIdsOf, useIhomeProfitLine } from "@/hook
 import { useProfitReportChecks, useProfitReportClose, useProfitReportScope, type ReportProps } from "./ProfitReportClose";
 import { useProfitReportActions } from "./useProfitReportActions";
 import ProfitReportChecks from "@/components/reports/ProfitReportChecks";
+import ProfitRoomReview from "@/components/reports/ProfitRoomReview";
+import { useProfitReminderSettings } from "@/hooks/useProfitReminderSettings";
+import { roomReminder } from "@/lib/profitRoomReview";
+import { vnTodayISO } from "@/lib/vnDate";
 import ProfitCommissionChecks from "@/components/reports/ProfitCommissionChecks";
 import ProfitPostLockNotice from "@/components/reports/ProfitPostLockNotice";
 import { useProfitPostLockReport } from "@/hooks/useProfitPostLock";
 import {
   activeRoomNoteText,
   endedUnsettledNoteText,
+  fixedFeeNotice,
   pendingRoomNoteText,
   summarizeRoomNotes,
 } from "@/lib/profitReportChecks";
@@ -340,12 +345,14 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
   // đầy đủ của toà).
   // B5: bật mặc định cả khi chưa chọn toà (hook tự quét mọi toà theo RLS).
   const vacancyEnabled = voucherType !== "EXPENSE" && roomId === "all";
+  const schedule = useProfitReminderSettings(startDate, vacancyEnabled && scopeReady && !loading, selectedOrganizationId);
+  const roomRules = schedule.isError || schedule.isLoading ? undefined : schedule.data;
   const rooms = useVacantRoomNotes(scopeIds, endDate, vacancyEnabled && scopeReady, {
     includeEndedContracts: true,
   });
   // Mốc đếm số ngày trống: tháng cũ chốt theo cuối tháng, tháng hiện tại tới hôm nay.
   const vacantNotes = rooms.data;
-  const todayStr = format(new Date(), "yyyy-MM-dd");
+  const todayStr = vnTodayISO();
   const vacancyRefDate = endDate < todayStr ? endDate : todayStr;
 
   // Bộ dò dùng chung (F13/F17): chi cố định thiếu/thiếu số/có thể trùng ở MỌI toà trong phạm vi,
@@ -356,7 +363,7 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
   const { profitChecks } = checks;
 
   // Chuẩn hoá dữ liệu thành 2 danh sách thu/chi + sắp theo thứ tự phòng.
-  const { incomeRows, expenseRows } = useMemo(() => {
+  const { incomeRows, expenseRows, invoicedIncomeRooms } = useMemo(() => {
     const rawInc: DisplayRow[] = [];
     const exp: DisplayRow[] = [];
 
@@ -570,13 +577,15 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
         continue;
       }
       if (note.kind === "active") {
+        const reminder = roomReminder(startDate, todayStr, roomRules, note.buildingId, "invoice");
+        const waiting = note.invoiceState === "none" && !reminder.alert;
         all.push({
           key: `missing-${note.roomId}`,
           returnNote: note,
           monthLabel,
           // Nhãn "Còn hợp đồng" nay là badge đỏ riêng bên cạnh (xem renderPanel)
           // nên mô tả không lặp lại nữa.
-          description: activeRoomNoteText(note),
+          description: waiting ? `${reminder.label} hoá đơn · ${reminder.timing}` : activeRoomNoteText(note),
           buildingName: note.buildingName,
           roomName: note.roomName,
           roomId: note.roomId,
@@ -585,7 +594,7 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
           category: null,
           amount: 0,
           notKqkd: false,
-          isMissingInvoice: true,
+          isMissingInvoice: !waiting,
           isNote: true,
         });
       } else {
@@ -608,8 +617,8 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
       }
     }
     all.sort(sorter);
-    return { incomeRows: all, expenseRows: exp };
-  }, [accrualMode, accrual, result, monthLabel, vacantNotes, pnlOnly, vacancyRefDate]);
+    return { incomeRows: all, expenseRows: exp, invoicedIncomeRooms };
+  }, [accrualMode, accrual, result, monthLabel, vacantNotes, pnlOnly, vacancyRefDate, startDate, todayStr, roomRules]);
 
   // Lọc bỏ dòng thuộc hạng mục đặc biệt khi bật toggle (chỉ ẩn dòng — số tổng
   // 3 thẻ + header lấy từ stats/accrual nên KHÔNG đổi).
@@ -767,7 +776,7 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
   };
 
   const actions = useProfitReportActions(scope, startDate, endDate, pending);
-  const { canCreate, openCreateExpense, openCreateMissingExpense, openCreateFixedFee } = actions;
+  const { canCreate, openCreateExpense, openCreateMissingExpense } = actions;
   const canViewVoucher = scopeIds.some(actions.canViewVoucher);
   const [missingCfgOpen, setMissingCfgOpen] = useState(false);
 
@@ -926,8 +935,10 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
   const checkWarnings = useMemo(() => {
     const out: string[] = [];
     const f = profitChecks?.fixedFees;
-    if (f && f.missingBuildingCount > 0) out.push(`Thiếu chi cố định ở ${f.missingBuildingCount} toà`);
+    const missing = f && fixedFeeNotice(f, 'missing');
+    if (missing?.buildings) out.push(`Thiếu chi cố định ở ${missing.buildings} toà`);
     if (f && f.duplicateBuildingCount > 0) out.push(`Có thể trùng chi cố định ở ${f.duplicateBuildingCount} toà`);
+    if (f && f.incompleteCount > 0) out.push(`Chưa kiểm đủ ${f.incompleteCount} khoản chi cố định`);
     const s = profitChecks?.stalePending;
     if (s && s.count > 0) out.push(`${s.count} phiếu ${pendingVoucherLabel(s)} quá ${s.thresholdDays} ngày, số chốt lợi nhuận chưa tính`);
     out.push(...postLock.warnings);
@@ -1383,12 +1394,12 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
       )}
 
       <ProfitHubSlot name="chips">
-        {/* Bộ dò chung (mọi toà trong phạm vi): chi cố định thiếu / có thể trùng, phiếu chờ quá 30
-            ngày, phòng chưa có hoá đơn / có hoá đơn chưa thu, HĐ kết thúc chưa thanh lý, phòng trống. */}
+        {/* Các mục phòng, nợ thực và vận hành có danh sách riêng dưới bộ lọc. */}
         <ProfitReportChecks
           checks={profitChecks}
           roomSummary={roomSummary}
-          onCreateExpense={canCreate ? openCreateFixedFee : undefined}
+          roomReview
+          actionsFor={buildingId => actions.closeActions([buildingId])}
         />
         <ProfitPostLockNotice
           entries={postLock.entries}
@@ -1406,7 +1417,7 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
           className={`ph-chip ph-chip--push ${
             verifyState === "OK"
               ? "ph-chip--ok"
-              : verifyState === "ERROR" || verifyState === "UNAVAILABLE"
+              : verifyState === "ERROR"
                 ? "ph-chip--red"
                 : "ph-chip--amber"
           }`}
@@ -1595,6 +1606,10 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
           </div>
         </div>
 
+        {vacancyEnabled && !loading && !reportError && scope.scopeReady && selectedOrganizationId && scope.realBuildings.length > 0 &&
+          <ProfitRoomReview key={`${selectedOrganizationId}:${ym}:${scopeIds.join(",")}`}
+            organizationId={selectedOrganizationId} period={startDate} buildings={scope.realBuildings}
+            schedule={schedule} actions={actions} invoicedIncomeRooms={invoicedIncomeRooms} />}
         {close.content}
         {scope.scopeIssue ?? (reportError ? (
           <div role="alert" className="rounded-lg border border-destructive/30 p-4">
@@ -1685,6 +1700,9 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
         <div className="ph-verify" id="ph-verify">
           <ProfitVerificationBar
             ym={ym}
+            roomFiltered={roomId !== "all"}
+            comparisonUnavailable={reportError || postLock.isError}
+            feeReviewIssue={checks.feeReviewIssue}
             buildingIds={scopeIds}
             ready={!loading}
             monthLabel={monthLabel}
@@ -1705,7 +1723,7 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
             accrualRows={accrualMode ? accrual?.rows : undefined}
             extraWarnings={checkWarnings}
             engineExclusions={accrualMode ? postLock.engineExclusions : undefined}
-            pageLoading={loading}
+            pageLoading={loading || checks.checkingFees}
             onStateChange={handleVerifyState}
           />
         </div>

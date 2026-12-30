@@ -41,10 +41,15 @@ import { ihomeLineTitle, pendingBuildingIdsOf, useIhomeProfitLine } from "@/hook
 import { useProfitReportChecks, useProfitReportClose, useProfitReportScope, type ReportProps } from "./ProfitReportClose";
 import { useProfitReportActions } from "./useProfitReportActions";
 import ProfitAlertsMobile from "@/components/reports/ProfitAlertsMobile";
+import ProfitRoomReview from "@/components/reports/ProfitRoomReview";
+import { useProfitReminderSettings } from "@/hooks/useProfitReminderSettings";
+import { roomReminder } from "@/lib/profitRoomReview";
+import { vnTodayISO } from "@/lib/vnDate";
 import { useProfitPostLockReport } from "@/hooks/useProfitPostLock";
 import {
   activeRoomNoteText,
   endedUnsettledNoteText,
+  fixedFeeNotice,
   pendingRoomNoteText,
   summarizeRoomNotes,
 } from "@/lib/profitReportChecks";
@@ -190,11 +195,13 @@ export default function ProfitDistributionMobile({
   const rooms = useVacantRoomNotes(scopeIds, endDate, scopeReady, { includeEndedContracts: true });
   const { data: vacantNotes, isError: vacantNotesError } = rooms;
   // Mốc đếm số ngày trống: tháng cũ chốt theo cuối tháng, tháng hiện tại tới hôm nay.
-  const todayStr = format(new Date(), "yyyy-MM-dd");
+  const todayStr = vnTodayISO();
   const vacancyRefDate = endDate < todayStr ? endDate : todayStr;
 
   // chưa chốt phạm vi công ty cũng là đang tải — không hiện số 0 như thật
   const loading = !scopeReady || (accrualMode ? accrualLoading || postLock.isLoading : cashLoading);
+  const schedule = useProfitReminderSettings(startDate, scopeReady && !loading, selectedOrganizationId);
+  const roomRules = schedule.isError || schedule.isLoading ? undefined : schedule.data;
   const skel = <span className="inline-block h-[15px] w-16 rounded bg-[#efece4] animate-pulse align-middle" aria-hidden />;
 
   // §2.3: phần đang chờ trong tổng — đồng bộ công thức desktop.
@@ -229,7 +236,7 @@ export default function ProfitDistributionMobile({
   const displayDiff = displayIncome - displayExpense;
 
   // ===== Dựng dòng thu/chi — PORT từ desktop (gộp hoá đơn, tách thanh lý, phòng trống) =====
-  const { incomeRows, expenseRows } = useMemo(() => {
+  const { incomeRows, expenseRows, invoicedIncomeRooms } = useMemo(() => {
     const rawInc: MRow[] = [];
     const exp: MRow[] = [];
 
@@ -392,13 +399,15 @@ export default function ProfitDistributionMobile({
         continue;
       }
       if (note.kind === "active") {
+        const reminder = roomReminder(startDate, todayStr, roomRules, note.buildingId, "invoice");
+        const waiting = note.invoiceState === "none" && !reminder.alert;
         inc.push({
           key: `missing-${note.roomId}`,
           returnNote: note,
-          desc: `⚠️ ${activeRoomNoteText(note)} (còn HĐ)`,
+          desc: waiting ? `${reminder.label} hoá đơn · ${reminder.timing}` : `⚠️ ${activeRoomNoteText(note)} (còn HĐ)`,
           building: note.buildingName, room: note.roomName, roomId: note.roomId,
           type: "—", period: "", amount: 0, notKqkd: false, invoiceId: null,
-          isNote: true, isMissingInvoice: true,
+          isNote: true, isMissingInvoice: !waiting,
         });
       } else {
         inc.push({
@@ -411,9 +420,9 @@ export default function ProfitDistributionMobile({
       }
     }
     inc.sort(sorter);
-    return { incomeRows: inc, expenseRows: exp };
+    return { incomeRows: inc, expenseRows: exp, invoicedIncomeRooms };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accrualMode, accrual, cash, vacantNotes, pnlOnly, vacancyRefDate]);
+  }, [accrualMode, accrual, cash, vacantNotes, pnlOnly, vacancyRefDate, startDate, todayStr, roomRules]);
 
   // Ẩn hạng mục đặc biệt: chỉ ẩn DÒNG — tổng 3 ô giữ nguyên (kiểm chứng giải thích lệch).
   const isSpecialRow = (r: MRow) =>
@@ -517,7 +526,7 @@ export default function ProfitDistributionMobile({
   const canEditBuildings = !!singleBuilding && canUse(perms, "buildings", "edit", singleBuilding.id);
   const [missingCfgOpen, setMissingCfgOpen] = useState(false);
   const actions = useProfitReportActions(scope, startDate, endDate, pending);
-  const { canCreate, openCreateExpense, openCreateMissingExpense, openCreateFixedFee } = actions;
+  const { canCreate, openCreateExpense, openCreateMissingExpense } = actions;
 
   // Bộ dò dùng chung (đồng bộ desktop): chi cố định thiếu/thiếu số/có thể trùng ở MỌI toà trong phạm
   // vi + phiếu chờ quá 30 ngày; chỉ chế độ phân bổ theo kỳ; toà vận hành cho chủ nhà bỏ tiền nhà.
@@ -531,8 +540,10 @@ export default function ProfitDistributionMobile({
   const checkWarnings = useMemo(() => {
     const out: string[] = [];
     const f = profitChecks?.fixedFees;
-    if (f && f.missingBuildingCount > 0) out.push(`Thiếu chi cố định ở ${f.missingBuildingCount} toà`);
+    const missing = f && fixedFeeNotice(f, 'missing');
+    if (missing?.buildings) out.push(`Thiếu chi cố định ở ${missing.buildings} toà`);
     if (f && f.duplicateBuildingCount > 0) out.push(`Có thể trùng chi cố định ở ${f.duplicateBuildingCount} toà`);
+    if (f && f.incompleteCount > 0) out.push(`Chưa kiểm đủ ${f.incompleteCount} khoản chi cố định`);
     const s = profitChecks?.stalePending;
     if (s && s.count > 0) out.push(`${s.count} phiếu ${pendingVoucherLabel(s)} quá ${s.thresholdDays} ngày, số chốt lợi nhuận chưa tính`);
     out.push(...postLock.warnings);
@@ -639,12 +650,12 @@ export default function ProfitDistributionMobile({
   if (!pnlOnly) modeChips.push({ key: "non-pnl", label: "gồm khoản ngoài KQKD", title: "Tổng đang gồm cả khoản không tính KQKD (cọc, hoàn cọc…)" });
   if (!accrualMode) modeChips.push({ key: "cash", label: "theo ngày phiếu", title: "Đang xếp theo ngày phiếu (không phân bổ theo kỳ)" });
   // Dải cảnh báo chưa được nói "không có gì" khi bộ dò còn chờ dữ liệu; lỗi tải thì báo "chưa kiểm tra được".
-  const alertsChecking = loading
+  const alertsChecking = loading || checks.checkingFees
     || (scopeReady && !vacantNotes && !vacantNotesError)
-    || (accrualMode && ((!fees.data && !fees.isError) || (!landlord.data && !landlord.isError)));
-  // Chỉ báo khi lỗi mà CHƯA có dữ liệu — tải lại nền lỗi nhưng còn số cũ thì bộ dò vẫn chạy trên số đó.
+    || (accrualMode && !checks.feeReviewIssue && ((!fees.data && !fees.isError) || (!landlord.data && !landlord.isError)));
+  // Số liệu lưu từ lần tải trước không xác nhận được khoản chi khi nguồn hiện tại đang lỗi.
   const alertsUnchecked: string[] = [];
-  if (accrualMode && (fees.isError || landlord.isError || scope.types.isError))
+  if (checks.feeReviewIssue)
     alertsUnchecked.push("chi cố định và phiếu chờ lâu");
   if (vacantNotesError && !vacantNotes) alertsUnchecked.push("phòng và hoá đơn");
   const showIhomeLine = ihomeLine.kind === "ready" || ihomeLine.kind === "other-basis" || ihomeLine.kind === "error";
@@ -737,7 +748,7 @@ export default function ProfitDistributionMobile({
             </span>
           )}
           {showDesc ? (
-            <span className={`flex-1 min-w-0 text-[12.5px] font-bold leading-6 ${r.debtInvoiceMonth || r.isMissingInvoice || r.isVacantNote || r.pendingReturn ? "break-words" : "truncate"}`} style={{ color: descColor }}>
+            <span className={`flex-1 min-w-0 text-[12.5px] font-bold leading-6 ${r.debtInvoiceMonth || r.isNote || r.pendingReturn ? "break-words" : "truncate"}`} style={{ color: descColor }}>
               {displayDescription(r)}
               {r.isMissingExpense && <span className="ml-1 text-[11px]">(chưa có phiếu)</span>}
             </span>
@@ -912,24 +923,30 @@ export default function ProfitDistributionMobile({
 
           {/* MỘT dải cảnh báo thay cho chip chi cố định / phòng, thẻ hoa hồng, thẻ phát sinh sau chốt (chủ yêu cầu
               05/12/2026: gom lại, cần thì bấm vào xem). Chạm dải mở tấm liệt kê theo nhóm + chi tiết từng mục. */}
-          <ProfitAlertsMobile
-            key={`${selectedOrganizationId}:${ymStr}:${scopeIds.join(",")}`}
-            monthLabel={monthLabel}
-            checks={profitChecks}
-            roomSummary={roomSummary}
-            postLock={{
-              entries: postLock.entries, count: postLock.count, income: postLock.income,
-              expense: postLock.expense, isError: postLock.isError,
-            }}
-            commissionScope={{ organizationId: selectedOrganizationId, buildingIds: scopeIds, month: ymStr, enabled: !loading }}
-            pending={pendingInfo}
-            verifyIssue={hasVerifyIssue}
-            onOpenVerify={() => setVerifyOpen(true)}
-            onCreateExpense={canCreate ? openCreateFixedFee : undefined}
-            pageLoading={alertsChecking}
-            unchecked={alertsUnchecked}
-            fmt={fmtShort}
-          />
+          <ProfitRoomReview key={`${selectedOrganizationId}:${ymStr}:${scopeIds.join(",")}`}
+            organizationId={selectedOrganizationId ?? ""} period={startDate} buildings={loading ? [] : scope.realBuildings}
+            schedule={schedule} actions={actions} invoicedIncomeRooms={invoicedIncomeRooms}>
+            {roomReview => (
+              <ProfitAlertsMobile
+                monthLabel={monthLabel}
+                checks={profitChecks}
+                roomSummary={roomSummary}
+                roomReview={roomReview}
+                postLock={{
+                  entries: postLock.entries, count: postLock.count, income: postLock.income,
+                  expense: postLock.expense, isError: postLock.isError,
+                }}
+                commissionScope={{ organizationId: selectedOrganizationId, buildingIds: scopeIds, month: ymStr, enabled: !loading }}
+                pending={pendingInfo}
+                verifyIssue={hasVerifyIssue}
+                onOpenVerify={() => setVerifyOpen(true)}
+                actionsFor={buildingId => actions.closeActions([buildingId])}
+                pageLoading={alertsChecking}
+                unchecked={alertsUnchecked}
+                fmt={fmtShort}
+              />
+            )}
+          </ProfitRoomReview>
 
           {/* B5: thanh kiểm chứng — ẩn mặc định, chỉ hiện khi có lệch + bấm chấm đỏ.
               Luôn mount (display:none) để tự tính trạng thái lệch. */}
@@ -938,6 +955,9 @@ export default function ProfitDistributionMobile({
                 kiểm chứng quét cả org khác (V2-PRE-1, đồng bộ desktop). */}
             <ProfitVerificationBar
             ym={ymStr}
+            roomFiltered={false}
+            comparisonUnavailable={reportError || postLock.isError}
+            feeReviewIssue={checks.feeReviewIssue}
             buildingIds={scopeIds}
             ready={!loading}
             monthLabel={monthLabel}
@@ -957,7 +977,7 @@ export default function ProfitDistributionMobile({
             accrualRows={accrualMode ? accrual?.rows : undefined}
             extraWarnings={checkWarnings}
             engineExclusions={accrualMode ? postLock.engineExclusions : undefined}
-            pageLoading={loading}
+            pageLoading={loading || checks.checkingFees}
             onIssueChange={setHasVerifyIssue}
           />
           </div>

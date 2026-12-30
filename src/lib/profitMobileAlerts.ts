@@ -12,12 +12,12 @@
 // =============================================================================
 
 import { commissionNeedsReview, type CommissionCheckVoucher, type ProfitCommissionCheck } from '@/lib/profitCommissionChecks';
-import type { ProfitReportChecksResult, RoomNotesSummary } from '@/lib/profitReportChecks';
+import { fixedFeeNotice, type ProfitReportChecksResult, type RoomNotesSummary } from '@/lib/profitReportChecks';
 import { pendingVoucherLabel } from '@/lib/profitVerification';
 
 export type MobileAlertGroup = 'skew' | 'todo' | 'info';
 /** Phần chi tiết mở khi chạm mục; null = mục chỉ để đọc. */
-export type MobileAlertDetail = 'verify' | 'missing' | 'duplicate' | 'stale' | 'postLock' | 'commission' | null;
+export type MobileAlertDetail = 'verify' | 'missing' | 'short' | 'duplicate' | 'over' | 'review' | 'stale' | 'postLock' | 'commission' | `room-${string}` | null;
 
 export interface MobileAlertItem {
   key: string;
@@ -56,6 +56,7 @@ export function commissionAlertCounts(data: {
 export interface MobileAlertsInput {
   checks: ProfitReportChecksResult | null | undefined;
   room: RoomNotesSummary | null | undefined;
+  roomItems?: readonly MobileAlertItem[];
   postLock: { count: number; income: number; expense: number; isError: boolean };
   commission: CommissionAlertState;
   pending: { count: number; income: number; expense: number };
@@ -94,19 +95,24 @@ export function buildMobileProfitAlerts(input: MobileAlertsInput): MobileAlerts 
   }
   if (checks) {
     const f = checks.fixedFees;
-    if (f.missingBuildingCount > 0) {
-      push({
-        key: 'missing', group: 'skew', title: 'Thiếu chi cố định',
-        sub: `${f.missingBuildingCount} toà · lợi nhuận có thể cao hơn thật`,
-        value: f.missingAmount > 0 ? `≈${fmt(f.missingAmount)}` : null, detail: 'missing',
-      });
+    for (const key of ['missing', 'short', 'over'] as const) {
+      const n = fixedFeeNotice(f, key);
+      if (!n.cells.length) continue;
+      push({ key, group: 'todo', title: n.title, detail: key,
+        sub: `${n.buildings} toà · ${n.cells.length} khoản · ${n.vouchers ? n.vouchers + ' phiếu' : 'chưa có phiếu'}`,
+        value: n.amount > 0 ? `≈${fmt(n.amount)}` : null });
     }
     if (f.duplicateBuildingCount > 0) {
-      push({
-        key: 'duplicate', group: 'skew', title: 'Chi cố định có thể trùng',
-        sub: `${f.duplicateBuildingCount} toà · lợi nhuận có thể thấp hơn thật`,
-        value: f.excessAmount > 0 ? `≈${fmt(f.excessAmount)}` : null, detail: 'duplicate',
-      });
+      push({ key: 'duplicate', group: 'todo', title: 'Nghi trùng chứng từ',
+        sub: `${f.duplicateBuildingCount} toà · kiểm tra kỳ gốc và các lần trả`, value: null, detail: 'duplicate' });
+    }
+    if (f.cells.length) {
+      const title = f.incompleteCount ? `Chưa kiểm đủ · ${f.incompleteCount} khoản` :
+        f.reviewCount ? `Nên đối chiếu · ${f.reviewCount} khoản` : 'Chi tiết phí theo tòa';
+      push({ key: 'review', group: f.incompleteCount ? 'skew' : f.reviewCount ? 'todo' : 'info',
+        title, sub: 'Đã lập, tính chi phí, đã chi và kỳ gốc từng phiếu',
+        value: f.deferredCount ? `${f.deferredCount} chưa đến lịch` : null, detail: 'review',
+        counted: Boolean(f.reviewCount || f.incompleteCount) });
     }
   }
   if (postLock.isError) {
@@ -121,7 +127,8 @@ export function buildMobileProfitAlerts(input: MobileAlertsInput): MobileAlerts 
     key: `unchecked-${i}`, group: 'todo', title: `Chưa kiểm tra được ${label}`,
     sub: 'Chưa tải được dữ liệu — tải lại trang để thử lại', value: null, detail: null,
   }));
-  if (room) {
+  if (input.roomItems) items.push(...input.roomItems);
+  if (room && !input.roomItems) {
     if (room.missingInvoiceRooms > 0) {
       push({ key: 'no-invoice', group: 'todo', title: 'Phòng chưa có hoá đơn', sub: 'Còn hợp đồng, chưa lập hoá đơn kỳ này', value: `${room.missingInvoiceRooms} phòng`, detail: null });
     }
@@ -169,7 +176,7 @@ export function buildMobileProfitAlerts(input: MobileAlertsInput): MobileAlerts 
   }
 
   // ── Để biết ──
-  if (room && room.vacantRooms > 0) {
+  if (room && !input.roomItems && room.vacantRooms > 0) {
     push({ key: 'vacant', group: 'info', title: 'Phòng trống', sub: 'Xem từng phòng và lý do trong danh sách khoản thu', value: `${room.vacantRooms} phòng`, detail: null });
   }
   if (pending.count > 0) {
@@ -180,7 +187,7 @@ export function buildMobileProfitAlerts(input: MobileAlertsInput): MobileAlerts 
   }
 
   const footnotes: string[] = [];
-  if (checks && checks.fixedFees.checkedBuildingCount > 0 && checks.fixedFees.issues.length === 0) {
+  if (checks && checks.fixedFees.checkedBuildingCount > 0 && checks.fixedFees.issues.length === 0 && !checks.fixedFees.deferredCount) {
     footnotes.push(`Chi cố định đủ ở ${checks.fixedFees.checkedBuildingCount} toà`);
   }
 
@@ -193,16 +200,16 @@ export function buildMobileProfitAlerts(input: MobileAlertsInput): MobileAlerts 
   // Đã có kết luận nhưng bộ dò khác còn đang tải ⇒ ghi kèm, vì dải còn có thể đổi màu.
   const more = (rest: string | null) => (checking ? (rest ? `${rest} · đang kiểm tra thêm` : 'đang kiểm tra thêm') : rest);
   if (counts.skew > 0) {
-    const rest = counts.todo > 0 ? `${counts.todo} cần xử lý` : counts.info > 0 ? `${counts.info} ghi chú` : null;
-    bar = { kind: 'alerts', tone: 'red', lead: `${counts.skew} làm lệch lợi nhuận`, rest: more(rest) };
+    const rest = counts.todo > 0 ? `${counts.todo} nên đối chiếu` : counts.info > 0 ? `${counts.info} ghi chú` : null;
+    bar = { kind: 'alerts', tone: 'red', lead: `${counts.skew} cần kiểm chứng`, rest: more(rest) };
   } else if (counts.todo > 0) {
-    bar = { kind: 'alerts', tone: 'amber', lead: `${counts.todo} việc cần xử lý`, rest: more(counts.info > 0 ? `${counts.info} ghi chú` : null) };
+    bar = { kind: 'alerts', tone: 'amber', lead: `${counts.todo} mục nên đối chiếu`, rest: more(counts.info > 0 ? `${counts.info} ghi chú` : null) };
   } else if (counts.info > 0) {
     bar = { kind: 'alerts', tone: 'neutral', lead: `${counts.info} ghi chú về số liệu`, rest: more(null) };
   } else if (checking) {
     bar = { kind: 'checking', text: 'Đang kiểm tra cảnh báo…' };
   } else if (items.length > 0 || footnotes.length > 0) {
-    bar = { kind: 'ok', text: footnotes[0] ?? 'Không có cảnh báo' };
+    bar = { kind: 'ok', text: checks?.fixedFees.deferredCount ? 'Còn khoản chưa đến lịch' : footnotes[0] ?? 'Không có cảnh báo' };
   } else {
     bar = { kind: 'none' };
   }

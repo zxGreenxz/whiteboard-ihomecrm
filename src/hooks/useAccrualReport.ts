@@ -28,6 +28,17 @@ export interface AccrualReportRow {
   itemId: string;
   voucherId: string;
   voucherName: string;
+  /** Căn cứ của dòng gốc. Không thay bằng kỳ ghi nhận khi phiếu gắn hóa đơn. */
+  organizationId?: string;
+  originalAmount?: number;
+  originalStart?: string | null;
+  originalEnd?: string | null;
+  /** Bổ sung riêng cho đối chiếu phí, sau khi kiểm tra quyền xem sổ và công tơ. */
+  utilityAccountId?: string | null;
+  utilityType?: 'ELECTRIC' | 'WATER' | null;
+  cashState?: 'PAID' | 'UNPAID' | 'INTERNAL' | null;
+  needsReview?: boolean;
+  evidenceVersion?: string;
   debtInvoiceMonth?: number;
   /** Mã phiếu (PC…/PT…) — ô tìm của Báo cáo LN tìm theo mã; null khi phiếu chưa có mã. */
   voucherCode?: string | null;
@@ -186,6 +197,10 @@ export const useAccrualMonthReport = (
           itemId: it.id,
           voucherId: voucher.id,
           voucherName: voucher.name,
+          organizationId: voucher.organization_id,
+          originalAmount: "amount" in it ? it.amount : voucher.total_amount,
+          originalStart: "start_date" in it ? it.start_date : null,
+          originalEnd: "end_date" in it ? it.end_date : null,
           debtInvoiceMonth: voucher.profit_recognition_month && voucher.invoice_month
             && voucher.invoice_month !== voucher.profit_recognition_month && /^\d{4}-(0[1-9]|1[0-2])$/.test(voucher.invoice_month)
             ? Number(voucher.invoice_month.slice(5))

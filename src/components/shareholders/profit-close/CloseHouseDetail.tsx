@@ -61,15 +61,17 @@ export function CloseHouseDetail({ house, numbers, stale, postLock, adjustment, 
       <section key={level} className="pc-level" data-level={level} aria-label={CLOSE_LEVELS[level].name}>
         <div className="pc-level__head">
           <h3>{CLOSE_LEVELS[level].name}</h3>
-          <b>{level === 3 ? rest.length ? `${rest.length} mục` : "Đã xem" : rest.length ? `Còn ${rest.length}` : "Xong"}</b>
+          <b>{level === 1 ? `${items.reduce((n, t) => n + Math.max(1, t.rows.length), 0)} mục`
+            : level === 3 ? rest.length ? `${rest.length} mục` : "Đã xem" : rest.length ? `Còn ${rest.length}` : "Xong"}</b>
           <span>{CLOSE_LEVELS[level].hint}</span>
           {level === 3 && rest.length > 1 && (
             <button type="button" className="pc-btn pc-btn--small" disabled={busy} onClick={() => mark(rest, true)}>Đã xem hết</button>
           )}
         </div>
         {items.map(task => (
-          <CloseTaskCard key={task.key} task={task} open={current === task.key} actions={actions} blocked={blocked} busy={busy}
-            onToggle={() => setPicked(current === task.key ? null : task.key)} onMark={kept => mark([task], kept)} />
+          <CloseTaskCard key={`${task.key}:${task.stamp}:${task.mark?.at ?? ''}`} task={task} open={current === task.key} actions={actions} blocked={blocked} busy={busy}
+            onToggle={() => setPicked(current === task.key ? null : task.key)}
+            onMark={(kept, note) => mark([kept && note ? { ...task, keep: `${task.keep} · ${note}` } : task], kept)} />
         ))}
       </section>
     );
@@ -109,12 +111,18 @@ export function CloseHouseDetail({ house, numbers, stale, postLock, adjustment, 
             ? <p>Chia cổ đông {numbers.percent.toLocaleString("vi-VN", { maximumFractionDigits: 4 })}%: <strong>{money(numbers.shared)}</strong>. Giữ lại ở Quỹ lợi nhuận: <strong>{money(numbers.kept)}</strong>.</p>
             : <p>Chưa có cổ đông, cả <strong>{money(numbers.kept)}</strong> vào Quỹ lợi nhuận.</p>}
           {!locked && over > 0 && <p className="pc-warn">Số này có thể đang cao hơn thật khoảng <strong>{formatCurrency(over)}</strong> vì thiếu phiếu chi.</p>}
-          {!locked && under > 0 && <p className="pc-warn">Số này có thể đang thấp hơn thật khoảng <strong>{formatCurrency(under)}</strong> vì khoản chi nghi bị ghi hai lần.</p>}
+          {!locked && under > 0 && <p className="pc-warn">Các khoản vượt mức đối chiếu tổng cộng <strong>{formatCurrency(under)}</strong>. Cần xem chứng từ để xác định lý do.</p>}
           {postLock && <p className="pc-warn">{postLock}</p>}
         </div>
       </div>
 
       <div className="pc-tasks">
+        {house.reviewCount > 0 && (
+          <p className="pc-note">{house.reviewCount} dòng đối chiếu · Mở từng nhóm để xem chứng từ và lý do.</p>
+        )}
+        {house.incompleteFees.length > 0 && (
+          <p className="pc-limit">Chưa kiểm đủ căn cứ cho {house.incompleteFees.join(", ")}. Xem phần còn thiếu ở từng khoản.</p>
+        )}
         {locked ? (
           <>
             <div className="pc-locked">
@@ -133,6 +141,8 @@ export function CloseHouseDetail({ house, numbers, stale, postLock, adjustment, 
           </>
         ) : tasks.length ? levels : house.state === "kiem" ? (
           <p role="status" className="pc-clean">Đang đối chiếu thu chi, hoá đơn và cấu hình của nhà này…</p>
+        ) : house.state === "thieu" ? (
+          <p className="pc-limit">Còn phần chưa xác minh. Xem thông báo và đối chiếu thủ công trước khi xác nhận.</p>
         ) : (
           <div className="pc-clean">
             <strong>Máy không thấy mục nào cần xem</strong>

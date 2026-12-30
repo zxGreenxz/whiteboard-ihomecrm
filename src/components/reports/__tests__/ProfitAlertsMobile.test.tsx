@@ -43,17 +43,43 @@ const props = (over: Partial<ProfitAlertsMobileProps> = {}): ProfitAlertsMobileP
 const show = (p: ProfitAlertsMobileProps) => render(<MemoryRouter><ProfitAlertsMobile {...p} /></MemoryRouter>);
 
 describe('ProfitAlertsMobile', () => {
+  it('theo ngày phiếu vẫn tính nhóm phòng vào một dải, không lấy lại số phòng cũ', () => {
+    const group = {
+      key: 'room-missing' as const, title: 'Thiếu hoá đơn · 1 phòng', hint: 'Đã qua ngày lập',
+      tone: 'warn' as const, render: () => <p>Phòng 101 chưa lập hoá đơn</p>,
+    };
+    const roomReview = { loading: false, groups: [group, {
+      ...group, key: 'room-vacant' as const, tone: 'info' as const, title: 'Vận hành · Trống cuối kỳ · 1 phòng',
+    }] };
+    show(props({ checks: null, roomReview }));
+    const bar = screen.getByTestId('profit-alert-bar');
+    expect(bar.textContent).toContain('1 mục nên đối chiếu');
+    expect(bar.textContent).toContain('1 ghi chú');
+    expect(screen.queryByText(group.title)).toBeNull();
+    fireEvent.click(bar);
+    expect(screen.getByText('Vận hành · Trống cuối kỳ · 1 phòng')).toBeTruthy();
+    expect(screen.queryByText('2 phòng')).toBeNull();
+    fireEvent.click(screen.getByText(group.title));
+    expect(screen.getByText('Phòng 101 chưa lập hoá đơn')).toBeTruthy();
+  });
+
+  it('đợi rà phòng ở lần đầu, không hiện kết luận sạch sớm', () => {
+    show(props({ checks: null, roomReview: { loading: true, groups: [] } }));
+    expect(screen.getByTestId('profit-alert-bar').textContent).toContain('Đang kiểm tra');
+  });
+
   it('chỉ một dải ở đầu; chạm mở tấm chia nhóm; mục chỉ để đọc không phải nút', () => {
     show(props());
     const bar = screen.getByTestId('profit-alert-bar');
-    expect(bar.textContent).toMatch(/1 làm lệch lợi nhuận/);
-    expect(bar.textContent).toMatch(/1 ghi chú/);
+    expect(bar.textContent).toMatch(/1 cần kiểm chứng/);
+    expect(bar.textContent).toMatch(/1 nên đối chiếu/);
     // Chi tiết chưa hiện trên màn trước khi chạm.
     expect(screen.queryByText(/Chi cố định còn thiếu trong tháng/)).toBeNull();
 
     fireEvent.click(bar);
     const sheet = screen.getByRole('dialog');
-    expect(within(sheet).getByRole('region', { name: 'Làm lệch số lợi nhuận' })).toBeTruthy();
+    expect(within(sheet).getByRole('region', { name: 'Cần kiểm chứng' })).toBeTruthy();
+    expect(within(sheet).getByRole('region', { name: 'Nên đối chiếu' })).toBeTruthy();
     expect(within(sheet).getByRole('region', { name: 'Để biết' }).textContent).toMatch(/Phòng trống.*2 phòng/);
     // Mục chỉ để đọc không phải nút.
     expect(within(sheet).queryByRole('button', { name: /Phòng trống/ })).toBeNull();
@@ -61,7 +87,7 @@ describe('ProfitAlertsMobile', () => {
 
   it('chạm mục mở chi tiết; Lập phiếu chạy sau khi tấm đóng', async () => {
     const onCreateExpense = vi.fn();
-    show(props({ onCreateExpense }));
+    show(props({ actionsFor: () => ({ onCreateExpense }) }));
     fireEvent.click(screen.getByTestId('profit-alert-bar'));
     fireEvent.click(screen.getByTestId('profit-alert-missing'));
     expect(screen.getByText('Chi cố định còn thiếu trong tháng')).toBeTruthy();
@@ -71,6 +97,29 @@ describe('ProfitAlertsMobile', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Lập phiếu' }));
     await waitFor(() => expect(onCreateExpense).toHaveBeenCalledWith(expect.objectContaining({ buildingId: 'A', status: 'MISSING' })));
     expect(sheetOpenAtCall).toEqual([false]);
+  });
+
+  it('điện thoại tách thấp và thiếu, mở đúng phiếu khi tấm chi tiết đã đóng', async () => {
+    const onVoucher = vi.fn();
+    const result = computeProfitReportChecks({
+      today: '2026-11-01', period: '2026-10-01',
+      buildings: ['A', 'B'].map(id => ({ id, name: 'Toà ' + id, hidden_fixed_expenses: KEEP_ONLY_RENT })),
+      feeRates: ['A', 'B'].map(buildingId => ({ buildingId, feeCategory: 'tien_nha', defaultAmount: 1_000_000 })),
+      rows: [{ ...rentRow('B', 'pc', 600_000), voucherCode: 'PC-1', cashState: 'PAID' }],
+    });
+    show(props({ checks: result, actionsFor: id => id === 'B' ? { onVoucher } : {} }));
+    fireEvent.click(screen.getByTestId('profit-alert-bar'));
+    expect(screen.getByTestId('profit-alert-missing').textContent).toContain('≈1tr');
+    const short = screen.getByTestId('profit-alert-short');
+    expect(short.textContent).toContain('Thấp hơn gợi ý');
+    expect(short.textContent).toContain('≈0.4tr');
+    fireEvent.click(short);
+    expect(screen.queryByText('Toà A')).toBeNull();
+    const open = screen.getByText('Xem phiếu PC-1');
+    expect(screen.queryByText(/Lập phiếu phần/)).toBeNull();
+    fireEvent.click(open);
+    await waitFor(() => expect(onVoucher).toHaveBeenCalledWith('pc'));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('mục kiểm chứng lệch đóng tấm và mở thanh kiểm chứng trên trang', async () => {

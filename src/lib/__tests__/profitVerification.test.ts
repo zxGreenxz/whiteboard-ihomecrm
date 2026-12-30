@@ -38,6 +38,9 @@ describe("F12: OK chỉ khi engine đã đối chiếu và khớp", () => {
     expect(profitVerificationChipLabel("OK")).toContain("Khớp engine (phần đã tính lợi nhuận)");
     expect(profitVerificationChipLabel("OK", "10:30")).toContain("10:30");
     expect(profitVerificationChipLabel("WARNING")).not.toContain("✓");
+    expect(profitVerificationChipLabel("UNAVAILABLE")).toContain("Chưa kiểm đủ");
+    expect(profitVerificationChipLabel("PARTIAL")).toContain("Đang xem một phần");
+    expect(profitVerificationChipLabel("ERROR")).toContain("LỆCH");
   });
 });
 

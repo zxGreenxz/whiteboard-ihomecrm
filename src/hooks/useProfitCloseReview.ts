@@ -18,6 +18,9 @@ export interface CloseHouse {
   name: string;
   locked: boolean;
   tasks: MarkedTask[];
+  /** Dòng dò trước khi gom việc. Không cộng với số phiếu bị chặn. */
+  reviewCount: number;
+  incompleteFees: string[];
   state: CloseHouseState;
   /** Các nhà ghi cùng một lượt: chính nó và nhà chung nhóm lương đang hiện. */
   scope: string[];
@@ -69,7 +72,7 @@ export function useProfitCloseReview({ organizationId, period, rows, preview, pe
 
   // Kết quả dò là mảng mới sau mỗi lần vẽ. So bằng chuỗi để danh sách việc chỉ dựng lại khi nội dung đổi.
   const scopeKey = `${organizationId}:${period}`;
-  const live = ready ? JSON.stringify([scopeKey, closeReviewIssues(rows, checks.checks, checks.rows, checks.issues), checks.errors ?? []]) : '';
+  const live = ready ? JSON.stringify([scopeKey, closeReviewIssues(rows, checks.checks, checks.rows, checks.issues, checks.unreadableIds), checks.errors ?? []]) : '';
   const [last, setLast] = useState('');
   useEffect(() => { if (live) setLast(live); }, [live]);
   const shown = live || last;
@@ -87,20 +90,30 @@ export function useProfitCloseReview({ organizationId, period, rows, preview, pe
 
   const houses = useMemo(() => {
     if (!active) return NO_HOUSES;
-    const tasks = new Map(rows.map(row => [row.building_id, withMarks(row.building_id, closeTasksOf({
-      period,
-      blockers: (preview?.blocking_vouchers ?? []).filter(v => v.building_id === row.building_id),
-      issues: found?.issues.filter(i => i.buildingId === row.building_id) ?? [],
-      groupMessage: isLocked(row) ? '' : closeGroupMessage([row.building_id], rows, peers, preview),
-    }), marks.data ?? [])]));
+    const tasks = new Map(rows.map(row => {
+      const id = row.building_id;
+      const issues = found?.issues.filter(i => i.buildingId === id) ?? [];
+      const salaryScope = expandTotalGroupSelection([id], peers).buildingIds;
+      const items = closeTasksOf({
+        period, issues, salaryScope,
+        blockers: (preview?.blocking_vouchers ?? []).filter(v => v.building_id === id),
+        groupMessage: isLocked(row) ? '' : closeGroupMessage([id], rows, peers, preview),
+      });
+      return [id, {
+        items: withMarks(id, items, marks.data ?? []), salaryScope, reviewCount: issues.length,
+        incompleteFees: issues.filter(i => i.fee?.incomplete).map(i => i.label),
+      }];
+    }));
     return new Map(rows.map((row): [string, CloseHouse] => {
-      const scope = expandTotalGroupSelection([row.building_id], peers).buildingIds.filter(id => tasks.has(id));
+      const { items, salaryScope, reviewCount, incompleteFees } = tasks.get(row.building_id)!;
+      const scope = salaryScope.filter(id => tasks.has(id));
       const mates = scope.filter(id => id !== row.building_id);
       return [row.building_id, {
-        id: row.building_id, name: row.building_name, locked: isLocked(row), tasks: tasks.get(row.building_id)!, scope,
+        id: row.building_id, name: row.building_name, locked: isLocked(row), tasks: items, scope, reviewCount, incompleteFees,
         mateNames: rows.filter(r => mates.includes(r.building_id)).map(r => r.building_name),
         state: closeHouseState({
-          locked: isLocked(row), checking: firstCheck, tasks: tasks.get(row.building_id)!, mates: mates.map(id => tasks.get(id)!), incomplete,
+          locked: isLocked(row), checking: firstCheck, tasks: items, mates: mates.map(id => tasks.get(id)!.items),
+          incomplete: incomplete || scope.some(id => tasks.get(id)!.incompleteFees.length > 0),
         }),
       }];
     }));

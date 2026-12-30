@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-30T14:02:53.571Z",
+  "generatedAt": "2026-12-30T17:38:33.094Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1192,
-    "unknown": 91,
+    "unknown": 92,
     "catalog-proven": 210,
     "superseded": 15
   },
@@ -17175,6 +17175,22 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-30T14:02:27.680Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261230171522_lich_su_canh_bao_loi_nhuan.sql",
+      "version": "20261230171522",
+      "name": "lich_su_canh_bao_loi_nhuan",
+      "scheme": "timestamp14",
+      "sha256": "e5c0685d23c5c645985cf6f506d7d51ea4453c3433880a944f151bde028cb7ca",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:app_private.profit_alert_rules",
+        "table:app_private.profit_alert_snapshots",
+        "table:app_private.profit_alert_legacy_start",
+        "table:app_private.profit_alert_legacy_changes",
+        "function:app_private.profit_alert_watch_legacy_v1"
       ]
     },
     {

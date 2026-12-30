@@ -59,6 +59,14 @@ vi.mock("@/hooks/useLandlordSettlement", () => ({
   } }),
 }));
 vi.mock("@/hooks/useReports", () => ({ useVacantRoomNotes: () => ({ data: state.notes }) }));
+vi.mock("@/hooks/useProfitReminderSettings", () => ({
+  useProfitReminderSettings: () => ({ data: [] }),
+  useProfitReviewRates: (_period: string, _enabled: boolean, base: unknown) => ({
+    data: base, refetch: vi.fn(), isError: ["rates", "evidence"].includes(state.error),
+    evidenceError: state.error === "evidence",
+  }),
+}));
+vi.mock("@/hooks/useProfitIncomeReview", () => ({ useProfitIncomeReview: () => ({ errors: [], issues: [] }) }));
 vi.mock("@/hooks/useInvoiceAmountParts", () => ({ useInvoiceAmountParts: () => ({ isPlaceholderData: state.error === "parts" }) }));
 vi.mock("@/hooks/useProfitReportInvoices", () => ({ useProfitReportInvoices: () => ({}) }));
 vi.mock("@/hooks/useProfitPendingReturns", () => ({ useProfitPendingReturns: () => ({ data: state.notes }) }));
@@ -68,6 +76,7 @@ vi.mock("@/hooks/useInvoices", () => ({ useInvoice: (id?: string) => {
 } }));
 vi.mock("@/hooks/useFeeConfigMatrix", () => ({ useFeeConfigMatrix: () => ({
   data: state.empty, isError: state.error === "fees", refetch: state.retry,
+  fetchStatus: state.error === "pausedFees" ? "paused" : "idle",
 }) }));
 vi.mock("@/hooks/useProfitCashReport", () => ({ useProfitCashReport: () => ({
   data: { data: [] }, stats: {}, isLoading: state.error === "cashLoading", isError: state.error === "cashError",
@@ -78,7 +87,7 @@ vi.mock("@/hooks/useUiPreferences", () => ({
 }));
 vi.mock("@/hooks/useIncomeExpenseTypes", () => ({
   useHiddenInReportTypes: () => ({ data: state.empty }),
-  useIncomeExpenseTypes: () => ({ data: [
+  useIncomeExpenseTypes: () => ({ isError: state.error === "types", data: [
     { id: "other-type", organization_id: "other", fee_category: "dien", name: "Điện" },
     { id: "type", organization_id: "demo", fee_category: "dien", name: "Điện" },
   ] }),
@@ -130,7 +139,10 @@ vi.mock("@/components/invoices/PaymentsSummaryDialog", () => ({
     open && <span>Các lần thanh toán {invoice?.id}</span>,
 }));
 vi.mock("@/components/reports/MissingExpenseSettingsDialog", () => ({ default: () => null }));
-vi.mock("@/components/reports/ProfitVerificationBar", () => ({ default: () => null }));
+vi.mock("@/components/reports/ProfitVerificationBar", () => ({
+  default: ({ feeReviewIssue }: { feeReviewIssue?: string }) =>
+    <span data-testid="verification-fees">{feeReviewIssue}</span>,
+}));
 vi.mock("@/components/reports/ProfitReportChecks", () => ({ default: () => null }));
 vi.mock("@/components/reports/ProfitCommissionChecks", () => ({ default: () => null }));
 vi.mock("@/components/reports/ProfitPostLockNotice", () => ({ default: () => null }));
@@ -142,6 +154,7 @@ const closeOrg = {
 };
 const cell: FixedFeeCell = {
   buildingId: "a", buildingName: "Nhà A", key: "dien", label: "Điện", status: "SHORT",
+  basis: "PUBLISHED", dueDate: null, deferred: false, incomplete: false, note: "", profitAmount: 10, paidAmount: 10,
   expected: 100, actual: 10, pendingAmount: 0, gap: 90, ratio: 0.1, vouchers: [],
 };
 const report = () => state.lock.mock.lastCall![0].report!;
@@ -353,7 +366,19 @@ describe.each([false, true])("Chốt trong báo cáo, điện thoại %s", phone
     expect(sessionStorage.getItem(prefix + "buildingIds")).toBe('["a"]');
   });
 
-  it.each(["buildings", "report", "managed", "post", "fees"])("chặn nguồn lỗi %s dù còn cache và có cách tải lại", source => {
+  it.each([
+    ["fees", "phí cố định"], ["types", "danh mục chi"], ["managed", "mô hình vận hành"],
+    ["rates", "mức chi theo tháng"], ["evidence", "sổ và công tơ"], ["pausedFees", "phí cố định"],
+  ])("thanh kiểm chứng nhận đúng nguồn chi bị lỗi %s dù còn cache", (source, label) => {
+    state.error = source;
+    const page = render(renderPage(closeOrg, false));
+    expect(screen.getByTestId("verification-fees").textContent).toContain(label);
+    state.error = "";
+    page.rerender(renderPage(closeOrg, false));
+    expect(screen.getByTestId("verification-fees").textContent).toBe("");
+  });
+
+  it.each(["buildings", "report", "managed", "post", "fees", "pausedFees"])("chặn nguồn lỗi %s dù còn cache và có cách tải lại", source => {
     state.error = source;
     render(renderPage());
     expect(state.lock).not.toHaveBeenCalled();

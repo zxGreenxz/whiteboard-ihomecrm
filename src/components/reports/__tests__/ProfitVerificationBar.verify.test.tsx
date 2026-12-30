@@ -92,6 +92,20 @@ describe("ProfitVerificationBar", () => {
     expect(states.at(-1)).toBe("OK");
   });
 
+  it("thiếu nguồn kiểm chi không báo xanh khi khớp và vẫn nhận ra chênh tiền thật", () => {
+    m.data = { ...baseData, fa: engine(1000, 400) };
+    const states: string[] = [];
+    const issue = "Chưa tải được phí cố định";
+    const props = { ...baseProps, feeReviewIssue: issue, onStateChange: (s: string) => states.push(s) };
+    const { rerender } = render(<ProfitVerificationBar {...props} />);
+    expect(states.at(-1)).toBe("UNAVAILABLE");
+    expect(screen.getByText("Chưa kiểm đủ · " + issue)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Kiểm chứng T9/ }).textContent).not.toMatch(/Khớp engine|LỆCH/);
+    rerender(<ProfitVerificationBar {...props} totalExpense={470} shownExpenseSum={470} />);
+    expect(states.at(-1)).toBe("ERROR");
+    expect(screen.getByText("Chưa kiểm đủ · " + issue)).toBeTruthy();
+  });
+
   it("phần chưa tính lợi nhuận trừ ra khi so engine và gọi đúng tên phiếu; đã tính hết (T12) thì không có hàng này", () => {
     m.data = { ...baseData, fa: engine(1000, 400) };
     const states: string[] = [];
@@ -243,5 +257,21 @@ describe("ProfitVerificationBar", () => {
     render(<ProfitVerificationBar {...baseProps} />);
     fireEvent.click(screen.getByRole("button", { name: /Kiểm chứng T9/ }));
     expect(document.body.textContent).not.toContain("Tiền đã thu THỰC");
+  });
+
+  it.each([
+    [{ roomFiltered: true }, "PARTIAL", "Đang xem một phần"],
+    [{ comparisonUnavailable: true }, "UNAVAILABLE", "Chưa kiểm đủ"],
+  ] as const)("không đối chiếu khi khác phạm vi hoặc thiếu nguồn %j", (opts, state, label) => {
+    m.data = { ...baseData, fa: engine(9876, 9999) };
+    m.invoicePaid = 9000;
+    const states: string[] = [];
+    render(<ProfitVerificationBar {...baseProps} {...opts} onStateChange={s => states.push(s)} />);
+    fireEvent.click(screen.getByRole("button", { name: /Kiểm chứng T9/ }));
+    expect(m.lastOpts).toMatchObject({ enabled: false });
+    expect(m.invoicePaidOpts).toMatchObject({ enabled: false });
+    expect(document.body.textContent).toContain(label);
+    expect(document.body.textContent).not.toMatch(/LỆCH|Khớp engine|9\.000|≠/);
+    expect(states.at(-1)).toBe(state);
   });
 });

@@ -1,4 +1,5 @@
 import { Check, ChevronDown, CircleAlert, Info } from "lucide-react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { FixedFeeCell } from "@/lib/profitReportChecks";
 import type { CloseMark, CloseTaskAction, MarkedTask } from "@/lib/profitCloseTasks";
@@ -54,8 +55,10 @@ export function CloseTaskCard({ task, open, onToggle, actions, blocked, busy, on
   /** Nhà còn phiếu phải xử lý: khoản thiếu có thể chính là phiếu đó, nên chưa cho lập thêm. */
   blocked: boolean;
   busy: boolean;
-  onMark: (kept: boolean) => void;
+  onMark: (kept: boolean, note?: string) => void;
 }) {
+  const [note, setNote] = useState("");
+  const maxLength = 300 - (task.keep?.length ?? 0) - " · ".length;
   const resolve = openerOf(actions);
   const usable = task.actions.filter(a => !(blocked && a.do === "expense")).map(a => ({ a, go: resolve(a) })).filter(x => x.go);
   const waits = blocked && task.actions.some(a => a.do === "expense");
@@ -105,12 +108,21 @@ export function CloseTaskCard({ task, open, onToggle, actions, blocked, busy, on
           {!usable.length && !rowAction && !waits && task.level < 3 && task.key !== "group" && (
             <p className="pc-note">{!actions ? "Màn này không mở được chứng từ. Xem ở Thu chi, Hoá đơn hoặc Hợp đồng, hay nhờ người có quyền kiểm tra." : task.level === 1 ? "Nhờ người có quyền xem phiếu xử lý giúp." : "Bạn chưa có quyền mở chứng từ của mục này. Nhờ người có quyền kiểm tra."}</p>
           )}
+          {task.keep && !task.mark && (
+            <label className="pc-note">
+              Ghi chú khi xác nhận (tuỳ chọn)
+              <input type="text" className="mt-1 w-full rounded-md border bg-white px-3 py-2 text-sm text-slate-800"
+                aria-label={`Ghi chú cho ${task.title}`} value={note} maxLength={maxLength} disabled={busy}
+                placeholder="Lý do giữ nguyên hoặc chứng từ đã kiểm tra" onChange={e => setNote(e.currentTarget.value)} />
+              <span>Người có quyền chốt nhà này xem được ghi chú.</span>
+            </label>
+          )}
           <div className="pc-actions">
             {usable.map(({ a, go }, i) => (
               <ActionButton key={a.label} action={a} open={go} className={i === 0 && !task.mark ? "pc-btn pc-btn--main" : "pc-btn"} />
             ))}
             {task.keep && (
-              <button type="button" className="pc-btn" disabled={busy} onClick={() => onMark(!task.mark)}>
+              <button type="button" className="pc-btn" disabled={busy} onClick={() => onMark(!task.mark, note.trim())}>
                 {task.mark ? "Mở lại mục này" : task.keep}
               </button>
             )}

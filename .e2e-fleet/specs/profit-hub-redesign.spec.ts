@@ -14,6 +14,7 @@ const ROUTE = "/reports/finance/profit-distribution";
 const WRITE_RPCS = new Set([
   "profit_close_v2", "profit_reclose_v2", "profit_unlock_v2", "profit_reset_checked_v2", "profit_reset_v2",
   "landlord_settlement_close_v1", "landlord_settlement_reopen_v1", "profit_close_mark_v1",
+  "profit_alert_rule_save_v1",
 ]);
 
 async function openHub(page: Page) {
@@ -23,6 +24,45 @@ async function openHub(page: Page) {
   await expect(page.locator(".ph-hero")).toBeVisible({ timeout: 45_000 });
   // Hero dựng ngay cả khi quyền chưa tải xong (tab rỗng) → chờ tab thật xuất hiện.
   await expect(page.getByRole("tab").first()).toBeVisible({ timeout: 45_000 });
+}
+
+async function checkFeeBreakdown(page: Page) {
+  // Mọi tháng có nhà thật đều xem được chi tiết, kể cả khi chưa có phiếu hoặc không có cảnh báo.
+  const chips = page.locator("button.ph-chip");
+  const review = chips.filter({ hasText: /^(Chưa kiểm đủ|Nên đối chiếu|Chưa đến lịch|Chi tiết phí theo tòa)/ });
+  await expect(review).toBeVisible({ timeout: 45_000 });
+  await review.click();
+  const panel = page.getByRole("dialog").filter({ hasText: "Đối chiếu từng khoản" });
+  await expect(panel).toBeVisible();
+  const first = panel.locator("details").first();
+  await expect(first.locator("summary")).toHaveText(/· \d+ phiếu ·/);
+  if (!(await first.evaluate(el => el.hasAttribute("open")))) await first.locator("summary").click();
+  await expect(first.locator("dt")).toHaveText(["Đã lập", "Tính chi phí", "Đã chi"]);
+  await expect(first.locator("dd").first()).toBeVisible();
+  // Chỉ kiểm dữ liệu mà trang đã cho thấy. Không tạo thêm phiếu để ép phát sinh nghi trùng.
+  const details = await panel.locator("details").evaluateAll(items => items.map(item => ({
+    count: Number(item.querySelector("summary")?.textContent?.match(/· (\d+) phiếu ·/)?.[1]),
+    vouchers: item.querySelectorAll("li").length,
+    flagged: item.querySelectorAll("li strong").length,
+    withPeriods: Array.from(item.querySelectorAll("li:has(strong)")).filter(v => v.textContent?.includes("Kỳ gốc")).length,
+  })));
+  for (const item of details) {
+    expect(item.vouchers).toBe(item.count);
+    expect(item.flagged).not.toBe(1);
+    expect(item.withPeriods).toBe(item.flagged);
+  }
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  const suspectCount = details.filter(item => item.flagged > 0).length;
+  const duplicate = chips.filter({ hasText: /^Nghi trùng:/ });
+  await expect(duplicate).toHaveCount(suspectCount ? 1 : 0);
+  if (suspectCount) {
+    await duplicate.click();
+    const warning = page.getByRole("dialog").filter({ hasText: "Nghi trùng chứng từ" });
+    await expect(warning.locator("details")).toHaveCount(suspectCount);
+    await expect(warning.locator("details").first().locator("li strong").nth(1)).toBeVisible();
+    await page.keyboard.press("Escape");
+  }
 }
 
 test("hero + sổ 2 cột dựng đúng hệ thiết kế mới", async ({ page }) => {
@@ -74,6 +114,7 @@ test("hero + sổ 2 cột dựng đúng hệ thiết kế mới", async ({ page 
   await expect(page.locator(".ph-panel--income .ph-row__desc").first()).toBeVisible({
     timeout: 60_000,
   });
+  await checkFeeBreakdown(page);
   expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
 });
 

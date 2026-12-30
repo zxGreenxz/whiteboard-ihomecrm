@@ -69,23 +69,40 @@ type ReviewBuilding = {
 };
 const money = (n: number) => n.toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + ' đ';
 
+/** Tên căn cứ và tiền của từng phần trong kỳ. Không suy ra tiền qua sổ từ duyệt phiếu. */
+export function feeBasisLabel(fee: FixedFeeCell) {
+  switch (fee.basis) {
+    case 'PUBLISHED': return 'giá công bố';
+    case 'COMMITMENT': return 'cam kết tháng';
+    case 'CEILING': return 'trần mỗi phiếu';
+    case 'UNVERIFIED': return 'mức chưa xác minh';
+    default: return 'gợi ý';
+  }
+}
+
+export function closeFeeDetails(fee: FixedFeeCell) {
+  const expected = fee.basis === 'UNVERIFIED' ? null : fee.expected;
+  const rate = expected != null ? `Mức đối chiếu theo ${feeBasisLabel(fee)} ${money(expected)}.` : 'Chưa kiểm đủ giá.';
+  const amounts = fee.vouchers.length
+    ? `${fee.vouchers.length} phiếu · Đã lập ${money(fee.actual)} · Tính lợi nhuận ${fee.profitAmount == null ? 'chưa xác minh' : money(fee.profitAmount)} · Đã chi ${fee.paidAmount == null ? 'chưa xác minh' : money(fee.paidAmount)}.`
+    : 'Chưa thấy phiếu trong kỳ.';
+  const difference = expected != null && fee.gap > 0 && (fee.status === 'OVER' || fee.status === 'SHORT')
+    ? `${fee.status === 'OVER' ? 'Vượt' : 'Thấp hơn'} ${money(fee.gap)}.` : '';
+  return [amounts, rate, difference, fee.note].filter(Boolean).join(' ');
+}
+
 export function closeReviewIssues(
   buildings: readonly ReviewBuilding[],
   checks: ProfitReportChecksResult | null,
   rows: readonly ProfitCheckRow[] | undefined,
   extra: readonly ProfitReviewIssue[] = [],
+  unreadableIds: readonly string[] = [],
 ): ProfitReviewIssue[] {
   const ids = new Set(buildings.map(b => b.building_id));
   const issues: ProfitReviewIssue[] = [];
   for (const fee of checks?.fixedFees.issues ?? []) {
-    if (!ids.has(fee.buildingId)) continue;
-    const message = fee.status === 'MISSING' ? 'Chưa thấy phiếu' : fee.status === 'SHORT'
-      ? 'Dưới 70% mức đã khai' : fee.duplicateReason === 'SAME_AMOUNT' ? 'Nhiều phiếu cùng số tiền' : 'Vượt 130% mức đã khai';
-    const amounts = fee.expected == null
-      ? 'Chưa khai mức cố định. Đối chiếu hợp đồng trước khi lập phiếu.'
-      : 'Mức khai ' + money(fee.expected) + ', đã tính ' + money(fee.actual) + '.';
-    const detail = message + '. ' + amounts + (fee.status === 'POSSIBLE_DUPLICATE'
-      ? ' So lại các phiếu để tránh ghi hai lần.' : ' Kiểm tra kỳ phân bổ và khoản đã lập.');
+    if (!ids.has(fee.buildingId) || unreadableIds.includes(fee.buildingId)) continue;
+    const detail = closeFeeDetails(fee);
     issues.push({ kind: 'fixed', buildingId: fee.buildingId, key: 'fixed-' + fee.key, label: fee.label, detail, fee });
   }
   for (const b of buildings) {
@@ -94,7 +111,7 @@ export function closeReviewIssues(
         detail:'Toàn bộ phần sau lương sẽ vào Quỹ lợi nhuận. Kiểm tra Cổ đông & tỷ lệ nếu nhà này cần chia.'});
     }
     // [] là kết quả đã kiểm chứng và có thể đối chiếu với 0. Thiếu nguồn thì bỏ qua.
-    if (rows === undefined) continue;
+    if (rows === undefined || unreadableIds.includes(b.building_id)) continue;
     for (const side of ['income','expense'] as const) {
       const source = side === 'income' ? b.revenue : b.expense;
       if (source == null) continue;

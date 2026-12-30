@@ -9,6 +9,7 @@ vi.mock('@tanstack/react-query', () => ({ useQuery: (options: unknown) => option
 type Options = { enabled: boolean; queryKey: unknown[]; queryFn: () => Promise<Map<string, PendingReturn>> };
 const options = (org: string | null, buildings: string[]) => pendingQueryOptions(org, buildings) as unknown as Options;
 const item = {
+  id: 'case-1', version: 3,
   organization_id: 'org', building_id: 'b', contract_id: 'c', room_at_handover_id: 'r',
   state: 'PENDING', actual_move_out_on: '2026-12-31', current_kind: 'FORFEIT', initial_kind: 'EARLY_RETURN',
 };
@@ -25,7 +26,9 @@ it('đọc đủ trang trong phạm vi toà, dùng loại đã đổi và ngày 
     total: 4 }).mockResolvedValueOnce({ items: [item], total: 4 });
   const result = await q.queryFn();
   expect(read).toHaveBeenLastCalledWith({ state: 'PENDING', buildingIds: ['a', 'b'], limit: 100, offset: 3 }, 'org');
-  expect([...result]).toEqual([['c', { roomId: 'r', month: '2026-12', kind: 'FORFEIT' }]]);
+  expect([...result]).toEqual([['c', {
+    roomId: 'r', month: '2026-12', kind: 'FORFEIT', caseId: 'case-1', version: 3, moveOutOn: '2026-12-31',
+  }]]);
 });
 
 it('không biến lỗi quyền hoặc thiếu trang thành danh sách rỗng', async () => {
