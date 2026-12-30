@@ -1350,41 +1350,6 @@
           "trich_doan": "describe('zalo_worker_send_facts_v1', () => {"
         }
       ]
-    },
-    "supabase/migrations/20261230115543_xac_nhan_canh_bao_chot_loi_nhuan.sql": {
-      "sha256": "257d9f9e6bbcaa9abcd323c9e6457ea9a143175a03338e9a6cb8d1fbf2f48447",
-      "missingObjects": [
-        "table:app_private.profit_close_review_marks",
-        "function:app_private.profit_close_marks_of_v1",
-        "function:public.profit_close_marks_v1",
-        "function:public.profit_close_mark_v1",
-        "index:app_private.profit_close_review_marks_latest_idx"
-      ],
-      "ketLuan": "chua-ap-dung-cho-y",
-      "lyLe": "Lưu ai đã xác nhận giữ nguyên từng cảnh báo của một nhà khi chốt lợi nhuận, chủ duyệt 30/12/2026. File thêm một bảng khoá kín chỉ ghi thêm, một hàm đọc trong app_private và hai RPC chỉ người chốt được lợi nhuận của đúng nhà gọi được. Không đổi hàm chốt, số tiền hay phân bổ. Đã chạy thử trên TEST trong ROLLBACK với các nick thật của TEST: ai không xem được bản xem trước chốt thì không đọc, không ghi được. Migration đang chờ forward lane trên production.",
-      "bangChung": [
-        {
-          "duong_dan": "supabase/migrations/20261230115543_xac_nhan_canh_bao_chot_loi_nhuan.sql:18",
-          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.profit_close_review_marks ("
-        },
-        {
-          "duong_dan": "supabase/migrations/20261230115543_xac_nhan_canh_bao_chot_loi_nhuan.sql:37",
-          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.profit_close_marks_of_v1("
-        },
-        {
-          "duong_dan": "supabase/migrations/20261230115543_xac_nhan_canh_bao_chot_loi_nhuan.sql:55",
-          "trich_doan": "CREATE OR REPLACE FUNCTION public.profit_close_marks_v1("
-        },
-        {
-          "duong_dan": "supabase/migrations/20261230115543_xac_nhan_canh_bao_chot_loi_nhuan.sql:80",
-          "trich_doan": "CREATE OR REPLACE FUNCTION public.profit_close_mark_v1("
-        },
-        {
-          "duong_dan": "src/lib/__tests__/xacNhanCanhBaoChotLoiNhuanMigration.test.ts",
-          "trich_doan": "bấm lặp không ghi thêm, số liệu đổi thì ghi dấu mới, mở lại thì hết giữ"
-        }
-      ],
-      "raSoatBoi": "Claude Code — màn Chốt lợi nhuận theo từng nhà, 30/12/2026"
     }
   }
 }

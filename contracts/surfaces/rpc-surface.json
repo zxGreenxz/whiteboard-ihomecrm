@@ -2,35 +2,22 @@
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
     "sourceCallSites": 4033,
-    "catalogFunctions": 1845,
+    "catalogFunctions": 1847,
     "schemas": [
       "public",
       "api"
     ]
   },
   "counts": {
-    "calledRpcs": 470,
+    "calledRpcs": 472,
     "byRisk": {
-      "normal": 375,
+      "normal": 377,
       "financial": 94,
       "infrastructure": 1
     },
-    "securityDefiner": 435
+    "securityDefiner": 437
   },
-  "missingOnServer": [
-    {
-      "name": "profit_close_mark_v1",
-      "callers": [
-        "src/hooks/useProfitCloseMarks.ts"
-      ]
-    },
-    {
-      "name": "profit_close_marks_v1",
-      "callers": [
-        "src/hooks/useProfitCloseMarks.ts"
-      ]
-    }
-  ],
+  "missingOnServer": [],
   "rpcs": {
     "accept_organization_invitation_v1": {
       "definitions": [
@@ -4962,6 +4949,44 @@
       ],
       "callers": [
         "src/hooks/useSpecialFeeBatch.ts"
+      ],
+      "risk": "normal"
+    },
+    "profit_close_mark_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_period_month date, p_building_id uuid, p_kept boolean, p_marks jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useProfitCloseMarks.ts"
+      ],
+      "risk": "normal"
+    },
+    "profit_close_marks_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_period_month date",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useProfitCloseMarks.ts"
       ],
       "risk": "normal"
     },
