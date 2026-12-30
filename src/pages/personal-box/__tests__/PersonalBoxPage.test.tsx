@@ -7,10 +7,14 @@ import { PERSONAL_BOX_MAX_BYTES, PERSONAL_BOX_MAX_FILES } from "@/lib/personalBo
 import PersonalBoxPage from "../PersonalBoxPage";
 
 const send = vi.hoisted(() => ({ isPending: false, mutateAsync: vi.fn() }));
+const account = vi.hoisted(() => ({ id: "demo" }));
 vi.mock("@/components/layout/MainLayout", () => ({ default: ({ children }: { children: ReactNode }) => <main>{children}</main> }));
-vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: { id: "demo" } }) }));
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: account }) }));
 vi.mock("@/hooks/usePersonalBox", () => ({
-  useBoxItems: () => ({ data: { items: [], total: 0 } }),
+  useBoxItems: (userId: string) => userId === "first"
+    ? { data: { items: [{ id: "old", body: "Riêng tư", files: [], share: null, created_at: "2026-01-01" }], total: 1 } }
+    : { data: { items: [], total: 0 } },
+  useBoxFileUrls: () => ({}),
   useSendBoxItem: () => send,
   useShareBoxItem: () => ({}),
   useDeleteBoxItem: () => ({}),
@@ -26,6 +30,8 @@ const transfer = (...files: File[]) => ({
 });
 
 beforeEach(() => {
+  account.id = "demo";
+  HTMLElement.prototype.scrollIntoView = vi.fn();
   URL.createObjectURL = vi.fn(() => "blob:preview");
   URL.revokeObjectURL = vi.fn();
   send.isPending = false;
@@ -36,6 +42,64 @@ afterEach(() => {
 });
 
 describe("Lưu trữ của tôi", () => {
+  it("đổi nick đóng hộp thoại và bỏ nội dung cùng bản nháp của nick trước", () => {
+    account.id = "first";
+    const view = render(<PersonalBoxPage />);
+    expect(screen.getByText("Riêng tư")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Nội dung"), { target: { value: "Đang soạn" } });
+    fireEvent.change(screen.getByTestId("box-photo-input"), { target: { files: [photo] } });
+    fireEvent.click(screen.getByLabelText("Xoá"));
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    account.id = "second";
+    view.rerender(<PersonalBoxPage />);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByText("Riêng tư")).toBeNull();
+    expect(screen.queryByText("anh.png")).toBeNull();
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Nội dung").value).toBe("");
+  });
+
+  it("tách nút chọn nhiều ảnh từ album và nút tệp, cho phép gửi chung một lần", async () => {
+    render(<PersonalBoxPage />);
+    const album = screen.getByTestId<HTMLInputElement>("box-photo-input");
+    const picker = screen.getByTestId<HTMLInputElement>("box-file-input");
+    const openAlbum = vi.spyOn(album, "click");
+    const openPicker = vi.spyOn(picker, "click");
+    expect(album.accept).toBe("image/*");
+    expect(album.hasAttribute("capture")).toBe(false);
+    expect(album.multiple).toBe(true);
+    expect(picker.accept).toBe("");
+    expect(picker.multiple).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Chọn ảnh từ album" }));
+    expect(openAlbum).toHaveBeenCalledOnce();
+    expect(openPicker).not.toHaveBeenCalled();
+    const heic = new File(["heic"], "iphone.heic", { type: "image/heic" });
+    fireEvent.change(album, { target: { files: [photo, heic] } });
+    fireEvent.click(screen.getByRole("button", { name: "Chọn tệp" }));
+    expect(openPicker).toHaveBeenCalledOnce();
+    expect(openAlbum).toHaveBeenCalledOnce();
+    fireEvent.change(picker, { target: { files: [pdf] } });
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    expect(send.mutateAsync).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText("Gửi"));
+    expect(send.mutateAsync).toHaveBeenCalledWith(expect.objectContaining({
+      files: [photo, heic, pdf].map((file) => expect.objectContaining({ file })),
+    }));
+    await waitFor(() => expect(screen.queryByRole("listitem")).toBeNull());
+  });
+
+  it("bỏ tệp không phải ảnh khi chọn album, giữ ảnh hợp lệ và dùng chung giới hạn tệp", () => {
+    render(<PersonalBoxPage />);
+    const album = screen.getByTestId("box-photo-input");
+    fireEvent.change(album, { target: { files: [photo, pdf] } });
+    expect(screen.queryByText("hoso.pdf")).toBeNull();
+    expect(screen.getByText("anh.png")).toBeTruthy();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("album"));
+    fireEvent.change(screen.getByTestId("box-file-input"), { target: { files: Array(PERSONAL_BOX_MAX_FILES).fill(pdf) } });
+    expect(screen.getAllByRole("listitem")).toHaveLength(PERSONAL_BOX_MAX_FILES);
+    expect(toast.error).toHaveBeenCalledTimes(2);
+  });
+
   it("thả nhiều tệp vào danh sách, thêm ghi chú rồi mới gửi", async () => {
     render(<PersonalBoxPage />);
     const feed = screen.getByTestId("box-feed");
@@ -114,6 +178,10 @@ describe("Lưu trữ của tôi", () => {
     expect(screen.queryByRole("status")).toBeNull();
     send.isPending = true;
     view.rerender(<PersonalBoxPage />);
+    expect(screen.getByLabelText<HTMLButtonElement>("Chọn ảnh từ album").disabled).toBe(true);
+    expect(screen.getByLabelText<HTMLButtonElement>("Chọn tệp").disabled).toBe(true);
+    expect(screen.getByTestId<HTMLInputElement>("box-photo-input").disabled).toBe(true);
+    expect(screen.getByTestId<HTMLInputElement>("box-file-input").disabled).toBe(true);
     expect(fireEvent.drop(feed, { dataTransfer })).toBe(false);
     fireEvent.paste(document.body, { clipboardData: dataTransfer });
     expect(screen.queryByRole("listitem")).toBeNull();

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter } from "react-router-dom";
 
 const io = vi.hoisted(() => ({
+  email: "a@b.c",
   perms: {} as Record<string, Record<string, boolean>>,
   permsLoading: false,
   prefs: { data: {} as Record<string, unknown> | undefined, isError: false, isLoading: false, fetchStatus: "idle" },
@@ -14,11 +15,10 @@ const io = vi.hoisted(() => ({
   notify: vi.fn(),
 }));
 
-vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: { id: "u1", email: "a@b.c" } }) }));
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: { id: "u1", email: io.email } }) }));
 vi.mock("@/hooks/useProfile", () => ({ useProfile: () => ({ data: { full_name: "Nguyễn Văn A" } }) }));
 vi.mock("@/hooks/useDashboard", () => ({ useDashboardStats: () => ({ data: undefined }) }));
 vi.mock("@/hooks/useMyPermissions", () => ({ useMyPermissions: () => ({ data: io.perms, isLoading: io.permsLoading }) }));
-vi.mock("@/hooks/useIsCompanyOwner", () => ({ useIsCompanyOwner: () => ({ data: false }) }));
 vi.mock("@/hooks/useIsAdmin", () => ({ useIsSuperAdmin: () => ({ data: false, isError: false, isLoading: false, isPending: false }) }));
 vi.mock("@/hooks/usePrefetchHeavyPages", () => ({ usePrefetchHeavyPages: () => undefined }));
 vi.mock("@/lib/prefetchIntent", () => ({ prefetchOnIntent: vi.fn() }));
@@ -72,6 +72,7 @@ describe("HomeLauncher — dải «Hay dùng»", () => {
   }, 60_000);
   afterEach(cleanup);
   beforeEach(() => {
+    io.email = "a@b.c";
     io.perms = grantAll();
     io.permsLoading = false;
     io.prefs = { data: {}, isError: false, isLoading: false, fetchStatus: "idle" };
@@ -92,6 +93,21 @@ describe("HomeLauncher — dải «Hay dùng»", () => {
     expect(viTriDai).toBeLessThan(con.findIndex((el) => el.classList.contains("lsec")));
     // Đủ 8 ô thì không còn ô «Thêm».
     expect(screen.queryByRole("button", { name: "Thêm mục hay dùng" })).toBeNull();
+  });
+
+  it("nhân viên không có quyền nghiệp vụ vẫn mở và ghim được kho riêng", () => {
+    io.perms = {};
+    io.prefs.data = { home_favorites: ["personal-box"] };
+    renderLauncher();
+    const links = screen.getAllByRole("link", { name: "Lưu trữ" });
+    expect(links.map(link => link.getAttribute("href"))).toEqual(["/luu-tru", "/luu-tru"]);
+  });
+
+  it("nick DEMO công khai không thấy kho riêng, kể cả đã ghim", () => {
+    io.email = "demo.staff@username.ihomecrm.local";
+    io.prefs.data = { home_favorites: ["personal-box"] };
+    renderLauncher();
+    expect(screen.queryByRole("link", { name: "Lưu trữ" })).toBeNull();
   });
 
   it("ô trên dải dẫn tới đúng trang như ô cùng tên ở lưới bên dưới", () => {
