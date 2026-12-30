@@ -77,7 +77,11 @@ const result = z.object({
   org: z.string(), month: z.string(), canManage: z.boolean(), rows: z.array(row),
   history: z.array(entry.extend({ month: z.string(), at: z.string(), by: z.string().nullable(), reason: z.string() })),
 });
-export type ProfitReminderSetting = z.infer<typeof row> & { ruleVersion: string };
+export type ProfitReminderSetting = z.infer<typeof row> & {
+  ruleVersion: string;
+  defaultAmount: number | null;
+  dueDay: number | null;
+};
 export function parseAlertSettings(data: unknown, org: string, month: string, house?: string) {
   const value = result.parse(data);
   if (value.org !== org || value.month !== month) throw new Error('Căn cứ cảnh báo sai công ty hoặc kỳ.');
@@ -94,7 +98,9 @@ export function parseAlertSettings(data: unknown, org: string, month: string, ho
     buildings.add(item.buildingId);
   }
   if ((house && !buildings.size) || seen.size !== buildings.size * keys.size) throw new Error('Thiếu căn cứ của tòa.');
-  return { ...value, rows: value.rows.map(r => ({ ...r, ruleVersion: r.version })) };
+  return { ...value, rows: value.rows.map((r): ProfitReminderSetting => ({
+    ...r, ruleVersion: r.version, defaultAmount: r.defaultAmount ?? null, dueDay: r.dueDay ?? null,
+  })) };
 }
 export function useProfitReminderSettings(period: string, enabled: boolean, organizationId?: string | null, house?: string) {
   const auth = useAuth();
