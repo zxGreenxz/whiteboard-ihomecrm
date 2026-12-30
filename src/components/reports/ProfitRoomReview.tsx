@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useProfitIncomeReview } from '@/hooks/useProfitIncomeReview';
+import type { useProfitIncomeReview } from '@/hooks/useProfitIncomeReview';
 import type { useProfitReminderSettings } from '@/hooks/useProfitReminderSettings';
 import { buildRoomReview, type RoomReviewItem } from '@/lib/profitRoomReview';
 import { formatCurrency } from '@/lib/utils';
@@ -21,7 +21,7 @@ export interface ProfitRoomPanel {
 }
 
 interface Props {
-  organizationId: string;
+  review: ReturnType<typeof useProfitIncomeReview>;
   period: string;
   buildings: readonly { id: string; name: string }[];
   actions: Pick<ReturnType<typeof useProfitReportActions>, 'closeActions' | 'openPayments'>;
@@ -31,9 +31,7 @@ interface Props {
 }
 
 /** Theo toà và tháng của báo cáo, không thu hẹp theo ô tìm kiếm từng cột. */
-export default function ProfitRoomReview({ organizationId, period, buildings, actions, schedule, invoicedIncomeRooms, children }: Props) {
-  const review = useProfitIncomeReview({ organizationId, period, buildingIds: buildings.map(b => b.id),
-    enabled: buildings.length > 0, preview: true });
+export default function ProfitRoomReview({ review, period, buildings, actions, schedule, invoicedIncomeRooms, children }: Props) {
   if (review.isLoading || schedule.isLoading) {
     if (children) return children({ loading: true, groups: [] });
     return <p role="status" className="text-xs text-muted-foreground">Đang rà hoá đơn, công nợ và phòng…</p>;

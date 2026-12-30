@@ -51,11 +51,35 @@ describe('buildMobileProfitAlerts', () => {
   });
 
   it('bộ dò lỗi tải ⇒ "chưa kiểm tra được", không im lặng; còn đang tải thì dải ghi "đang kiểm tra thêm"', () => {
-    const a = buildMobileProfitAlerts(base({ checks: null, unchecked: ['chi cố định'] }));
+    const a = buildMobileProfitAlerts(base({ checks: null, unchecked: [{ source: 'chi cố định', group: 'todo' }] }));
     expect(a.items).toMatchObject([{ group: 'todo', title: 'Chưa kiểm tra được chi cố định', counted: true }]);
     expect(a.bar).toEqual({ kind: 'alerts', tone: 'amber', lead: '1 mục nên đối chiếu', rest: null });
     const b = buildMobileProfitAlerts(base({ room: room({ vacantRooms: 1 }), commission: { status: 'pending' } }));
     expect(b.bar).toEqual({ kind: 'alerts', tone: 'neutral', lead: '1 ghi chú về số liệu', rest: 'đang kiểm tra thêm' });
+  });
+
+  it('thiếu nguồn sổ và công tơ vẫn giữ kết quả phiếu chờ, không báo lệch tổng', () => {
+    const a = buildMobileProfitAlerts(base({
+      checks: checks(fixed(), 1), unchecked: [{ source: 'sổ và công tơ', group: 'info' }],
+    }));
+    expect(a.items).toMatchObject([
+      { group: 'info', title: 'Chưa kiểm tra được sổ và công tơ' },
+      { key: 'stale', group: 'todo' },
+    ]);
+    expect(a.counts.skew).toBe(0);
+  });
+
+  it('trước hạn tách khoản có lịch với khoản chưa đặt lịch, không đếm thiếu', () => {
+    const fees = computeFixedFeeChecks({
+      rows: [], period: '2026-12-01', today: '2026-12-06',
+      buildings: [{ id: 'a', name: 'A', hidden_fixed_expenses: ['dien', 'nuoc', 'internet', 'quan_ly', 've_sinh', 'cong_an', 'thang_may'] }],
+      feeRates: [{ buildingId: 'a', feeCategory: 'rac', defaultAmount: 200_000, dueDay: 12 }],
+    });
+    const a = buildMobileProfitAlerts(base({ checks: checks(fees) }));
+    const text = 'Chưa ghi nhận · 1 khoản · Chưa đến lịch · 1 khoản';
+    expect(a.items).toMatchObject([{ key: 'review', title: text, group: 'info', counted: false }]);
+    expect(a.bar).toEqual({ kind: 'ok', text });
+    expect(a.counts).toEqual({ skew: 0, todo: 0, info: 0 });
   });
 
   it('chưa kiểm xong (trang đang tải / hoa hồng đang tải) ⇒ "đang kiểm tra", không im lặng', () => {

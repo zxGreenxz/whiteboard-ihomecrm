@@ -96,13 +96,17 @@ describe("ProfitVerificationBar", () => {
     m.data = { ...baseData, fa: engine(1000, 400) };
     const states: string[] = [];
     const issue = "Chưa tải được phí cố định";
-    const props = { ...baseProps, feeReviewIssue: issue, onStateChange: (s: string) => states.push(s) };
+    const issues: boolean[] = [];
+    const props = { ...baseProps, feeReviewIssue: issue, onStateChange: (s: string) => states.push(s),
+      onIssueChange: (value: boolean) => issues.push(value) };
     const { rerender } = render(<ProfitVerificationBar {...props} />);
     expect(states.at(-1)).toBe("UNAVAILABLE");
+    expect(issues.at(-1)).toBe(false);
     expect(screen.getByText("Chưa kiểm đủ · " + issue)).toBeTruthy();
     expect(screen.getByRole("button", { name: /Kiểm chứng T9/ }).textContent).not.toMatch(/Khớp engine|LỆCH/);
     rerender(<ProfitVerificationBar {...props} totalExpense={470} shownExpenseSum={470} />);
     expect(states.at(-1)).toBe("ERROR");
+    expect(issues.at(-1)).toBe(true);
     expect(screen.getByText("Chưa kiểm đủ · " + issue)).toBeTruthy();
   });
 

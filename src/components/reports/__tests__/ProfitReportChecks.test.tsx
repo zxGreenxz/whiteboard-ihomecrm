@@ -50,12 +50,31 @@ describe('ProfitReportChecks', () => {
 
   it('hero: chip tóm tắt, không có chip "đủ" khi còn cảnh báo', () => {
     render(<div className="ph"><ProfitReportChecks checks={checks} /></div>);
-    expect(screen.getByRole('button', { name: /Thiếu chi cố định: 1 toà · ≈30tr/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Thiếu chi cố định: 1 toà · ≈30tr/ }).className).toContain('ph-chip--amber');
+    expect(screen.getByRole('button', { name: /Chưa kiểm đủ/ }).className).toBe('ph-chip');
     expect(screen.getByRole('button', { name: /Vượt gợi ý: 1 toà · ≈20tr · 2 phiếu/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /1 phiếu chưa chi quá 30 ngày · 20tr/ })).toBeTruthy();
     expect(screen.queryByText(/Nghi trùng/)).toBeNull();
     expect(screen.queryByText(/Chi cố định đủ/)).toBeNull();
     expect(document.querySelector('.ph-chip--ok')).toBeNull();
+  });
+
+  it('khi chưa đặt lịch và chưa đến hạn vẫn được lập phiếu sớm theo quyền từng tòa', () => {
+    const onCreateExpense = vi.fn();
+    const result = computeProfitReportChecks({
+      today: '2026-10-06', period: '2026-10-01', rows: [],
+      buildings: ['A', 'B'].map(id => ({ id, name: 'Toà ' + id, hidden_fixed_expenses: KEEP_ONLY_RENT })),
+      feeRates: [{ buildingId: 'A', feeCategory: 'tien_nha', defaultAmount: 30_000_000, dueDay: 15 }],
+    });
+    render(<ProfitReportChecks checks={result} variant="mobile" actionsFor={id => id === 'A' ? { onCreateExpense } : {}} />);
+    expect(screen.queryByText(/Thiếu chi cố định/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Chưa ghi nhận · 1 khoản · Chưa đến lịch · 1 khoản/ }));
+    fireEvent.click(screen.getByText(/0 phiếu.*Chưa đến lịch · hạn 15\/10\/2026/));
+    fireEvent.click(screen.getByText(/0 phiếu.*Chưa ghi nhận/));
+    fireEvent.click(screen.getByRole('button', { name: 'Lập phiếu' }));
+    expect(onCreateExpense).toHaveBeenCalledWith(expect.objectContaining({
+      buildingId: 'A', key: 'tien_nha', deferred: true, gap: 0, entrySuggestion: 30_000_000,
+    }));
   });
 
   it('mobile: bấm chip xổ chi tiết toà × khoản × mức/đã có, có nút lập phiếu', () => {

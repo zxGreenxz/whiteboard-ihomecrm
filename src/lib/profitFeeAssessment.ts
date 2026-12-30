@@ -145,7 +145,9 @@ function compareFee(actual: number, utility: boolean, vouchers: FixedFeeVoucher[
   let expected = price;
   let comparison = byPrice;
   if (hidden) {
-    notes.push('Chưa xác minh được giới hạn chi theo quyền xem.');
+    notes.push(rate?.canReadLimits
+      ? 'Chưa có trần của kỳ hoặc chưa xác định được luật chi áp dụng.'
+      : 'Chưa xác minh được giới hạn chi theo quyền xem.');
     if (!price || utility) {
       basis = 'UNVERIFIED';
       expected = null;
@@ -233,8 +235,13 @@ export function assessFee(
   if (disabled || (excluded && (status === 'SHORT' || status === 'OK'))) status = 'REVIEW';
   if (status === 'OK' && incomplete) status = 'REVIEW';
   if (duplicateReason && status !== 'OVER') status = 'POSSIBLE_DUPLICATE';
+  const suggestion = positive(rate?.defaultAmount);
+  const entrySuggestion = basis === 'SUGGESTION' || basis === 'PUBLISHED' ? expected :
+    utility && basis === 'CEILING' && !rate?.ceilingRatioPending && expected != null &&
+      suggestion != null && suggestion <= expected ? suggestion : null;
   return {
     status, actual, profitAmount, pendingAmount, paidAmount, expected, vouchers,
+    entrySuggestion: status === 'MISSING' && !hidden && !exceedsCommitment ? entrySuggestion ?? 0 : undefined,
     basis, dueDate, deferred: deferred && !excluded && !duplicateReason, incomplete,
     note: notes.join(' '), ruleVersion: rate?.ruleVersion,
     gap: status === 'REVIEW' || status === 'POSSIBLE_DUPLICATE' || deferred ? 0 : comparison.gap,

@@ -131,8 +131,8 @@ export function useProfitReportChecks(scope: ReturnType<typeof useProfitReportSc
     modelFailed && "mô hình vận hành",
     review.isError && (review.evidenceError ? "sổ và công tơ" : "mức chi theo tháng"),
   ].filter(Boolean);
-  const feeReviewIssue = checkFees && !future && missingSources.length
-    ? "Chưa tải được " + missingSources.join(", ") : undefined;
+  const feeReviewSource = checkFees && !future && missingSources.length ? missingSources.join(", ") : undefined;
+  const feeReviewIssue = feeReviewSource ? "Chưa tải được " + feeReviewSource : undefined;
   const checkingFees = checkFees && !future && !feeReviewIssue && !!(
     fees.isLoading || types.isLoading || landlord.isLoading || landlord.isPlaceholderData);
   const managed = useMemo(() => new Map(rows?.filter(r => r.period_month === period)
@@ -146,7 +146,7 @@ export function useProfitReportChecks(scope: ReturnType<typeof useProfitReportSc
       skipRentBuildingIds: managed.keys(), today,
     });
   }, [checkFees, accrual, review.rows, rates, rows, typesFailed, checkingFees, buildings, expenseTypes, scopeIds, managed, today, period, scope.selectedOrganizationId]);
-  return { fees, matrix, landlord, managed, profitChecks, future, feeReviewIssue, checkingFees };
+  return { fees, matrix, landlord, managed, profitChecks, future, feeReviewIssue, feeReviewSource, checkingFees };
 }
 
 function SettlementLinks({ buildings, organizationId, period }: {

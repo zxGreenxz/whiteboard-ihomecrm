@@ -123,10 +123,10 @@ function fixedTask(issue: ProfitReviewIssue, fee: FixedFeeCell, thang: string): 
   const threshold = fee.basis === 'CEILING' || fee.basis === 'COMMITMENT';
   if (fee.status === 'MISSING' && !fee.vouchers.length) {
     // Trần và cam kết là giới hạn tối đa, không dùng làm số tiền cần lập.
-    const amount = threshold || fee.basis === 'UNVERIFIED' ? 0 : fixedFeePrefillAmount(fee);
+    const amount = (threshold && !fee.entrySuggestion) || fee.basis === 'UNVERIFIED' ? 0 : fixedFeePrefillAmount(fee);
     return taskOf({
-      key, level, over: amount, title: `Chưa có phiếu ${fee.label}`,
-      effect: amount ? `Ước thiếu ${formatCurrency(amount)} theo ${rate}` : 'Đối chiếu chứng từ trước khi lập phiếu',
+      key, level, over: fee.gap > 0 ? amount : 0, title: `Chưa có phiếu ${fee.label}`,
+      effect: amount && fee.gap > 0 ? `Ước thiếu ${formatCurrency(amount)} theo ${rate}` : 'Đối chiếu chứng từ trước khi lập phiếu',
       see,
       why: 'Nếu khoản này thực sự phát sinh mà chưa ghi nhận, lợi nhuận có thể cao hơn thực tế.',
       steps: [

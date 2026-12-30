@@ -23,8 +23,9 @@ import { useProfitReportChecks, useProfitReportClose, useProfitReportScope, type
 import { useProfitReportActions } from "./useProfitReportActions";
 import ProfitReportChecks from "@/components/reports/ProfitReportChecks";
 import ProfitRoomReview from "@/components/reports/ProfitRoomReview";
+import { useProfitIncomeReview } from "@/hooks/useProfitIncomeReview";
 import { useProfitReminderSettings } from "@/hooks/useProfitReminderSettings";
-import { roomReminder } from "@/lib/profitRoomReview";
+import { incomeRoomsForPeriod, roomReminder } from "@/lib/profitRoomReview";
 import { vnTodayISO } from "@/lib/vnDate";
 import ProfitCommissionChecks from "@/components/reports/ProfitCommissionChecks";
 import ProfitPostLockNotice from "@/components/reports/ProfitPostLockNotice";
@@ -33,7 +34,9 @@ import {
   activeRoomNoteText,
   endedUnsettledNoteText,
   FEE_HISTORY_NOTE,
+  feeDeferralLabel,
   fixedFeeNotice,
+  type FixedFeeCell,
   pendingRoomNoteText,
   summarizeRoomNotes,
 } from "@/lib/profitReportChecks";
@@ -130,7 +133,8 @@ interface DisplayRow extends ReturnRow {
   isNote?: boolean;
   // Dòng placeholder "chưa có phiếu" cho 1 hạng mục chi CỐ ĐỊNH còn thiếu →
   // nền vàng nhạt, amount 0 (isNote=true nên không tính tổng/đếm).
-  isMissingExpense?: boolean;
+  missingFee?: FixedFeeCell;
+  deferredFee?: string;
   // Ghim đúng vị trí trong 9 hạng mục cố định (dùng cho dòng placeholder).
   fixedRank?: number;
   // Lý do trống ("Bỏ cọc" / "Thanh lý HĐ" / "Chuyển phòng" / …).
@@ -346,6 +350,12 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
   // đầy đủ của toà).
   // B5: bật mặc định cả khi chưa chọn toà (hook tự quét mọi toà theo RLS).
   const vacancyEnabled = voucherType !== "EXPENSE" && roomId === "all";
+  const reportError = accrualMode ? accrualError || (!loading && !accrual) : cashError || (!loading && (!result || !stats));
+  const incomeReview = useProfitIncomeReview({
+    organizationId: selectedOrganizationId ?? "", period: startDate, buildingIds: scope.realBuildings.map(b => b.id),
+    enabled: vacancyEnabled && !loading && !reportError && scope.realBuildings.length > 0, preview: true,
+  });
+  const periodInvoices = incomeReview.roomSources?.invoices;
   const schedule = useProfitReminderSettings(startDate, vacancyEnabled && scopeReady && !loading, selectedOrganizationId);
   const roomRules = schedule.isError || schedule.isLoading ? undefined : schedule.data;
   const rooms = useVacantRoomNotes(scopeIds, endDate, vacancyEnabled && scopeReady, {
@@ -515,19 +525,10 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
           expenseRankOf(b.category, b.typeName, b.description, b.fixedRank) || sorter(a, b),
     );
 
-    // Phòng-trống chỉ bật khi đã chọn ≥1 toà (vacantNotes !== undefined). Tắt → cũ.
+    const { anyIncomeRooms, invoicedIncomeRooms } = incomeRoomsForPeriod(inc, startDate, periodInvoices);
     if (!vacantNotes) {
       inc.sort(sorter);
-      return { incomeRows: inc, expenseRows: exp };
-    }
-
-    const anyIncomeRooms = new Set<string>();
-    // phòng có khoản thu GẮN HOÁ ĐƠN trong tháng — đã có hoá đơn (có thể của HĐ khác khi đổi phòng)
-    const invoicedIncomeRooms = new Set<string>();
-    for (const r of inc) {
-      if (!r.roomId || r.debtInvoiceMonth) continue;
-      anyIncomeRooms.add(r.roomId);
-      if (r.invoiceId) invoicedIncomeRooms.add(r.roomId);
+      return { incomeRows: inc, expenseRows: exp, invoicedIncomeRooms };
     }
 
     // KHÔNG dồn dòng nào lên đầu nữa — xếp ĐỀU mọi dòng theo thứ tự phòng
@@ -619,7 +620,7 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
     }
     all.sort(sorter);
     return { incomeRows: all, expenseRows: exp, invoicedIncomeRooms };
-  }, [accrualMode, accrual, result, monthLabel, vacantNotes, pnlOnly, vacancyRefDate, startDate, todayStr, roomRules]);
+  }, [accrualMode, accrual, result, monthLabel, vacantNotes, pnlOnly, vacancyRefDate, startDate, todayStr, roomRules, periodInvoices]);
 
   // Lọc bỏ dòng thuộc hạng mục đặc biệt khi bật toggle (chỉ ẩn dòng — số tổng
   // 3 thẻ + header lấy từ stats/accrual nên KHÔNG đổi).
@@ -645,7 +646,7 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
   const displayExpenseRows = useMemo(() => {
     if (loading || !profitChecks || !singleBuilding || singleBuilding.is_virtual) return shownExpenseRows;
     const missing: DisplayRow[] = [];
-    for (const cell of profitChecks.fixedFees.issues) {
+    for (const cell of profitChecks.fixedFees.cells) {
       if (cell.buildingId !== singleBuilding.id || cell.status !== "MISSING") continue;
       const i = FIXED_EXPENSE_CATEGORIES.findIndex((c) => c.key === cell.key);
       const cat = FIXED_EXPENSE_CATEGORIES[i];
@@ -662,7 +663,8 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
         amount: 0,
         notKqkd: false,
         isNote: true,
-        isMissingExpense: true,
+        missingFee: cell,
+        deferredFee: feeDeferralLabel(cell),
         fixedRank: i,
       });
     }
@@ -777,7 +779,7 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
   };
 
   const actions = useProfitReportActions(scope, startDate, endDate, pending);
-  const { canCreate, openCreateExpense, openCreateMissingExpense } = actions;
+  const { canCreate, openCreateExpense, openCreateFixedFee } = actions;
   const canViewVoucher = scopeIds.some(actions.canViewVoucher);
   const [missingCfgOpen, setMissingCfgOpen] = useState(false);
 
@@ -1094,8 +1096,8 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
               // Thứ tự ưu tiên nền: hạng mục chi thiếu phiếu (VÀNG NHẠT) → thiếu
               // hoá đơn (ĐỎ) → phòng trống (vàng cam) → HĐ không đủ ngày (xanh lá)
               // → HĐ tháng đầu (xanh khi đủ / hồng khi còn thiếu).
-              const state = r.isMissingExpense
-                ? "is-missing-expense"
+              const state = r.missingFee
+                ? (r.deferredFee ? "" : "is-missing-expense")
                 : r.isMissingInvoice
                   ? "is-missing-invoice"
                   : r.isVacant
@@ -1105,7 +1107,7 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
                       : fd
                         ? "is-first-due"
                         : "";
-              const rowClickable = pressable || (r.isMissingExpense && canCreate);
+              const rowClickable = pressable || (r.missingFee && canCreate);
               const detailBlock = fd || (!fd && rp);
               const sub = subParts(r, side, hasTag);
               const parts = table ? incomeParts?.get(r.key) : undefined;
@@ -1119,7 +1121,7 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
                 ? () => actions.openInvoice(r.invoiceId!, [r.buildingId!], invTitle)
                 : voucherId
                   ? () => actions.openVoucher(voucherId, [r.buildingId!])
-                  : r.isMissingExpense && canCreate ? () => openCreateMissingExpense(r) : undefined;
+                  : r.missingFee && canCreate ? () => openCreateFixedFee(r.missingFee!) : undefined;
 
               return (
                 <div
@@ -1138,7 +1140,7 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
                     if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onRowClick?.(); }
                   } : undefined}
                   title={
-                    r.isMissingExpense && canCreate
+                    r.missingFee && canCreate
                       ? "Bấm để tạo phiếu chi cho hạng mục này"
                       : clickable
                         ? `Bấm vào dòng: xem hoá đơn · bấm số tiền: xem các lần thu${
@@ -1182,7 +1184,11 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
                       {r.pendingReturn && <> <PendingReturnLabel text={r.pendingReturn} /></>}
                       {fd && <span className="ph-inline ph-inline--first">HĐ tháng đầu</span>}
                       {r.isMissingInvoice && <span className="ph-inline ph-inline--alert">Còn hợp đồng</span>}
-                      {r.isMissingExpense && <span className="ph-inline ph-inline--soft"> (chưa có phiếu)</span>}
+                      {r.missingFee && (
+                        <span className={r.deferredFee ? "ph-inline text-muted-foreground" : "ph-inline ph-inline--soft"}>
+                          {" "}({r.deferredFee ?? "chưa có phiếu"})
+                        </span>
+                      )}
                       {r.groupCount && r.groupCount > 1 && (
                         <span className="ph-inline ph-inline--soft"> ({r.groupCount} lần)</span>
                       )}
@@ -1230,7 +1236,7 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
                     )}
                   </div>}
 
-                  {r.isMissingExpense && canCreate ? (
+                  {r.missingFee && canCreate ? (
                     <div style={{ textAlign: "right" }}>
                       <span className="ph-row__cta">＋ Tạo phiếu chi</span>
                     </div>
@@ -1278,7 +1284,6 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
     );
   };
 
-  const reportError = accrualMode ? accrualError || (!loading && !accrual) : cashError || (!loading && (!result || !stats));
   const close = useProfitReportClose({
     scope, period: startDate, openClose, loading, reportError, postLockError: postLock.isError, checks, actions,
     partialView: !accrualMode || !pnlOnly || roomId !== "all" || voucherType !== "all" ||
@@ -1611,7 +1616,7 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
           <p role="note" className="my-2 text-xs text-muted-foreground">{FEE_HISTORY_NOTE}</p>}
         {vacancyEnabled && !loading && !reportError && scope.scopeReady && selectedOrganizationId && scope.realBuildings.length > 0 &&
           <ProfitRoomReview key={`${selectedOrganizationId}:${ym}:${scopeIds.join(",")}`}
-            organizationId={selectedOrganizationId} period={startDate} buildings={scope.realBuildings}
+            review={incomeReview} period={startDate} buildings={scope.realBuildings}
             schedule={schedule} actions={actions} invoicedIncomeRooms={invoicedIncomeRooms} />}
         {close.content}
         {scope.scopeIssue ?? (reportError ? (

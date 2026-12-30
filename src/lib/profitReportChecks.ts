@@ -204,6 +204,8 @@ export interface FixedFeeCell {
   note: string;
   /** Không điền sẵn theo giá khi giá cao hơn cam kết đã biết. */
   exceedsCommitment?: boolean;
+  /** Gợi ý nhập liệu, tách riêng để không cộng tiền điện nước hoặc khoản chưa đến hạn vào ước thiếu. */
+  entrySuggestion?: number;
   /** Mức mỗi kỳ đã khai (> 0); null = chưa khai mức. */
   expected: number | null;
   /** Đã có trong tháng (đã chi + Chưa chi). */
@@ -250,6 +252,28 @@ export interface FixedFeeChecks {
   missingAmount: number;
   /** Tổng phần vượt, không dùng để ước lượng số tiền trùng. */
   excessAmount: number;
+}
+
+/** Chưa đặt lịch không đồng nghĩa với một ngày hẹn trong tương lai. */
+export function feeDeferralLabel(cell: Pick<FixedFeeCell, 'deferred' | 'dueDate'>): string | undefined {
+  if (!cell.deferred) return undefined;
+  return cell.dueDate ? 'Chưa đến lịch · hạn ' + cell.dueDate.split('-').reverse().join('/') : 'Chưa ghi nhận';
+}
+
+/** Dùng chung thứ tự ưu tiên và mức độ của thẻ chi tiết phí trên cả hai giao diện. */
+export function fixedFeeReviewNotice(fees: FixedFeeChecks) {
+  const scheduled = fees.cells.filter(c => c.deferred && c.dueDate).length;
+  const unscheduled = fees.deferredCount - scheduled;
+  const deferred = [
+    unscheduled && `Chưa ghi nhận · ${unscheduled} khoản`,
+    scheduled && `Chưa đến lịch · ${scheduled} khoản`,
+  ].filter(Boolean).join(' · ');
+  const review = fees.issues.filter(c => c.status === 'REVIEW' && !c.incomplete).length;
+  const title = [
+    review && `Nên đối chiếu · ${review} khoản`,
+    fees.incompleteCount && `Chưa kiểm đủ · ${fees.incompleteCount} khoản`,
+  ].filter(Boolean).join(' · ');
+  return { title: title || deferred || 'Chi tiết phí theo tòa', deferred, needsReview: review > 0 };
 }
 
 /** Đếm riêng tòa, phiếu và số chênh của từng lý do, cùng cách đặt tên trên hai màn. */
@@ -547,8 +571,11 @@ export const summarizeRoomNotes = (
  * Số điền sẵn khi bấm "Lập phiếu" ở một ô chi cố định: thiếu hẳn ⇒ nguyên mức; thiếu số ⇒ PHẦN CÒN THIẾU
  * (điền nguyên mức rồi lưu là cộng trùng phần đã có); chưa khai mức ⇒ 0 (người dùng tự nhập).
  */
-export const fixedFeePrefillAmount = (cell: Pick<FixedFeeCell, 'status' | 'expected' | 'gap' | 'exceedsCommitment'>): number =>
-  !cell.exceedsCommitment && (cell.status === 'SHORT' || cell.status === 'MISSING') ? Math.max(0, cell.gap) : 0;
+export const fixedFeePrefillAmount = (cell: Pick<FixedFeeCell, 'status' | 'expected' | 'gap' | 'exceedsCommitment' | 'entrySuggestion'>): number => {
+  if (cell.exceedsCommitment) return 0;
+  if (cell.status === 'MISSING') return Math.max(0, cell.entrySuggestion ?? cell.gap);
+  return cell.status === 'SHORT' ? Math.max(0, cell.gap) : 0;
+};
 
 const vnd = (n: number): string => `${Math.round(n).toLocaleString('vi-VN')} đ`;
 const ddmm = (iso: string | null | undefined): string => {

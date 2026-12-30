@@ -192,8 +192,8 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
   const visualState = feeReviewIssue && (comparisonState === "OK" || comparisonState === "WARNING")
     ? "UNAVAILABLE" : comparisonState;
 
-  // Cờ đỏ tổng hợp (cùng điều kiện icon AlertTriangle ở header) — báo lên parent.
-  const hasIssue = visualState === "ERROR" || visualState === "UNAVAILABLE";
+  // Di động báo nguồn kiểm phí bị thiếu riêng. Chỉ gắn cờ đỏ cho đối chiếu số tổng.
+  const hasIssue = comparisonState === "ERROR" || comparisonState === "UNAVAILABLE";
   const { onIssueChange, onStateChange } = props;
   useEffect(() => {
     onIssueChange?.(hasIssue);

@@ -29,7 +29,7 @@ async function openHub(page: Page) {
 async function checkFeeBreakdown(page: Page) {
   // Mọi tháng có nhà thật đều xem được chi tiết, kể cả khi chưa có phiếu hoặc không có cảnh báo.
   const chips = page.locator("button.ph-chip");
-  const review = chips.filter({ hasText: /^(Chưa kiểm đủ|Nên đối chiếu|Chưa đến lịch|Chi tiết phí theo tòa)/ });
+  const review = chips.filter({ hasText: /^(Chưa kiểm đủ|Nên đối chiếu|Chưa ghi nhận|Chưa đến lịch|Chi tiết phí theo tòa)/ });
   await expect(review).toBeVisible({ timeout: 45_000 });
   await review.click();
   const panel = page.getByRole("dialog").filter({ hasText: "Đối chiếu từng khoản" });

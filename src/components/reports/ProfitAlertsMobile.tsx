@@ -15,6 +15,7 @@ import {
   type MobileAlertDetail,
   type MobileAlertGroup,
   type MobileAlertItem,
+  type MobileAlertsInput,
 } from "@/lib/profitMobileAlerts";
 import { cn } from "@/lib/utils";
 
@@ -39,7 +40,7 @@ export interface ProfitAlertsMobileProps {
   actionsFor?: FeeActionsFor;
   pageLoading: boolean;
   /** Bộ dò không chạy được vì lỗi tải dữ liệu (vd "chi cố định"). */
-  unchecked: readonly string[];
+  unchecked: MobileAlertsInput["unchecked"];
   fmt: (n: number) => string;
 }
 

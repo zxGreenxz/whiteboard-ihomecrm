@@ -3,11 +3,10 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, expect, it, vi } from 'vitest';
 import ProfitRoomReview from '../ProfitRoomReview';
 
-const mocked = vi.hoisted(() => ({ review: vi.fn(), refresh: vi.fn() }));
-vi.mock('@/hooks/useProfitIncomeReview', () => ({ useProfitIncomeReview: mocked.review }));
+const mocked = { review: vi.fn(), refresh: vi.fn() };
 const actions = { closeActions: vi.fn(), openPayments: vi.fn() };
 const props = {
-  period: '2024-02-01', organizationId: 'o', buildings: [{ id: 'a', name: 'Nhà A' }], actions,
+  period: '2024-02-01', get review() { return mocked.review(); }, buildings: [{ id: 'a', name: 'Nhà A' }], actions,
   schedule: { data: [], isLoading: false, isError: false },
 };
 const where = { buildingId: 'a', roomId: 'r', roomName: '101' };
@@ -29,7 +28,6 @@ it('mở đúng hoá đơn và các lần thu, tách chờ quyết toán và tr�
   actions.closeActions.mockReturnValue({ onInvoice, onRoom: vi.fn() });
   mocked.review.mockReturnValue({ roomSources, issues, errors: [] });
   render(<ProfitRoomReview {...props} />);
-  expect(mocked.review).toHaveBeenCalledWith({ organizationId: 'o', period: '2024-02-01', buildingIds: ['a'], enabled: true, preview: true });
   const title = screen.getByText(/Còn phải thu · 1 hoá đơn · 1 phòng/);
   expect(title.textContent).toContain('2.000.000');
   expect(title.textContent).toContain('1 quá hạn');

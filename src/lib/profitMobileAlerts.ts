@@ -12,7 +12,7 @@
 // =============================================================================
 
 import { commissionNeedsReview, type CommissionCheckVoucher, type ProfitCommissionCheck } from '@/lib/profitCommissionChecks';
-import { FEE_HISTORY_NOTE, fixedFeeNotice, type ProfitReportChecksResult, type RoomNotesSummary } from '@/lib/profitReportChecks';
+import { FEE_HISTORY_NOTE, fixedFeeNotice, fixedFeeReviewNotice, type ProfitReportChecksResult, type RoomNotesSummary } from '@/lib/profitReportChecks';
 import { pendingVoucherLabel } from '@/lib/profitVerification';
 
 export type MobileAlertGroup = 'skew' | 'todo' | 'info';
@@ -65,7 +65,7 @@ export interface MobileAlertsInput {
   /** Số liệu trang hoặc dữ liệu của bộ dò còn đang tải ⇒ chưa được báo "không có gì". */
   pageLoading: boolean;
   /** Bộ dò không chạy được vì lỗi tải (vd "chi cố định") ⇒ báo ra, không im lặng. */
-  unchecked: readonly string[];
+  unchecked: readonly { source: string; group: 'info' | 'todo' }[];
   fmt: (n: number) => string;
 }
 
@@ -86,6 +86,7 @@ export interface MobileAlerts {
 
 export function buildMobileProfitAlerts(input: MobileAlertsInput): MobileAlerts {
   const { checks, room, postLock, commission, pending, fmt } = input;
+  const feeReview = checks && fixedFeeReviewNotice(checks.fixedFees);
   const items: MobileAlertItem[] = [];
   const push = (it: Omit<MobileAlertItem, 'counted'> & { counted?: boolean }) => items.push({ counted: true, ...it });
 
@@ -106,12 +107,10 @@ export function buildMobileProfitAlerts(input: MobileAlertsInput): MobileAlerts 
       push({ key: 'duplicate', group: 'todo', title: 'Nghi trùng chứng từ',
         sub: `${f.duplicateBuildingCount} toà · kiểm tra kỳ gốc và các lần trả`, value: null, detail: 'duplicate' });
     }
-    if (f.cells.length) {
-      const title = f.incompleteCount ? `Chưa kiểm đủ · ${f.incompleteCount} khoản` :
-        f.reviewCount ? `Nên đối chiếu · ${f.reviewCount} khoản` : 'Chi tiết phí theo tòa';
-      push({ key: 'review', group: f.incompleteCount ? 'skew' : f.reviewCount ? 'todo' : 'info',
-        title, sub: 'Đã lập, tính chi phí, đã chi và kỳ gốc từng phiếu',
-        value: f.deferredCount ? `${f.deferredCount} chưa đến lịch` : null, detail: 'review',
+    if (f.cells.length && feeReview) {
+      push({ key: 'review', group: feeReview.needsReview ? 'todo' : 'info',
+        title: feeReview.title, sub: 'Đã lập, tính chi phí, đã chi và kỳ gốc từng phiếu',
+        value: feeReview.deferred && feeReview.title !== feeReview.deferred ? feeReview.deferred : null, detail: 'review',
         counted: Boolean(f.reviewCount || f.incompleteCount) });
     }
   }
@@ -123,8 +122,8 @@ export function buildMobileProfitAlerts(input: MobileAlertsInput): MobileAlerts 
   }
 
   // ── Việc cần xử lý ──
-  input.unchecked.forEach((label, i) => push({
-    key: `unchecked-${i}`, group: 'todo', title: `Chưa kiểm tra được ${label}`,
+  input.unchecked.forEach(({ source, group }, i) => push({
+    key: `unchecked-${i}`, group, title: `Chưa kiểm tra được ${source}`,
     sub: 'Chưa tải được dữ liệu — tải lại trang để thử lại', value: null, detail: null,
   }));
   if (input.roomItems) items.push(...input.roomItems);
@@ -213,7 +212,7 @@ export function buildMobileProfitAlerts(input: MobileAlertsInput): MobileAlerts 
   } else if (checks?.fixedFees.historyIncomplete) {
     bar = { kind: 'alerts', tone: 'neutral', lead: 'Lưu ý về quy tắc của kỳ cũ', rest: null };
   } else if (items.length > 0 || footnotes.length > 0) {
-    bar = { kind: 'ok', text: checks?.fixedFees.deferredCount ? 'Còn khoản chưa đến lịch' : footnotes[0] ?? 'Không có cảnh báo' };
+    bar = { kind: 'ok', text: feeReview?.deferred || footnotes[0] || 'Không có cảnh báo' };
   } else {
     bar = { kind: 'none' };
   }

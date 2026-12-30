@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { formatCurrency } from "@/lib/utils";
-import { fixedFeeNotice } from "@/lib/profitReportChecks";
+import { feeDeferralLabel, fixedFeeNotice, fixedFeeReviewNotice } from "@/lib/profitReportChecks";
 import type {
   FixedFeeCell,
   ProfitReportChecksResult,
@@ -148,7 +148,8 @@ function MissingDetail({
     section === 'short' ? `Đã có phiếu. Thấp hơn mức đối chiếu ${formatCurrency(amount)}. Kiểm tra chứng từ trước khi lập thêm.` :
     amount > 0
       ? `Ước thiếu theo mức đối chiếu ${formatCurrency(amount)}` +
-        (f.unpricedMissingCount > 0 ? ` (chưa kể ${f.unpricedMissingCount} khoản chưa khai mức).` : ".")
+        (f.unpricedMissingCount > 0 ? ` (chưa kể ${f.unpricedMissingCount} khoản chưa khai mức).` : ".") +
+        " Số ước thiếu không gồm điện nước và khoản chỉ có trần hoặc cam kết."
       : "Kiểm tra hợp đồng, kỳ và phiếu đang chờ trước khi lập thêm.";
   return (
     <div>
@@ -162,7 +163,7 @@ function MissingDetail({
             <ul className="mt-1 space-y-1">
               {g.cells.map((c) => (
                 <li key={c.key} className="flex items-start gap-2 text-xs">
-                  <span className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${c.status === "MISSING" ? "bg-red-500" : "bg-amber-500"}`} />
+                  <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
                   <div className="flex-1 min-w-0">
                     <span className="font-medium">{c.label}</span>
                     <span className="text-muted-foreground"> · {missingText(c)}</span>
@@ -199,12 +200,19 @@ function ReviewDetail({ checks, section, actionsFor }: { checks: ProfitReportChe
       {groupByBuilding(cells).map(g => <div key={g.id} className="border-b px-4 py-2.5">
         <p className="text-sm font-semibold">{g.name}</p>
         {g.cells.map(c => (
-          <details key={c.key} open={section !== 'review' || c.incomplete || c.status === 'REVIEW'} className="py-1">
+          <details key={c.key} open={section !== 'review'} className="py-1">
             <summary className="cursor-pointer text-xs font-medium">
               {c.label} · {c.vouchers.length} phiếu · {formatCurrency(c.actual)}
-              {c.deferred ? ' · chưa đến lịch' : c.incomplete ? ' · chưa kiểm đủ' : c.duplicateReason ? ' · nghi trùng' : ''}
+              {c.deferred ? ' · ' + feeDeferralLabel(c) : c.incomplete ? ' · chưa kiểm đủ' : c.duplicateReason ? ' · nghi trùng' : ''}
             </summary>
             <FeeEvidence cell={c} onVoucher={actionsFor?.(c.buildingId).onVoucher} />
+            {section === 'review' && c.deferred && c.status === 'MISSING' && !c.vouchers.length &&
+              actionsFor?.(c.buildingId).onCreateExpense && (
+              <button type="button" className="mt-1 rounded border px-2 py-1 text-xs font-medium hover:bg-muted"
+                onClick={() => actionsFor(c.buildingId).onCreateExpense?.(c)}>
+                Lập phiếu
+              </button>
+            )}
           </details>
         ))}
       </div>)}
@@ -256,7 +264,7 @@ const buildChips = (
     for (const key of ['missing', 'short', 'over'] as const) {
       const n = fixedFeeNotice(f, key);
       if (!n.cells.length) continue;
-      chips.push({ key, section: key, tone: key === 'missing' ? 'red' : 'amber',
+      chips.push({ key, section: key, tone: 'amber',
         text: `${n.title}: ${n.buildings} toà` + (n.amount > 0 ? ` · ≈${fmtShortVnd(n.amount)}` : '') +
           (n.vouchers ? ` · ${n.vouchers} phiếu` : '') });
     }
@@ -265,10 +273,8 @@ const buildChips = (
         text: `Nghi trùng: ${f.duplicateBuildingCount} toà · ${f.duplicateCount} khoản` });
     }
     if (f.cells.length) {
-      const sub = f.incompleteCount ? `Chưa kiểm đủ · ${f.incompleteCount} khoản` :
-        f.reviewCount ? `Nên đối chiếu · ${f.reviewCount} khoản` :
-        f.deferredCount ? `Chưa đến lịch · ${f.deferredCount} khoản` : 'Chi tiết phí theo tòa';
-      chips.push({ key: "review", tone: f.reviewCount && !f.incompleteCount ? 'amber' : 'neutral', section: "review", text: sub });
+      const notice = fixedFeeReviewNotice(f);
+      chips.push({ key: "review", tone: notice.needsReview ? 'amber' : 'neutral', section: "review", text: notice.title });
     }
     const s = checks.stalePending;
     if (s.count > 0) {

@@ -63,7 +63,8 @@ vi.mock("@/hooks/useProfitReminderSettings", () => ({
   useProfitReminderSettings: () => ({ data: [] }),
   useProfitReviewRates: (_period: string, _enabled: boolean, base: unknown) => ({
     data: state.error === "history" ? ["a", "c"].map(buildingId =>
-      ({ buildingId, feeCategory: "tien_nha", defaultAmount: 100, historyIncomplete: true })) : base,
+      ({ buildingId, feeCategory: "tien_nha", defaultAmount: 100, historyIncomplete: true })) :
+      state.error === "calendar" ? [{ buildingId: "a", feeCategory: "dien", defaultAmount: 700_000, dueDay: 15 }] : base,
     refetch: vi.fn(), isError: ["rates", "evidence"].includes(state.error),
     evidenceError: state.error === "evidence",
   }),
@@ -148,7 +149,10 @@ vi.mock("@/components/reports/ProfitVerificationBar", () => ({
 vi.mock("@/components/reports/ProfitReportChecks", () => ({ default: () => null }));
 vi.mock("@/components/reports/ProfitCommissionChecks", () => ({ default: () => null }));
 vi.mock("@/components/reports/ProfitPostLockNotice", () => ({ default: () => null }));
-vi.mock("@/components/reports/ProfitAlertsMobile", () => ({ default: () => null }));
+vi.mock("@/components/reports/ProfitAlertsMobile", () => ({
+  default: ({ unchecked }: { unchecked: { source: string; group: string }[] }) =>
+    <span data-testid="mobile-unchecked">{unchecked.map(item => item.group + "/" + item.source).join(", ")}</span>,
+}));
 vi.mock("@/components/reports/ProfitRowFilters", () => ({ ProfitFilterBar: () => null, ProfitRowSearchInput: () => null }));
 
 const closeOrg = {
@@ -375,6 +379,21 @@ describe.each([false, true])("Chốt trong báo cáo, điện thoại %s", phone
     expect(sessionStorage.getItem(prefix + "buildingIds")).toBe('["a"]');
   });
 
+  it("trước hạn vẫn thấy dòng Chi theo khoản và lập phiếu đúng nhà, kỳ, giá gợi ý", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2025-02-06T09:00:00+07:00") });
+    state.perms = { __superadmin: true };
+    state.error = "calendar";
+    pick("a");
+    render(renderPage(closeOrg, false));
+    if (phone) fireEvent.click(screen.getByRole("button", { name: /Khoản chi/ }));
+    expect(screen.getAllByText("(Chưa ghi nhận)").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByText("(Chưa đến lịch · hạn 15/02/2025)"));
+    expect(state.form.mock.lastCall?.[0].defaultPrefill).toMatchObject({
+      building_id: "a", period: { start_date: "2025-02-01", end_date: "2025-02-28" },
+      items: [{ income_expense_type_id: "type", quantity: 1, unit_price: 700_000 }],
+    });
+  });
+
   it.each([
     ["fees", "phí cố định"], ["types", "danh mục chi"], ["managed", "mô hình vận hành"],
     ["rates", "mức chi theo tháng"], ["evidence", "sổ và công tơ"], ["pausedFees", "phí cố định"],
@@ -382,6 +401,8 @@ describe.each([false, true])("Chốt trong báo cáo, điện thoại %s", phone
     state.error = source;
     const page = render(renderPage(closeOrg, false));
     expect(screen.getByTestId("verification-fees").textContent).toContain(label);
+    if (phone) expect(screen.getByTestId("mobile-unchecked").textContent)
+      .toBe((source === "evidence" ? "info/" : "todo/") + label);
     state.error = "";
     page.rerender(renderPage(closeOrg, false));
     expect(screen.getByTestId("verification-fees").textContent).toBe("");

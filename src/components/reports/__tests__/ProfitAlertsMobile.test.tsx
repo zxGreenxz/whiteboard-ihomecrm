@@ -71,18 +71,32 @@ describe('ProfitAlertsMobile', () => {
   it('chỉ một dải ở đầu; chạm mở tấm chia nhóm; mục chỉ để đọc không phải nút', () => {
     show(props());
     const bar = screen.getByTestId('profit-alert-bar');
-    expect(bar.textContent).toMatch(/1 cần kiểm chứng/);
-    expect(bar.textContent).toMatch(/1 nên đối chiếu/);
+    expect(bar.textContent).toMatch(/1 mục nên đối chiếu/);
+    expect(bar.textContent).toMatch(/2 ghi chú/);
     // Chi tiết chưa hiện trên màn trước khi chạm.
     expect(screen.queryByText(/Chi cố định còn thiếu trong tháng/)).toBeNull();
 
     fireEvent.click(bar);
     const sheet = screen.getByRole('dialog');
-    expect(within(sheet).getByRole('region', { name: 'Cần kiểm chứng' })).toBeTruthy();
-    expect(within(sheet).getByRole('region', { name: 'Nên đối chiếu' })).toBeTruthy();
+    expect(within(sheet).queryByRole('region', { name: 'Cần kiểm chứng' })).toBeNull();
+    expect(within(sheet).getByRole('region', { name: 'Nên đối chiếu' }).textContent).toContain('Thiếu chi cố định');
+    expect(within(sheet).getByRole('region', { name: 'Để biết' }).textContent).toContain('Chưa kiểm đủ · 1 khoản');
     expect(within(sheet).getByRole('region', { name: 'Để biết' }).textContent).toMatch(/Phòng trống.*2 phòng/);
     // Mục chỉ để đọc không phải nút.
     expect(within(sheet).queryByRole('button', { name: /Phòng trống/ })).toBeNull();
+  });
+
+  it('chỉ thiếu mức phí hoặc bằng chứng ghi sổ là ghi chú, không báo đỏ', () => {
+    const result = computeProfitReportChecks({
+      buildings: [{ id: 'B', name: 'Toà B', hidden_fixed_expenses: KEEP_ONLY_RENT }],
+      rows: [rentRow('B', 'b1', 20_000_000)], today: '2026-10-22',
+    });
+    show(props({ checks: result, roomSummary: null }));
+    const bar = screen.getByTestId('profit-alert-bar');
+    expect(bar.textContent).toContain('1 ghi chú về số liệu');
+    fireEvent.click(bar);
+    expect(screen.getByRole('region', { name: 'Để biết' }).textContent).toContain('Chưa kiểm đủ · 1 khoản');
+    expect(screen.queryByRole('region', { name: 'Cần kiểm chứng' })).toBeNull();
   });
 
   it('chạm mục mở chi tiết; Lập phiếu chạy sau khi tấm đóng', async () => {

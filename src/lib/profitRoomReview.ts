@@ -13,6 +13,32 @@ export interface RoomReviewSources {
 
 type Reminder = { buildingId: string; feeCategory: string; dueDay: number | null };
 
+type IncomeRow = {
+  roomId?: string | null;
+  buildingId?: string | null;
+  invoiceId?: string | null;
+  debtInvoiceMonth?: number;
+  amount: number;
+};
+
+/** Ngày phiếu không cho biết kỳ hoá đơn. Thu nợ cũ không thay hoá đơn của phòng trong kỳ này. */
+export function incomeRoomsForPeriod(rows: readonly IncomeRow[], period: string, invoices: RoomReviewSources['invoices']) {
+  const month = period.slice(0, 7);
+  const current = new Map(invoices?.filter(i => i.billing_month === month).map(i => [i.id, i]));
+  const anyIncomeRooms = new Set<string>();
+  const invoicedIncomeRooms = new Set<string>();
+  for (const row of rows) {
+    if (!row.roomId || row.debtInvoiceMonth || !(row.amount > 0)) continue;
+    if (row.invoiceId) {
+      const invoice = current.get(row.invoiceId);
+      if (!invoice || invoice.room_id !== row.roomId || invoice.building_id !== row.buildingId) continue;
+      invoicedIncomeRooms.add(row.roomId);
+    }
+    anyIncomeRooms.add(row.roomId);
+  }
+  return { anyIncomeRooms, invoicedIncomeRooms };
+}
+
 /** Chỉ dùng cho thông báo trên báo cáo. Khi chốt luôn kiểm đủ, không phụ thuộc lịch nhắc. */
 export function roomReminder(period: string, today: string, rules: readonly Reminder[] | undefined,
   buildingId: string, category: 'invoice' | 'meter') {

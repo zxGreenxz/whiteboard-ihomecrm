@@ -275,6 +275,12 @@ describe('kiểm chi theo kỳ, công tơ, mức áp dụng và hạn', () => {
     expect(testFee([single,rent('A',600_000,{organizationId:'other'})]).cells[0].actual).toBe(600_000);
     expect(testFee([single,rent('B',600_000)]).duplicateCount).toBe(0);
   });
+  it('gợi ý điện chỉ điền lúc lập phiếu, không biến thành số ước thiếu', () => {
+    const fee = utilities([]).cells[0];
+    expect(fee).toMatchObject({ status: 'MISSING', gap: 0 });
+    expect(fixedFeePrefillAmount(fee)).toBe(1_000_000);
+  });
+
   it('điện nước chỉ lệch gợi ý ở chi tiết, nghi trùng cần cùng công tơ và kỳ', () => {
     const first = electric('X',900_000);
     expect(utilities([electric('X',1_500_000)])).toMatchObject({issues:[],excessAmount:0});
@@ -343,6 +349,8 @@ describe('kiểm chi theo kỳ, công tơ, mức áp dụng và hạn', () => {
     feeRates:[{buildingId:'A',feeCategory:'dien',defaultAmount:500_000,basis:'CEILING',amount:1_000_000}],
   });
   it('trần theo từng phiếu, không cộng nhiều công tơ hoặc bù phần dưới trần với phần vượt', () => {
+    expect(fixedFeePrefillAmount(capped([]).cells[0])).toBe(500_000);
+    expect(capped([]).missingAmount).toBe(0);
     const valid = capped([electric('X',800_000),electric('Y',800_000)]);
     expect(valid).toMatchObject({issues:[],excessAmount:0,cells:[{actual:1_600_000,ratio:null}]});
     const over = capped([electric('X',1_000_001),electric('Y',100_000),electric('Z',1_200_000)]);

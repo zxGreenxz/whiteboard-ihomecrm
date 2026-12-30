@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { buildRoomReview, roomReminder, type RoomReviewSources } from '../profitRoomReview';
+import { buildRoomReview, incomeRoomsForPeriod, roomReminder, type RoomReviewSources } from '../profitRoomReview';
 import { buildProfitIncomeIssues, incomeInvoice, incomeRoom } from '../profitIncomeReview';
 import { buildVacantRoomNotes, type RoomNoteContractRow } from '../vacantRoomNotes';
 
@@ -69,6 +69,19 @@ it('chưa tới lịch chỉ theo dõi, quá ngày mới nhắc, chốt sớm v�
   expect(roomReminder(period, '2024-02-15', undefined, 'a', 'invoice').timing).toContain('Chưa kiểm');
 });
 
+it('không lấy ngày phiếu làm kỳ hoá đơn, không nhận nhầm phòng, toà, năm hoặc phiếu không thu tiền', () => {
+  const invoices = [incomeInvoice.parse({ ...inv, id: 'hd' })];
+  const row = { roomId: 'r', buildingId: 'a', amount: 100, invoiceId: 'hd' };
+  for (const changed of [{ roomId: 'other' }, { buildingId: 'other' }, { invoiceId: 'old' },
+    { debtInvoiceMonth: 1 }, { amount: 0 }]) {
+    expect(incomeRoomsForPeriod([{ ...row, ...changed }], period, invoices).invoicedIncomeRooms.size).toBe(0);
+  }
+  expect(incomeRoomsForPeriod([row], '2025-02-01', invoices).invoicedIncomeRooms.size).toBe(0);
+  expect(incomeRoomsForPeriod([row], period, undefined).invoicedIncomeRooms.size).toBe(0);
+  expect(incomeRoomsForPeriod([{ ...row, invoiceId: null }], period, invoices))
+    .toEqual({ anyIncomeRooms: new Set(['r']), invoicedIncomeRooms: new Set() });
+});
+
 it('không nhắc thiếu khi dòng thu trong kỳ đã gắn hoá đơn, vẫn giữ nợ phải thu', () => {
   const notes = notesOf([{ ...next, start_date: period, start_billing_date: period }]);
   const invoices = [incomeInvoice.parse({ ...inv, id: 'hd' })];
@@ -76,10 +89,12 @@ it('không nhắc thiếu khi dòng thu trong kỳ đã gắn hoá đơn, vẫn 
     effectiveDebt: new Map([['hd', 500]]), rentBuildingIds: [], meterBuildingIds: [] });
   const data = { notes, rooms: [room], invoices, debtComplete: true };
   expect(buildRoomReview(period, '2024-03-01', [], issues, data).missing).toHaveLength(1);
-  const result = buildRoomReview(period, '2024-03-01', [], issues, data, new Set(['r']));
+  const { invoicedIncomeRooms } = incomeRoomsForPeriod(['old', 'hd'].map(invoiceId =>
+    ({ roomId: 'r', buildingId: 'a', amount: 100, invoiceId })), period, invoices);
+  const result = buildRoomReview(period, '2024-03-01', [], issues, data, invoicedIncomeRooms);
   expect(result.missing).toEqual([]);
   expect(result.outstanding).toBe(500);
-  expect(buildRoomReview(period, period, [], issues, data, new Set(['r'])).waiting).toEqual([]);
+  expect(buildRoomReview(period, period, [], issues, data, invoicedIncomeRooms).waiting).toEqual([]);
 });
 
 it('mỗi hoá đơn nháp hoặc chờ duyệt được rà riêng, không cộng nợ, không lộ tên phòng thiếu quyền', () => {
