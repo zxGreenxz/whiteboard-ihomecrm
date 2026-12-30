@@ -1503,6 +1503,7 @@
     "src/lib/contractExitCases.ts",
     "src/lib/contractExitSettlementDrafts.ts",
     "src/lib/contractFeedback.ts",
+    "src/lib/contractHandoverTable.ts",
     "src/lib/contractImportOutcome.ts",
     "src/lib/contractInvoiceFeedback.ts",
     "src/lib/contractLifecycle.ts",
