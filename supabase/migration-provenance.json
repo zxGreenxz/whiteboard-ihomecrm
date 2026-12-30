@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-30T17:48:21.188Z",
+  "generatedAt": "2026-12-30T18:31:52.600Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1192,
-    "unknown": 93,
+    "ledger-applied": 1194,
+    "unknown": 91,
     "catalog-proven": 210,
     "superseded": 15
   },
@@ -17183,14 +17183,9 @@
       "name": "lich_su_canh_bao_loi_nhuan",
       "scheme": "timestamp14",
       "sha256": "e5c0685d23c5c645985cf6f506d7d51ea4453c3433880a944f151bde028cb7ca",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "table:app_private.profit_alert_rules",
-        "table:app_private.profit_alert_snapshots",
-        "table:app_private.profit_alert_legacy_start",
-        "table:app_private.profit_alert_legacy_changes",
-        "function:app_private.profit_alert_watch_legacy_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-30T18:28:33.428Z|bien-nhan-backup"
       ]
     },
     {
@@ -17199,10 +17194,9 @@
       "name": "bo_nhac_thua_ky_chua_chot",
       "scheme": "timestamp14",
       "sha256": "f043bf5c49ddec5918e1472ae3a29e8f373393a626601e9af2d00ee2bffc2e01",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:public.profit_alert_settings_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-30T18:31:37.133Z|bien-nhan-backup"
       ]
     },
     {
