@@ -264,6 +264,7 @@ export function useProfitReportClose({
   const report = panel !== "initial" && {
     organizationId: selectedOrganizationId, period, buildingIds: leaseIds,
     filtered: scope.filtered, partialView, blocked,
+    feeHistoryShown: !mobile && !!checks.profitChecks?.fixedFees.historyIncomplete,
     settlements: !blocked && settlements,
     // Trên điện thoại màn Lợi nhuận không có tab này.
     sharesHref: !mobile && canUse(scope.perms, "shareholder_profit", "manage_shareholders")

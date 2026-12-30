@@ -125,6 +125,7 @@ export function useProfitCloseReview({ organizationId, period, rows, preview, pe
     /** Chưa có kết quả mới nhất: đang tải, tải lại, hoặc chưa đọc được các xác nhận đã lưu. */
     checking: active && (!ready || !marks.data || marks.isError || marks.isFetching || mutation.isPending),
     marksFailed: active && marks.isError,
+    historyIncomplete: active && !!checks.checks?.fixedFees.historyIncomplete,
     operatedBuildingIds: checks.operatedBuildingIds,
     mark: mutation.mutate,
     marking: mutation.isPending,

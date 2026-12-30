@@ -32,6 +32,7 @@ import { useProfitPostLockReport } from "@/hooks/useProfitPostLock";
 import {
   activeRoomNoteText,
   endedUnsettledNoteText,
+  FEE_HISTORY_NOTE,
   fixedFeeNotice,
   pendingRoomNoteText,
   summarizeRoomNotes,
@@ -1606,6 +1607,8 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
           </div>
         </div>
 
+        {profitChecks?.fixedFees.historyIncomplete && !reportError &&
+          <p role="note" className="my-2 text-xs text-muted-foreground">{FEE_HISTORY_NOTE}</p>}
         {vacancyEnabled && !loading && !reportError && scope.scopeReady && selectedOrganizationId && scope.realBuildings.length > 0 &&
           <ProfitRoomReview key={`${selectedOrganizationId}:${ym}:${scopeIds.join(",")}`}
             organizationId={selectedOrganizationId} period={startDate} buildings={scope.realBuildings}
@@ -1743,6 +1746,8 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
 
       {/* Bánh răng header Chi → tắt/bật cảnh báo "chưa có phiếu" theo toà */}
       <MissingExpenseSettingsDialog
+        orgId={selectedOrganizationId}
+        period={startDate}
         open={missingCfgOpen}
         onOpenChange={setMissingCfgOpen}
         building={singleBuilding && !singleBuilding.is_virtual ? singleBuilding : null}

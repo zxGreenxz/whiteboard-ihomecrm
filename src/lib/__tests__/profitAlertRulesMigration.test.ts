@@ -10,7 +10,12 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')
 const owner = id(1), staff = id(2), otherOwner = id(3), restrictedOwner = id(4), admin = id(5);
 const org = id(11), otherOrg = id(12), house = id(21), second = id(22), foreign = id(23), virtual = id(24), deleted = id(25);
 const month = '2026-12-01', prior = '2026-11-01', future = '2027-01-01';
-const sql = readFileSync('supabase/migrations/20261230171522_lich_su_canh_bao_loi_nhuan.sql', 'utf8');
+const initial = readFileSync('supabase/migrations/20261230171522_lich_su_canh_bao_loi_nhuan.sql', 'utf8');
+const historyFix = readFileSync('supabase/migrations/20261230174748_bo_nhac_thua_ky_chua_chot.sql', 'utf8');
+async function installMigrations() {
+  await db.exec(initial);
+  await db.exec(historyFix);
+}
 const login = (user: string) => db.exec(`RESET ROLE; SET test.uid='${user}'; SET ROLE authenticated`);
 type Rule = {
   buildingId: string; feeCategory: string; dueDay: number | null; applicable: boolean | null; defaultAmount: number | null;
@@ -34,9 +39,9 @@ async function save({
   );
   return result.rows[0].revision;
 }
-async function revise(operation: 'CLOSE' | 'RECLOSE' | 'UNLOCK' | 'BASELINE' | 'RESET', n: number) {
+async function revise(operation: 'CLOSE' | 'RECLOSE' | 'UNLOCK' | 'BASELINE' | 'RESET', n: number,
+  at = operation === 'BASELINE' ? '2026-12-02 06:00+00' : '2026-12-20 06:00+00') {
   await db.exec('RESET ROLE');
-  const at = operation === 'BASELINE' ? '2026-12-02 06:00+00' : '2026-12-20 06:00+00';
   await db.query('INSERT INTO public.profit_close_revisions(organization_id,building_id,period_month,operation,revision_number,created_at) VALUES($1,$2,$3,$4,$5,$6)',
     [org, house, month, operation, n, at]);
   await login(owner);
@@ -112,8 +117,8 @@ beforeAll(async () => {
     'app_private.ie_actor_display_name_v1', 'app_private.spend_route_v1', 'app_private.spend_switch_on_v1']
       .map(name => thanHamSong(name).sql).join(';\n')};
   `);
-  await db.exec(sql);
-  await db.exec(sql);
+  await installMigrations();
+  await installMigrations();
   expect((await db.query('SELECT * FROM app_private.profit_alert_legacy_changes')).rows).toEqual([]);
 }, 30000);
 beforeEach(async () => {
@@ -138,16 +143,36 @@ beforeEach(async () => {
 afterAll(() => db.close());
 
 describe('Căn cứ rà trước chốt theo nhà và tháng', () => {
-  it('trước triển khai chỉ đánh dấu thiếu lịch sử khi còn phụ thuộc cấu hình không có phiên bản', async () => {
+  it('tháng chưa chốt trước mốc triển khai vẫn dùng căn cứ cũ, không báo thiếu bản chụp', async () => {
     const data = await read(house, prior);
-    expect(rule(data, 'rac')).toMatchObject({ defaultAmount: 90000, notApplicable: true, historyIncomplete: true });
+    expect(rule(data, 'rac')).toMatchObject({ defaultAmount: 90000, notApplicable: true, historyIncomplete: false });
     expect(rule(data, 'invoice').historyIncomplete).toBe(false);
     expect(rule(data, 'meter').historyIncomplete).toBe(false);
     expect(rule(await read(), 'rac').historyIncomplete).toBe(false);
     const first = await save({ period: prior, active: true, amount: null });
-    expect(rule(await read(house, prior), 'rac')).toMatchObject({ historyIncomplete: true, defaultAmount: 90000 });
+    expect(rule(await read(house, prior), 'rac')).toMatchObject({ historyIncomplete: false, defaultAmount: 90000 });
     await save({ period: prior, active: true, amount: 130000, expected: first });
     expect(rule(await read(house, prior), 'rac')).toMatchObject({ historyIncomplete: false, defaultAmount: 130000 });
+  });
+
+  it('triển khai ngày 2/1, tháng 12 chưa chốt, đã chốt có bản lưu và mở lại đều không báo thiếu', async () => {
+    await db.exec("RESET ROLE; UPDATE app_private.profit_alert_legacy_start SET started_at='2027-01-02 00:00+07'");
+    await login(owner);
+    await legacyChange(`UPDATE public.building_fee_accounts SET default_amount=180000 WHERE deleted_at IS NULL;
+      UPDATE public.buildings SET hidden_fixed_expenses='{}' WHERE id='${house}';`, '2027-01-02 06:00+07');
+    const open = await read();
+    expect(open.rows).toHaveLength(11);
+    expect(open.rows.every(r => !r.locked && r.historyIncomplete === false)).toBe(true);
+    expect(rule(open, 'rac')).toMatchObject({ defaultAmount: 90000, notApplicable: true });
+    await revise('CLOSE', 1, '2027-01-03 09:00+07');
+    const frozen = await read();
+    expect(frozen.rows).toHaveLength(11);
+    expect(frozen.rows.every(r => r.locked && r.historyIncomplete === false)).toBe(true);
+    expect(rule(frozen, 'rac')).toMatchObject({ defaultAmount: 90000, notApplicable: true });
+    await db.exec('RESET ROLE');
+    expect((await db.query('SELECT revision_id FROM app_private.profit_alert_snapshots')).rows).toHaveLength(1);
+    await revise('UNLOCK', 2, '2027-01-04 09:00+07');
+    expect((await read()).rows).toEqual(open.rows);
   });
 
   it('lấy giá và khoản ẩn đúng cuối tháng Việt Nam, giữ mốc triển khai và lịch sử khi áp lại migration', async () => {
@@ -161,12 +186,12 @@ describe('Căn cứ rà trước chốt theo nhà và tháng', () => {
       UPDATE public.buildings SET hidden_fixed_expenses=ARRAY['rac'] WHERE id='${house}';`, next);
     const prev = rule(await read(house, prior), 'rac');
     const current = rule(await read(), 'rac');
-    expect(prev).toMatchObject({ defaultAmount: 90000, notApplicable: true, historyIncomplete: true });
+    expect(prev).toMatchObject({ defaultAmount: 90000, notApplicable: true, historyIncomplete: false });
     expect(current).toMatchObject({ defaultAmount: 105000, notApplicable: false, historyIncomplete: false });
     expect(rule(await read(house, future), 'rac')).toMatchObject({ defaultAmount: 120000, notApplicable: true, historyIncomplete: false });
     expect(await legacyChange('UPDATE public.building_fee_accounts SET default_amount=default_amount;', next)).toHaveLength(0);
     await db.exec('RESET ROLE');
-    await db.exec(sql);
+    await installMigrations();
     expect((await db.query("SELECT count(*)::int AS n FROM app_private.profit_alert_legacy_start WHERE started_at='2026-12-10 00:00+00'")).rows)
       .toEqual([{ n: 1 }]);
     await login(owner);
@@ -312,20 +337,24 @@ describe('Căn cứ rà trước chốt theo nhà và tháng', () => {
   });
 
   it('kỳ cũ chưa có căn cứ phải được nhận diện và không cho sửa', async () => {
+    await save({ fee: 'internet' });
     await revise('BASELINE', 1);
     const a = await read();
     expect(rule(a, 'rac')).toMatchObject({ locked: true, historyIncomplete: true });
     expect(rule(a, 'invoice').historyIncomplete).toBe(false);
     expect(rule(a, 'meter').historyIncomplete).toBe(false);
+    expect(rule(a, 'internet').historyIncomplete).toBe(false);
     await expect(save()).rejects.toMatchObject({ code: '22023' });
   });
 
   it('lỗi ghi bản chụp không làm mất lần chốt, phải báo thiếu cả quy tắc riêng và hạn hóa đơn sau triển khai', async () => {
+    await db.exec("RESET ROLE; UPDATE app_private.profit_alert_legacy_start SET started_at='2027-01-02 00:00+07'");
+    await login(owner);
     await save();
     await save({ fee: 'invoice', amount: null, active: null, day: 5 });
     await db.exec('RESET ROLE; ALTER TABLE app_private.profit_alert_snapshots ADD CONSTRAINT test_reject_snapshot CHECK (false) NOT VALID');
     try {
-      await revise('CLOSE', 1);
+      await revise('CLOSE', 1, '2027-01-03 09:00+07');
       const a = await read();
       expect(a.rows).toHaveLength(11);
       for (const item of a.rows) expect(item).toMatchObject({ locked: true, historyIncomplete: true });

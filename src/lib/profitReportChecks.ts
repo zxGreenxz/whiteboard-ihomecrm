@@ -222,7 +222,11 @@ export interface FixedFeeCell {
   vouchers: FixedFeeVoucher[];
 }
 
+export const FEE_HISTORY_NOTE = 'Kỳ này có nhà đã chốt khi chưa lưu đủ quy tắc chi phí. Mức đối chiếu của những nhà đó chỉ để tham khảo.';
+
 export interface FixedFeeChecks {
+  /** Thông tin chung của kỳ, không đếm vào việc cần rà hoặc yêu cầu xác nhận. */
+  historyIncomplete?: boolean;
   /** Mọi ô đã kiểm (kể cả OK), theo toà rồi thứ tự khoản. */
   cells: FixedFeeCell[];
   /** Ô có vấn đề (≠ OK), cùng thứ tự. */
@@ -418,6 +422,7 @@ export const computeFixedFeeChecks = (
     cells,
     issues,
     checkedBuildingCount: targets.length,
+    historyIncomplete: input.feeRates?.some(r => byId.has(r.buildingId) && r.historyIncomplete) ?? false,
     missingBuildingCount: countBuildings(missing),
     duplicateBuildingCount: countBuildings(duplicates),
     overBuildingCount: countBuildings(over),

@@ -62,7 +62,9 @@ vi.mock("@/hooks/useReports", () => ({ useVacantRoomNotes: () => ({ data: state.
 vi.mock("@/hooks/useProfitReminderSettings", () => ({
   useProfitReminderSettings: () => ({ data: [] }),
   useProfitReviewRates: (_period: string, _enabled: boolean, base: unknown) => ({
-    data: base, refetch: vi.fn(), isError: ["rates", "evidence"].includes(state.error),
+    data: state.error === "history" ? ["a", "c"].map(buildingId =>
+      ({ buildingId, feeCategory: "tien_nha", defaultAmount: 100, historyIncomplete: true })) : base,
+    refetch: vi.fn(), isError: ["rates", "evidence"].includes(state.error),
     evidenceError: state.error === "evidence",
   }),
 }));
@@ -191,6 +193,13 @@ describe.each([false, true])("Chốt trong báo cáo, điện thoại %s", phone
     expect(panel.hidden).toBe(true);
     fireEvent.click(screen.getByText("Chốt lợi nhuận tháng"));
     expect(screen.getByDisplayValue("mẫu")).toBeTruthy();
+  });
+
+  it("ghi chú lịch sử hiển thị một lần trên báo cáo hoặc trong bảng chốt trên điện thoại", () => {
+    state.error = "history";
+    render(renderPage());
+    expect(screen.queryAllByText(/chưa lưu đủ quy tắc chi phí/)).toHaveLength(phone ? 0 : 1);
+    expect(report().feeHistoryShown).toBe(!phone);
   });
 
   it("chỉ quyền mở khoá, báo rõ khi đang xem số theo ngày phiếu", () => {

@@ -1103,6 +1103,17 @@ describe("Chốt theo từng nhà", () => {
     expect(document.body.innerHTML).not.toContain("PC-PRIVATE");
   });
 
+  it.each([false, true])("lịch sử kỳ cũ không cần xác nhận, không lặp ghi chú đã hiện ở đầu báo cáo (%s)", async feeHistoryShown => {
+    state.lockChecks.checks!.fixedFees.historyIncomplete = true;
+    const { chot } = await moTungNha([previewRow()], { ...report, feeHistoryShown, buildingIds: [B1] });
+    expect(screen.queryAllByText(/chưa lưu đủ quy tắc chi phí/)).toHaveLength(feeHistoryShown ? 0 : 1);
+    expect(chot.disabled).toBe(false);
+    fireEvent.click(chot);
+    const hop = await screen.findByRole("alertdialog");
+    expect(within(hop).queryByRole("checkbox")).toBeNull();
+    expect((within(hop).getByRole("button", { name: "Chốt 15KV" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("công nợ, chỉ số và tỷ lệ cổ đông không cản chốt, chỉ nhắc lại ở hộp xác nhận", async () => {
     state.lockChecks = { ...state.lockChecks, issues: [
       vanDe("debt", B1, "no-1", { invoiceId: "hd-1", roomName: "101", amount: 1_500_000 }), vanDe("meter", B1, "so-1", { roomName: "102" }),

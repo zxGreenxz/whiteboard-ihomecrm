@@ -26,6 +26,15 @@ const base = (over: Partial<MobileAlertsInput> = {}): MobileAlertsInput => ({
 });
 
 describe('buildMobileProfitAlerts', () => {
+  it('kỳ cũ chỉ hiện một ghi chú trung tính, không đếm thành mục cần kiểm hoặc báo đủ', () => {
+    const result = buildMobileProfitAlerts(base({ checks: checks(fixed({ historyIncomplete: true })) }));
+    expect(result.counts).toEqual({ skew: 0, todo: 0, info: 0 });
+    expect(result.bar).toMatchObject({ kind: 'alerts', tone: 'neutral', lead: 'Lưu ý về quy tắc của kỳ cũ' });
+    expect(result.footnotes).toHaveLength(1);
+    expect(result.footnotes[0]).toContain('chưa lưu đủ quy tắc chi phí');
+    expect(result.footnotes[0]).not.toContain('Chi cố định đủ');
+  });
+
   it('không có cảnh báo: chi cố định đủ vẫn hiện thành dải trắng (không lẫn với "chưa kiểm"); không có gì thì không hiện', () => {
     const a = buildMobileProfitAlerts(base());
     expect(a.bar).toEqual({ kind: 'ok', text: 'Chi cố định đủ ở 3 toà' });

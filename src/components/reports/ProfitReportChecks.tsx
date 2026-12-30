@@ -301,7 +301,8 @@ const buildChips = (
     }
   }
   // Chỉ khi KHÔNG còn khoản thiếu/trùng nào — màu trung tính, không phải xanh "khớp".
-  if (checks && checks.fixedFees.checkedBuildingCount > 0 && checks.fixedFees.issues.length === 0 && !checks.fixedFees.deferredCount) {
+  if (checks && !checks.fixedFees.historyIncomplete && checks.fixedFees.checkedBuildingCount > 0 &&
+      checks.fixedFees.issues.length === 0 && !checks.fixedFees.deferredCount) {
     chips.push({ key: "fixed-ok", tone: "neutral", text: `Chi cố định đủ · ${checks.fixedFees.checkedBuildingCount} toà` });
   }
   return chips;

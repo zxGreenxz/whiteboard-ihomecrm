@@ -126,7 +126,8 @@ export function useProfitFeeRates(
     return map;
   }, [perms, opts.rows, opts.expenseTypes, feeRates, organizationId]);
   const query = useQuery({
-    queryKey: ['income-expenses', 'profit-fee-evidence', actor, organizationId, period, perms?.__superadmin, perms?.cashbooks?.view,
+    queryKey: ['income-expenses', 'profit-fee-evidence', actor, organizationId, period, perms?.__superadmin,
+      perms?.income_expenses?.view, perms?.cashbooks?.view,
       [...selected.values()].map(row => [row.voucherId, row.buildingId, row.approvalStatus])],
     enabled: selected.size > 0,
     meta: { label: 'đối chiếu phiếu chi, sổ và công tơ', errorDisplay: 'inline' },
@@ -141,7 +142,9 @@ export function useProfitFeeRates(
   const evidenceError = active && !isLoading && (!perms || permissions.fetchStatus === 'paused' ||
     (selected.size > 0 && (query.isError || query.fetchStatus === 'paused' || query.isPlaceholderData)));
   const isError = requested && !isLoading && (!active || evidenceError);
-  const facts = query.isSuccess && !query.isFetching && active && !evidenceError ? query.data : undefined;
+  // Chỉ giữ dữ liệu cùng tài khoản, công ty, kỳ, quyền và danh sách phiếu trong lúc tải nền.
+  // Khi chốt, isFetching bên dưới vẫn buộc chờ lượt đọc mới nhất.
+  const facts = query.isSuccess && !query.isPlaceholderData && active && !evidenceError ? query.data : undefined;
   const rows = useMemo(() => opts.rows?.map(row => {
     const detail = selected.has(row.voucherId) && facts?.get(row.voucherId);
     return detail ? { ...row, ...detail } : row;

@@ -87,6 +87,7 @@ import {
 } from "@/lib/profitPostLock";
 import { settlementReportLink } from "@/lib/profitLockPrecheck";
 import { openTasks } from "@/lib/profitCloseTasks";
+import { FEE_HISTORY_NOTE } from "@/lib/profitReportChecks";
 import { isProfitHash } from "@/lib/profitReadModels";
 import { formatCurrency } from "@/lib/utils";
 import { addDaysISO, formatISODayMonth, monthEndOf } from "@/lib/vnDate";
@@ -108,6 +109,7 @@ interface ProfitLockTabProps {
     filtered: boolean;
     partialView: boolean;
     blocked?: boolean;
+    feeHistoryShown?: boolean;
     /** Các nhà quyết toán riêng trong cùng bộ lọc. */
     settlements?: ReactNode;
   };
@@ -1456,6 +1458,9 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
           Chưa tải được các mục đã xác nhận, nên chưa chốt được.{" "}
           <button type="button" className="font-semibold underline" onClick={review.refresh}>Tải lại</button>
         </p>
+      )}
+      {review.historyIncomplete && !report?.feeHistoryShown && (
+        <p role="note" className="text-xs text-muted-foreground">{FEE_HISTORY_NOTE}</p>
       )}
       {canLock && !mixedState && review.errors.length > 0 && (
         <div role="status" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">

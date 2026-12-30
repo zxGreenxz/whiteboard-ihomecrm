@@ -16,6 +16,8 @@ import {
   type FeeConfigCell, type FeeKind,
 } from '@/hooks/useFeeConfigMatrix';
 import { type SpecialFeePrice, useSetSpecialFeePrice } from '@/hooks/useSpecialFeePrices';
+import { useProfitReminderSettings } from '@/hooks/useProfitReminderSettings';
+import { vnTodayISO } from '@/lib/vnDate';
 
 const fmt = (n: number | null) =>
   n == null ? '—' : n.toLocaleString('vi-VN') + 'đ';
@@ -42,11 +44,15 @@ interface PublishState {
   currentAmount: number | null;
 }
 
-export default function FeeDetails({ cell, price, month }: {
+export default function FeeDetails({ cell, price, month, orgId }: {
   cell: FeeConfigCell;
   price: SpecialFeePrice | undefined;
   month: string;
+  orgId: string;
 }) {
+  const rules = useProfitReminderSettings(month, true, orgId, cell.buildingId);
+  const rule = rules.data?.find(r => r.buildingId === cell.buildingId && r.feeCategory === cell.feeCategory);
+  const currentMonth = vnTodayISO().slice(0, 7);
   const save = useSaveFeeConfig();
   const setPrice = useSetSpecialFeePrice();
   const [edit, setEdit] = useState<EditState | null>(null);
@@ -218,6 +224,19 @@ export default function FeeDetails({ cell, price, month }: {
           </button>
         </div>
       )}
+      <div className="space-y-1 text-xs text-muted-foreground">
+        <p>Giá mỗi kỳ là số gợi ý khi đóng phí. Với cảnh báo lợi nhuận, thay đổi giá gợi ý và ẩn hoặc hiện khoản phí
+          áp dụng từ tháng hiện tại ({currentMonth}). Để sửa kỳ trước còn mở, vào Chi phí theo tòa → Cảnh báo lợi nhuận.</p>
+        {rules.isError && <p role="alert">Chưa xác minh được quy tắc riêng của tháng {month}.</p>}
+        {rule?.locked && <p>Tháng {month} đã chốt, thay đổi ở đây không sửa bản chốt.</p>}
+        {rule && (rule.applicable != null || rule.suggestedAmount != null) &&
+          <p className="rounded bg-amber-50 px-2 py-1 text-amber-900">
+            Quy tắc riêng {month}
+            {rule.applicable != null && <> · Nhắc thiếu phiếu {rule.applicable ? 'bật' : 'tắt'}</>}
+            {rule.suggestedAmount != null && <> · Gợi ý cho báo cáo {fmt(rule.suggestedAmount)}</>}
+            {rule.publishedAmount != null && <> · Ưu tiên giá công bố</>}
+          </p>}
+      </div>
       <Dialog open={publish !== null} onOpenChange={(o) => !o && setPublish(null)}>
         <DialogContent ref={publishRoot} className="sm:max-w-md">
           <DialogHeader>

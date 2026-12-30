@@ -110,7 +110,7 @@ function BuildingFees({ orgId, buildingId, month, access }: {
             </TableRow>
             {open && <TableRow><TableCell colSpan={canManage ? 4 : 3} id={'chi-phi-' + key} className="bg-muted/30">
               <div className="space-y-4">
-                <FeeDetails cell={cell} price={price} month={month}/>
+                <FeeDetails orgId={orgId} cell={cell} price={price} month={month}/>
                 {canManage && <div className="space-y-3">
                   {(rule?.spend_mode === 'CAM_KET' || commitment) && <CommitmentEditor {...selection}/>}
                   <details><summary className="cursor-pointer text-sm font-medium">Sửa quy tắc và phạm vi áp dụng</summary>

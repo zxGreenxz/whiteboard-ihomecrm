@@ -1211,6 +1211,8 @@ export default function ProfitDistributionMobile({
 
       {/* Bánh răng → tắt/bật cảnh báo "chưa có phiếu" theo toà */}
       <MissingExpenseSettingsDialog
+        orgId={selectedOrganizationId}
+        period={startDate}
         open={missingCfgOpen}
         onOpenChange={setMissingCfgOpen}
         building={singleBuilding && !singleBuilding.is_virtual ? singleBuilding : null}

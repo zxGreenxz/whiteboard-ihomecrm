@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -89,6 +89,30 @@ describe('nguồn chứng từ bổ sung độc lập với số kế toán', ()
     await waitFor(() => expect(result.current.rows?.[0]?.cashState).toBe('PAID'));
     expect(result.current.rows?.[0]).toMatchObject({...original,utilityAccountId:meter,expense:900});
     expect(h.load).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+  it('tải lại cùng phạm vi giữ sổ, công tơ, vẫn báo đang chờ rồi xóa khi bị từ chối', async () => {
+    const {result,unmount} = mount();
+    await waitFor(() => expect(result.current.rows?.[0]?.cashState).toBe('PAID'));
+    let finish!: () => void;
+    h.load.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({data:null,error:{code:'42501'}});
+    }));
+    act(() => result.current.refetch());
+    await waitFor(() => expect(result.current.isFetching).toBe(true));
+    expect(result.current.rows?.[0]).toMatchObject({cashState:'PAID',utilityAccountId:meter});
+    act(() => finish());
+    await waitFor(() => expect(result.current.evidenceError).toBe(true));
+    expect(result.current.rows).toEqual([original]);
+    unmount();
+  });
+  it('không hiển thị lại công tơ và sổ cũ khi quyền xem phiếu đổi trong lúc tải', async () => {
+    const {result,unmount} = mount();
+    await waitFor(() => expect(result.current.rows?.[0]?.cashState).toBe('PAID'));
+    h.permissions = {income_expenses:{view:{org_wide:false,building_ids:[key(99)]}}};
+    act(() => result.current.refetch());
+    await waitFor(() => expect(result.current.rows).toEqual([original]));
+    expect(result.current.rows?.[0]?.utilityAccountId).toBeUndefined();
     unmount();
   });
   it('không đọc trạng thái ghi sổ khi không có quyền', async () => {

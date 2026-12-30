@@ -209,14 +209,13 @@ export function assessFee(
   const duplicateReason = canCompare ? markDuplicates(vouchers, utility) : undefined;
   const missingEvidence = utility && vouchers.some(v => !v.utilityAccountId);
   const missingPeriod = vouchers.length > 1 && vouchers.some(v => v.missingPeriod);
-  const incomplete = hidden || vouchers.some(v => v.ceilingUnchecked) || expected == null || paidAmount == null || !!rate?.historyIncomplete ||
+  const incomplete = hidden || vouchers.some(v => v.ceilingUnchecked) || expected == null || paidAmount == null ||
     missingEvidence || missingPeriod || !!rate?.ceilingRatioPending;
   const excluded = vouchers.some(v => v.profitAmount !== v.amount || v.needsReview);
   if (disabled) notes.push('Khoản đã tắt vẫn có phiếu. Kiểm tra cấu hình và chứng từ.');
   if (deferred) notes.push(dueDate ? 'Chưa đến hạn nhắc.' : 'Chưa ghi nhận đủ. Chưa đặt lịch nhắc.');
   if (excluded) notes.push('Mở phiếu chưa tính lợi nhuận để rà trước khi lập thêm.');
   if (!hidden && expected == null) notes.push('Chưa có mức đối chiếu cho kỳ này.');
-  if (rate?.historyIncomplete) notes.push('Kỳ cũ chưa lưu đầy đủ căn cứ.');
   if (rate?.ceilingRatioPending) notes.push('Chưa đủ số liệu để kiểm tra trần theo tỷ lệ.');
   if (paidAmount == null) notes.push('Chưa xác minh được ghi sổ.');
   if (missingEvidence) notes.push('Chưa xác định đủ công tơ.');

@@ -379,6 +379,21 @@ describe('kiểm chi theo kỳ, công tơ, mức áp dụng và hạn', () => {
     expect(testFee([rent('A',1)],opts).issues).toEqual([]);
     expect(testFee([rent('A',2_000_000)],opts).overCount).toBe(1);
   });
+  it('thiếu lịch sử của kỳ chỉ là một ghi chú, không biến từng phiếu thành việc phải rà', () => {
+    const feeRates = ['A', 'B'].map(buildingId => ({
+      buildingId, feeCategory: 'tien_nha', defaultAmount: 1_000_000, historyIncomplete: true,
+    }));
+    const buildings = ['A', 'B'].map(id => building(id, ['tien_nha']));
+    const paid = [rent('A', 1_000_000), rent('B', 1_000_000)];
+    const result = testFee(paid, { feeRates, buildings, closing: true });
+    expect(result).toMatchObject({ historyIncomplete: true, incompleteCount: 0, reviewCount: 0, issues: [] });
+    expect(result.cells.map(c => [c.status, c.note])).toEqual([['OK', ''], ['OK', '']]);
+    const changed = testFee([rent('A', 600_000), rent('B', 1_000_000, { cashState: null })], { feeRates, buildings });
+    expect(changed).toMatchObject({ historyIncomplete: true, incompleteCount: 1, shortCount: 1 });
+    expect(fixedFeePrefillAmount(changed.cells[0])).toBe(400_000);
+    expect(testFee(paid, { feeRates: [feeRates[1]], buildings, scopeBuildingIds: ['A'] }).historyIncomplete).toBe(false);
+  });
+
   it('giữ căn cứ đúng kỳ và rà chi phát sinh ở khoản đã tắt', () => {
     const hidden = {buildingId:'A',feeCategory:'tien_nha',defaultAmount:1_000_000,notApplicable:true,ruleVersion:'v1'};
     expect(testFee([],{feeRates:[hidden]}).cells).toEqual([]);

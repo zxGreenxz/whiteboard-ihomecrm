@@ -12,7 +12,7 @@
 // =============================================================================
 
 import { commissionNeedsReview, type CommissionCheckVoucher, type ProfitCommissionCheck } from '@/lib/profitCommissionChecks';
-import { fixedFeeNotice, type ProfitReportChecksResult, type RoomNotesSummary } from '@/lib/profitReportChecks';
+import { FEE_HISTORY_NOTE, fixedFeeNotice, type ProfitReportChecksResult, type RoomNotesSummary } from '@/lib/profitReportChecks';
 import { pendingVoucherLabel } from '@/lib/profitVerification';
 
 export type MobileAlertGroup = 'skew' | 'todo' | 'info';
@@ -187,7 +187,9 @@ export function buildMobileProfitAlerts(input: MobileAlertsInput): MobileAlerts 
   }
 
   const footnotes: string[] = [];
-  if (checks && checks.fixedFees.checkedBuildingCount > 0 && checks.fixedFees.issues.length === 0 && !checks.fixedFees.deferredCount) {
+  if (checks?.fixedFees.historyIncomplete) {
+    footnotes.push(FEE_HISTORY_NOTE);
+  } else if (checks && checks.fixedFees.checkedBuildingCount > 0 && checks.fixedFees.issues.length === 0 && !checks.fixedFees.deferredCount) {
     footnotes.push(`Chi cố định đủ ở ${checks.fixedFees.checkedBuildingCount} toà`);
   }
 
@@ -208,6 +210,8 @@ export function buildMobileProfitAlerts(input: MobileAlertsInput): MobileAlerts 
     bar = { kind: 'alerts', tone: 'neutral', lead: `${counts.info} ghi chú về số liệu`, rest: more(null) };
   } else if (checking) {
     bar = { kind: 'checking', text: 'Đang kiểm tra cảnh báo…' };
+  } else if (checks?.fixedFees.historyIncomplete) {
+    bar = { kind: 'alerts', tone: 'neutral', lead: 'Lưu ý về quy tắc của kỳ cũ', rest: null };
   } else if (items.length > 0 || footnotes.length > 0) {
     bar = { kind: 'ok', text: checks?.fixedFees.deferredCount ? 'Còn khoản chưa đến lịch' : footnotes[0] ?? 'Không có cảnh báo' };
   } else {
