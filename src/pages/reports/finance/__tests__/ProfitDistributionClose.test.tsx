@@ -100,6 +100,7 @@ vi.mock("@/components/shareholders/ProfitLockTab", () => ({
   default: (props: ComponentProps<typeof ProfitLockTab>) => {
     state.lock(props);
     return <>
+      {props.report?.settlements}
       <input aria-label="Nháp chốt" />
       {props.report?.buildingIds.map(id => <input key={id} type="checkbox" aria-label={`Chọn ${id}`} defaultChecked />)}
       {createPortal(<button onClick={state.confirm}>Xác nhận mẫu</button>, document.body)}

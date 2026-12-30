@@ -69,9 +69,9 @@ Rà riêng các khoản không thuộc KQKD (tiền cọc, chuyển nội bộ�
 **Bước 4**: **Chốt lợi nhuận theo từng nhà và chia cổ đông.** Ở trang **Báo cáo Lợi Nhuận**, tab **Chốt LN tháng** và **Cổ đông & tỷ lệ** mặc định ẩn — nhấp nhanh **3 lần** vào biểu tượng tròn bên trái tiêu đề **Báo cáo Lợi Nhuận** để hiện (tab ẩn có dấu **•**). Chi tiết: [Chia lợi nhuận cổ đông](/03-quan-ly-van-hanh/chia-loi-nhuan/).
 
 1. Tab **Cổ đông & tỷ lệ**: kiểm cổ đông, tỷ lệ theo toà (**Tỷ lệ gán đủ 100%**) và quy tắc **Lương điều hành** (trừ khỏi lợi nhuận từng nhà trước khi chia).
-2. Tab **Chốt LN tháng**: chọn tổ chức, tháng, năm; bấm **Tải lại số nguồn** nếu vừa sửa phiếu. Đọc dải KPI (**Kỳ chốt**, **Tổng quỹ sau lương**, **Đã phân bổ cổ đông**, **Chưa phân bổ**, **Source hash**) và bảng **Lợi nhuận theo nhà** (**Quỹ sau lương = LN tự tính + Điều chỉnh − Lương điều hành**).
-3. Với nhà có tỷ lệ cổ đông dưới 100%, chọn **Giữ lại lợi nhuận** hoặc **Chuyển kỳ sau** cho **Phần chưa phân bổ**, kèm lý do.
-4. Tick các nhà muốn chốt, bấm **Chốt N nhà đã chọn** rồi xác nhận **Chốt N nhà**. Chốt là **theo từng nhà**: nhà không tick giữ nguyên và phiếu của chúng vẫn sửa được.
+2. Trong báo cáo, chọn đúng tháng rồi bấm **Chốt lợi nhuận tháng**. Danh sách nhà ghi rõ nhà nào **Phải xử lý**, **Cần đối chiếu**, **Chốt được** hay **Đã chốt**.
+3. Mở từng nhà, làm theo hướng dẫn của từng mục: sửa phiếu, hoặc xác nhận giữ nguyên nếu số đã đúng. Công nợ, chỉ số công tơ và tỷ lệ cổ đông chỉ nhắc, không cản chốt. Phần chưa chia tự vào Quỹ lợi nhuận.
+4. Bấm **Chốt** kèm tên nhà, hoặc **Chốt N nhà đã xong**, đọc hộp xác nhận rồi bấm lần nữa. Chốt là **theo từng nhà**: nhà khác giữ nguyên và phiếu của chúng vẫn sửa được.
 5. Tab **Tổng quan**: bấm **+ Chi lợi nhuận** (hoặc **Chi** trên dòng cổ đông), chọn cổ đông, số tiền, sổ quỹ, ngày. Bạn là chủ công ty và đang giữ sổ đó thì thêm ảnh rồi bấm **Chi**, tiền ra khỏi sổ ngay. Không giữ sổ thì bấm **Lập phiếu**, phiếu nằm ở **Chưa chi**.
 
 ::: danger Chốt LN khoá mọi phiếu trong tháng của nhà đó

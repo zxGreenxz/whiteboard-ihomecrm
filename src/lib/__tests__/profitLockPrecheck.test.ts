@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   closeReviewIssues,
   landlordOperatedBuildingIds,
-  lockPrecheckSignature,
-  resolveLockPrecheck,
 } from '@/lib/profitLockPrecheck';
 import {
   FIXED_FEE_KINDS,
@@ -53,59 +51,19 @@ const checksFor = (scope: string[], rows: ProfitCheckRow[], skipRent: string[] =
     today: '2026-10-22',
   });
 
-describe('resolveLockPrecheck — lưới mềm trước khi chốt', () => {
-  it('không có nhà sắp chốt ⇒ idle, không chặn', () => {
-    expect(resolveLockPrecheck({ hasTargets: false, isLoading: true, isError: true, checks: null })).toEqual({
-      status: 'idle',
-      needsAck: false,
-      blocksConfirm: false,
-      issueCount: 0,
-    });
-  });
-
-  it('đang dò ⇒ chờ (chặn nút), không đoán là đủ', () => {
-    const p = resolveLockPrecheck({ hasTargets: true, isLoading: true, isError: false, checks: null });
-    expect(p).toMatchObject({ status: 'loading', blocksConfirm: true, needsAck: false });
-    // chưa có kết quả mà cũng không đang tải ⇒ vẫn là chờ
-    expect(resolveLockPrecheck({ hasTargets: true, isLoading: false, isError: false, checks: null }).status).toBe('loading');
-  });
-
-  it('lỗi dò ⇒ không chặn cứng nhưng phải tick xác nhận', () => {
-    expect(resolveLockPrecheck({ hasTargets: true, isLoading: false, isError: true, checks: null })).toMatchObject({
-      status: 'error',
-      needsAck: true,
-      blocksConfirm: false,
-    });
-  });
-
-  it('nhà sắp chốt thiếu tiền nhà ⇒ issues, phải tick; đủ ⇒ clean', () => {
-    const missing = checksFor(['b-a'], []);
-    const p = resolveLockPrecheck({ hasTargets: true, isLoading: false, isError: false, checks: missing });
-    expect(p).toMatchObject({ status: 'issues', needsAck: true, blocksConfirm: false, issueCount: 1 });
-
-    const ok = checksFor(['b-a'], [rent('b-a', 10_000_000, 'v1')]);
-    expect(resolveLockPrecheck({ hasTargets: true, isLoading: false, isError: false, checks: ok })).toMatchObject({
-      status: 'clean',
-      needsAck: false,
-    });
-  });
-
-  it('chỉ dò đúng nhà sắp chốt: nhà khác thiếu không làm phiền', () => {
+describe('dò đúng nhà sắp chốt', () => {
+  it('nhà khác thiếu không làm phiền nhà đã đủ', () => {
     const c = checksFor(['b-a'], [rent('b-a', 10_000_000, 'v1')]);
     expect(c.fixedFees.checkedBuildingCount).toBe(1);
     expect(c.fixedFees.issues).toHaveLength(0);
   });
 
-  it('có thể trùng (vượt 130% mức) cũng phải tick', () => {
-    const dup = checksFor(['b-b'], [rent('b-b', 10_000_000, 'v1'), rent('b-b', 10_000_000, 'v2')]);
-    const p = resolveLockPrecheck({ hasTargets: true, isLoading: false, isError: false, checks: dup });
-    expect(p.status).toBe('issues');
-    expect(dup.fixedFees.duplicateCount).toBe(1);
+  it('vượt 130% mức khai là có thể trùng', () => {
+    expect(checksFor(['b-b'], [rent('b-b', 10_000_000, 'v1'), rent('b-b', 10_000_000, 'v2')]).fixedFees.duplicateCount).toBe(1);
   });
 
   it('toà vận hành cho chủ nhà không bị đòi Tiền nhà', () => {
-    const c = checksFor(['b-a'], [], ['b-a']);
-    expect(c.fixedFees.issues).toHaveLength(0);
+    expect(checksFor(['b-a'], [], ['b-a']).fixedFees.issues).toHaveLength(0);
   });
 });
 
@@ -114,18 +72,6 @@ it('chỉ đối chiếu với 0 khi đã tải thành công và chi tiết th�
   expect(closeReviewIssues(rows, null, undefined)).toEqual([]);
   expect(closeReviewIssues(rows, null, [])).toMatchObject([{ kind: 'difference', label: 'Chênh chi phí' }]);
   expect(closeReviewIssues(rows, null, [rent('b-a', 100_000, 'a'), rent('b-b', 50_000, 'b')])).toEqual([]);
-});
-
-describe('lockPrecheckSignature — đổi tập cảnh báo thì phải tick lại', () => {
-  it('đổi nhà chọn hoặc đổi số ⇒ khác chữ ký; thứ tự chọn không quan trọng', () => {
-    const a = checksFor(['b-a', 'b-b'], []);
-    const s1 = lockPrecheckSignature(['b-a', 'b-b'], a, 'issues');
-    expect(lockPrecheckSignature(['b-b', 'b-a'], a, 'issues')).toBe(s1);
-    expect(lockPrecheckSignature(['b-a'], a, 'issues')).not.toBe(s1);
-    const b = checksFor(['b-a', 'b-b'], [rent('b-a', 1_000_000, 'v9')]);
-    expect(lockPrecheckSignature(['b-a', 'b-b'], b, 'issues')).not.toBe(s1);
-    expect(lockPrecheckSignature(['b-a', 'b-b'], null, 'error')).not.toBe(s1);
-  });
 });
 
 describe('landlordOperatedBuildingIds (F07 nhãn)', () => {

@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest';
+import type { ProfitBlockingVoucher } from '@/hooks/useShareholderProfit';
+import {
+  closeHouseState, closeTasksOf, closeTaskStamp, openTasks, withMarks, type CloseMark, type CloseTask, type MarkedTask,
+} from '@/lib/profitCloseTasks';
+import type { ProfitReviewIssue } from '@/lib/profitLockPrecheck';
+import type { FixedFeeCell } from '@/lib/profitReportChecks';
+
+// Số liệu giả, tròn.
+const issue = (kind: ProfitReviewIssue['kind'], key: string, them: Partial<ProfitReviewIssue> = {}): ProfitReviewIssue =>
+  ({ kind, buildingId: 'a', key, label: 'Nhãn', detail: 'Chi tiết', ...them });
+const fee = (them: Partial<FixedFeeCell>): ProfitReviewIssue => {
+  const cell = {
+    buildingId: 'a', buildingName: 'Nhà A', key: 'dien', label: 'Điện', status: 'MISSING', expected: 100_000, actual: 0,
+    pendingAmount: 0, gap: 100_000, ratio: 0, vouchers: [], ...them,
+  } as FixedFeeCell;
+  return issue('fixed', 'fixed-dien', { fee: cell, detail: `đã tính ${cell.actual}` });
+};
+const phieu = (n: number, amount: number) => ({ voucherId: 'v' + n, amount }) as FixedFeeCell['vouchers'][number];
+const chan = (type: 'INCOME' | 'EXPENSE', id: string | null, code: string): ProfitBlockingVoucher =>
+  ({ building_id: 'a', type, voucher_id: id, code }) as ProfitBlockingVoucher;
+const tasks = (issues: ProfitReviewIssue[], blockers: ProfitBlockingVoucher[] = [], groupMessage = '') =>
+  closeTasksOf({ period: '2026-12-01', blockers, issues, groupMessage });
+const one = (...issues: ProfitReviewIssue[]) => {
+  const list = tasks(issues);
+  expect(list).toHaveLength(1);
+  return list[0];
+};
+const mark = (task: CloseTask, them: Partial<CloseMark> = {}): CloseMark =>
+  ({ building_id: 'a', key: task.key, stamp: task.stamp, answer: task.keep ?? null, by: 'Kế toán', at: '2026-12-30T01:00:00Z', ...them });
+
+describe('ba mức của một nhà', () => {
+  it('công nợ, chỉ số và tỷ lệ cổ đông không cản chốt; các mục còn lại phải xử lý hoặc xác nhận', () => {
+    const list = tasks([
+      issue('share', 'share'), issue('debt', 'no-1', { amount: 200_000 }), issue('debt', 'no-2', { amount: 300_000 }), issue('meter', 'so-1'),
+      issue('rent', 'p1'), issue('rent', 'p1:overlap'), issue('return', 'tra'), issue('adjustment', 'sua'), issue('difference', 'diff-income'),
+      issue('commission', 'commission:MISSING:1'), issue('commission', 'commission:DUPLICATE:1'), issue('commission', 'commission:X:1'),
+      issue('expense', 'recurring:x:2026-12-05'), issue('stale', 'v9', { voucherId: 'v9' }), fee({}),
+    ], [chan('INCOME', 'v1', 'PT1')], 'Thiếu Nhà B');
+    expect(list.map(t => t.level)).toEqual([1, 1, ...Array(11).fill(2), 3, 3, 3]);
+    expect(list.filter(t => t.level === 3).map(t => t.key).sort()).toEqual(['debt', 'meter', 'share']);
+    expect(list.filter(t => t.level === 1).every(t => !t.keep)).toBe(true);
+    expect(list.filter(t => t.level > 1).every(t => !!t.keep)).toBe(true);
+    expect(openTasks(list)).toHaveLength(13);
+    expect(new Set(list.map(t => t.key)).size).toBe(list.length);
+    // Máy chủ nhận khoá tới 120 ký tự và dấu nội dung dạng hex.
+    expect(list.every(t => t.key.length <= 120 && /^[0-9a-f]{16}$/.test(t.stamp))).toBe(true);
+    expect(list.find(t => t.key === 'debt')?.title).toMatch(/^2 hoá đơn còn nợ 500\.000/);
+  });
+
+  it('cảnh báo cùng loại gom làm một mục, giữ từng dòng để mở', () => {
+    const task = one(issue('rent', 'p1', { roomName: '101', contractId: 'hd1' }), issue('rent', 'p2', { roomName: '102', contractId: 'hd2' }));
+    expect(task.title).toBe('2 phòng chưa tính đủ tiền thuê');
+    expect(task.rows.map(r => [r.name, r.actions.map(a => a.do)])).toEqual([['Phòng 101', ['contract']], ['Phòng 102', ['contract']]]);
+  });
+});
+
+describe('phiếu phải xử lý', () => {
+  it('mã phiếu chỉ hiện khi người xem mở được phiếu', () => {
+    const [thu, chi] = tasks([], [chan('INCOME', 'v1', 'PT-01'), chan('EXPENSE', null, 'PC-KIN')]);
+    expect(thu.title).toBe('Phiếu thu PT-01 chưa bấm Thu');
+    expect(thu.actions).toEqual([{ do: 'voucher', id: 'v1', label: 'Mở phiếu thu' }]);
+    expect(JSON.stringify(chi)).not.toContain('PC-KIN');
+  });
+
+  it('phiếu đã nằm ở mức phải xử lý thì không nhắc lại ở mục chờ lâu', () => {
+    const list = tasks([issue('stale', 'v1', { voucherId: 'v1' }), issue('stale', 'v2', { voucherId: 'v2' })], [chan('INCOME', 'v1', 'PT-01')]);
+    expect(list.map(t => [t.key, t.rows.length])).toEqual([['block:income', 0], ['stale', 1]]);
+  });
+});
+
+describe('chi cố định nói rõ sai theo chiều nào', () => {
+  it('thiếu phiếu làm lợi nhuận cao hơn thật, ghi dư làm thấp hơn', () => {
+    expect(one(fee({}))).toMatchObject({ over: 100_000, under: 0, title: 'Chưa có phiếu Điện' });
+    expect(one(fee({ status: 'SHORT', actual: 40_000, gap: 60_000 }))).toMatchObject({ over: 60_000, under: 0 });
+    expect(one(fee({ status: 'POSSIBLE_DUPLICATE', actual: 160_000, gap: 60_000, vouchers: [phieu(1, 160_000)] }))).toMatchObject({ over: 0, under: 60_000 });
+  });
+
+  it('chưa khai mức mà có hai phiếu cùng số tiền thì phần nghi dư là một phiếu', () => {
+    expect(one(fee({ status: 'POSSIBLE_DUPLICATE', duplicateReason: 'SAME_AMOUNT', expected: null, gap: 0, actual: 170_000,
+      vouchers: [phieu(1, 70_000), phieu(2, 70_000), phieu(3, 30_000)] }))).toMatchObject({ under: 70_000, keep: 'Giữ tất cả phiếu' });
+  });
+});
+
+describe('lần xác nhận chỉ còn đúng khi số liệu chưa đổi', () => {
+  const apply = (task: CloseTask, marks: CloseMark[]) => withMarks('a', [task], marks)[0];
+
+  it('đổi nội dung thì phải xem lại, đổi thứ tự hay sang ngày khác thì không', () => {
+    const truoc = one(issue('rent', 'p1', { detail: 'Thiếu 3 ngày' }), issue('rent', 'p2'));
+    expect(apply(truoc, [mark(truoc)]).mark?.by).toBe('Kế toán');
+    const daoThuTu = one(issue('rent', 'p2'), issue('rent', 'p1', { detail: 'Thiếu 3 ngày' }));
+    expect(apply(daoThuTu, [mark(truoc)]).mark).toBeTruthy();
+    for (const sau of [one(issue('rent', 'p1', { detail: 'Thiếu 9 ngày' }), issue('rent', 'p2')), one(issue('rent', 'p1', { detail: 'Thiếu 3 ngày' }))]) {
+      const task = apply(sau, [mark(truoc)]);
+      expect(task.mark).toBeUndefined();
+      expect(task.outdated?.stamp).toBe(truoc.stamp);
+      expect(openTasks([task])).toHaveLength(1);
+    }
+    // Số ngày chờ tự tăng mỗi ngày, không phải số liệu đổi.
+    expect(one(issue('stale', 'v1', { detail: '31 ngày' })).stamp).toBe(one(issue('stale', 'v1', { detail: '32 ngày' })).stamp);
+  });
+
+  it('số liệu không nằm trong phần chữ vẫn làm hết hiệu lực', () => {
+    const truoc = one(issue('adjustment', 'hd', { basis: '1:5000000' }));
+    expect(apply(one(issue('adjustment', 'hd', { basis: '2:3000000' })), [mark(truoc)]).outdated).toBeTruthy();
+  });
+
+  it('thêm phiếu cùng tổng vẫn là nội dung khác', () => {
+    const hai = one(fee({ status: 'POSSIBLE_DUPLICATE', duplicateReason: 'SAME_AMOUNT', actual: 2, vouchers: [phieu(1, 1), phieu(2, 1)] }));
+    const khac = one(fee({ status: 'POSSIBLE_DUPLICATE', duplicateReason: 'SAME_AMOUNT', actual: 2, vouchers: [phieu(1, 1), phieu(3, 1)] }));
+    expect(khac.stamp).not.toBe(hai.stamp);
+    expect(closeTaskStamp(['a'])).not.toBe(closeTaskStamp(['b']));
+  });
+
+  it('không dùng xác nhận của nhà khác, và mục phải xử lý không bỏ qua được bằng xác nhận', () => {
+    const rent = one(issue('rent', 'p1'));
+    expect(apply(rent, [mark(rent, { building_id: 'b' })]).mark).toBeUndefined();
+    const [block] = tasks([], [chan('INCOME', 'v1', 'PT-01')]);
+    expect(openTasks([apply(block, [mark(block)])])).toHaveLength(1);
+  });
+});
+
+describe('trạng thái của nhà', () => {
+  const rent = one(issue('rent', 'p1'));
+  const kept: MarkedTask = { ...rent, mark: mark(rent) };
+  const block = tasks([], [chan('INCOME', 'v1', 'PT-01')])[0];
+  const state = (them: Partial<Parameters<typeof closeHouseState>[0]>) =>
+    closeHouseState({ locked: false, checking: false, tasks: [], mates: [], incomplete: false, ...them });
+
+  it('xếp theo thứ nặng nhất, không báo chốt được khi còn điều chưa rõ', () => {
+    expect(state({ locked: true, tasks: [block] })).toBe('dong');
+    expect(state({ checking: true, tasks: [block] })).toBe('chan');
+    expect(state({ checking: true })).toBe('kiem');
+    expect(state({ tasks: [rent] })).toBe('xem');
+    expect(state({ tasks: [kept], mates: [[rent]] })).toBe('cho');
+    expect(state({ tasks: [kept], incomplete: true })).toBe('thieu');
+    expect(state({ tasks: [kept, one(issue('meter', 'so-1'))] })).toBe('xong');
+  });
+});

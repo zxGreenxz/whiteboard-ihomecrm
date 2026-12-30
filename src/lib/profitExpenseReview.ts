@@ -17,6 +17,8 @@ export interface ProfitExpenseIssue {
   contractId?: string;
   roomId?: string;
   roomName?: string;
+  /** Số liệu không nằm trong phần chữ. Đổi thì lần xác nhận trước hết hiệu lực. */
+  basis?: string;
   kind: 'commission' | 'pending' | 'expense';
 }
 
@@ -68,6 +70,7 @@ export function reviewCommissions(scope: ExpenseReviewScope, checks: Awaited<Ret
     issues.set(key, {
       kind: 'commission', key, buildingId: room.building_id, roomId: room.id, roomName: room.name,
       contractId: contract.id, label: commissionCheckLabel({ ...row, complete }), detail: `${reference} · ${detail}`,
+      basis: row.vouchers.map(v => `${v.voucher.id}:${v.voucher.total_amount}`).sort().join(),
     });
   }
 
@@ -83,7 +86,7 @@ export function reviewCommissions(scope: ExpenseReviewScope, checks: Awaited<Ret
     const key = `commission:orphan:${voucher.id}`;
     issues.set(key, {
       kind: 'commission', key, buildingId: room.building_id, roomId: room.id, roomName: room.name,
-      voucherId: voucher.id, label: 'Phiếu hoa hồng chưa gắn hợp đồng',
+      voucherId: voucher.id, label: 'Phiếu hoa hồng chưa gắn hợp đồng', basis: String(voucher.total_amount),
       detail: `${voucher.code || 'Phiếu chi'} ngày ${formatISODateVN(voucher.voucher_date)} · Kiểm tra hợp đồng của phòng ${room.name}.`,
     });
   }

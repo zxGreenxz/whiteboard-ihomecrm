@@ -13,7 +13,7 @@ import { login, trackConsoleErrors } from "./auth";
 const ROUTE = "/reports/finance/profit-distribution";
 const WRITE_RPCS = new Set([
   "profit_close_v2", "profit_reclose_v2", "profit_unlock_v2", "profit_reset_checked_v2", "profit_reset_v2",
-  "landlord_settlement_close_v1", "landlord_settlement_reopen_v1",
+  "landlord_settlement_close_v1", "landlord_settlement_reopen_v1", "profit_close_mark_v1",
 ]);
 
 async function openHub(page: Page) {
@@ -170,15 +170,33 @@ for (const width of [1440, 390]) {
     await trigger.click();
     const panel = page.locator("#profit-month-close");
     await expect(panel).toBeVisible();
-    const review = panel.getByRole("region", { name: "Kiểm tra trước khi chốt" });
-    await expect(review).toBeVisible({ timeout: 45_000 });
-    await expect(panel.getByRole("checkbox", {name:"Chọn tất cả nhà"})).toBeVisible();
+    // Mở ra là danh sách nhà. Máy tính hiện sẵn nhà đầu tiên cần xử lý, điện thoại bấm vào nhà mới sang trang của nhà đó.
+    const filters = panel.getByRole("group", { name: "Lọc nhà theo trạng thái" });
+    await expect(filters).toBeVisible({ timeout: 45_000 });
+    await expect(panel.getByText("Đang kiểm tra", { exact: true })).toHaveCount(0, { timeout: 45_000 });
+    await expect(panel.getByText(/Chưa tải được các mục đã xác nhận/)).toHaveCount(0);
     await expect(panel.getByText(/sổ quỹ chưa chốt/i)).toHaveCount(0);
+    const noOverflow = async (name: string) => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+      await page.screenshot({ path: testInfo.outputPath(name + "-" + width + ".png") });
+    };
+    await filters.scrollIntoViewIfNeeded();
+    await noOverflow("danh-sach-nha");
+    const house = panel.getByRole("region", { name: /^Chốt lợi nhuận / });
+    if (width === 390) {
+      await expect(house).toBeHidden();
+      await panel.locator(".pc-house").first().click();
+    }
+    await expect(house).toBeVisible();
+    await expect(house.getByText("Lợi nhuận sau lương", { exact: true })).toBeVisible();
+    await noOverflow("tung-nha");
+    if (width === 390) {
+      await house.getByRole("button", { name: "Về danh sách nhà" }).click();
+      await expect(house).toBeHidden();
+    }
+    await panel.getByRole("button", { name: "Bảng số", exact: true }).click();
+    await expect(panel.getByRole("checkbox", {name:"Chọn tất cả nhà"})).toBeVisible();
     await expect(panel.getByText("Chuyển kỳ sau", { exact: true })).toHaveCount(0);
-    await expect(review.getByText(/Đang đối chiếu thu chi/)).toHaveCount(0, {timeout: 30_000});
-    await review.scrollIntoViewIfNeeded();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
-    await page.screenshot({ path: testInfo.outputPath("kiem-tra-chot-" + width + ".png") });
     const heading = panel.getByRole("heading", { name: /^Chốt lợi nhuận · / });
     const period = (await heading.innerText()).split(" · ")[1];
     const [month, year] = period.split("/").map(Number);
@@ -228,7 +246,7 @@ for (const width of [1440, 390]) {
     await trigger.click();
     await expect(panel).toBeVisible();
     // Fixture sổ lợi nhuận chỉ tạo nhà thuê. Kiểm liên kết khi kỳ này có nhà vận hành được phép xem.
-    const operated = panel.getByText(/^Chỉ chốt nhà thuê để cho thuê lại\./);
+    const operated = panel.getByText("Quyết toán riêng, không chốt ở đây", { exact: true });
     if (await operated.count()) {
       const link = panel.getByRole("link", { name: "Xem quyết toán vận hành", exact: true }).first();
       await expect(link).toBeVisible();

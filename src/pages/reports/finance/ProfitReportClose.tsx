@@ -235,6 +235,10 @@ export function useProfitReportClose({
   const report = panel !== "initial" && {
     organizationId: selectedOrganizationId, period, buildingIds: leaseIds,
     filtered: scope.filtered, partialView, blocked,
+    settlements: !blocked && settlements,
+    // Trên điện thoại màn Lợi nhuận không có tab này.
+    sharesHref: !mobile && canUse(scope.perms, "shareholder_profit", "manage_shareholders")
+      ? "/reports/finance/profit-distribution?tab=config" : undefined,
     ...(!blocked && actions.closeActions(leaseIds)),
   };
   return {
@@ -255,21 +259,13 @@ export function useProfitReportClose({
       {blocked && expanded && !issue && !reportError && <p role="status">Đang cập nhật dữ liệu chốt tháng…</p>}
       <section id="profit-month-close" aria-label={label} hidden={!expanded || blocked} aria-busy={blocked}
         {...(blocked && { inert: "", onClickCapture: blockCloseAction, onSubmitCapture: blockCloseAction })}
-        className={mobile ? "ph !m-0 !min-h-0 max-h-[70dvh] w-full min-w-0 overflow-auto rounded-xl border p-3 [&_.ph-card__foot]:flex-wrap" : "min-w-0"}>
+        className={mobile ? "ph !m-0 !min-h-0 max-h-[85dvh] w-full min-w-0 overflow-auto rounded-xl border p-3 pb-0 [&_.ph-card__foot]:flex-wrap" : "min-w-0"}>
         {report && (
-          <>
-            {!blocked && operated.length > 0 && (
-              <div className="mb-3 rounded-lg bg-white p-3 text-sm">
-                <p className="mb-2">Chỉ chốt nhà thuê để cho thuê lại. Các nhà vận hành dưới đây được quyết toán riêng.</p>
-                {settlements}
-              </div>
-            )}
-            <ProfitLockTab
-              key={`${scopeKey}:${activeKey}`}
-              organizations={[closeOrg]}
-              report={report}
-            />
-          </>
+          <ProfitLockTab
+            key={`${scopeKey}:${activeKey}`}
+            organizations={[closeOrg]}
+            report={report}
+          />
         )}
       </section>
     </>),

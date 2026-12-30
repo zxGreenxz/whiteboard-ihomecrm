@@ -288,6 +288,7 @@ const PROFIT_SYSTEM_MESSAGES: readonly string[] = [
   "Không bắt buộc cho lần chốt đầu",
   "Bắt buộc: lý do đặt lại",
   "Bắt buộc: mô tả vì sao cần thay snapshot đã chốt",
+  "Bắt buộc: vì sao cần thay số đã chốt",
   "reason must contain 8..1000 characters",
 ];
 

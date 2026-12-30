@@ -24,7 +24,7 @@ const room = { ...scope, id: 'r', name: 'Phòng A', contracts: [{
 }] };
 const invoice = { ...scope, id: 'bill', room_id: 'r', contract_id: 'c', billing_month: '2024-02',
   kind: 'MONTHLY', status: 'PARTIAL_PAID', paid_amount: 10, total_amount: 100, remaining_amount: 90,
-  adjustment_review_status: 'PENDING', invoice_items: [] };
+  adjustment_review_status: 'PENDING', adjustment_revision: 1, invoice_items: [] };
 const overlap = { ...scope, id: 'first', contract_id: 'c', billing_month: '2024-01',
   invoice_items: [{ type: 'RENT', from_date: '2024-01-15', to_date: '2024-02-29' }] };
 const query = (data: unknown) => ({ data, isSuccess: true, refetch: vi.fn() });
