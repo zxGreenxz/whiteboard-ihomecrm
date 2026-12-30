@@ -3,7 +3,7 @@
 // Bấm «Chia sẻ» trên một mục mới sinh ID + mật khẩu cho người khác nick (trang /xem-file).
 // =============================================================================
 import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
-import { Copy, Images, Paperclip, Send, Share2, Trash2, UploadCloud, X } from "lucide-react";
+import { Copy, Paperclip, Send, Share2, Trash2, UploadCloud, X } from "lucide-react";
 import { toast } from "sonner";
 import MainLayout from "@/components/layout/MainLayout";
 import { SkeletonBar } from "@/components/loading/LoadingState";
@@ -116,7 +116,6 @@ function Composer({ userId, area, onSent }: { userId: string; area: RefObject<HT
   const [files, setFiles] = useState<DraftFile[]>([]);
   const [progress, setProgress] = useState(0);
   const draftId = useRef(crypto.randomUUID());
-  const album = useRef<HTMLInputElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const send = useSendBoxItem();
 
@@ -127,17 +126,6 @@ function Composer({ userId, area, onSent }: { userId: string; area: RefObject<HT
     const added = fit.slice(0, PERSONAL_BOX_MAX_FILES).map((file) => ({ key: crypto.randomUUID(), file }));
     if (added.length) setFiles((current) => [...current, ...added].slice(0, PERSONAL_BOX_MAX_FILES));
   }, [files.length]);
-  const chooseFiles = (input: HTMLInputElement) => {
-    const picked = Array.from(input.files ?? []);
-    input.value = "";
-    if (input === album.current) {
-      const images = picked.filter((file) => file.type.startsWith("image/"));
-      if (images.length < picked.length) toast.error("Chỉ chọn ảnh từ album. Với tệp khác, hãy bấm Tệp.");
-      addFiles(images);
-    } else {
-      addFiles(picked);
-    }
-  };
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
     if (send.isPending || (!text.trim() && !files.length)) return;
@@ -171,19 +159,16 @@ function Composer({ userId, area, onSent }: { userId: string; area: RefObject<HT
           </ul>
         )}
         <div className="flex items-end gap-2">
-          <input ref={album} type="file" accept="image/*" multiple hidden disabled={send.isPending} data-testid="box-photo-input"
-            onChange={(event) => chooseFiles(event.currentTarget)} />
+          {/* Để thiết bị tự hiện các nguồn ảnh và tệp mà nó hỗ trợ. */}
           <input ref={picker} type="file" multiple hidden disabled={send.isPending} data-testid="box-file-input"
-            onChange={(event) => chooseFiles(event.currentTarget)} />
-          <Button type="button" variant="outline" size="icon" className="h-11 w-11 shrink-0 flex-col gap-0.5 text-xs lg:hidden"
-            aria-label="Chọn ảnh từ album" disabled={send.isPending} onClick={() => album.current?.click()}>
-            <Images className="h-5 w-5" aria-hidden="true" />
-            Ảnh
-          </Button>
-          <Button type="button" variant="outline" size="icon" className="h-11 w-11 shrink-0 flex-col gap-0.5 text-xs"
-            aria-label="Chọn tệp" disabled={send.isPending} onClick={() => picker.current?.click()}>
+            onChange={(event) => {
+              addFiles(Array.from(event.currentTarget.files ?? []));
+              event.currentTarget.value = "";
+            }} />
+          <Button type="button" variant="outline" size="icon" className="h-11 w-auto shrink-0 flex-col gap-0.5 px-2 text-xs lg:w-11"
+            aria-label="Đính kèm ảnh hoặc tệp" disabled={send.isPending} onClick={() => picker.current?.click()}>
             <Paperclip className="h-5 w-5" aria-hidden="true" />
-            <span className="lg:hidden">Tệp</span>
+            <span className="lg:hidden">Đính kèm</span>
           </Button>
           <Textarea value={text} onChange={(event) => setText(event.target.value)} maxLength={PERSONAL_BOX_MAX_TEXT} rows={1} disabled={send.isPending}
             aria-label="Nội dung" placeholder="Nhập nội dung" className="max-h-40 min-h-[44px] min-w-0 flex-1 resize-none text-base"
