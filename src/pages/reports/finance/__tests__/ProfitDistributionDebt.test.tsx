@@ -33,7 +33,8 @@ vi.mock('@/hooks/usePersistedState', () => ({
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'o' }) }));
 vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => ({ isSuccess: true, data: data.buildings }) }));
 vi.mock('@/hooks/useAccrualReport', () => ({ useAccrualMonthReport: () => ({
-  data: { rows: data.lastDay ? data.rows.slice(1) : data.pending.size ? data.rows.map(r => ({ ...r, debtInvoiceMonth: undefined })) : data.rows,
+  data: { rows: data.lastDay ? data.rows.slice(1) : data.pending.size || data.currentInvoice
+    ? data.rows.map(r => ({ ...r, debtInvoiceMonth: undefined })) : data.rows,
     totalIncome: 640000, totalExpense: 0 },
 }) }));
 vi.mock('@/hooks/useProfitPostLock', () => ({
@@ -106,6 +107,15 @@ vi.mock('@/components/reports/ProfitRowFilters', () => ({ ProfitFilterBar: () =>
 afterEach(() => {
   cleanup(); data.pending.clear(); data.lastDay = false; data.summary.mockClear();
   data.cash = false; data.currentInvoice = false;
+});
+
+it.each([true, false])('kỳ phân bổ đã có khoản thu hoá đơn, thiếu danh sách vẫn không báo trống hoặc thiếu hoá đơn (điện thoại %s)', phone => {
+  data.phone = phone;
+  data.currentInvoice = true;
+  render(<MemoryRouter><ProfitDistributionReport /></MemoryRouter>);
+  const rows = screen.getAllByTestId(phone ? 'profit-mobile-row-income' : 'profit-income-row');
+  expect(rows).toHaveLength(2);
+  expect(screen.queryByText(/Chưa có hoá đơn tháng này|Trống 30 ngày/)).toBeNull();
 });
 
 it.each([true, false])('ngày phiếu tháng 1, thu nợ tháng 12 không thay hoá đơn tháng 1 ở bảng và cảnh báo (điện thoại %s)', phone => {

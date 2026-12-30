@@ -5,6 +5,7 @@ import {
   buildFeeKeyContext,
   endedUnsettledNoteText,
   fixedFeePrefillAmount,
+  fixedFeeReviewNotice,
   classifyFixedFee,
   computeFixedFeeChecks,
   computeProfitReportChecks,
@@ -246,6 +247,15 @@ describe('kiểm chi theo kỳ, công tơ, mức áp dụng và hạn', () => {
       period: '2026-10-01', today: '2026-11-01',
       feeRates: [{buildingId:'A', feeCategory:'tien_nha', defaultAmount:1_000_000}], ...opts,
     });
+  it('ưu tiên khoản chưa tính lợi nhuận dù chưa thấy sổ, giữ lý do nhưng chỉ đếm một lần', () => {
+    const fee = rent('A', 1_000_000, { cashState: null, countedInProfit: false });
+    const fees = testFee([fee]);
+    expect(fees.issues[0]).toMatchObject({ status: 'REVIEW', profitAmount: 0, incomplete: true });
+    expect(fees.issues[0].note).toContain('Chưa xác minh được ghi sổ');
+    expect(fixedFeeReviewNotice(fees)).toMatchObject({ title: 'Nên đối chiếu · 1 khoản', needsReview: true });
+    const paidUnknown = testFee([{ ...fee, countedInProfit: true }]);
+    expect(fixedFeeReviewNotice(paidUnknown)).toMatchObject({ title: 'Chưa kiểm đủ · 1 khoản', needsReview: false });
+  });
   const electric = (meter: string | null, amount: number, extra: Partial<ProfitCheckRow> = {}) =>
     row({ buildingId:'A', expense:amount, typeId:'t-elec', utilityType:'ELECTRIC', utilityAccountId:meter, ...extra });
   const utilities = (rows: ProfitCheckRow[]) => testFee(rows, {

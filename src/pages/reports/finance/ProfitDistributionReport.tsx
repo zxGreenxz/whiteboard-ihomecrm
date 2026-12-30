@@ -525,7 +525,7 @@ function ProfitDistributionDesktop({ closeOrganizations = [], openClose = false 
           expenseRankOf(b.category, b.typeName, b.description, b.fixedRank) || sorter(a, b),
     );
 
-    const { anyIncomeRooms, invoicedIncomeRooms } = incomeRoomsForPeriod(inc, startDate, periodInvoices);
+    const { anyIncomeRooms, invoicedIncomeRooms } = incomeRoomsForPeriod(inc, startDate, periodInvoices, accrualMode);
     if (!vacantNotes) {
       inc.sort(sorter);
       return { incomeRows: inc, expenseRows: exp, invoicedIncomeRooms };

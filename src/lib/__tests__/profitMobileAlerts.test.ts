@@ -78,6 +78,11 @@ describe('buildMobileProfitAlerts', () => {
     const a = buildMobileProfitAlerts(base({ checks: checks(fees) }));
     const text = 'Chưa ghi nhận · 1 khoản · Chưa đến lịch · 1 khoản';
     expect(a.items).toMatchObject([{ key: 'review', title: text, group: 'info', counted: false }]);
+    expect(a.items[0].sub).not.toContain('Chưa ghi nhận');
+    const withReview = buildMobileProfitAlerts(base({ checks: checks({ ...fees, incompleteCount: 1 }) }));
+    expect(withReview.items).toMatchObject([{
+      key: 'review', title: 'Chưa kiểm đủ · 1 khoản', value: null, sub: expect.stringContaining(text),
+    }]);
     expect(a.bar).toEqual({ kind: 'ok', text });
     expect(a.counts).toEqual({ skew: 0, todo: 0, info: 0 });
   });

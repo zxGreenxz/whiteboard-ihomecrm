@@ -82,6 +82,22 @@ it('không lấy ngày phiếu làm kỳ hoá đơn, không nhận nhầm phòng
     .toEqual({ anyIncomeRooms: new Set(['r']), invoicedIncomeRooms: new Set() });
 });
 
+it('kỳ phân bổ nhận đúng khoản khi chưa tải hoặc thiếu quyền xem hoá đơn, vẫn loại nợ cũ và đối chiếu khi có dữ liệu', () => {
+  const row = { roomId: 'r', buildingId: 'a', invoiceId: 'hd', amount: 100 };
+  const valid = { anyIncomeRooms: new Set(['r']), invoicedIncomeRooms: new Set(['r']) };
+  const empty = { anyIncomeRooms: new Set(), invoicedIncomeRooms: new Set() };
+  for (const invoices of [undefined, []]) {
+    expect(incomeRoomsForPeriod([row], period, invoices, true)).toEqual(valid);
+    expect(incomeRoomsForPeriod([{ ...row, debtInvoiceMonth: 1 }], period, invoices, true)).toEqual(empty);
+    expect(incomeRoomsForPeriod([row], period, invoices, false)).toEqual(empty);
+  }
+  const invoice = incomeInvoice.parse({ ...inv, id: 'hd' });
+  expect(incomeRoomsForPeriod([row], period, [invoice], true)).toEqual(valid);
+  for (const changed of [{ room_id: 'other' }, { building_id: 'other' }, { billing_month: '2023-02' }]) {
+    expect(incomeRoomsForPeriod([row], period, [{ ...invoice, ...changed }], true)).toEqual(empty);
+  }
+});
+
 it('không nhắc thiếu khi dòng thu trong kỳ đã gắn hoá đơn, vẫn giữ nợ phải thu', () => {
   const notes = notesOf([{ ...next, start_date: period, start_billing_date: period }]);
   const invoices = [incomeInvoice.parse({ ...inv, id: 'hd' })];

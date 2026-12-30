@@ -21,17 +21,20 @@ type IncomeRow = {
   amount: number;
 };
 
-/** Ngày phiếu không cho biết kỳ hoá đơn. Thu nợ cũ không thay hoá đơn của phòng trong kỳ này. */
-export function incomeRoomsForPeriod(rows: readonly IncomeRow[], period: string, invoices: RoomReviewSources['invoices']) {
+/** Phiếu phân bổ theo kỳ hoá đơn đã được máy chủ chọn tháng, trừ thu nợ cũ có debtInvoiceMonth.
+ * Ngày phiếu không cho biết kỳ hoá đơn nên luôn cần đối chiếu với danh sách của tháng. */
+export function incomeRoomsForPeriod(rows: readonly IncomeRow[], period: string, invoices: RoomReviewSources['invoices'],
+  accrualMode = false) {
   const month = period.slice(0, 7);
-  const current = new Map(invoices?.filter(i => i.billing_month === month).map(i => [i.id, i]));
+  const byId = new Map(invoices?.map(i => [i.id, i]));
   const anyIncomeRooms = new Set<string>();
   const invoicedIncomeRooms = new Set<string>();
   for (const row of rows) {
     if (!row.roomId || row.debtInvoiceMonth || !(row.amount > 0)) continue;
     if (row.invoiceId) {
-      const invoice = current.get(row.invoiceId);
-      if (!invoice || invoice.room_id !== row.roomId || invoice.building_id !== row.buildingId) continue;
+      const invoice = byId.get(row.invoiceId);
+      if (!invoice && !accrualMode) continue;
+      if (invoice && (invoice.billing_month !== month || invoice.room_id !== row.roomId || invoice.building_id !== row.buildingId)) continue;
       invoicedIncomeRooms.add(row.roomId);
     }
     anyIncomeRooms.add(row.roomId);

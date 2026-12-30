@@ -107,9 +107,11 @@ export function buildMobileProfitAlerts(input: MobileAlertsInput): MobileAlerts 
         sub: `${f.duplicateBuildingCount} toà · kiểm tra kỳ gốc và các lần trả`, value: null, detail: 'duplicate' });
     }
     if (f.cells.length && feeReview) {
+      const schedule = feeReview.title !== feeReview.deferred ? feeReview.deferred : '';
       push({ key: 'review', group: feeReview.needsReview ? 'todo' : 'info',
-        title: feeReview.title, sub: 'Đã lập, tính chi phí, đã chi và kỳ gốc từng phiếu',
-        value: feeReview.deferred && feeReview.title !== feeReview.deferred ? feeReview.deferred : null, detail: 'review',
+        title: feeReview.title,
+        sub: [schedule, 'Đã lập, tính chi phí, đã chi và kỳ gốc từng phiếu'].filter(Boolean).join(' · '),
+        value: null, detail: 'review',
         counted: Boolean(f.reviewCount || f.incompleteCount) });
     }
   }

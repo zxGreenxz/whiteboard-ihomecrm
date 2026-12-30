@@ -270,10 +270,13 @@ export function fixedFeeReviewNotice(fees: FixedFeeChecks) {
     unscheduled && `Chưa ghi nhận · ${unscheduled} khoản`,
     scheduled && `Chưa đến lịch · ${scheduled} khoản`,
   ].filter(Boolean).join(' · ');
-  const review = fees.issues.filter(c => c.status === 'REVIEW' && !c.incomplete).length;
+  // Cùng thứ tự ưu tiên với bước chốt. Vẫn giữ lý do thiếu nguồn trong chi tiết khoản.
+  const toReview = fees.issues.filter(c => c.status === 'REVIEW' && (!c.incomplete || c.profitAmount !== c.actual));
+  const review = toReview.length;
+  const incomplete = fees.incompleteCount - toReview.filter(c => c.incomplete).length;
   const title = [
     review && `Nên đối chiếu · ${review} khoản`,
-    fees.incompleteCount && `Chưa kiểm đủ · ${fees.incompleteCount} khoản`,
+    incomplete && `Chưa kiểm đủ · ${incomplete} khoản`,
   ].filter(Boolean).join(' · ');
   return { title: title || deferred || 'Chi tiết phí theo tòa', deferred, needsReview: review > 0 };
 }

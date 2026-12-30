@@ -86,6 +86,27 @@ describe('ProfitAlertsMobile', () => {
     expect(within(sheet).queryByRole('button', { name: /Phòng trống/ })).toBeNull();
   });
 
+  it('lịch dài nằm dưới tên mục, được xuống dòng và không chiếm cột số tiền', () => {
+    const buildings = Array.from({ length: 44 }, (_, i) => ({
+      id: String(i), name: 'Toà ' + i, hidden_fixed_expenses: KEEP_ONLY_RENT,
+    }));
+    const result = computeProfitReportChecks({
+      buildings, rows: [rentRow('0', 'b1', 20_000_000)], period: '2026-10-01', today: '2026-10-06',
+      feeRates: ['1', '2', '3'].map(buildingId => ({
+        buildingId, feeCategory: 'tien_nha', defaultAmount: 20_000_000, dueDay: 15,
+      })),
+    });
+    show(props({ checks: result, roomSummary: null }));
+    fireEvent.click(screen.getByTestId('profit-alert-bar'));
+    const row = screen.getByTestId('profit-alert-review');
+    const title = within(row).getByText('Chưa kiểm đủ · 1 khoản');
+    const sub = within(row).getByText(/Chưa ghi nhận · 40 khoản · Chưa đến lịch · 3 khoản/);
+    expect(sub.parentElement).toBe(title.parentElement);
+    expect(sub.className).toContain('whitespace-normal');
+    expect(sub.className).not.toMatch(/truncate|nowrap|line-clamp/);
+    expect(row.querySelector('.font-mono')).toBeNull();
+  });
+
   it('chỉ thiếu mức phí hoặc bằng chứng ghi sổ là ghi chú, không báo đỏ', () => {
     const result = computeProfitReportChecks({
       buildings: [{ id: 'B', name: 'Toà B', hidden_fixed_expenses: KEEP_ONLY_RENT }],

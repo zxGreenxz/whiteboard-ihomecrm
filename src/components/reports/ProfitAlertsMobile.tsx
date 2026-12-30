@@ -206,10 +206,10 @@ function AlertRow({ item, tone, onPick }: { item: MobileAlertItem; tone: MobileA
     <>
       <span className="min-w-0 flex-1">
         <span className="block break-words text-[13.5px] font-bold text-[#1b1813]">{item.title}</span>
-        <span className="block truncate text-[11.5px] text-[#6b6559]">{item.sub}</span>
+        <span className="block whitespace-normal break-words text-[11.5px] text-[#6b6559]">{item.sub}</span>
       </span>
       {item.value && (
-        <span className={cn("shrink-0 whitespace-nowrap font-mono text-[12.5px] font-bold", tone === "skew" ? "text-[#8f2a24]" : "text-[#1b1813]")}>
+        <span className={cn("max-w-[40%] shrink-0 whitespace-normal break-words text-right font-mono text-[12.5px] font-bold", tone === "skew" ? "text-[#8f2a24]" : "text-[#1b1813]")}>
           {item.value}
         </span>
       )}
