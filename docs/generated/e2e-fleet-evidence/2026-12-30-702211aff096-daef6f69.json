@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "failed",
+  "commit": "702211aff096641887e26b65656969e330f386da",
+  "fleetTree": "546725bc438a11a963aba6be6c01c30bda01c21b",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "702211aff096641887e26b65656969e330f386da",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "claude"
+  },
+  "reportSha256": "5b945a38839f4f2c3ff007452a0d09c6067016746be978d72b56afb12b510969",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "daef6f69-1218-44d3-bb3c-07b49b151cab",
+  "startedAt": "2026-12-30T13:51:46.538Z",
+  "completedAt": "2026-12-30T13:55:20.139Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/profit-hub-redesign.spec.ts",
+      "tests": 5,
+      "passed": 3,
+      "failed": 2,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CloseTask } from '@/lib/profitCloseTasks';
 import { useProfitCloseMarks } from '../useProfitCloseMarks';
@@ -21,7 +21,7 @@ function mount(period: string) {
   });
 }
 beforeEach(() => { vi.resetAllMocks(); });
-afterEach(cleanup);
+afterEach(() => { cleanup(); onlineManager.setOnline(true); });
 
 it('đổi kỳ khi đang lưu: xác nhận nằm lại ở kỳ lúc bấm', async () => {
   let save!: (value: unknown) => void;
@@ -36,6 +36,16 @@ it('đổi kỳ khi đang lưu: xác nhận nằm lại ở kỳ lúc bấm', as
   await act(async () => save(reply('2026-11-01', [row('a', 'rent')])));
   await waitFor(() => expect(result.current.mutation.isPending).toBe(false));
   expect(result.current.query.data).toEqual([]);
+});
+
+it('bấm lúc mất mạng thì gửi và báo lỗi ngay, không để dành tới khi đã sang kỳ khác', async () => {
+  mocks.rpc.mockImplementation((fn: string, args: { p_period_month: string }) => fn === 'profit_close_mark_v1'
+    ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(reply(args.p_period_month, [])));
+  const { result } = mount('2026-11-01');
+  await waitFor(() => expect(result.current.query.data).toEqual([]));
+  act(() => { onlineManager.setOnline(false); result.current.mutation.mutate({ buildingId: 'a', tasks: [task], kept: true }); });
+  await waitFor(() => expect(result.current.mutation.isError).toBe(true));
+  expect(mocks.rpc.mock.calls.filter(([fn]) => fn === 'profit_close_mark_v1')).toHaveLength(1);
 });
 
 it('trả lời của máy chủ chỉ thay phần của nhà vừa bấm', async () => {

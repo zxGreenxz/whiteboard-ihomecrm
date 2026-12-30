@@ -42,6 +42,8 @@ export function useProfitCloseMarks(organizationId: string, period: string, enab
   });
   const mutation = useMutation({
     meta: { handlesFeedback: true },
+    // Mất mạng thì báo lỗi ngay. Để chờ thì có mạng lại mới gửi, lúc đó người dùng có thể đã sang kỳ khác.
+    networkMode: 'always',
     mutationFn: async ({ buildingId, tasks, kept }: { buildingId: string; tasks: readonly CloseTask[]; kept: boolean }) => {
       const { data, error } = await db.rpc('profit_close_mark_v1', {
         p_organization_id: organizationId,

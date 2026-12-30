@@ -102,7 +102,7 @@ export function CloseTaskCard({ task, open, onToggle, actions, blocked, busy, on
             </ul>
           )}
           {waits && <p className="pc-note">Xử lý xong phiếu ở mục Phải xử lý trước rồi mới lập thêm, vì khoản này có thể nằm trong phiếu đó.</p>}
-          {!usable.length && !rowAction && !waits && task.level < 3 && (
+          {!usable.length && !rowAction && !waits && task.level < 3 && task.key !== "group" && (
             <p className="pc-note">{!actions ? "Màn này không mở được chứng từ. Xem ở Thu chi, Hoá đơn hoặc Hợp đồng, hay nhờ người có quyền kiểm tra." : task.level === 1 ? "Nhờ người có quyền xem phiếu xử lý giúp." : "Bạn chưa có quyền mở chứng từ của mục này. Nhờ người có quyền kiểm tra."}</p>
           )}
           <div className="pc-actions">

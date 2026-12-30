@@ -238,6 +238,9 @@ for (const width of [1440, 390]) {
       await page.getByRole("button", { name: "Tháng trước", exact: true }).click();
     }
     await expect(heading).toHaveText("Chốt lợi nhuận · " + previousLabel, { timeout: 45_000 });
+    // Sang kỳ khác thì bảng chốt dựng lại từ danh sách nhà.
+    await expect(filters).toBeVisible({ timeout: 45_000 });
+    await panel.getByRole("button", { name: "Bảng số", exact: true }).click();
     await expect(rows.first()).toBeVisible();
     expect(await reasons.evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).value)))
       .not.toContain("Kiểm tra nháp theo kỳ");
