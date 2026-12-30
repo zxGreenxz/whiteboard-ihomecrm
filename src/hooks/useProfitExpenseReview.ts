@@ -139,5 +139,6 @@ export function useProfitExpenseReview({ organizationId, period, buildingIds, en
       if (recurring.data.unverified) errors.push('Chưa xác minh được một số phiếu chi định kỳ.');
     } else if (!recurring.isLoading) errors.push('Chưa tải đủ lịch chi và phiếu chi định kỳ.');
   }
-  return { issues, isLoading, errors, refresh };
+  // Nếu chỉ thấy một phần danh sách phiếu thì số 0 không chứng minh nhà này thiếu khoản chi.
+  return { issues, isLoading, errors, refresh, unreadableIds: ids.filter(id => !allowed.includes(id)) };
 }

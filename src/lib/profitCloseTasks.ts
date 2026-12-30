@@ -6,7 +6,7 @@
 //   2. Có thể làm sai lợi nhuận: sửa cho đúng, hoặc xác nhận giữ nguyên số. Xác nhận được lưu kèm người và lúc bấm.
 //   3. Nên biết: công nợ, chỉ số công tơ, chưa khai tỷ lệ cổ đông. Không cản chốt, chỉ nhắc lại ở hộp xác nhận.
 import type { ProfitBlockingVoucher } from '@/hooks/useShareholderProfit';
-import type { ProfitReviewIssue } from './profitLockPrecheck';
+import { closeFeeDetails, feeBasisLabel, type ProfitReviewIssue } from './profitLockPrecheck';
 import { fixedFeePrefillAmount, type FixedFeeCell } from './profitReportChecks';
 import { formatCurrency } from './utils';
 
@@ -50,7 +50,7 @@ export interface CloseTask {
 
 export const CLOSE_LEVELS: Record<CloseTaskLevel, { name: string; hint: string }> = {
   1: { name: 'Phải xử lý trước', hint: 'Còn mục này thì chưa chốt được' },
-  2: { name: 'Có thể làm sai lợi nhuận', hint: 'Sửa cho đúng, hoặc xác nhận giữ nguyên số' },
+  2: { name: 'Nên đối chiếu', hint: 'Sửa hoặc xác nhận giữ nguyên từng mục trước khi chốt' },
   3: { name: 'Nên biết, không cản chốt', hint: '' },
 };
 
@@ -75,8 +75,20 @@ export function closeTaskStamp(parts: readonly unknown[]): string {
 
 /** Phần nội dung quyết định cảnh báo còn như cũ. Số ngày chờ và câu nhắc chưa tới ngày ghi tự đổi theo ngày nên bỏ ra. */
 const facts = (i: ProfitReviewIssue): unknown[] => [
-  i.kind, i.key, ...(i.kind === 'stale' || i.kind === 'meter' ? [] : [i.label, i.detail]), i.basis ?? '',
-  ...(i.fee?.vouchers.map(v => v.voucherId).sort() ?? []),
+  i.kind, i.key, ...(i.fee || i.kind === 'stale' || i.kind === 'meter' ? [] : [i.label, i.detail]), i.basis ?? '',
+  // Lưu dấu của chứng từ và quy tắc, kể cả khi số tiền tổng không đổi.
+  ...(i.fee ? [
+    // Phiên bản từ máy chủ độc lập với quyền xem trần. Việc ghi sổ đơn thuần
+    // không đổi số phân bổ, chứng từ gốc hoặc căn cứ đối chiếu.
+    i.fee.key, i.fee.ruleVersion ?? [i.fee.basis, i.fee.expected], i.fee.dueDate, i.fee.actual,
+    i.fee.profitAmount,
+    [...i.fee.vouchers].sort((a, b) => a.voucherId.localeCompare(b.voucherId)).map(v => [
+      v.voucherId, v.voucherCode, v.voucherName, v.voucherDate, v.amount, v.profitAmount, v.needsReview,
+      v.utilityAccountId, v.periods?.map(p => [p.start, p.end, p.amount].join('|')).sort(),
+    ]),
+  ] : []),
+  ...(i.invoiceId || i.voucherId || i.roomId || i.contractId || i.amount != null
+    ? [i.invoiceId, i.voucherId, i.roomId, i.contractId, i.amount] : []),
 ];
 
 type Draft = Omit<CloseTask, 'rows' | 'actions' | 'over' | 'under' | 'stamp'> &
@@ -102,81 +114,115 @@ const rowsOf = (issues: readonly ProfitReviewIssue[]): CloseTaskRow[] => issues.
   key: i.key, name: room(i.roomName) || i.label, detail: room(i.roomName) ? `${i.label}. ${i.detail}` : i.detail, actions: linksOf(i),
 }));
 
+/** Chỉ gộp khi mọi phiếu cần rà đều có mặt trong danh sách chặn của máy chủ.
+ * Khoản có lý do khác vẫn phải mở và xác nhận riêng, kể cả khi chung một phiếu. */
+function coveredByBlockers(fee: FixedFeeCell, blocked: ReadonlySet<string>) {
+  if (fee.status !== 'REVIEW' || fee.reviewReason === 'DISABLED' || fee.duplicateReason || fee.exceedsCommitment) return false;
+  const pending = fee.vouchers.filter(v => v.needsReview || v.profitAmount !== v.amount);
+  if (!pending.length || !pending.every(v => blocked.has(v.voucherId))) return false;
+  return !fee.incomplete || fee.vouchers.every(v => blocked.has(v.voucherId));
+}
+
 function fixedTask(issue: ProfitReviewIssue, fee: FixedFeeCell, thang: string): CloseTask {
   const key = 'fixed:' + fee.key;
-  const seen: CloseTaskAction[] = fee.vouchers.map((v, i) => ({
-    do: 'voucher', id: v.voucherId, label: fee.vouchers.length > 1 ? `Xem phiếu ${i + 1}` : 'Xem phiếu đã lập',
-  }));
-  const level = 2;
-  if (fee.status === 'MISSING') {
-    const amount = fixedFeePrefillAmount(fee);
+  // Chỉ thiếu nguồn bổ sung thì nhắc riêng ở hộp chốt, không buộc xác nhận từng phiếu.
+  const level = fee.status === 'REVIEW' && fee.incomplete && fee.profitAmount === fee.actual ? 3 : 2;
+  const see = closeFeeDetails(fee);
+  const rate = feeBasisLabel(fee);
+  const threshold = fee.basis === 'CEILING' || fee.basis === 'COMMITMENT';
+  if (fee.status === 'MISSING' && !fee.vouchers.length) {
+    // Trần và cam kết là giới hạn tối đa, không dùng làm số tiền cần lập.
+    const amount = (threshold && !fee.entrySuggestion) || fee.basis === 'UNVERIFIED' ? 0 : fixedFeePrefillAmount(fee);
     return taskOf({
-      key, level, over: amount, title: `Chưa có phiếu ${fee.label}`,
-      effect: `Lợi nhuận có thể cao hơn thật${amount ? ' ' + formatCurrency(amount) : ''}`,
-      see: `${amount ? `Mức khai mỗi tháng là ${formatCurrency(amount)}.` : 'Nhà này chưa khai mức cho khoản này.'} ${thang} chưa có phiếu nào được tính.`,
-      why: 'Thiếu khoản chi này thì lợi nhuận đang cao hơn thật và cổ đông được chia dư.',
+      key, level, over: fee.gap > 0 ? amount : 0, title: `Chưa có phiếu ${fee.label}`,
+      effect: amount && fee.gap > 0 ? `Ước thiếu ${formatCurrency(amount)} theo ${rate}` : 'Đối chiếu chứng từ trước khi lập phiếu',
+      see,
+      why: 'Nếu khoản này thực sự phát sinh mà chưa ghi nhận, lợi nhuận có thể cao hơn thực tế.',
       steps: [
-        `Có phát sinh trong ${thang.toLowerCase()}: lập phiếu chi ngay. Chưa trả tiền cũng được, phiếu Chưa chi vẫn tính vào tháng.`,
-        `Đã lập phiếu nhưng nằm ở tháng khác: mở phiếu, sửa kỳ phân bổ về ${thang.toLowerCase()}.`,
-        `${thang} không có khoản này: bấm giữ nguyên.`,
+        `Kiểm tra hợp đồng và chứng từ của ${thang.toLowerCase()}, kể cả phiếu trả cho nhiều tháng.`,
+        'Đã lập phiếu thì xem lại kỳ phân bổ. Chỉ lập mới khi chưa có phiếu cho khoản thực tế.',
+        'Nếu tháng này không phát sinh, xác nhận giữ nguyên.',
       ],
-      actions: [{ do: 'expense', fee, label: `Lập phiếu chi${amount ? ' ' + formatCurrency(amount) : ''}` }],
+      actions: [{ do: 'expense', fee: amount ? fee : { ...fee, expected: null, gap: 0 },
+        label: `Lập phiếu chi${amount ? ' ' + formatCurrency(amount) : ''}` }],
       keep: 'Tháng này không có khoản này',
     }, [issue]);
   }
-  if (fee.status === 'SHORT') return taskOf({
-    key, level, over: fee.gap, title: `${fee.label} mới có một phần`,
-    effect: `Lợi nhuận có thể cao hơn thật ${formatCurrency(fee.gap)}`,
-    see: `Mức khai ${formatCurrency(fee.expected ?? 0)}, ${thang.toLowerCase()} mới tính ${formatCurrency(fee.actual)}.`,
-    why: 'Có thể còn một phiếu chưa lập, hoặc phiếu đang phân bổ một phần sang tháng khác.',
-    steps: [
-      'Xem phiếu đã lập, đối chiếu với hoá đơn của nhà cung cấp.',
-      'Còn thiếu: lập thêm phiếu cho phần còn lại.',
-      'Đúng là tháng này ít hơn: bấm giữ nguyên.',
-    ],
-    actions: [...seen, { do: 'expense', fee, label: `Lập phiếu phần còn thiếu ${formatCurrency(fee.gap)}` }],
-    keep: 'Số này đúng',
-  }, [issue]);
-  const same = fee.duplicateReason === 'SAME_AMOUNT';
-  // Chưa khai mức thì phần nghi dư là các phiếu cùng số tiền ngoài phiếu đầu.
-  const amounts = fee.vouchers.map(v => v.amount);
-  const extra = same ? Math.max(0, ...amounts.filter((n, i) => amounts.indexOf(n) !== i)) : fee.gap;
+  const duplicate = !!fee.duplicateReason;
+  const short = fee.status === 'SHORT';
+  const over = fee.status === 'OVER';
+  const difference = (short || over) && fee.expected != null && fee.basis !== 'UNVERIFIED' ? fee.gap : 0;
+  const excluded = fee.profitAmount != null && fee.profitAmount < fee.actual;
+  const title = fee.reviewReason === 'DISABLED' ? 'Khoản đã tắt vẫn có phiếu'
+    : short || fee.reviewReason === 'SHORT' ? `Thấp hơn ${rate}` : over ? `Vượt ${rate}` : excluded ? 'Có phiếu chưa tính lợi nhuận'
+    : duplicate ? 'Nghi trùng' : fee.incomplete ? 'Chưa kiểm đủ' : 'Đối chiếu chứng từ';
+  const voucherRows: CloseTaskRow[] = fee.vouchers.map((v, index) => ({
+    key: v.voucherId, name: v.voucherCode || `Phiếu ${index + 1}`,
+    detail: [
+      v.voucherDate, formatCurrency(v.amount), v.needsReview ? 'Cần sửa' : '',
+      v.cashState === 'PAID' ? 'Đã chi' : v.cashState === 'UNPAID' ? 'Chưa chi'
+        : v.cashState === 'INTERNAL' ? 'Nội bộ' : 'Chưa xác minh qua sổ',
+      v.duplicate ? 'Nghi trùng' : '',
+      v.ceilingCheck ? 'Tiền gốc ' + formatCurrency(v.ceilingCheck.amount) +
+        (v.ceilingCheck.excess > 0 ? ' · Vượt ' + formatCurrency(v.ceilingCheck.excess) : ' · Trong trần') : '',
+      v.ceilingUnchecked ? 'Chưa kiểm đủ trần theo kỳ gốc' : '',
+    ].filter(Boolean).join(' · '),
+    actions: [{ do: 'voucher', id: v.voucherId, label: 'Xem phiếu' }],
+  }));
+  const actions: CloseTaskAction[] = [];
+  if (short && difference > 0 && !duplicate && !excluded && !fee.incomplete && !threshold && !fee.exceedsCommitment) {
+    actions.push({ do: 'expense', fee, label: `Lập phiếu phần còn thiếu ${formatCurrency(difference)}` });
+  }
   return taskOf({
-    key, level, under: extra, title: same ? `${fee.label} có thể bị ghi hai lần` : `${fee.label} cao hơn mức đã khai`,
-    effect: `Lợi nhuận có thể thấp hơn thật${extra ? ' ' + formatCurrency(extra) : ''}`,
-    see: same
-      ? `${thang} có nhiều phiếu cùng số tiền, tổng đã tính ${formatCurrency(fee.actual)}.`
-      : `Mức khai ${formatCurrency(fee.expected ?? 0)}, ${thang.toLowerCase()} đã tính ${formatCurrency(fee.actual)}.`,
-    why: 'Nếu ghi trùng thì chi phí bị tính dư, lợi nhuận thấp hơn thật.',
+    key, level, over: short ? difference : 0, under: over ? difference : 0,
+    title: `${fee.label} · ${title}${duplicate && title !== 'Nghi trùng' ? ' · Nghi trùng' : ''}`,
+    effect: `${fee.vouchers.length} phiếu${difference ? ` · Chênh ${formatCurrency(difference)}` : ''}`,
+    see,
+    why: duplicate
+      ? 'Các phiếu có cùng kỳ và dấu hiệu giống nhau. Cần xem chứng từ để phân biệt trả nhiều đợt với ghi trùng.'
+      : excluded ? 'Khoản đã lập có phần chưa được tính vào lợi nhuận. Lập thêm có thể ghi hai lần.'
+      : 'Số tiền khác mức tham chiếu có thể do kỳ phân bổ hoặc giá thực tế thay đổi.',
     steps: [
-      'Mở các phiếu, so ngày, người nhận và ảnh chứng từ.',
-      'Trùng: huỷ phiếu lập sau và ghi lý do.',
-      same ? 'Là các khoản khác nhau: bấm giữ tất cả.' : 'Đúng là tháng này nhiều hơn: bấm giữ nguyên.',
+      'Mở phiếu và so với chứng từ gốc, kỳ áp dụng và người nhận.',
+      ...(fee.key === 'dien' || fee.key === 'nuoc' ? ['Đối chiếu đúng công tơ và kỳ của nhà cung cấp.'] : []),
+      'Xử lý phiếu chưa đúng ở Thu chi. Giữ nguyên nếu chứng từ và số tiền đã khớp.',
     ],
-    actions: seen, keep: same ? 'Giữ tất cả phiếu' : 'Số này đúng',
+    rows: voucherRows, actions, keep: level === 3 ? 'Đã xem giới hạn' : duplicate ? 'Giữ tất cả phiếu' : 'Số này đúng',
   }, [issue]);
 }
 
-function blockerTask(type: ProfitBlockingVoucher['type'], items: readonly ProfitBlockingVoucher[], thang: string): CloseTask {
+function blockerTask(type: ProfitBlockingVoucher['type'], items: readonly ProfitBlockingVoucher[], thang: string,
+  issues: readonly ProfitReviewIssue[], mergedFees: ReadonlySet<FixedFeeCell>): CloseTask {
   const income = type === 'INCOME';
   const name = income ? 'Phiếu thu' : 'Phiếu chi';
+  // Chênh lệch đang chờ sửa là của cả khoản. Chỉ giải thích một lần, không cộng vào ước thiếu.
+  const shortfalls = income ? [] : [...mergedFees].flatMap(fee =>
+    fee.reviewReason === 'SHORT' && fee.expected != null && fee.expected > fee.actual && fee.basis !== 'UNVERIFIED'
+      ? [`${fee.label} · Thấp hơn ${feeBasisLabel(fee)} ${formatCurrency(fee.expected - fee.actual)}. Sửa phiếu rồi kiểm tra lại.`]
+      : []);
   // Mã phiếu chỉ đi kèm khi người xem được mở phiếu.
   const open = (v: ProfitBlockingVoucher): CloseTaskAction => v.voucher_id
     ? { do: 'voucher', id: v.voucher_id, label: income ? 'Mở phiếu thu' : 'Mở phiếu chi' }
     : { do: 'open', to: '/income-expense', label: 'Mở Thu chi' };
   const code = (v: ProfitBlockingVoucher) => v.voucher_id && v.code ? ' ' + v.code : '';
+  const reasons = (v: ProfitBlockingVoucher) => {
+    if (!v.voucher_id) return '';
+    return issues.flatMap(i => {
+      if (i.kind === 'stale' && i.voucherId === v.voucher_id) return [`${i.label} · ${i.detail}`];
+      const expense = !income && i.fee?.vouchers.find(f => f.voucherId === v.voucher_id);
+      if (expense && i.fee) return [[i.fee.label, expense.needsReview && 'Phiếu cần sửa', i.detail].filter(Boolean).join(' · ')];
+      return [];
+    }).join(' ');
+  };
   return {
     key: 'block:' + type.toLowerCase(), level: 1, over: 0, under: 0,
     title: income
       ? count(items, `Phiếu thu${code(items[0])} chưa bấm Thu`, 'phiếu thu chưa bấm Thu')
       : count(items, `Phiếu chi${code(items[0])} đang cần rà`, 'phiếu chi đang cần rà'),
     effect: 'Chưa xử lý thì không chốt được nhà này',
-    see: income
-      ? `${items.length} phiếu thu của ${thang.toLowerCase()} vẫn đang chờ.`
-      : `${items.length} phiếu chi của ${thang.toLowerCase()} đang chờ kiểm tra, chưa tính vào chi phí.`,
-    why: income
-      ? `Tiền này chưa vào doanh thu ${thang.toLowerCase()}. Chốt xong thì phiếu bị khoá.`
-      : `Khoản này chưa vào chi phí ${thang.toLowerCase()}. Chốt xong thì phiếu bị khoá.`,
+    see: [`${items.length} ${name.toLowerCase()} cần xử lý trước khi chốt ${thang.toLowerCase()}.`,
+      items.length === 1 ? reasons(items[0]) : '', ...shortfalls].filter(Boolean).join(' '),
+    why: 'Máy chủ kiểm tra cả ngày phiếu và kỳ ghi nhận. Phiếu chờ thuộc phạm vi này vẫn cản chốt dù chưa quá 30 ngày.',
     steps: income ? [
       'Mở phiếu, xem tiền đã về sổ quỹ chưa.', 'Tiền đã về: bấm Thu.', 'Phiếu nhập nhầm: bấm Huỷ và ghi lý do.',
     ] : [
@@ -184,7 +230,7 @@ function blockerTask(type: ProfitBlockingVoucher['type'], items: readonly Profit
       'Trùng hoặc nhập nhầm: bấm Huỷ và ghi lý do.',
     ],
     rows: items.length > 1 ? items.map((v, i) => ({
-      key: v.voucher_id ?? String(i), name: name + (code(v) || ` ${i + 1}`), detail: '', actions: [open(v)],
+      key: v.voucher_id ?? String(i), name: name + (code(v) || ` ${i + 1}`), detail: reasons(v), actions: [open(v)],
     })) : [],
     actions: items.length === 1 ? [open(items[0])] : [],
     stamp: closeTaskStamp(items.map(v => v.voucher_id)),
@@ -198,15 +244,19 @@ export interface CloseTaskInput {
   issues: readonly ProfitReviewIssue[];
   /** Câu báo nhóm lương chưa đủ nhà. Rỗng khi nhóm đủ hoặc nhà không thuộc nhóm nào. */
   groupMessage?: string;
+  /** Chỉ nhóm phải chốt cùng nhà này, không phụ thuộc bộ lọc hiển thị. */
+  salaryScope?: readonly string[];
 }
 
 /** Các việc của MỘT nhà, mức nặng đứng trước. */
-export function closeTasksOf({ period, blockers, issues, groupMessage }: CloseTaskInput): CloseTask[] {
+export function closeTasksOf({ period, blockers, issues, groupMessage, salaryScope }: CloseTaskInput): CloseTask[] {
   const thang = 'Tháng ' + Number(period.slice(5, 7));
   const tasks: CloseTask[] = [];
+  const blockedExpenses = new Set(blockers.flatMap(v => v.type === 'EXPENSE' && v.voucher_id ? [v.voucher_id] : []));
+  const mergedFees = new Set(issues.flatMap(i => i.fee && coveredByBlockers(i.fee, blockedExpenses) ? [i.fee] : []));
   for (const type of ['INCOME', 'EXPENSE'] as const) {
     const items = blockers.filter(v => v.type === type);
-    if (items.length) tasks.push(blockerTask(type, items, thang));
+    if (items.length) tasks.push(blockerTask(type, items, thang, issues, mergedFees));
   }
   if (groupMessage) tasks.push({
     key: 'group', level: 1, title: 'Chưa đủ nhà chung lương điều hành', effect: 'Các nhà chung nhóm phải chốt cùng lúc',
@@ -222,7 +272,9 @@ export function closeTasksOf({ period, blockers, issues, groupMessage }: CloseTa
     if (items.length) tasks.push(taskOf(draft(items), items));
   };
 
-  for (const i of pick(i => i.kind === 'fixed')) if (i.fee) tasks.push(fixedTask(i, i.fee, thang));
+  for (const i of pick(i => i.kind === 'fixed')) {
+    if (i.fee && !mergedFees.has(i.fee)) tasks.push(fixedTask(i, i.fee, thang));
+  }
   for (const i of pick(i => i.kind === 'expense' || i.kind === 'pending')) tasks.push(taskOf({
     key: i.key.slice(0, 120), level: 2, title: i.label, effect: 'Lợi nhuận có thể cao hơn thật', see: i.detail,
     why: 'Khoản này lặp theo kỳ. Thiếu phiếu thì chi phí của tháng bị thiếu.',
@@ -299,13 +351,15 @@ export function closeTasksOf({ period, blockers, issues, groupMessage }: CloseTa
   }));
 
   group(pick(i => i.kind === 'debt'), rows => {
-    const total = rows.reduce((sum, i) => sum + (i.amount ?? 0), 0);
+    const balances = new Map(rows.map(i => [i.invoiceId ?? i.key, i.amount]));
+    const known = [...balances.values()].every(amount => amount != null && Number.isFinite(amount));
+    const total = [...balances.values()].reduce<number>((sum, amount) => sum + (amount ?? 0), 0);
     return {
-      key: 'debt', level: 3, title: `${rows.length} hoá đơn còn nợ ${formatCurrency(total)}`, effect: 'Không cản chốt',
+      key: 'debt', level: 3, title: `${balances.size} hoá đơn còn nợ ${known ? formatCurrency(total) : 'chưa rõ số tiền'}`, effect: 'Không cản chốt',
       see: `Khách chưa trả hết hoá đơn ${thang.toLowerCase()}.`,
       why: `Khách trả sau khi chốt thì tiền đó không cộng vào ${thang.toLowerCase()}. Muốn cộng phải mở khoá rồi chốt lại.`,
       steps: ['Khách hẹn trả vài ngày tới: đợi thu xong hãy chốt.', 'Nợ lâu hoặc khó đòi: cứ chốt.'],
-      rows: rows.map(i => ({ key: i.key, name: room(i.roomName) || 'Hoá đơn', detail: formatCurrency(i.amount ?? 0), actions: linksOf(i).filter(a => a.do === 'invoice') })),
+      rows: rowsOf(rows),
       keep: 'Đã xem, vẫn chốt',
     };
   });
@@ -316,6 +370,7 @@ export function closeTasksOf({ period, blockers, issues, groupMessage }: CloseTa
       see: names.length ? `Công tơ của: ${names.join(', ')}.` : 'Chưa thấy chỉ số nào của các công tơ này.',
       why: 'Chưa có chỉ số thì chưa tính được tiền điện nước của các phòng này.',
       steps: ['Đã đến ngày ghi: ghi một lượt cho cả nhà.', 'Phòng trống hoặc công tơ hỏng: bỏ qua.'],
+      rows: rowsOf(rows),
       actions: [{ do: 'open', to: '/meter-readings', label: 'Ghi chỉ số' }], keep: 'Đã xem, bỏ qua',
     };
   });
@@ -326,6 +381,10 @@ export function closeTasksOf({ period, blockers, issues, groupMessage }: CloseTa
     actions: [{ do: 'shares', label: 'Mở Cổ đông & tỷ lệ' }],
     keep: 'Đúng, nhà này không chia',
   }));
+  if (salaryScope && salaryScope.length > 1) {
+    const scope = [...salaryScope].sort();
+    for (const task of tasks) task.stamp = closeTaskStamp([scope, task.stamp]);
+  }
   return tasks.sort((a, b) => a.level - b.level);
 }
 
@@ -352,7 +411,7 @@ export const openTasks = (tasks: readonly MarkedTask[]) => tasks.filter(t => t.l
 export type CloseHouseState = 'dong' | 'kiem' | 'chan' | 'xem' | 'cho' | 'thieu' | 'xong';
 
 export const CLOSE_STATES: Record<CloseHouseState, string> = {
-  dong: 'Đã chốt', kiem: 'Đang kiểm tra', chan: 'Phải xử lý', xem: 'Cần đối chiếu', cho: 'Chờ nhà cùng nhóm',
+  dong: 'Đã chốt', kiem: 'Đang kiểm tra', chan: 'Phải xử lý', xem: 'Nên đối chiếu', cho: 'Chờ nhà cùng nhóm',
   thieu: 'Chưa kiểm đủ', xong: 'Chốt được',
 };
 

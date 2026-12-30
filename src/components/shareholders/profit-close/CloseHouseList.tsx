@@ -3,13 +3,13 @@ import type { CloseHouse } from "@/hooks/useProfitCloseReview";
 import { CLOSE_STATES, openTasks, type CloseHouseState } from "@/lib/profitCloseTasks";
 import { formatCurrency } from "@/lib/utils";
 
-/** Trong lúc chờ nhà cùng nhóm hoặc chưa dò đủ thì vẫn là nhà cần xem, nên đếm chung một nhóm lọc. */
+/** Mỗi nhà chỉ vào một nhóm lọc. Trong chi tiết vẫn còn đủ lý do và số dòng ban đầu. */
 const FILTER_OF: Record<CloseHouseState, CloseFilter> = {
-  chan: "chan", xem: "xem", cho: "xem", kiem: "xem", thieu: "xem", xong: "xong", dong: "dong",
+  chan: "chan", xem: "xem", cho: "xem", kiem: "thieu", thieu: "thieu", xong: "xong", dong: "dong",
 };
-export type CloseFilter = "all" | "chan" | "xem" | "xong" | "dong";
+export type CloseFilter = "all" | "chan" | "xem" | "thieu" | "xong" | "dong";
 const FILTERS: [CloseFilter, string][] = [
-  ["all", "Tất cả"], ["chan", "Phải xử lý"], ["xem", "Cần đối chiếu"], ["xong", "Chốt được"], ["dong", "Đã chốt"],
+  ["all", "Tất cả"], ["chan", "Phải xử lý"], ["xem", "Nên đối chiếu"], ["thieu", "Chưa kiểm đủ"], ["xong", "Chốt được"], ["dong", "Đã chốt"],
 ];
 
 export function CloseState({ house, stale }: { house: CloseHouse; stale?: boolean }) {
@@ -59,12 +59,16 @@ export function CloseHouseFilters({ houses, filter, onFilter }: Pick<Props, "hou
       </div>
       <div className="pc-progress">
         <div aria-hidden className="pc-bar">
-          {(["dong", "xong", "xem", "chan"] as const).map(key => (
+          {(["dong", "xong", "thieu", "xem", "chan"] as const).map(key => (
             <span key={key} data-state={key} style={{ width: `${houses.length ? count(key) / houses.length * 100 : 0}%` }} />
           ))}
         </div>
         <span>Đã chốt {closed}/{houses.length} nhà</span>
       </div>
+      <small>
+        {houses.some(h => h.state === "kiem") ? "Đang kiểm tra…" :
+          `${houses.reduce((n, h) => n + h.reviewCount, 0)} dòng đối chiếu trước khi gom theo nhà và loại việc`}
+      </small>
     </div>
   );
 }

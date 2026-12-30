@@ -30951,6 +30951,24 @@ export type Database = {
         Args: { p_termination_id: string }
         Returns: Json
       }
+      profit_alert_rule_save_v1: {
+        Args: {
+          p_active: boolean
+          p_amount: number
+          p_due: number
+          p_expected: string
+          p_fee: string
+          p_house: string
+          p_month: string
+          p_org: string
+          p_reason: string
+        }
+        Returns: string
+      }
+      profit_alert_settings_v1: {
+        Args: { p_house?: string; p_month: string; p_org: string }
+        Returns: Json
+      }
       profit_close_mark_v1: {
         Args: {
           p_building_id: string

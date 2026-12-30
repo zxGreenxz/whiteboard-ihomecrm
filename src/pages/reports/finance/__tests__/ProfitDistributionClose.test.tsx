@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type ProfitLockTab from "@/components/shareholders/ProfitLockTab";
 import type IncomeExpenseForm from "@/components/income-expenses/IncomeExpenseForm";
 import type { FixedFeeCell } from "@/lib/profitReportChecks";
+import type { ProfitVerificationVisualState } from "@/lib/profitVerification";
 import { NO_BUILDING_ID } from "@/lib/profitReportScope";
 import ProfitDistributionReport from "../ProfitDistributionReport";
 
@@ -30,6 +31,7 @@ const state = vi.hoisted(() => ({
   empty: [], notes: new Map(), retry: vi.fn(), reads: vi.fn(), invalidate: vi.fn(),
   lock: vi.fn<(props: ComponentProps<typeof ProfitLockTab>) => void>(),
   form: vi.fn<(props: ComponentProps<typeof IncomeExpenseForm>) => void>(),
+  compare: undefined as ((state: ProfitVerificationVisualState) => void) | undefined,
 }));
 
 vi.mock("@/hooks/use-mobile", () => ({ usePhoneViewport: () => state.phone }));
@@ -59,6 +61,19 @@ vi.mock("@/hooks/useLandlordSettlement", () => ({
   } }),
 }));
 vi.mock("@/hooks/useReports", () => ({ useVacantRoomNotes: () => ({ data: state.notes }) }));
+vi.mock("@/hooks/useProfitReminderSettings", () => ({
+  useProfitReminderSettings: () => ({ data: [] }),
+}));
+vi.mock("@/hooks/useProfitReviewRates", () => ({
+  useProfitReviewRates: (_period: string, _enabled: boolean, base: unknown) => ({
+    data: state.error === "history" ? ["a", "c"].map(buildingId =>
+      ({ buildingId, feeCategory: "tien_nha", defaultAmount: 100, historyIncomplete: true })) :
+      state.error === "calendar" ? [{ buildingId: "a", feeCategory: "dien", defaultAmount: 700_000, dueDay: 15 }] : base,
+    refetch: vi.fn(), isError: ["rates", "evidence"].includes(state.error),
+    evidenceError: state.error === "evidence",
+  }),
+}));
+vi.mock("@/hooks/useProfitIncomeReview", () => ({ useProfitIncomeReview: () => ({ errors: [], issues: [] }) }));
 vi.mock("@/hooks/useInvoiceAmountParts", () => ({ useInvoiceAmountParts: () => ({ isPlaceholderData: state.error === "parts" }) }));
 vi.mock("@/hooks/useProfitReportInvoices", () => ({ useProfitReportInvoices: () => ({}) }));
 vi.mock("@/hooks/useProfitPendingReturns", () => ({ useProfitPendingReturns: () => ({ data: state.notes }) }));
@@ -68,6 +83,7 @@ vi.mock("@/hooks/useInvoices", () => ({ useInvoice: (id?: string) => {
 } }));
 vi.mock("@/hooks/useFeeConfigMatrix", () => ({ useFeeConfigMatrix: () => ({
   data: state.empty, isError: state.error === "fees", refetch: state.retry,
+  fetchStatus: state.error === "pausedFees" ? "paused" : "idle",
 }) }));
 vi.mock("@/hooks/useProfitCashReport", () => ({ useProfitCashReport: () => ({
   data: { data: [] }, stats: {}, isLoading: state.error === "cashLoading", isError: state.error === "cashError",
@@ -78,7 +94,7 @@ vi.mock("@/hooks/useUiPreferences", () => ({
 }));
 vi.mock("@/hooks/useIncomeExpenseTypes", () => ({
   useHiddenInReportTypes: () => ({ data: state.empty }),
-  useIncomeExpenseTypes: () => ({ data: [
+  useIncomeExpenseTypes: () => ({ isError: state.error === "types", data: [
     { id: "other-type", organization_id: "other", fee_category: "dien", name: "Điện" },
     { id: "type", organization_id: "demo", fee_category: "dien", name: "Điện" },
   ] }),
@@ -130,11 +146,23 @@ vi.mock("@/components/invoices/PaymentsSummaryDialog", () => ({
     open && <span>Các lần thanh toán {invoice?.id}</span>,
 }));
 vi.mock("@/components/reports/MissingExpenseSettingsDialog", () => ({ default: () => null }));
-vi.mock("@/components/reports/ProfitVerificationBar", () => ({ default: () => null }));
+vi.mock("@/components/reports/ProfitVerificationBar", () => ({
+  default: ({ feeReviewIssue, onComparisonChange }: { feeReviewIssue?: string; onComparisonChange?: typeof state.compare }) => {
+    state.compare = onComparisonChange;
+    return <span data-testid="verification-fees">{feeReviewIssue}</span>;
+  },
+}));
 vi.mock("@/components/reports/ProfitReportChecks", () => ({ default: () => null }));
 vi.mock("@/components/reports/ProfitCommissionChecks", () => ({ default: () => null }));
 vi.mock("@/components/reports/ProfitPostLockNotice", () => ({ default: () => null }));
-vi.mock("@/components/reports/ProfitAlertsMobile", () => ({ default: () => null }));
+vi.mock("@/components/reports/ProfitAlertsMobile", () => ({
+  default: ({ unchecked, onOpenVerify, verifyState }: {
+    unchecked: { source: string; group: string }[]; onOpenVerify: () => void; verifyState: ProfitVerificationVisualState;
+  }) => <>
+    <span data-testid="mobile-unchecked">{unchecked.map(item => item.group + "/" + item.source).join(", ")}</span>
+    <button onClick={onOpenVerify}>Xem đối chiếu {verifyState}</button>
+  </>,
+}));
 vi.mock("@/components/reports/ProfitRowFilters", () => ({ ProfitFilterBar: () => null, ProfitRowSearchInput: () => null }));
 
 const closeOrg = {
@@ -142,6 +170,7 @@ const closeOrg = {
 };
 const cell: FixedFeeCell = {
   buildingId: "a", buildingName: "Nhà A", key: "dien", label: "Điện", status: "SHORT",
+  basis: "PUBLISHED", dueDate: null, deferred: false, incomplete: false, note: "", profitAmount: 10, paidAmount: 10,
   expected: 100, actual: 10, pendingAmount: 0, gap: 90, ratio: 0.1, vouchers: [],
 };
 const report = () => state.lock.mock.lastCall![0].report!;
@@ -178,6 +207,30 @@ describe.each([false, true])("Chốt trong báo cáo, điện thoại %s", phone
     expect(panel.hidden).toBe(true);
     fireEvent.click(screen.getByText("Chốt lợi nhuận tháng"));
     expect(screen.getByDisplayValue("mẫu")).toBeTruthy();
+  });
+
+  if (phone) it("mở và thu được thanh khi thiếu nguồn, chấm đỏ chỉ hiện khi lệch thật", () => {
+    render(renderPage(closeOrg, false));
+    const bar = document.getElementById("ph-verify")!;
+    const total = screen.getByText("LỢI NHUẬN");
+    act(() => state.compare!("UNAVAILABLE"));
+    expect(bar.classList.contains("hidden")).toBe(true);
+    expect(total.querySelector(".animate-pulse")).toBeNull();
+    fireEvent.click(screen.getByText("Xem đối chiếu UNAVAILABLE"));
+    expect(bar.classList.contains("hidden")).toBe(false);
+    fireEvent.click(screen.getByText("Ẩn thanh kiểm chứng"));
+    expect(bar.classList.contains("hidden")).toBe(true);
+    act(() => state.compare!("ERROR"));
+    expect(total.querySelector(".animate-pulse")).toBeTruthy();
+    fireEvent.click(total);
+    expect(bar.classList.contains("hidden")).toBe(false);
+  });
+
+  it("ghi chú lịch sử hiển thị một lần trên báo cáo hoặc trong bảng chốt trên điện thoại", () => {
+    state.error = "history";
+    render(renderPage());
+    expect(screen.queryAllByText(/chưa lưu đủ quy tắc chi phí/)).toHaveLength(phone ? 0 : 1);
+    expect(report().feeHistoryShown).toBe(!phone);
   });
 
   it("chỉ quyền mở khoá, báo rõ khi đang xem số theo ngày phiếu", () => {
@@ -353,7 +406,36 @@ describe.each([false, true])("Chốt trong báo cáo, điện thoại %s", phone
     expect(sessionStorage.getItem(prefix + "buildingIds")).toBe('["a"]');
   });
 
-  it.each(["buildings", "report", "managed", "post", "fees"])("chặn nguồn lỗi %s dù còn cache và có cách tải lại", source => {
+  it("trước hạn vẫn thấy dòng Chi theo khoản và lập phiếu đúng nhà, kỳ, giá gợi ý", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2025-02-06T09:00:00+07:00") });
+    state.perms = { __superadmin: true };
+    state.error = "calendar";
+    pick("a");
+    render(renderPage(closeOrg, false));
+    if (phone) fireEvent.click(screen.getByRole("button", { name: /Khoản chi/ }));
+    expect(screen.getAllByText("(Chưa ghi nhận)").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByText("(Chưa đến lịch · hạn 15/02/2025)"));
+    expect(state.form.mock.lastCall?.[0].defaultPrefill).toMatchObject({
+      building_id: "a", period: { start_date: "2025-02-01", end_date: "2025-02-28" },
+      items: [{ income_expense_type_id: "type", quantity: 1, unit_price: 700_000 }],
+    });
+  });
+
+  it.each([
+    ["fees", "phí cố định"], ["types", "danh mục chi"], ["managed", "mô hình vận hành"],
+    ["rates", "mức chi theo tháng"], ["evidence", "sổ và công tơ"], ["pausedFees", "phí cố định"],
+  ])("thanh kiểm chứng nhận đúng nguồn chi bị lỗi %s dù còn cache", (source, label) => {
+    state.error = source;
+    const page = render(renderPage(closeOrg, false));
+    expect(screen.getByTestId("verification-fees").textContent).toContain(label);
+    if (phone) expect(screen.getByTestId("mobile-unchecked").textContent)
+      .toBe((source === "evidence" ? "info/" : "todo/") + label);
+    state.error = "";
+    page.rerender(renderPage(closeOrg, false));
+    expect(screen.getByTestId("verification-fees").textContent).toBe("");
+  });
+
+  it.each(["buildings", "report", "managed", "post", "fees", "pausedFees"])("chặn nguồn lỗi %s dù còn cache và có cách tải lại", source => {
     state.error = source;
     render(renderPage());
     expect(state.lock).not.toHaveBeenCalled();

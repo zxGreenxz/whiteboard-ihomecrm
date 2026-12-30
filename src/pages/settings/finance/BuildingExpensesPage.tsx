@@ -19,6 +19,7 @@ import { describeExpensePolicy } from '@/lib/buildingExpensePolicy';
 import { normalizeVietnamese } from '@/lib/utils';
 import { currentMonthVN } from '@/lib/collect';
 import FeeDetails from './FeeDetails';
+import ProfitReminderEditor from './ProfitReminderEditor';
 import { CommitmentEditor, RulesTab, SelfApprovedTab, ShadowTab, SpendStatus, SwitchesTab } from './SpendControls';
 
 const money = (value?: number) => value == null ? '—' : value.toLocaleString('vi-VN') + 'đ';
@@ -67,6 +68,7 @@ function BuildingFees({ orgId, buildingId, month, access }: {
       }}>Tải lại quy tắc</Button>
     </div>}
     <div className="space-y-3">
+      {canManage && <ProfitReminderEditor orgId={orgId} buildingId={buildingId} month={month} />}
       <div className="flex justify-end"><Button type="button" variant="outline" size="sm" onClick={reload}>Tải lại bảng</Button></div>
       <div className="overflow-x-auto rounded-lg border">
         <Table><TableHeader className="max-sm:sr-only"><TableRow>
@@ -108,7 +110,7 @@ function BuildingFees({ orgId, buildingId, month, access }: {
             </TableRow>
             {open && <TableRow><TableCell colSpan={canManage ? 4 : 3} id={'chi-phi-' + key} className="bg-muted/30">
               <div className="space-y-4">
-                <FeeDetails cell={cell} price={price} month={month}/>
+                <FeeDetails orgId={orgId} cell={cell} price={price} month={month}/>
                 {canManage && <div className="space-y-3">
                   {(rule?.spend_mode === 'CAM_KET' || commitment) && <CommitmentEditor {...selection}/>}
                   <details><summary className="cursor-pointer text-sm font-medium">Sửa quy tắc và phạm vi áp dụng</summary>

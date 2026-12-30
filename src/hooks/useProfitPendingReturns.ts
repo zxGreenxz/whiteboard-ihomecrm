@@ -23,6 +23,7 @@ export function useProfitPendingReturns(organizationId: string | null, buildingI
           if (item.organization_id !== organizationId || !ids.includes(item.building_id) || item.state !== 'PENDING') continue;
           result.set(item.contract_id, {
             roomId: item.room_at_handover_id, month: item.actual_move_out_on.slice(0, 7), kind: item.current_kind,
+            caseId: item.id, version: item.version, moveOutOn: item.actual_move_out_on,
           });
         }
         offset += page.items.length;

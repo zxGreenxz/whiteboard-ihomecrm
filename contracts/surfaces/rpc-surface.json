@@ -1,21 +1,21 @@
 {
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
-    "sourceCallSites": 4033,
-    "catalogFunctions": 1847,
+    "sourceCallSites": 4046,
+    "catalogFunctions": 1849,
     "schemas": [
       "public",
       "api"
     ]
   },
   "counts": {
-    "calledRpcs": 472,
+    "calledRpcs": 474,
     "byRisk": {
-      "normal": 377,
+      "normal": 379,
       "financial": 94,
       "infrastructure": 1
     },
-    "securityDefiner": 437
+    "securityDefiner": 439
   },
   "missingOnServer": [],
   "rpcs": {
@@ -4949,6 +4949,44 @@
       ],
       "callers": [
         "src/hooks/useSpecialFeeBatch.ts"
+      ],
+      "risk": "normal"
+    },
+    "profit_alert_rule_save_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid, p_house uuid, p_month date, p_fee text, p_due integer, p_amount numeric, p_active boolean, p_reason text, p_expected text",
+          "returns": "text",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useProfitReminderSettings.ts"
+      ],
+      "risk": "normal"
+    },
+    "profit_alert_settings_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid, p_month date, p_house uuid DEFAULT NULL::uuid",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useProfitReminderSettings.ts"
       ],
       "risk": "normal"
     },

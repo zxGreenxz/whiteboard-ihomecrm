@@ -79,6 +79,7 @@ export type ProfitVerificationVisualState =
   | "WARNING"
   | "ERROR"
   | "LOADING"
+  | "PARTIAL"
   | "UNAVAILABLE";
 
 export function calculateProfitVerificationInvariant(
@@ -106,6 +107,8 @@ export function calculateProfitVerificationInvariant(
 export function resolveProfitVerificationVisualState(input: {
   loading: boolean;
   unavailable: boolean;
+  /** Thống kê máy chủ trả theo nhà, không thể so với một phòng đang lọc. */
+  roomFiltered?: boolean;
   capWarning: boolean;
   incomeMatches: boolean;
   expenseMatches: boolean;
@@ -116,6 +119,7 @@ export function resolveProfitVerificationVisualState(input: {
 }): ProfitVerificationVisualState {
   if (input.unavailable) return "UNAVAILABLE";
   if (input.loading) return "LOADING";
+  if (input.roomFiltered) return "PARTIAL";
   if (
     input.faMatches === false ||
     (!input.capWarning && (!input.incomeMatches || !input.expenseMatches))
@@ -145,7 +149,11 @@ export function profitVerificationChipLabel(
       return "Đang kiểm chứng…";
     case "WARNING":
       return "Kiểm chứng: cần xem lại";
-    default:
+    case "PARTIAL":
+      return "Đang xem một phần · Chưa so toàn nhà";
+    case "UNAVAILABLE":
+      return "Kiểm chứng · Chưa kiểm đủ";
+    case "ERROR":
       return "Kiểm chứng LỆCH";
   }
 }

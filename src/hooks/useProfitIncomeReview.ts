@@ -13,6 +13,7 @@ import type { Database } from '@/integrations/supabase/types';
 import { financialReadNumber, financialReadRows } from '@/lib/financialReadValidation';
 import { canUse } from '@/lib/permissionCheck';
 import { buildProfitIncomeIssues, incomeInvoice, incomeRoom, rentInvoice, type ProfitIncomeIssue } from '@/lib/profitIncomeReview';
+import type { RoomReviewSources } from '@/lib/profitRoomReview';
 import { NO_BUILDING_ID, orgBuildingsOf } from '@/lib/profitReportScope';
 import { chunks } from '@/lib/quickEntry/sharedRules';
 import { fetchAllRows, type PagedQueryBuilder } from '@/lib/supabaseFetchAll';
@@ -23,6 +24,8 @@ interface IncomeReviewOptions {
   period: string;
   buildingIds: readonly string[];
   enabled: boolean;
+  /** Đầu báo cáo dùng chung dư nợ với lúc chốt, không cần rà đủ ngày thuê liên kỳ. */
+  preview?: boolean;
 }
 
 interface IncomeReviewResult {
@@ -30,6 +33,7 @@ interface IncomeReviewResult {
   isLoading: boolean;
   errors: string[];
   refresh: () => void;
+  roomSources?: RoomReviewSources;
 }
 
 // Quyền boolean đời cũ không xác nhận được phạm vi của từng toà.
@@ -77,7 +81,7 @@ async function readEffectiveDebt(org: string, buildings: string[], signal: Abort
   return debt;
 }
 
-export function useProfitIncomeReview({ organizationId, period, buildingIds, enabled }: IncomeReviewOptions): IncomeReviewResult {
+export function useProfitIncomeReview({ organizationId, period, buildingIds, enabled, preview }: IncomeReviewOptions): IncomeReviewResult {
   const org = useOrganization();
   const auth = useAuth();
   const actor = auth.data?.id;
@@ -86,11 +90,11 @@ export function useProfitIncomeReview({ organizationId, period, buildingIds, ena
   const month = period.slice(0, 7);
   const end = valid ? monthEndOf(period) : '';
   const active = enabled && valid && !org.isLoading && !org.isError && org.selectedOrganizationId === organizationId &&
-    !!actor && auth.isSuccess && !auth.isPlaceholderData;
+    !!actor && auth.isSuccess && !auth.isPlaceholderData && auth.fetchStatus !== 'paused';
   const permissions = useQuery({ ...myPermissionsQuery(organizationId), enabled: active });
   const buildings = useBuildings({ includeVirtual: true, enabled: active });
-  const ready = active && permissions.isSuccess && !permissions.isPlaceholderData &&
-    buildings.isSuccess && !buildings.isPlaceholderData;
+  const ready = active && permissions.isSuccess && !permissions.isPlaceholderData && permissions.fetchStatus !== 'paused' &&
+    buildings.isSuccess && !buildings.isPlaceholderData && buildings.fetchStatus !== 'paused';
   const catalog = ready ? buildings.data ?? [] : [];
   const visible = new Set(orgBuildingsOf<{ id: string; organization_id: string; is_virtual: boolean }>(catalog, organizationId)
     .filter(b => !b.is_virtual).map(b => b.id));
@@ -108,7 +112,7 @@ export function useProfitIncomeReview({ organizationId, period, buildingIds, ena
       .from('rooms').select(`id, organization_id, building_id, name,
         contracts!contracts_room_id_fkey(id, status, signed_date, start_date, start_billing_date, end_date,
           actual_end_date, expected_move_out_date, rent_price,
-          contract_terminations(actual_move_out_date, status, approved_at, prorated_rent, outstanding_debt))`)
+          contract_terminations(id, updated_at, actual_move_out_date, status, approved_at, prorated_rent, outstanding_debt))`)
       .eq('organization_id', organizationId).in('building_id', batch).is('deleted_at', null)
       .eq('contracts.organization_id', organizationId).is('contracts.deleted_at', null)
       .eq('contracts.contract_terminations.organization_id', organizationId)
@@ -123,7 +127,8 @@ export function useProfitIncomeReview({ organizationId, period, buildingIds, ena
     queryFn: ({ signal }) => readScoped(organizationId, invoiceBuildings,
       incomeInvoice.refine(inv => inv.billing_month === month), (batch, from, to) => supabase
         .from('invoices').select(`id, organization_id, building_id, room_id, contract_id, billing_month, kind, status,
-          adjustment_review_status, adjustment_revision, paid_amount, remaining_amount, total_amount, invoice_items(type, from_date, to_date)`)
+          invoice_number, due_date, is_overdue,
+          adjustment_review_status, adjustment_revision, paid_amount, remaining_amount, total_amount, invoice_items(id, amount, type, from_date, to_date)`)
         .eq('organization_id', organizationId).in('building_id', batch).eq('billing_month', month)
         .is('deleted_at', null).neq('status', 'CANCELLED').eq('invoice_items.type', 'RENT')
         .order('id').range(from, to).abortSignal(signal)),
@@ -137,13 +142,13 @@ export function useProfitIncomeReview({ organizationId, period, buildingIds, ena
   // !inner chỉ dùng ở kỳ khác. Hoá đơn cùng kỳ không có dòng RENT vẫn phải được rà nợ và điều chỉnh.
   const otherRent = useQuery({
     queryKey: ['invoices', 'profit-income-overlap', actor, organizationId, month, rentBuildings],
-    enabled: rentBuildings.length > 0,
+    enabled: !preview && rentBuildings.length > 0,
     meta: { label: 'tiền thuê trên hoá đơn liên kỳ', errorDisplay: 'inline' },
     queryFn: ({ signal }) => readScoped(organizationId, rentBuildings,
       rentInvoice.refine(inv => inv.billing_month !== month && inv.invoice_items.length > 0 &&
         inv.invoice_items.every(i => i.from_date && i.to_date && i.from_date <= end && i.to_date >= period)),
       (batch, from, to) => supabase
-        .from('invoices').select('id, organization_id, building_id, contract_id, billing_month, invoice_items!inner(type, from_date, to_date)')
+        .from('invoices').select('id, organization_id, building_id, contract_id, billing_month, invoice_items!inner(id, amount, type, from_date, to_date)')
         .eq('organization_id', organizationId).in('building_id', batch).neq('billing_month', month)
         .is('deleted_at', null).neq('status', 'CANCELLED').eq('invoice_items.type', 'RENT')
         .lte('invoice_items.from_date', end).gte('invoice_items.to_date', period)
@@ -166,12 +171,13 @@ export function useProfitIncomeReview({ organizationId, period, buildingIds, ena
   if (org.isLoading || auth.isLoading || auth.isPlaceholderData) return empty(true);
   if (!active) {
     if (org.isError) reload.push(org.refetchOrganizations);
-    if (!auth.isSuccess || !actor) reload.push(auth.refetch);
+    if (!auth.isSuccess || !actor || auth.fetchStatus === 'paused') reload.push(auth.refetch);
     return empty(false, 'Chưa xác nhận được tài khoản và công ty đang chọn.');
   }
   reload.push(permissions.refetch, () => buildings.refetch({ cancelRefetch: false }));
-  if (permissions.isLoading || permissions.isFetching || permissions.isPlaceholderData ||
-      buildings.isLoading || buildings.isFetching || buildings.isPlaceholderData) return empty(true);
+  // Chỉ phần xem trước giữ kết quả đã xác minh cho đúng khoá khi tải nền. Chốt luôn đợi nguồn mới.
+  if (permissions.isLoading || permissions.isPlaceholderData || buildings.isLoading || buildings.isPlaceholderData ||
+      (!preview && (permissions.isFetching || buildings.isFetching))) return empty(true);
   if (!ready) return empty(false, 'Chưa tải được quyền và phạm vi toà nhà.');
   if (allowed.length < ids.length) errors.push('Chưa xác minh được quyền xem một số toà đã chọn.');
   if (invoiceBuildings.length < allowed.length) errors.push('Thiếu quyền xem hoá đơn ở một số toà. Chưa xác định nợ và điều chỉnh.');
@@ -183,11 +189,11 @@ export function useProfitIncomeReview({ organizationId, period, buildingIds, ena
   function read<T>(query: UseQueryResult<T>, scope: string[], label: string) {
     if (!scope.length) return;
     reload.push(query.refetch);
-    if (query.isLoading || query.isFetching || query.isPlaceholderData) {
+    if (query.isLoading || query.isPlaceholderData || (!preview && query.isFetching)) {
       isLoading = true;
       return;
     }
-    if (!query.isSuccess || query.data == null) {
+    if (query.fetchStatus === 'paused' || !query.isSuccess || query.data == null) {
       errors.push(`Chưa tải đủ ${label}.`);
       return;
     }
@@ -211,12 +217,17 @@ export function useProfitIncomeReview({ organizationId, period, buildingIds, ena
     errors.push('Công nợ và hoá đơn trong kỳ chưa khớp. Hãy tải lại.');
     effectiveDebt = undefined;
   }
+  const roomNotes = read(notes, rentBuildings, 'thông tin thanh lý');
   const issues = buildProfitIncomeIssues({
     period, today: vnTodayISO(), rentBuildingIds: rentBuildings, meterBuildingIds: meterBuildings,
     rooms: roomRows, pending: returns, meters: missingReadings ? undefined : readings,
     invoices: monthly, effectiveDebt,
-    otherRent: read(otherRent, rentBuildings, 'tiền thuê trên hoá đơn liên kỳ'),
-    notes: read(notes, rentBuildings, 'thông tin thanh lý'),
+    otherRent: preview ? undefined : read(otherRent, rentBuildings, 'tiền thuê trên hoá đơn liên kỳ'),
+    notes: roomNotes,
   });
-  return { issues, isLoading, errors, refresh };
+  const roomSources = preview ? {
+    invoices: monthly, rooms: roomRows, notes: roomNotes,
+    debtComplete: !!effectiveDebt && !!monthly && invoiceBuildings.length === ids.length,
+  } : undefined;
+  return { issues, isLoading, errors, refresh, roomSources };
 }

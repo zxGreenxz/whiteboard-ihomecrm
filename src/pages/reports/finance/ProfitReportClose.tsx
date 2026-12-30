@@ -7,6 +7,7 @@ import { useOrganization } from "@/contexts/OrganizationContext";
 import type { AccrualReportResult } from "@/hooks/useAccrualReport";
 import { useBuildings } from "@/hooks/useBuildings";
 import { useFeeConfigMatrix } from "@/hooks/useFeeConfigMatrix";
+import { useProfitReviewRates } from "@/hooks/useProfitReviewRates";
 import { useIncomeExpenseTypes } from "@/hooks/useIncomeExpenseTypes";
 import { useLandlordIhomeProfit, useLandlordOperations } from "@/hooks/useLandlordSettlement";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
@@ -102,24 +103,50 @@ export function useProfitReportChecks(scope: ReturnType<typeof useProfitReportSc
 }) {
   const { period, today, loading, checkFees, accrual } = opts;
   const { buildings, buildingIds, scopeIds, expenseTypes, closeOrg, types } = scope;
-  const fees = useFeeConfigMatrix(undefined, { enabled: checkFees });
+  const matrix = useFeeConfigMatrix(undefined, { enabled: checkFees });
+  const base = useMemo(() => matrix.data?.filter(f => scopeIds.includes(f.buildingId)), [matrix.data, scopeIds]);
+  const review = useProfitReviewRates(period, checkFees, base, scope.selectedOrganizationId, { rows: accrual?.rows, expenseTypes });
+  const fees = {
+    ...matrix,
+    isLoading: matrix.isLoading || review.isLoading,
+    isFetching: matrix.isFetching || review.isFetching,
+    isError: matrix.isError || review.isError,
+    refetch: () => { void matrix.refetch(); review.refetch(); },
+  };
   const month = !loading && (checkFees || closeOrg || buildingIds.length) ? period : null;
   const landlord = useLandlordIhomeProfit(month, month);
-  const rates = fees.isError ? undefined : fees.data;
+  const matrixFailed = matrix.isError || matrix.fetchStatus === "paused";
+  const typesFailed = types.isError || types.fetchStatus === "paused";
+  const modelFailed = landlord.isError || landlord.fetchStatus === "paused";
+  // Giữ bảng đang đọc khi chỉ tải lại nền cùng kỳ. Bước chốt vẫn phải đợi
+  // rates.isFetching trong useProfitLockChecks trước khi nhận xác nhận.
+  const rates = matrixFailed || (review.isError && !review.evidenceError) || fees.isLoading ? undefined : review.data;
   // Nguồn quyết toán chỉ trả đến tháng hiện tại. Rỗng ở kỳ sau không chứng minh là nhà thuê.
   const future = period > vnTodayISO();
-  const rows = future || landlord.isError || landlord.isPlaceholderData ? undefined : landlord.data;
+  const rows = future || modelFailed || landlord.isPlaceholderData ? undefined : landlord.data;
+  // Phân biệt chưa tải được nguồn chi với tổng tiền lệch thật. Không dùng cache cũ để báo đã kiểm đủ.
+  const missingSources = [
+    matrixFailed && "phí cố định",
+    typesFailed && "danh mục chi",
+    modelFailed && "mô hình vận hành",
+    review.isError && (review.evidenceError ? "sổ và công tơ" : "mức chi theo tháng"),
+  ].filter(Boolean);
+  const feeReviewSource = checkFees && !future && missingSources.length ? missingSources.join(", ") : undefined;
+  const feeReviewIssue = feeReviewSource ? "Chưa tải được " + feeReviewSource : undefined;
+  const checkingFees = checkFees && !future && !feeReviewIssue && !!(
+    fees.isLoading || types.isLoading || landlord.isLoading || landlord.isPlaceholderData);
   const managed = useMemo(() => new Map(rows?.filter(r => r.period_month === period)
     .map(r => [r.building_id, r.status] as const)), [rows, period]);
   const profitChecks = useMemo(() => {
     // Khi chưa xác nhận mô hình, không báo thiếu tiền nhà ở toà vận hành.
-    if (!checkFees || !accrual || !rates || !rows || types.isError) return null;
+    if (!checkFees || !accrual || !rates || !rows || typesFailed || checkingFees) return null;
     return computeProfitReportChecks({
-      rows: accrual.rows, buildings, feeRates: rates, expenseTypes, scopeBuildingIds: scopeIds,
+      rows: review.rows ?? accrual.rows, buildings, feeRates: rates, expenseTypes, scopeBuildingIds: scopeIds,
+      period, organizationId: scope.selectedOrganizationId ?? undefined,
       skipRentBuildingIds: managed.keys(), today,
     });
-  }, [checkFees, accrual, rates, rows, types.isError, buildings, expenseTypes, scopeIds, managed, today]);
-  return { fees, landlord, managed, profitChecks, future };
+  }, [checkFees, accrual, review.rows, rates, rows, typesFailed, checkingFees, buildings, expenseTypes, scopeIds, managed, today, period, scope.selectedOrganizationId]);
+  return { fees, matrix, landlord, managed, profitChecks, future, feeReviewIssue, feeReviewSource, checkingFees };
 }
 
 function SettlementLinks({ buildings, organizationId, period }: {
@@ -150,6 +177,7 @@ function SettlementLinks({ buildings, organizationId, period }: {
 
 type Source = {
   isError: boolean;
+  fetchStatus?: string;
   isEnabled?: boolean;
   isLoading?: boolean;
   isFetching?: boolean;
@@ -182,18 +210,19 @@ export function useProfitReportClose({
   const [panel, setPanel] = useState<"initial" | "open" | "hidden">(openClose ? "open" : "initial");
   useEffect(() => { if (openClose) setPanel("open"); }, [openClose]);
   const { closeOrg, scopeReady, realBuildings, selectedOrganizationId } = scope;
-  const { landlord, managed, fees, future } = checks;
+  const { landlord, managed, matrix, future } = checks;
   const required: [string, Source][] = [
     ["khoản phát sinh sau chốt", {
       isError: postLockError,
       refetch: () => client.invalidateQueries({ queryKey: ["profit-post-lock", period, period] }),
     }],
-    ["danh mục chi", scope.types], ["phí cố định", fees], ["hoá đơn", sources.invoices],
+    ["danh mục chi", scope.types], ["phí cố định", matrix], ["hoá đơn", sources.invoices],
     ["trạng thái trả phòng", sources.returns], ["ghi chú phòng", sources.rooms], ["chi tiết khoản thu", sources.parts],
   ];
-  const failed = required.find(([, q]) => q.isEnabled !== false && q.isError);
+  const failed = required.find(([, q]) => q.isEnabled !== false && (q.isError || q.fetchStatus === "paused"));
   const pending = required.some(([, q]) => q.isEnabled !== false && (q.isLoading || q.isFetching || q.isPlaceholderData));
-  const modelReady = !!landlord.data && !landlord.isError && !landlord.isPlaceholderData && !landlord.isFetching;
+  const modelUnavailable = landlord.isError || landlord.fetchStatus === "paused";
+  const modelReady = !!landlord.data && !modelUnavailable && !landlord.isPlaceholderData && !landlord.isFetching;
   const blocked = loading || reportError || !modelReady || !!failed || pending;
 
   // Chỉ giữ bảng đã mở trong đúng phạm vi. Không lấy tập nhà tạm thời để khởi tạo lại vùng chọn.
@@ -222,7 +251,7 @@ export function useProfitReportClose({
   );
   if (!loading && !reportError && modelReady && !leaseKey) return { content: settlements };
   if (!closeOrg) return {};
-  const issue = loading || reportError ? null : landlord.isError ? (
+  const issue = loading || reportError ? null : modelUnavailable ? (
     <Retry retry={landlord.refetch}>Chưa xác định được nhà vận hành. Tải lại mô hình vận hành trước khi chốt.</Retry>
   ) : failed ? (
     <Retry retry={failed[1].refetch}>Chưa tải được {failed[0]}. Cần tải đủ dữ liệu trước khi chốt hoặc mở khoá.</Retry>
@@ -235,6 +264,7 @@ export function useProfitReportClose({
   const report = panel !== "initial" && {
     organizationId: selectedOrganizationId, period, buildingIds: leaseIds,
     filtered: scope.filtered, partialView, blocked,
+    feeHistoryShown: !mobile && !!checks.profitChecks?.fixedFees.historyIncomplete,
     settlements: !blocked && settlements,
     // Trên điện thoại màn Lợi nhuận không có tab này.
     sharesHref: !mobile && canUse(scope.perms, "shareholder_profit", "manage_shareholders")

@@ -101,7 +101,6 @@ export function useProfitReportActions(
     setDialog({ type: "expense", prefill });
   };
   const openCreateExpense = () => create(singleBuilding && !singleBuilding.is_virtual ? singleBuilding.id : undefined);
-  const openCreateMissingExpense = (row: { fixedRank?: number }) => create(singleBuilding?.id, row.fixedRank);
   const openCreateFixedFee = (cell: FixedFeeCell) =>
     create(cell.buildingId, FIXED_EXPENSE_CATEGORIES.findIndex(c => c.key === cell.key), fixedFeePrefillAmount(cell));
   const openVoucher = (id: string, buildings: readonly string[]) => setDialog({ type: "voucher", id, buildings });
@@ -147,6 +146,6 @@ export function useProfitReportActions(
       </Suspense>
     </>
   );
-  return { canCreate, canViewVoucher, canViewInvoice, openCreateExpense, openCreateMissingExpense, openCreateFixedFee,
+  return { canCreate, canViewVoucher, canViewInvoice, openCreateExpense, openCreateFixedFee,
     openVoucher, openInvoice, openPayments, openRoom, closeActions, dialogs };
 }

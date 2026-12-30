@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { formatCurrency } from "@/lib/utils";
+import { feeDeferralLabel, fixedFeeNotice, fixedFeeReviewNotice } from "@/lib/profitReportChecks";
 import type {
   FixedFeeCell,
   ProfitReportChecksResult,
@@ -21,18 +22,24 @@ import { pendingVoucherLabel } from "@/lib/profitVerification";
 // đủ" chỉ hiện khi KHÔNG còn khoản thiếu/trùng nào.
 // =============================================================================
 
-export type ProfitCheckSection = "missing" | "duplicate" | "stale";
+export type ProfitCheckSection = "missing" | "short" | "duplicate" | "over" | "review" | "stale";
 type Section = ProfitCheckSection;
 type Tone = "red" | "amber" | "yellow" | "neutral";
 
+export type FeeActionsFor = (buildingId: string) => {
+  onVoucher?: (voucherId: string) => void;
+  onCreateExpense?: (cell: FixedFeeCell) => void;
+};
+
 export interface ProfitReportChecksProps {
+  roomReview?: boolean;
   /** Kết quả computeProfitReportChecks; null/undefined khi chưa tính (đang tải / tắt). */
   checks: ProfitReportChecksResult | null | undefined;
   /** Tóm tắt ghi chú phòng (summarizeRoomNotes) — truyền khi muốn gộp chip phòng vào đây. */
   roomSummary?: RoomNotesSummary | null;
   variant?: "hero" | "mobile";
-  /** Bấm "Lập phiếu" ở một khoản thiếu. Không truyền (vd thiếu quyền) thì không có nút. */
-  onCreateExpense?: (cell: FixedFeeCell) => void;
+  /** Đọc quyền trên chính tòa đang xem. */
+  actionsFor?: FeeActionsFor;
 }
 
 /** Số tiền gọn cho chip: 339,5tr · 650k · 900đ. */
@@ -75,10 +82,47 @@ const missingText = (c: FixedFeeCell): string => {
   return `mới có ${formatCurrency(c.actual)} / mức ${formatCurrency(c.expected)}${pct(c.ratio)}`;
 };
 
-const duplicateText = (c: FixedFeeCell): string =>
-  c.duplicateReason === "SAME_AMOUNT"
-    ? `${formatCurrency(c.actual)} · có phiếu trùng số tiền (chưa khai mức)`
-    : `${formatCurrency(c.actual)} / mức ${formatCurrency(c.expected)}${pct(c.ratio)}`;
+const basisLabels = { SUGGESTION: 'Gợi ý', COMMITMENT: 'Cam kết tháng', CEILING: 'Trần mỗi phiếu', PUBLISHED: 'Giá công bố', UNVERIFIED: 'Chưa kiểm đủ giá' };
+
+function FeeEvidence({ cell: c, onVoucher }: { cell: FixedFeeCell; onVoucher?: (id: string) => void }) {
+  // Chỉ đặt số thứ tự nội bộ trên từng khoản, không lộ mã khách hàng của nhà cung cấp.
+  const meters = [...new Set(c.vouchers.map(v => v.utilityAccountId).filter(Boolean))];
+  return (
+    <div className="mt-1.5 space-y-1 text-xs">
+      <p>{basisLabels[c.basis]}{c.expected != null && <> {formatCurrency(c.expected)}{pct(c.ratio)}</>}
+        {c.dueDate && <> · Hạn {fmtDay(c.dueDate)}</>}
+        {c.status === "OVER" && <> · {c.basis === 'CEILING' ? 'Tổng phần vượt trần' : 'Vượt'} {formatCurrency(c.gap)}</>}
+        {c.status === "SHORT" && !c.deferred && <> · Thấp hơn {formatCurrency(c.gap)}</>}
+      </p>
+      <dl className="grid grid-cols-3 gap-1 break-words rounded-md bg-muted/60 p-2 tabular-nums">
+        <div><dt>Đã lập</dt><dd>{formatCurrency(c.actual)}</dd></div>
+        <div><dt>Tính chi phí</dt><dd>{formatCurrency(c.profitAmount)}</dd></div>
+        <div><dt>Đã chi</dt><dd>{c.paidAmount == null ? 'Chưa xác minh' : formatCurrency(c.paidAmount)}</dd></div>
+      </dl>
+      {c.note && <p className="text-muted-foreground">{c.note}</p>}
+      {c.vouchers.length > 0 && (
+        <ul className="space-y-1 border-l-2 pl-2">
+          {c.vouchers.map(v => (
+            <li key={v.voucherId} className="break-words">
+              <div>{v.voucherCode ? v.voucherCode + ' · ' : ''}{v.voucherName || 'Phiếu không tên'} · {fmtDay(v.voucherDate)} · {formatCurrency(v.amount)}
+                {v.needsReview ? ' · cần sửa' : v.cashState === 'UNPAID' ? ' · chưa chi' : v.cashState === 'PAID' ? ' · đã chi' : v.cashState === 'INTERNAL' ? ' · nội bộ' : ' · chưa xác minh sổ'}</div>
+              {v.utilityAccountId && <span>Công tơ {meters.indexOf(v.utilityAccountId) + 1} · </span>}
+              {v.duplicate && <strong className="text-amber-800">Nghi trùng · kiểm chứng từ</strong>}
+              {v.ceilingCheck && <p>Tiền gốc {formatCurrency(v.ceilingCheck.amount)}
+                {v.ceilingCheck.excess > 0 ? ' · Vượt ' + formatCurrency(v.ceilingCheck.excess) : ' · Trong trần'}</p>}
+              {v.ceilingUnchecked && <p>Chưa kiểm đủ trần theo kỳ gốc.</p>}
+              {v.periods.map(p => <p key={p.start + p.end} className="text-muted-foreground">
+                Kỳ gốc {fmtDay(p.start)} – {fmtDay(p.end)} · {formatCurrency(p.amount)}
+              </p>)}
+              {onVoucher && <button type="button" onClick={() => onVoucher(v.voucherId)}
+                className="py-1 font-semibold text-teal-800 underline">Xem phiếu{v.voucherCode ? ' ' + v.voucherCode : ''}</button>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 function SectionTitle({ title, hint }: { title: string; hint: string }) {
   return (
@@ -91,88 +135,87 @@ function SectionTitle({ title, hint }: { title: string; hint: string }) {
 
 function MissingDetail({
   checks,
-  onCreateExpense,
+  section,
+  actionsFor,
 }: {
   checks: ProfitReportChecksResult;
-  onCreateExpense?: (cell: FixedFeeCell) => void;
+  section: 'missing' | 'short';
+  actionsFor?: FeeActionsFor;
 }) {
   const f = checks.fixedFees;
-  const cells = f.issues.filter((c) => c.status === "MISSING" || c.status === "SHORT");
+  const { title, amount, cells } = fixedFeeNotice(f, section);
   const hint =
-    f.missingAmount > 0
-      ? `Lợi nhuận có thể đang cao hơn thật khoảng ${formatCurrency(f.missingAmount)}` +
-        (f.unpricedMissingCount > 0 ? ` (chưa kể ${f.unpricedMissingCount} khoản chưa khai mức).` : ".")
-      : "Lợi nhuận có thể đang cao hơn thật vì thiếu các khoản dưới đây.";
+    section === 'short' ? `Đã có phiếu. Thấp hơn mức đối chiếu ${formatCurrency(amount)}. Kiểm tra chứng từ trước khi lập thêm.` :
+    amount > 0
+      ? `Ước thiếu theo mức đối chiếu ${formatCurrency(amount)}` +
+        (f.unpricedMissingCount > 0 ? ` (chưa kể ${f.unpricedMissingCount} khoản chưa khai mức).` : ".") +
+        " Số ước thiếu không gồm điện nước và khoản chỉ có trần hoặc cam kết."
+      : "Kiểm tra hợp đồng, kỳ và phiếu đang chờ trước khi lập thêm.";
   return (
     <div>
-      <SectionTitle title="Chi cố định còn thiếu trong tháng" hint={hint} />
+      <SectionTitle title={section === 'short' ? title : 'Chi cố định còn thiếu trong tháng'} hint={hint} />
       <ul className="divide-y">
-        {groupByBuilding(cells).map((g) => (
+        {groupByBuilding(cells).map((g) => {
+          const { onVoucher, onCreateExpense } = actionsFor?.(g.id) ?? {};
+          return (
           <li key={g.id} className="px-4 py-2.5">
             <div className="text-sm font-medium">{g.name}</div>
             <ul className="mt-1 space-y-1">
               {g.cells.map((c) => (
                 <li key={c.key} className="flex items-start gap-2 text-xs">
-                  <span className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${c.status === "MISSING" ? "bg-red-500" : "bg-amber-500"}`} />
-                  <span className="flex-1 min-w-0">
+                  <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
+                  <div className="flex-1 min-w-0">
                     <span className="font-medium">{c.label}</span>
-                    <span className="text-muted-foreground">: {missingText(c)}</span>
-                    {c.pendingAmount > 0 && (
-                      <span className="text-muted-foreground"> · {formatCurrency(c.pendingAmount)} chưa chi</span>
+                    <span className="text-muted-foreground"> · {missingText(c)}</span>
+                    <FeeEvidence cell={c} onVoucher={onVoucher} />
+                    {onCreateExpense && (section === 'missing' || (!c.incomplete && !c.exceedsCommitment)) &&
+                      !c.vouchers.some(v => v.needsReview) && (
+                      <button type="button" className="mt-1 rounded border px-2 py-1 text-xs font-medium hover:bg-muted"
+                        onClick={() => onCreateExpense(c)}>
+                        {section === 'short' ? 'Lập phiếu phần còn thiếu' : 'Lập phiếu'}
+                      </button>
                     )}
-                  </span>
-                  {onCreateExpense && (
-                    <button
-                      type="button"
-                      className="shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-medium hover:bg-muted"
-                      onClick={() => onCreateExpense(c)}
-                    >
-                      Lập phiếu
-                    </button>
-                  )}
+                  </div>
                 </li>
               ))}
             </ul>
           </li>
-        ))}
+          );
+        })}
       </ul>
     </div>
   );
 }
 
-function DuplicateDetail({ checks }: { checks: ProfitReportChecksResult }) {
-  const f = checks.fixedFees;
-  const cells = f.issues.filter((c) => c.status === "POSSIBLE_DUPLICATE");
-  const hint =
-    f.excessAmount > 0
-      ? `Vượt mức khai khoảng ${formatCurrency(f.excessAmount)} — lợi nhuận có thể đang thấp hơn thật nếu là phiếu lập trùng.`
-      : "Có thể có phiếu lập trùng (phiếu tự lập và phiếu lập tay cùng kỳ) — kiểm từng phiếu bên dưới.";
+function ReviewDetail({ checks, section, actionsFor }: { checks: ProfitReportChecksResult; section: 'over' | 'duplicate' | 'review'; actionsFor?: FeeActionsFor }) {
+  const fees = checks.fixedFees;
+  const [title, hint, cells] = section === 'over'
+    ? [fixedFeeNotice(fees, 'over').title, 'Mở kỳ gốc và chứng từ. Số vượt chưa chứng minh có chi trùng.', fees.issues.filter(c => c.status === 'OVER')] as const
+    : section === 'duplicate'
+      ? ['Nghi trùng chứng từ', 'So các mã phiếu, công tơ và kỳ gốc. Kiểm tra có chia nhiều lần trả không.', fees.issues.filter(c => !!c.duplicateReason)] as const
+      : ['Đối chiếu từng khoản', 'Số tiền là phần phân bổ trong tháng. Gợi ý điện nước chỉ để tham khảo. Số công tơ bên dưới chỉ phân biệt trong từng khoản.', fees.cells] as const;
   return (
     <div>
-      <SectionTitle title="Chi cố định có thể bị trùng" hint={hint} />
-      <ul className="divide-y">
-        {groupByBuilding(cells).map((g) => (
-          <li key={g.id} className="px-4 py-2.5">
-            <div className="text-sm font-medium">{g.name}</div>
-            {g.cells.map((c) => (
-              <div key={c.key} className="mt-1 text-xs">
-                <div>
-                  <span className="font-medium">{c.label}</span>
-                  <span className="text-muted-foreground">: {duplicateText(c)}</span>
-                </div>
-                <ul className="mt-0.5 ml-3 space-y-0.5 text-muted-foreground">
-                  {c.vouchers.map((v) => (
-                    <li key={v.voucherId}>
-                      {v.voucherName || "Phiếu không tên"} · {fmtDay(v.voucherDate)} · {formatCurrency(v.amount)}
-                      {v.pending ? " · chưa chi" : ""}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </li>
+      <SectionTitle title={title} hint={hint} />
+      {groupByBuilding(cells).map(g => <div key={g.id} className="border-b px-4 py-2.5">
+        <p className="text-sm font-semibold">{g.name}</p>
+        {g.cells.map(c => (
+          <details key={c.key} open={section !== 'review'} className="py-1">
+            <summary className="cursor-pointer text-xs font-medium">
+              {c.label} · {c.vouchers.length} phiếu · {formatCurrency(c.actual)}
+              {c.deferred ? ' · ' + feeDeferralLabel(c) : c.incomplete ? ' · chưa kiểm đủ' : c.duplicateReason ? ' · nghi trùng' : ''}
+            </summary>
+            <FeeEvidence cell={c} onVoucher={actionsFor?.(c.buildingId).onVoucher} />
+            {section === 'review' && c.deferred && c.status === 'MISSING' && !c.vouchers.length &&
+              actionsFor?.(c.buildingId).onCreateExpense && (
+              <button type="button" className="mt-1 rounded border px-2 py-1 text-xs font-medium hover:bg-muted"
+                onClick={() => actionsFor(c.buildingId).onCreateExpense?.(c)}>
+                Lập phiếu
+              </button>
+            )}
+          </details>
         ))}
-      </ul>
+      </div>)}
     </div>
   );
 }
@@ -218,25 +261,20 @@ const buildChips = (
   const chips: ChipDef[] = [];
   if (checks) {
     const f = checks.fixedFees;
-    if (f.missingBuildingCount > 0) {
-      chips.push({
-        key: "missing",
-        tone: "red",
-        section: "missing",
-        text:
-          `Thiếu chi cố định: ${f.missingBuildingCount} toà` +
-          (f.missingAmount > 0 ? ` · ≈${fmtShortVnd(f.missingAmount)}` : ""),
-      });
+    for (const key of ['missing', 'short', 'over'] as const) {
+      const n = fixedFeeNotice(f, key);
+      if (!n.cells.length) continue;
+      chips.push({ key, section: key, tone: 'amber',
+        text: `${n.title}: ${n.buildings} toà` + (n.amount > 0 ? ` · ≈${fmtShortVnd(n.amount)}` : '') +
+          (n.vouchers ? ` · ${n.vouchers} phiếu` : '') });
     }
     if (f.duplicateBuildingCount > 0) {
-      chips.push({
-        key: "duplicate",
-        tone: "amber",
-        section: "duplicate",
-        text:
-          `Có thể trùng: ${f.duplicateBuildingCount} toà` +
-          (f.excessAmount > 0 ? ` · ≈${fmtShortVnd(f.excessAmount)}` : ""),
-      });
+      chips.push({ key: "duplicate", tone: "amber", section: "duplicate",
+        text: `Nghi trùng: ${f.duplicateBuildingCount} toà · ${f.duplicateCount} khoản` });
+    }
+    if (f.cells.length) {
+      const notice = fixedFeeReviewNotice(f);
+      chips.push({ key: "review", tone: notice.needsReview ? 'amber' : 'neutral', section: "review", text: notice.title });
     }
     const s = checks.stalePending;
     if (s.count > 0) {
@@ -269,7 +307,8 @@ const buildChips = (
     }
   }
   // Chỉ khi KHÔNG còn khoản thiếu/trùng nào — màu trung tính, không phải xanh "khớp".
-  if (checks && checks.fixedFees.checkedBuildingCount > 0 && checks.fixedFees.issues.length === 0) {
+  if (checks && !checks.fixedFees.historyIncomplete && checks.fixedFees.checkedBuildingCount > 0 &&
+      checks.fixedFees.issues.length === 0 && !checks.fixedFees.deferredCount) {
     chips.push({ key: "fixed-ok", tone: "neutral", text: `Chi cố định đủ · ${checks.fixedFees.checkedBuildingCount} toà` });
   }
   return chips;
@@ -300,25 +339,36 @@ const MOBILE_DOT: Record<Tone, string> = {
 export function ProfitCheckDetail({
   section,
   checks,
-  onCreateExpense,
+  actionsFor,
+  launch,
 }: {
   section: ProfitCheckSection;
   checks: ProfitReportChecksResult;
-  onCreateExpense?: (cell: FixedFeeCell) => void;
+  actionsFor?: FeeActionsFor;
+  launch?: (action: () => void) => void;
 }) {
-  if (section === "missing") return <MissingDetail checks={checks} onCreateExpense={onCreateExpense} />;
-  if (section === "duplicate") return <DuplicateDetail checks={checks} />;
+  const scoped: FeeActionsFor | undefined = launch && actionsFor ? buildingId => {
+    const { onVoucher, onCreateExpense } = actionsFor(buildingId);
+    return {
+      onVoucher: onVoucher && (id => launch(() => onVoucher(id))),
+      onCreateExpense: onCreateExpense && (cell => launch(() => onCreateExpense(cell))),
+    };
+  } : actionsFor;
+  if (section === "missing" || section === "short") return <MissingDetail section={section} checks={checks} actionsFor={scoped} />;
+  if (section !== "stale") return <ReviewDetail section={section} checks={checks} actionsFor={scoped} />;
   return <StaleDetail checks={checks} />;
 }
 
 export default function ProfitReportChecks({
   checks,
   roomSummary,
+  roomReview,
   variant = "hero",
-  onCreateExpense,
+  actionsFor,
 }: ProfitReportChecksProps) {
   const [open, setOpen] = useState<Section | null>(null);
-  const chips = buildChips(checks, roomSummary);
+  const afterClose = useRef<(() => void) | null>(null);
+  const chips = buildChips(checks, roomReview ? null : roomSummary);
   if (chips.length === 0) return null;
 
   if (variant === "hero") {
@@ -326,15 +376,23 @@ export default function ProfitReportChecks({
       <>
         {chips.map((c) =>
           c.section && checks ? (
-            <Popover key={c.key}>
+            <Popover key={c.key} open={open === c.section} onOpenChange={v => setOpen(v ? c.section! : null)}>
               <PopoverTrigger asChild>
                 <button type="button" className={HERO_TONE[c.tone]} title="Bấm để xem chi tiết">
                   {c.tone !== "neutral" && <span className="ph-chip__dot" />}
                   {c.text}
                 </button>
               </PopoverTrigger>
-              <PopoverContent align="start" className="w-[min(92vw,460px)] max-h-[70vh] overflow-y-auto p-0">
-                <ProfitCheckDetail section={c.section} checks={checks} onCreateExpense={onCreateExpense} />
+              <PopoverContent align="start" className="w-[min(92vw,460px)] max-h-[70vh] overflow-y-auto p-0"
+                onCloseAutoFocus={e => {
+                  const action = afterClose.current;
+                  if (!action) return;
+                  afterClose.current = null;
+                  e.preventDefault();
+                  action();
+                }}>
+                <ProfitCheckDetail section={c.section} checks={checks} actionsFor={actionsFor}
+                  launch={action => { afterClose.current = action; setOpen(null); }} />
               </PopoverContent>
             </Popover>
           ) : (
@@ -377,7 +435,7 @@ export default function ProfitReportChecks({
       </div>
       {shown && checks && (
         <div className="mt-2 -mx-[11px] border-t">
-          <ProfitCheckDetail section={shown} checks={checks} onCreateExpense={onCreateExpense} />
+          <ProfitCheckDetail section={shown} checks={checks} actionsFor={actionsFor} />
         </div>
       )}
     </div>

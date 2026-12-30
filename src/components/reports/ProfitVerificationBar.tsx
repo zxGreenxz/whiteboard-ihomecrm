@@ -36,6 +36,13 @@ import { NO_ENGINE_EXCLUSIONS, subtractEngineExclusions, type EngineExclusions }
 
 const fmt = (n: number) => Math.round(n).toLocaleString("vi-VN") + " đ";
 
+function denied(error: unknown): boolean {
+  const record = (v: unknown) => typeof v === "object" && v !== null ? v : {};
+  const source = record(error);
+  const cause = record("cause" in source ? source.cause : source);
+  return "code" in cause && cause.code === "42501";
+}
+
 export interface ProfitVerificationBarProps {
   ym: string; // 'YYYY-MM'
   buildingIds?: string[];
@@ -71,15 +78,20 @@ export interface ProfitVerificationBarProps {
   /** Trang còn đang tải số (tổng / dòng) — đang tải thì thanh ở trạng thái LOADING, không so số
    *  0 của trang với engine rồi báo LỆCH oan. */
   pageLoading?: boolean;
+  /** Hai truy vấn đối chiếu chỉ nhận phạm vi nhà, không nhận mã phòng. */
+  roomFiltered?: boolean;
+  /** Chưa đọc đủ nguồn báo cáo hoặc khoản phát sinh sau chốt. */
+  comparisonUnavailable?: boolean;
+  /** Thiếu nguồn kiểm chi. Vẫn kiểm tiền độc lập để thấy chênh lệch nếu có. */
+  feeReviewIssue?: string;
   /** false khi trang chưa chốt phạm vi toà hoặc chưa có số chính: chưa hỏi server (hỏi với phạm vi tạm là một lượt thừa). */
   ready?: boolean;
   /** F06 (22/10/2026): khoản PHÁT SINH SAU CHỐT của tháng đã chốt — trang không cộng nhưng
    *  engine (fa_*) vẫn tính ⇒ trừ đúng phần này phía engine trước khi so, kẻo báo LỆCH giả.
    *  Trang tự đẩy cảnh báo của nó vào `extraWarnings`. */
   engineExclusions?: EngineExclusions;
-  /** Báo trạng thái CÓ LỆCH (cờ đỏ) lên parent — mobile dùng để ẩn thanh, chỉ hiện
-   *  chấm đỏ ở ô Lợi nhuận khi lệch. Truyền setState (identity ổn định). */
-  onIssueChange?: (hasIssue: boolean) => void;
+  /** Điện thoại báo nguồn kiểm phí riêng, cần biết kết quả đối chiếu số tổng độc lập. */
+  onComparisonChange?: (state: ProfitVerificationVisualState) => void;
   /** Trạng thái ĐẦY ĐỦ (gồm LOADING/WARNING) — desktop dựng chip kiểm chứng trên
    *  dải hero xanh. Truyền callback identity ổn định (useCallback/setState). */
   onStateChange?: (state: ProfitVerificationVisualState) => void;
@@ -93,21 +105,23 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
     hiddenCount, hiddenIncomeSum, hiddenExpenseSum, capWarning,
     pendingCount = 0, pendingIncome = 0, pendingExpense = 0,
     voucherType = "all", accrualRows, extraWarnings, pageLoading = false, ready = true,
-    engineExclusions = NO_ENGINE_EXCLUSIONS,
+    engineExclusions = NO_ENGINE_EXCLUSIONS, roomFiltered = false, comparisonUnavailable = false, feeReviewIssue,
   } = props;
   const [open, setOpen] = useState(false);
   const sides = profitVerificationSides(voucherType);
   const warnings = (extraWarnings ?? []).filter((w) => w.trim() !== "");
 
+  const comparable = ready && !roomFiltered && !comparisonUnavailable;
   const verificationQuery = useProfitVerification({
-    ym, buildingIds, pnlOnly, accrualMode, voucherType, enabled: ready,
+    ym, buildingIds, pnlOnly, accrualMode, voucherType, enabled: comparable,
   });
   // Chưa chốt phạm vi = còn đang chờ, không phải "chưa tải được".
   const regionQuery = ready ? verificationQuery : { ...verificationQuery, isLoading: true };
   // Tiền đã thu của hoá đơn kỳ chỉ hiện trong phần chi tiết ⇒ mở mới tải.
-  const invoicePaidQuery = useProfitInvoicePaid({ ym, buildingIds, enabled: open && ready });
+  const invoicePaidQuery = useProfitInvoicePaid({ ym, buildingIds, enabled: open && comparable });
   const invoicePaid = invoicePaidQuery.data;
-  const { data: v } = verificationQuery;
+  const unavailable = comparisonUnavailable || (comparable && (verificationQuery.isError || verificationQuery.fetchStatus === "paused"));
+  const v = comparable && !unavailable && !verificationQuery.isPlaceholderData ? verificationQuery.data : undefined;
   // Engine trừ khoản phát sinh sau chốt (trang không cộng vào tháng đã chốt).
   const engine = useMemo(
     () => (v?.fa ? subtractEngineExclusions(v.fa, engineExclusions) : null),
@@ -164,22 +178,23 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
     [engine, accrualRows, voucherType],
   );
 
-  const visualState = resolveProfitVerificationVisualState({
-    loading: pageLoading || verificationQuery.isLoading || (!v && !verificationQuery.isError),
-    unavailable: verificationQuery.isError,
+  const comparisonState = resolveProfitVerificationVisualState({
+    loading: pageLoading || !ready || (comparable && (verificationQuery.isLoading || !v)),
+    unavailable,
+    roomFiltered,
     capWarning: !!capWarning,
     incomeMatches: invariant.incomeMatches,
     expenseMatches: invariant.expenseMatches,
     faMatches: faOk,
     extraWarnings: warnings.length,
   });
+  const visualState = feeReviewIssue && (comparisonState === "OK" || comparisonState === "WARNING")
+    ? "UNAVAILABLE" : comparisonState;
 
-  // Cờ đỏ tổng hợp (cùng điều kiện icon AlertTriangle ở header) — báo lên parent.
-  const hasIssue = visualState === "ERROR" || visualState === "UNAVAILABLE";
-  const { onIssueChange, onStateChange } = props;
+  const { onComparisonChange, onStateChange } = props;
   useEffect(() => {
-    onIssueChange?.(hasIssue);
-  }, [hasIssue, onIssueChange]);
+    onComparisonChange?.(comparisonState);
+  }, [comparisonState, onComparisonChange]);
   useEffect(() => {
     onStateChange?.(visualState);
   }, [visualState, onStateChange]);
@@ -198,7 +213,7 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
           ) : (
             <AlertTriangle
               className={`h-4 w-4 ${
-                visualState === "ERROR" || visualState === "UNAVAILABLE"
+                visualState === "ERROR"
                   ? "text-red-600"
                   : "text-amber-600"
               }`}
@@ -214,11 +229,15 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
         </span>
 
         {visualState === "UNAVAILABLE" ? (
-          <span className="font-medium text-red-600">
-            Chưa tải được số liệu đối chiếu
+          <span className="font-medium text-amber-700">
+            Chưa kiểm đủ · {comparisonUnavailable ? "Thiếu dữ liệu báo cáo hoặc phát sinh sau chốt"
+              : !unavailable && feeReviewIssue ? feeReviewIssue
+              : denied(verificationQuery.error) ? "Thiếu quyền xem số liệu đối chiếu" : "Chưa tải được số liệu đối chiếu"}
           </span>
         ) : visualState === "LOADING" ? (
           <InlineSkeleton label="số liệu đối chiếu" width="12rem" />
+        ) : visualState === "PARTIAL" ? (
+          <span className="text-amber-700">Đang xem một phần · Chọn tất cả phòng để so với số chia cổ đông của toàn nhà.</span>
         ) : capWarning ? (
           <span className="text-amber-700">
             ⚠ Danh sách chạm trần {capWarning.shown}/{capWarning.total} dòng — tổng ở thẻ vẫn đủ (server tính)
@@ -243,10 +262,10 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
         )}
 
         {/* 3) Engine chia cổ đông — "Khớp" chỉ trên phần đã tính lợi nhuận, cùng tập phiếu. */}
-        {visualState !== "UNAVAILABLE" && visualState !== "LOADING" && (
+        {visualState !== "UNAVAILABLE" && visualState !== "LOADING" && visualState !== "PARTIAL" && (
           v?.fa ? (
             faOk ? (
-              <span className="text-emerald-700">Khớp engine (phần đã tính lợi nhuận) ±0 ✓</span>
+              <span className="text-emerald-700">Khớp engine (phần đã tính lợi nhuận) · Chênh dưới 2 đ ✓</span>
             ) : (
               <span className="text-red-600 font-medium">
                 LỆCH engine chia cổ đông (phần đã tính lợi nhuận):{" "}
@@ -269,8 +288,16 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
 
         <ChevronDown className={`h-4 w-4 ml-auto shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
+      {feeReviewIssue && (unavailable || visualState === "ERROR") && (
+        <p className="px-3 pb-2 text-amber-700">Chưa kiểm đủ · {feeReviewIssue}</p>
+      )}
       {/* Lúc chờ: vạch xám ngay trên thanh (ô kết quả) là đủ, vùng dưới không vẽ thêm. */}
-      <QueryRegion label="số liệu đối chiếu lợi nhuận" queries={[regionQuery]} skeleton="none">
+      {(roomFiltered || comparisonUnavailable) ? open && (
+        <p className="px-3 pb-3 text-muted-foreground">
+          {comparisonUnavailable ? "Tải lại phần dữ liệu còn thiếu để kiểm tra." :
+            "Thống kê thu chi và tiền đã thu của hoá đơn lấy theo toà. Khi lọc một phòng, báo cáo không lấy số toàn toà để so."}
+        </p>
+      ) : <QueryRegion label="số liệu đối chiếu lợi nhuận" queries={[regionQuery]} skeleton="none">
 
       {/* Hàng 2a (§2.3): phiếu chưa thu / chưa chi nằm TRONG tổng — counter riêng. */}
       {pendingCount > 0 && (
@@ -409,8 +436,8 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
             </div>
           )}
           <div className="text-[12px]">
-            Khớp engine chỉ chứng minh trang bằng engine trên CÙNG tập phiếu đã tính lợi nhuận;
-            không chứng minh đã nhập đủ phiếu (thiếu phiếu thì cả hai cùng thiếu).
+            Thanh này so từng chiều thu và chi, báo lệch từ 2 đ. Khi chốt, hệ thống so riêng từng toà từ 0,01 đ.
+            Số khớp vẫn có thể thiếu phiếu nếu cả hai nguồn đều chưa ghi nhận.
           </div>
           <div className="text-[12px]">
             Số đối chiếu được tính trên toàn bộ phiếu khớp bộ lọc.
@@ -418,7 +445,7 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
           </div>
         </div>
       )}
-      </QueryRegion>
+      </QueryRegion>}
     </div>
   );
 }

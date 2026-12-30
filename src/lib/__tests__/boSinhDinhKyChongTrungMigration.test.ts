@@ -593,6 +593,26 @@ describe('một đường thu chi (25/12/2026) — công tắc bật', () => {
     });
   });
 
+  it.each([
+    [true, 1_000_000, null],
+    [true, 1_000_001, 'CHANGES_REQUESTED'],
+    [true, 999_999, 'CHANGES_REQUESTED'],
+    [false, 1_000_001, null],
+  ] as const)('C1 · một đường %s, phí lặp %i đồng so với một triệu', async (oneStep, amount, expectedState) => {
+    await scenario(after, async () => {
+      await after.exec(`INSERT INTO building_fee_accounts(building_id, fee_category, default_amount)
+        VALUES ('${building}', 'rac', 1000000)`);
+      await addParent(after, { id: P1, type: typeTrash, amount });
+      if (oneStep) await bat();
+      await run(after);
+      const child = (await thang11())!;
+      expect((await them(child.id)).review_state).toBe(expectedState);
+      expect(child.notes?.includes('Số tiền lệch')).toBe(amount !== 1_000_000);
+      expect(child.approval_status).toBe('UNAPPROVED');
+      expect(child.account_id).toBeNull();
+    });
+  });
+
   it('phiếu nghi trùng mang trạng thái cần rà, ghi chú nói «trước khi chi»', async () => {
     await scenario(after, async () => {
       await parentWithOctoberChild(after, { id: P1 });
