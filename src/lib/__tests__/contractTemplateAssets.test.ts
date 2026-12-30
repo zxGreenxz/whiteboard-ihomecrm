@@ -8,7 +8,8 @@ import { CONTRACT_TEMPLATE_CODE_SECTIONS } from '../contractTemplateCodes';
 import { buildContractTemplateData, renderContractDocxBuffer, type ContractTemplateData, type ContractTemplateSource } from '../contractTemplateEngine';
 
 const TITLE = 'Danh mục tài sản bàn giao';
-const HEADERS = ['STT', 'Tài sản', 'Số lượng', 'Đơn vị', 'Tình trạng'];
+const HEADERS = ['STT', 'Tài sản', 'Số lượng', 'Tình trạng'];
+const WITH_UNIT = ['STT', 'Tài sản', 'Số lượng', 'Đơn vị', 'Tình trạng'];
 const contract = { rent_price: 4000000, total_deposit: 0, discounts: null, start_date: '2026-12-25', end_date: '2027-12-25' } as ContractTemplateSource;
 const rentSupport = { version: 2 as const, start_billing_month: '2026-12', segments: [{ month_count: 2, monthly_amount: '300000' }] };
 const assets = assetLinesForPrint([
@@ -45,10 +46,74 @@ async function open(buffer: ArrayBuffer, data: ContractTemplateData, documentPat
     tables: all(document, 'w:tbl').map(tbl => all(tbl, 'w:tr').map(tr => all(tr, 'w:tc').map(text))),
   };
 }
-const PRINTED = [
+const PRINTED_WITH_UNIT = [
   ['1', 'Tủ lạnh', '1', 'cái', 'Tốt, trầy cửa'],
   ['2', 'Ghế <gỗ> "A&B" $& $1', '4', 'chiếc', 'Khá'],
 ];
+const PRINTED = PRINTED_WITH_UNIT.map(([index, name, quantity, , condition]) => [index, name, quantity, condition]);
+
+describe('bảng bàn giao chuẩn trong Điều 4', () => {
+  const heading = '<w:p><w:r><w:t>Điều 4: BÀN </w:t></w:r><w:r><w:t>GIAO TÀI SẢN BAO GỒM:</w:t></w:r></w:p><w:p/>';
+  const titles = ['STT', 'TÊN THIẾT BỊ', 'SỐ LƯỢNG', 'HIỆN TRẠNG BÀN GIAO', 'GIÁ TRỊ TÀI SẢN (VNĐ)'];
+  const props = '<w:rPr><w:rFonts w:ascii="Times New Roman"/><w:sz w:val="24"/></w:rPr>';
+  const blank = `<w:p><w:pPr><w:jc w:val="center"/>${props}</w:pPr></w:p>`;
+  const device = (index: string, name: string, value = '') =>
+    row(paragraph(index), paragraph(name), blank, blank, paragraph(value));
+  const first = device('1', 'Máy lạnh + remote').replace(' + remote', '</w:t></w:r><w:r><w:t> + remote');
+  const empty = row(blank, blank, blank, blank, blank).replace('<w:tr>', '<w:tr xmlns:w14="urn:word14" w14:paraId="12345678">');
+  const standard = table(row(...titles.map(paragraph)), first, device('2', 'Tủ lạnh', 'Đã ghi'), device('3', 'Quạt'), empty);
+  const sample = assetLinesForPrint([
+    { ...emptyAssetLine(), name: 'máy lạnh' },
+    { ...emptyAssetLine(), name: 'quạt treo tường', note: 'mất 1 miếng che mặt trước' },
+  ]);
+
+  it('điền đúng dòng, giữ số cột, giá trị, chữ ký và kiểu của ô trống, không thêm trang phụ lục', async () => {
+    const documentPath = 'word/document2.xml';
+    const buffer = template(heading + standard + paragraph('Bên A     Bên B'), { documentPath });
+    const data = buildContractTemplateData({ contract, assets: sample });
+    const { tables, xml, body } = await open(buffer, data, documentPath);
+    expect(tables).toEqual([[titles, ['1', 'Máy lạnh', '1', 'Tốt', ''], ['2', 'Tủ lạnh', '', '', 'Đã ghi'],
+      ['3', 'Quạt treo tường', '1', 'Tốt, mất 1 miếng che mặt trước', ''], ['', '', '', '', '']]]);
+    expect(body.map(item => item.tag)).toEqual(['w:p', 'w:p', 'w:tbl', 'w:p', 'w:sectPr']);
+    expect(body[3].text).toBe('Bên A     Bên B');
+    expect(xml).toContain(`<w:pPr><w:jc w:val="center"/>${props}</w:pPr><w:r>${props}`);
+    expect(xml).not.toMatch(/Đơn vị|Danh mục tài sản bàn giao|pageBreakBefore|remote/);
+    expect((await open(buffer, JSON.parse(JSON.stringify(data)), documentPath)).xml).toBe(xml);
+  });
+
+  it('dùng dòng trống trước, thêm dòng cùng kiểu, ưu tiên tên đúng và không gộp mất hai món trùng tên', async () => {
+    const buffer = template(heading + standard + paragraph('Bên A') + table(row(paragraph('Loại xe'))));
+    const more = [...sample, ...assets, { ...sample[1], name: 'Quạt', quantity: 3, condition: 'Mới' },
+      { ...assets[0], condition: 'Hỏng' }];
+    const { tables, xml } = await open(buffer, buildContractTemplateData({ contract, assets: more, rentSupport }));
+    expect(tables).toEqual([[titles, ['1', 'Máy lạnh', '1', 'Tốt', ''], ['2', 'Tủ lạnh', '1', 'Tốt, trầy cửa', 'Đã ghi'],
+      ['3', 'Quạt', '3', 'Mới', ''], ['4', 'Quạt treo tường', '1', 'Tốt, mất 1 miếng che mặt trước', ''],
+      ['5', 'Ghế <gỗ> "A&B" $& $1', '4', 'Khá', ''], ['6', 'Tủ lạnh', '1', 'Hỏng', '']], [['Loại xe']]]);
+    expect(xml.match(/w14:paraId=/g)).toHaveLength(1);
+    expect(xml.match(/Lịch hỗ trợ tiền thuê/g)).toHaveLength(1);
+    expect(xml).not.toContain(TITLE);
+  });
+
+  it('không chép giá hoặc mất món nếu mẫu hết dòng trống', async () => {
+    const buffer = template(heading + table(row(...titles.map(paragraph)), device('1', 'Tủ lạnh', 'Đã ghi')));
+    const { tables } = await open(buffer, buildContractTemplateData({ contract, assets }));
+    expect(tables[0].slice(1)).toEqual([['1', 'Tủ lạnh', '1', 'Tốt, trầy cửa', 'Đã ghi'], [...PRINTED[1], '']]);
+  });
+
+  it('để nguyên bảng ở điều khoản khác, dùng phụ lục bốn cột', async () => {
+    const buffer = template(paragraph('Điều 4: Trách nhiệm') + standard);
+    const { tables } = await open(buffer, buildContractTemplateData({ contract, assets }));
+    expect(tables[0][1]).toEqual(['1', 'Máy lạnh + remote', '', '', '']);
+    expect(tables[1]).toEqual([HEADERS, ...PRINTED]);
+  });
+
+  it('giữ bố cục khách đã xem khi dựng lại bản ký từ dữ liệu nháp cũ', async () => {
+    const { ASSET_TABLE_LAYOUT: _layout, ...old } = buildContractTemplateData({ contract, assets });
+    const { tables } = await open(template(heading + standard), old);
+    expect(tables[0][2]).toEqual(['2', 'Tủ lạnh', '', '', 'Đã ghi']);
+    expect(tables[1]).toEqual([WITH_UNIT, ...PRINTED_WITH_UNIT]);
+  });
+});
 
 describe('mẫu công ty không có bảng tài sản', () => {
   it('chèn phụ lục có viền ở trang mới, ngay trước phần thiết lập trang cuối', async () => {
@@ -99,8 +164,8 @@ describe('mẫu có sẵn bảng tài sản', () => {
     ['bị Word cắt thành nhiều đoạn chữ', split('{', '#ASS', 'ETS_', 'TABLE', '}{in', 'dex}'), split('{condition}{/', 'ASSETS', '_TABLE}')],
     ['theo hàng', paragraph('{-w:tr ASSETS_TABLE}{index}'), paragraph('{condition}{/ASSETS_TABLE}')],
   ])('điền bảng của mẫu, không chèn phụ lục: mã %s', async (_name, first, last) => {
-    const { xml, tables } = await open(template(paragraph('Tài sản') + table(row(...HEADERS.map(paragraph)), row(first, ...fields, last)) + paragraph('Ký tên')), buildContractTemplateData({ contract, assets }));
-    expect(tables).toEqual([[HEADERS, ...PRINTED]]);
+    const { xml, tables } = await open(template(paragraph('Tài sản') + table(row(...WITH_UNIT.map(paragraph)), row(first, ...fields, last)) + paragraph('Ký tên')), buildContractTemplateData({ contract, assets }));
+    expect(tables).toEqual([[WITH_UNIT, ...PRINTED_WITH_UNIT]]);
     expect(xml).not.toContain(TITLE);
   });
 

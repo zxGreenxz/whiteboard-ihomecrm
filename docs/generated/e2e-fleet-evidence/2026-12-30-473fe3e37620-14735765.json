@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "473fe3e37620cb43104576b3d8f54aa230e72309",
+  "fleetTree": "b0ed90a28d31f5d622d3e7ec93114eedfb9eca28",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "473fe3e37620cb43104576b3d8f54aa230e72309",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "7426cba1317cc20df9929b6c08116acaf1235c5ca1605bc08c4e1e5d818ebdd4",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "14735765-b04e-4003-a781-215e24648c8e",
+  "startedAt": "2026-12-30T09:56:26.299Z",
+  "completedAt": "2026-12-30T10:01:28.385Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/contract-draft-sign-storage.spec.ts",
+      "tests": 1,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/rent-support-schedule.spec.ts",
+      "tests": 11,
+      "passed": 11,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

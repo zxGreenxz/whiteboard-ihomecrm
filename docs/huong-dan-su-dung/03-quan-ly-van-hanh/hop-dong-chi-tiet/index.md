@@ -54,7 +54,7 @@ Ngay dưới là thẻ **Tài sản bàn giao**: biên bản mới nhất của 
 
 ![Phần dưới trang chi tiết: Lịch sử hợp đồng (TẠO MỚI), Khách thuê (DEMO Khách 08 · ĐẠI DIỆN) và bảng Tài chính với nhóm Tiền cọc, Hoá đơn, Tổng cộng](./images/buoc-02-chi-tiet-cuon.webp)
 
-**Bước 7**: In hợp đồng — ấn **In hợp đồng**, chọn mẫu biểu đã cấu hình, xem trước rồi in hoặc tải tài liệu. Hợp đồng có danh sách tài sản thì bản in kèm **Danh mục tài sản bàn giao** ở cuối; mẫu đã chèn sẵn bảng tài sản thì bảng nằm đúng chỗ trong mẫu.
+**Bước 7** — Ấn **In hợp đồng**, chọn mẫu, xem trước rồi in hoặc tải tài liệu. Trên mẫu chuẩn, kiểm tra số lượng, hiện trạng và ghi chú ngay tại **Điều 4 – Bàn giao tài sản**. Món ngoài mẫu được thêm vào cùng bảng, không lặp lại ở cuối hợp đồng. Mẫu có bảng tài sản tùy chỉnh vẫn dùng bảng riêng. Nếu mẫu thiếu bảng phù hợp, danh sách được in ở phụ lục, không có cột **Đơn vị**. Các tệp đã lưu vẫn giữ nguyên.
 
 **Bước 8**: Sửa thông tin — ấn **Cập nhật** để mở form **Cập nhật hợp đồng (mã HĐ)**, chỉnh xong ấn **Cập nhật**. Nút **Cập nhật** ẩn khi hợp đồng đã **Thanh lý**. Hợp đồng còn ở trạng thái **Nháp** có thêm nút **Xoá**.
 
