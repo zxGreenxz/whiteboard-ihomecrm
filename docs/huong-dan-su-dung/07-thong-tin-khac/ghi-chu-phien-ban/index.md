@@ -1,6 +1,6 @@
 ---
 title: "Ghi chú phiên bản"
-description: "Những thay đổi chính của ứng dụng từ 14/08 đến 28/12/2026, cách xác định tài liệu khớp bản hiện hành và giới hạn của trang /changelog."
+description: "Những thay đổi chính của ứng dụng từ 14/08 đến 30/12/2026, cách xác định tài liệu khớp bản hiện hành và giới hạn của trang /changelog."
 routes: []
 permissions: []
 viewport: desktop
@@ -15,6 +15,16 @@ status: published
 # Ghi chú phiên bản
 
 Bộ hướng dẫn này được rà soát theo code, route, catalog quyền và database production hiện hành tại thời điểm ghi trong `captured.date`. Ngày này là **mốc đối chiếu tài liệu**, không phải số phiên bản sản phẩm. Mỗi trang có `captured.date` riêng; trang nào ghi ngày cũ hơn là trang chưa được chụp lại ở lần đồng bộ gần nhất.
+
+## Cập nhật 30/12/2026
+
+Màn **Chốt lợi nhuận tháng** gom việc vào từng nhà:
+
+| Mảng | Thay đổi chính (30/12/2026) | Đọc ở trang |
+|---|---|---|
+| Danh sách nhà | Mỗi nhà ghi rõ **Phải xử lý**, **Cần đối chiếu**, **Chốt được** hay **Đã chốt**. Bảng đủ số các nhà nằm ở nút **Bảng số**. | [Chia lợi nhuận cổ đông](/03-quan-ly-van-hanh/chia-loi-nhuan/) |
+| Cảnh báo | Cùng loại thì gom làm một. Mỗi mục ghi máy thấy gì, ảnh hưởng ra sao, xử lý thế nào và nút mở đúng phiếu. | [Chia lợi nhuận cổ đông](/03-quan-ly-van-hanh/chia-loi-nhuan/) |
+| Xác nhận | Xác nhận riêng từng mục, có lưu tên và giờ, hôm sau mở lại vẫn còn. Công nợ, chỉ số công tơ và tỷ lệ cổ đông không còn cản chốt. | [Chia lợi nhuận cổ đông](/03-quan-ly-van-hanh/chia-loi-nhuan/) |
 
 ## Cập nhật 28/12/2026
 

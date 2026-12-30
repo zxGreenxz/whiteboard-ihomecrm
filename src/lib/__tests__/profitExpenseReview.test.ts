@@ -50,6 +50,16 @@ describe('Hoa hồng theo hợp đồng', () => {
     expect(result.errors.join()).toContain('quyền');
   });
 
+  it('đổi phiếu hoặc đổi tiền hoa hồng thì số liệu của cảnh báo đổi theo, đổi thứ tự thì không', () => {
+    const basis = (...vouchers: CommissionVoucherCheck[]) => review([check('DUPLICATE', vouchers)]).issues[0].basis;
+    const hai = basis(linked(6), linked(7));
+    expect(basis(linked(7), linked(6))).toBe(hai);
+    expect(basis(linked(6), linked(8))).not.toBe(hai);
+    expect(basis(linked(6), { ...linked(7), voucher: { ...linked(7).voucher, total_amount: 99 } })).not.toBe(hai);
+    const roi = (total_amount: number) => review([check('ONE', [linked(6)])], { orphans: [{ ...voucher, total_amount }] }).issues[0].basis;
+    expect(roi(10)).not.toBe(roi(20));
+  });
+
   it('không báo lại phiếu chưa chi, miễn hoa hồng hoặc đã xử lý bằng hỗ trợ tiền thuê', () => {
     expect(review([check('ONE', [linked(6)]), check('NOT_APPLICABLE'), check('SETTLED_BY_SUPPORT')]))
       .toEqual({ issues: [], errors: [] });

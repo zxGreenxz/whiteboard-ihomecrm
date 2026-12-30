@@ -123,7 +123,7 @@ export function useProfitIncomeReview({ organizationId, period, buildingIds, ena
     queryFn: ({ signal }) => readScoped(organizationId, invoiceBuildings,
       incomeInvoice.refine(inv => inv.billing_month === month), (batch, from, to) => supabase
         .from('invoices').select(`id, organization_id, building_id, room_id, contract_id, billing_month, kind, status,
-          adjustment_review_status, paid_amount, remaining_amount, total_amount, invoice_items(type, from_date, to_date)`)
+          adjustment_review_status, adjustment_revision, paid_amount, remaining_amount, total_amount, invoice_items(type, from_date, to_date)`)
         .eq('organization_id', organizationId).in('building_id', batch).eq('billing_month', month)
         .is('deleted_at', null).neq('status', 'CANCELLED').eq('invoice_items.type', 'RENT')
         .order('id').range(from, to).abortSignal(signal)),

@@ -30951,6 +30951,20 @@ export type Database = {
         Args: { p_termination_id: string }
         Returns: Json
       }
+      profit_close_mark_v1: {
+        Args: {
+          p_building_id: string
+          p_kept: boolean
+          p_marks: Json
+          p_organization_id: string
+          p_period_month: string
+        }
+        Returns: Json
+      }
+      profit_close_marks_v1: {
+        Args: { p_organization_id: string; p_period_month: string }
+        Returns: Json
+      }
       profit_close_preview_v2: {
         Args: {
           p_adjustments?: Json

@@ -15,7 +15,7 @@ const room = (changes = {}) => incomeRoom.parse({
 const rent = (from_date: string | null, to_date: string | null) => ({ type: 'RENT', from_date, to_date });
 const invoice = (id: string, changes = {}) => incomeInvoice.parse({
   ...scope, id, room_id: 'room', contract_id: 'lease', billing_month: '2024-02', kind: 'MONTHLY',
-  status: 'APPROVED', adjustment_review_status: 'NONE', remaining_amount: 100, total_amount: 100,
+  status: 'APPROVED', adjustment_review_status: 'NONE', adjustment_revision: 0, remaining_amount: 100, total_amount: 100,
   paid_amount: 0, invoice_items: [rent(null, null)], ...changes,
 });
 const first = (to: string) => rentInvoice.parse({
@@ -116,6 +116,14 @@ it('nợ theo từng hoá đơn chưa thu hoặc thu một phần, chỉnh sửa
   expect(issues[1].detail).toContain('20 đ');
   expect(issues[3].detail).toContain('9 đ');
   expect(new Set(issues.map(i => i.key)).size).toBe(issues.length);
+});
+
+it('hoá đơn sửa tiếp thì số liệu của cảnh báo đổi theo, dù câu chữ như cũ', () => {
+  const lan = (adjustment_revision: number, total_amount: number) => review({ otherRent: undefined, invoices: [
+    invoice('sua', { status: 'PAID', adjustment_review_status: 'PENDING', adjustment_revision, total_amount })] })[0];
+  const [mot, hai, cungTien] = [lan(1, 500), lan(2, 300), lan(2, 500)];
+  expect(hai.detail).toBe(mot.detail);
+  expect(new Set([mot.basis, hai.basis, cungTien.basis]).size).toBe(3);
 });
 
 it('không dùng dư nợ thô khi không có nguồn nợ thực hoặc khi toàn bộ dư nợ đã tính vào kỳ gốc', () => {

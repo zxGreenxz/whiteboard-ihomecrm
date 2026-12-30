@@ -39,38 +39,57 @@ Route chuẩn là `/reports/finance/profit-distribution`. Các địa chỉ cũ 
 
 ![Bước 3 - Tab Cổ đông và tỷ lệ của DEMO chưa có cổ đông và quản lý điều hành, có nút Thêm cổ đông và Thêm quản lý](./images/buoc-02-co-dong-ty-le.webp)
 
-**Bước 4**: Mở tab **Chốt LN tháng**. Chọn **tổ chức**, **tháng**, **năm**; bấm **Tải lại số nguồn** nếu vừa sửa phiếu. Dải KPI hiện **Kỳ chốt** (Chưa chốt / Chốt một phần / Đã chốt toàn bộ, kèm số nhà đã chốt), **Tổng quỹ sau lương**, **Đã phân bổ cổ đông**, **Chưa phân bổ** và **Source hash**. Bảng **Lợi nhuận theo nhà** có các cột **Doanh thu**, **Chi phí**, **LN tự tính**, **Điều chỉnh có dấu** (kèm ô lý do), **Lương điều hành**, **Quỹ sau lương**, **Tỷ lệ CĐ**, **Đã phân bổ**, **Phần chưa phân bổ** và **Snapshot hiện tại**.
+**Bước 4**: Trong báo cáo, chọn đúng tháng rồi bấm **Chốt lợi nhuận tháng**. Màn chốt mở ở kiểu **Từng nhà**: bên trái là danh sách nhà kèm trạng thái, bên phải là nhà đang mở. Trên điện thoại, bấm một nhà để mở và bấm mũi tên để về danh sách.
+
+| Trạng thái | Nghĩa là |
+|---|---|
+| **Phải xử lý** | Còn phiếu thu chưa bấm **Thu**, phiếu chi đang cần rà, hoặc thiếu nhà chung nhóm lương. Chưa chốt được |
+| **Cần đối chiếu** | Còn mục có thể làm sai lợi nhuận. Sửa cho đúng hoặc xác nhận giữ nguyên |
+| **Chờ …** | Nhà này đã xong, đang chờ nhà chung lương điều hành |
+| **Chưa kiểm đủ** | Máy không đọc được một phần số liệu. Bạn tự đối chiếu phần đó rồi mới chốt |
+| **Chốt được** | Không còn mục nào cản |
+| **Đã chốt** | Phiếu của tháng này đang khoá. Có thêm nhãn **Số đã đổi** nếu nguồn đổi sau lúc chốt |
+
+Vừa sửa phiếu xong thì bấm **Tải lại và kiểm tra lại**.
 
 **Quỹ sau lương = LN tự tính + Điều chỉnh − Lương điều hành**; phần cổ đông nhận = Quỹ sau lương × tỷ lệ của họ ở nhà đó.
 
-![Bước 4 - Tab Chốt LN tháng tháng 10/2026: dải KPI, cảnh báo sổ quỹ chưa chốt và tháng chưa kết thúc, bảng lợi nhuận theo nhà có ô tick](./images/buoc-03-chot-ln-thang.webp)
+**Bảng số** ở góc phải là bảng đủ mọi nhà: doanh thu, chi phí, điều chỉnh, lương, tỷ lệ và phần giữ lại. Dùng bảng này khi cần so các nhà với nhau, chọn riêng vài nhà, hoặc **Đặt lại**.
 
-Trên bảng có thể xuất hiện các cảnh báo:
+![Bước 4 - Bảng số tháng 10/2026: dải KPI, cảnh báo sổ quỹ chưa chốt và tháng chưa kết thúc, bảng lợi nhuận theo nhà có ô tick](./images/buoc-03-chot-ln-thang.webp)
+
+Trên màn chốt có thể xuất hiện các cảnh báo:
 
 - **Còn N sổ quỹ chưa chốt hết tháng** — chỉ nhắc, không chặn. Hộp chia sổ theo việc của ai: **Bạn chốt được ngay** (bấm tên sổ để sang Sổ quỹ), **Chờ BẠN ký**, **Chờ người khác ký**, **Chờ người giữ sổ đề nghị**, **Chưa có người ký** (gán một người vai trò Kế toán toàn tổ chức).
 - **Tháng chưa kết thúc** — chốt giữa tháng thì mọi phiếu ghi sau đó của nhà đã chốt bị khoá; nên đợi qua ngày cuối tháng.
 - **Số đã chốt không còn khớp nguồn hiện tại** / nhãn **Đã lệch nguồn**, **Cũ** — dữ liệu thu chi, hạng mục, tỷ lệ hoặc cấu hình lương đã đổi sau lần chốt.
 
-**Bước 5**: Xử lý **Phần chưa phân bổ**. Nhà có tổng tỷ lệ cổ đông dưới 100% sẽ còn phần dư. Với mỗi nhà đang chọn còn dư từ 0,01đ, chọn **Giữ lại lợi nhuận** (phần đó ở lại công ty) hoặc **Chuyển kỳ sau** (trở thành phần phải chia ở kỳ sau), và nhập lý do 8–500 ký tự. Thiếu lựa chọn hoặc lý do thì nút xác nhận chốt bị khoá.
+**Bước 5**: Xử lý từng mục của nhà. Mỗi mục ghi **Máy thấy** gì, **Ảnh hưởng** tới lợi nhuận thế nào, **Cách xử lý** theo bước và nút mở đúng phiếu, hoá đơn, hợp đồng. Có ba nhóm:
 
-::: tip Phần chưa chia thuộc về công ty
-Phần % chưa gán cổ đông là phần của chính công ty. Thông thường chọn **Giữ lại lợi nhuận**; chỉ chọn **Chuyển kỳ sau** khi thật sự có cam kết chia phần đó ở kỳ sau.
+- **Phải xử lý trước**: còn mục này thì chưa chốt được, không có nút bỏ qua.
+- **Có thể làm sai lợi nhuận**: thiếu hoặc trùng chi cố định, chi định kỳ, tiền thuê, hoa hồng, thanh lý, hoá đơn đã sửa. Sửa cho đúng, hoặc bấm nút xác nhận như **Tháng này không có khoản này** nếu số đã đúng.
+- **Nên biết, không cản chốt**: công nợ, công tơ chưa có chỉ số, nhà chưa khai tỷ lệ cổ đông.
+
+Mỗi lần xác nhận được lưu kèm tên và giờ, hôm sau mở lại vẫn còn. Số liệu của mục đó đổi thì máy bắt xem lại. Bấm **Mở lại mục này** nếu xác nhận nhầm.
+
+::: tip Phần chưa chia vào Quỹ lợi nhuận
+Phần % chưa gán cổ đông tự ghi vào Quỹ lợi nhuận của tháng, không phải chọn cách xử lý.
 :::
 
-**Bước 6**: Chọn nhà rồi chốt. Mỗi dòng có ô tick; mặc định hệ thống tick sẵn mọi nhà chưa chốt (ô đầu bảng ghi số đã chọn, ví dụ `4/4`). Bỏ tick nhà chưa muốn chốt, bấm **Chốt N nhà đã chọn**, đọc hộp **Chốt N nhà của MM/YYYY?** rồi xác nhận **Chốt N nhà**.
+**Bước 6**: Chốt nhà. Nhà đã xong thì bấm **Chốt** kèm tên nhà ở chân màn, hoặc **Chốt N nhà đã xong** ở trên cùng để chốt một lượt. Hộp xác nhận ghi số tiền, các mục đang giữ nguyên và điều nên biết; đọc xong rồi bấm chốt lần nữa.
 
-- Server tính lại trên **toàn tháng** nhưng chỉ ghi những nhà đang chọn; nhà khác giữ nguyên và phiếu của chúng vẫn sửa được.
+- Server tính lại trên **toàn tháng** nhưng chỉ ghi những nhà ghi trong hộp xác nhận; nhà khác giữ nguyên và phiếu của chúng vẫn sửa được.
 - Sau khi chốt, **mọi phiếu có ngày trong tháng** của các nhà đó bị khoá với mọi người, kể cả chủ công ty — gồm cả phiếu thu tiền của hoá đơn tháng đó dù phiếu mang ngày tháng sau. Riêng phiếu **Chưa chi** từ tháng 12/2026 vẫn **Chi**, **Hoàn tác** và thêm ảnh được, vì khoản đó đã tính vào lợi nhuận của tháng; chỉ không sửa số tiền, toà, hạng mục và không huỷ được.
 - Phiếu **Chưa chi** không cản chốt từ tháng 12/2026: máy đã trừ khoản đó vào lợi nhuận tháng phát sinh. Chỉ còn hai loại cản: phiếu thu còn **Chờ thu** và phiếu chi máy ghi **cần rà** (nghi trùng). Lỗi nêu rõ mã phiếu cần xử lý.
 - Nếu source hash đổi giữa lúc xem và lúc ghi, server từ chối để bạn tải preview mới.
 
 ::: warning Nhà dùng chung một quy tắc lương điều hành phải chốt cùng lúc
-Quy tắc lương kiểu `TOTAL_GROUP` chia một khoản cho cả nhóm nhà theo lợi nhuận từng nhà. Tick một nhà trong nhóm thì hệ thống tự tick các nhà còn lại (bỏ tick cũng bỏ cả nhóm). Server chặn chốt nửa nhóm bằng thông báo **"Lương điều hành … phải chốt cùng lúc"**.
+Quy tắc lương kiểu `TOTAL_GROUP` chia một khoản cho cả nhóm nhà theo lợi nhuận từng nhà. Nhà đã xong mà nhà chung nhóm chưa xong thì hiện **Chờ …**; xong cả nhóm thì nút chốt ghi đủ tên các nhà. Ở **Bảng số**, tick một nhà thì cả nhóm được tick theo. Server chặn chốt nửa nhóm bằng thông báo **"Lương điều hành … phải chốt cùng lúc"**.
 :::
 
-**Bước 7**: Chốt lại khi nguồn thay đổi. Tick đúng những nhà đã chốt đang báo **Cũ/Đã lệch nguồn**, bấm **Chốt lại N nhà đã chọn**, nhập **Lý do chốt lại** rồi xác nhận. Chốt lại tạo revision mới; lịch sử cũ vẫn giữ. Vùng chọn **không được lẫn** nhà đã chốt với nhà chưa chốt — chốt và chốt lại phải làm hai lượt.
+**Bước 7**: Chốt lại khi nguồn thay đổi. Mở nhà có nhãn **Số đã đổi**, xem các mục bên dưới, bấm **Chốt lại**, nhập **Lý do chốt lại** rồi xác nhận. Chốt lại tạo bản mới; lịch sử cũ vẫn giữ. Ở **Bảng số**, vùng chọn **không được lẫn** nhà đã chốt với nhà chưa chốt.
 
-**Bước 8**: Mở khoá hoặc đặt lại khi cần sửa phiếu (cần quyền `unlock`). Hai nút chạy trên đúng những nhà đang tick:
+**Bước 8**: Mở khoá hoặc đặt lại khi cần sửa phiếu (cần quyền `unlock`). Ở kiểu **Từng nhà**, nút **Mở khoá** nằm dưới nhà đã chốt. Ở **Bảng số**, hai nút dưới đây chạy trên đúng những nhà đang tick:
 
 - **Mở khoá N nhà đã chọn** — mở để sửa, lập hoặc huỷ phiếu có ngày trong tháng của những nhà đó. Bắt buộc ghi **Lý do mở khoá** 8–1000 ký tự; lý do được lưu cùng người mở. Phần đã phân bổ cho cổ đông và lương điều hành của những nhà này **bị xoá**, bản chốt về Nháp — sửa xong phải chốt lại.
 - **Đặt lại N nhà đã chọn** — bỏ snapshot hiện tại để chốt mới từ đầu, cần lý do 8–1000 ký tự. Khi tháng còn snapshot trên **toà ảo hoặc toà đã xoá**, màn hình báo đỏ và nút đổi thành **Đặt lại cả tháng (gồm dòng legacy)**.
@@ -97,8 +116,8 @@ Chốt/phân bổ chỉ xác định phần **được chia**. Tiền chỉ ra k
 | Tab **Cổ đông & tỷ lệ** • | Thêm/sửa/xoá cổ đông, tỷ lệ theo toà, quản lý điều hành và quy tắc lương điều hành |
 | Tab **Lương của tôi** • | Quản lý điều hành đang đăng nhập tự xem phần lương điều hành của mình |
 | Tab **Tổng quan** (cổ đông) | Cổ đông có quyền báo cáo nhưng không quản trị chỉ thấy phần lợi nhuận của chính mình |
-| **Tải lại số nguồn** | Đọc lại preview và trạng thái chốt của tháng |
-| **Bỏ chỉnh sửa** | Bỏ vùng chọn và điều chỉnh đang nhập, quay về gợi ý mặc định |
+| **Tải lại và kiểm tra lại** | Đọc lại số liệu, trạng thái chốt và dò lại các mục của từng nhà |
+| **Bỏ chỉnh sửa** (Bảng số) | Bỏ vùng chọn và điều chỉnh đang nhập, quay về gợi ý mặc định |
 | **Source hash** | Mã nguồn của preview, dùng để chặn chốt trên dữ liệu đã đổi |
 
 ## Tình huống & lỗi thường gặp
@@ -108,7 +127,8 @@ Chốt/phân bổ chỉ xác định phần **được chia**. Tiền chỉ ra k
 | Không thấy tab Chốt LN tháng / Cổ đông & tỷ lệ | Dùng máy tính và nhấp nhanh 3 lần biểu tượng bên trái tiêu đề. Vẫn không hiện thì tài khoản thiếu quyền `lock`/`unlock`/`manage_shareholders` |
 | Không thấy mục Báo cáo Lợi Nhuận ở menu | Thiếu `reports_finance.profit_distribution`; vẫn có thể mở trực tiếp route nếu có quyền `shareholder_profit` |
 | Báo **Chọn tổ chức cần thao tác** | Tài khoản có quyền ở nhiều tổ chức; chọn đúng tổ chức ở ô đầu thanh công cụ |
-| Nút xác nhận chốt bị khoá, báo **Chưa có cách xử lý phần lợi nhuận còn dư** | Chọn Giữ lại lợi nhuận/Chuyển kỳ sau và nhập lý do 8–500 ký tự cho từng nhà còn dư, hoặc bỏ tick các nhà đó |
+| Nút **Chốt** của một nhà bị mờ | Đọc dòng chữ cạnh nút: nhà còn mục phải làm, đang chờ nhà chung nhóm lương, hoặc máy đang kiểm tra |
+| Đã xác nhận mà mục hiện lại | Số liệu của mục đó đã đổi sau lần xác nhận. Mở ra xem rồi xác nhận lại |
 | Báo **Còn N phiếu chờ duyệt trong tháng … của toà …** | Câu này liệt kê các phiếu cản chốt. Mở từng phiếu ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/): phiếu thu thì bấm **Thu** hoặc **Huỷ**, phiếu chi đang cần rà thì **Chi** hoặc **Huỷ**, rồi chốt lại |
 | Nút Chốt báo vùng chọn đang lẫn | Đang tick cả nhà đã chốt lẫn chưa chốt; tách thành hai lượt |
 | Sau khi chốt không sửa được phiếu của tháng | Đúng thiết kế; dùng **Mở khoá N nhà đã chọn** (mất phần đã phân bổ, phải chốt lại) |

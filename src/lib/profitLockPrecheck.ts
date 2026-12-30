@@ -1,52 +1,8 @@
-// Kiểm tra đúng tập nhà sắp chốt. Phiếu chặn do máy chủ xác định, các dấu hiệu
-// thiếu hoặc trùng là cảnh báo cần đọc. Nguồn chưa kiểm được không được báo đủ.
+// Gom các dấu hiệu thiếu, trùng, lệch của từng nhà cho màn Chốt lợi nhuận. Đổi dấu hiệu thành việc: xem profitCloseTasks.
 import type { ProfitIncomeIssue } from './profitIncomeReview';
 import type { ProfitExpenseIssue } from './profitExpenseReview';
 import type { FixedFeeCell, ProfitCheckRow } from './profitReportChecks';
 import type { ProfitReportChecksResult } from '@/lib/profitReportChecks';
-
-export type LockPrecheckStatus = 'idle' | 'loading' | 'error' | 'clean' | 'issues';
-
-export interface LockPrecheck {
-  status: LockPrecheckStatus;
-  /** Phải tick "đã xem" trước khi chốt. */
-  needsAck: boolean;
-  /** Đang dò ⇒ chưa cho bấm chốt (chờ kết quả, không đoán là đủ). */
-  blocksConfirm: boolean;
-  issueCount: number;
-}
-
-export const resolveLockPrecheck = (input: {
-  /** Có toà nào sắp chốt không. */
-  hasTargets: boolean;
-  isLoading: boolean;
-  isError: boolean;
-  otherIssues?: number;
-  checks: ProfitReportChecksResult | null | undefined;
-}): LockPrecheck => {
-  if (!input.hasTargets) return { status: 'idle', needsAck: false, blocksConfirm: false, issueCount: 0 };
-  if (input.isLoading) return { status: 'loading', needsAck: false, blocksConfirm: true, issueCount: 0 };
-  if (input.isError) return { status: 'error', needsAck: true, blocksConfirm: false, issueCount: 0 };
-  if (!input.checks) {
-    return { status: 'loading', needsAck: false, blocksConfirm: true, issueCount: 0 };
-  }
-  const issueCount = input.checks.fixedFees.issues.length + (input.otherIssues ?? 0);
-  return issueCount > 0
-    ? { status: 'issues', needsAck: true, blocksConfirm: false, issueCount }
-    : { status: 'clean', needsAck: false, blocksConfirm: false, issueCount: 0 };
-};
-
-/** Khoá nhận diện tập cảnh báo — đổi tập (chọn nhà khác, dữ liệu mới) thì phải tick lại. */
-export const lockPrecheckSignature = (
-  targetBuildingIds: readonly string[],
-  checks: ProfitReportChecksResult | null | undefined,
-  status: LockPrecheckStatus,
-): string =>
-  [
-    status,
-    [...targetBuildingIds].sort().join(','),
-    JSON.stringify(checks?.fixedFees.issues ?? []),
-  ].join('|');
 
 /** Trường nào cũng tuỳ chọn: kiểu suy từ zod ở tsconfig.app (không strict) ra toàn trường `?`. */
 export interface LandlordOperationLike {
@@ -96,6 +52,10 @@ export interface ProfitReviewIssue {
   invoiceId?: string;
   contractId?: string;
   voucherId?: string;
+  amount?: number;
+  what?: string;
+  /** Số liệu không nằm trong phần chữ, xem ProfitIncomeIssue. */
+  basis?: string;
   fee?: FixedFeeCell;
 }
 

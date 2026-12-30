@@ -15,6 +15,12 @@ export interface ProfitIncomeIssue {
   roomName?: string;
   invoiceId?: string;
   contractId?: string;
+  /** Công nợ: số còn phải thu. */
+  amount?: number;
+  /** Công tơ: loại chỉ số còn thiếu. */
+  what?: string;
+  /** Số liệu không nằm trong phần chữ. Đổi thì lần xác nhận trước hết hiệu lực. */
+  basis?: string;
   kind: 'rent' | 'debt' | 'return' | 'adjustment' | 'meter';
 }
 
@@ -47,7 +53,7 @@ export const rentInvoice = scopedRow.extend({
 });
 export const incomeInvoice = rentInvoice.extend({
   room_id: id, kind: id, status: z.enum(['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'PARTIAL_PAID', 'OVERDUE', 'PAID']),
-  adjustment_review_status: z.enum(['NONE', 'PENDING', 'CHECKED']),
+  adjustment_review_status: z.enum(['NONE', 'PENDING', 'CHECKED']), adjustment_revision: z.number().int(),
   remaining_amount: amount.nullable(), total_amount: amount, paid_amount: amount,
 });
 
@@ -136,7 +142,7 @@ export function buildProfitIncomeIssues(data: IncomeReviewData): ProfitIncomeIss
   const rentBuildings = new Set(data.rentBuildingIds);
   const issues = new Map<string, ProfitIncomeIssue>();
   const add = (kind: ProfitIncomeIssue['kind'], buildingId: string, id: string, room: Room | undefined,
-    label: string, detail: string, links?: Pick<ProfitIncomeIssue, 'invoiceId' | 'contractId'>) => {
+    label: string, detail: string, links?: Pick<ProfitIncomeIssue, 'invoiceId' | 'contractId' | 'amount' | 'what' | 'basis'>) => {
     const key = `${month}:${buildingId}:${kind}:${id}`;
     const location = room?.building_id === buildingId ? { roomId: room.id, roomName: room.name } : {};
     issues.set(key, { key, kind, buildingId, label, detail, ...location, ...links });
@@ -150,11 +156,12 @@ export function buildProfitIncomeIssues(data: IncomeReviewData): ProfitIncomeIss
     if (remaining !== undefined && remaining > 0 && ['APPROVED', 'OVERDUE', 'PARTIAL_PAID'].includes(inv.status)) {
       const partial = inv.status === 'PARTIAL_PAID' || inv.paid_amount > 0;
       add('debt', inv.building_id, inv.id, room, partial ? 'Còn nợ sau khi thu một phần' : 'Nợ chưa thu',
-        `Hoá đơn kỳ ${monthLabel} còn phải thu ${remaining.toLocaleString('vi-VN')} đ.`, links);
+        `Hoá đơn kỳ ${monthLabel} còn phải thu ${remaining.toLocaleString('vi-VN')} đ.`, { ...links, amount: remaining });
     }
     if (inv.adjustment_review_status === 'PENDING') {
       add('adjustment', inv.building_id, inv.id, room, 'Điều chỉnh hoá đơn chờ rà',
-        `Bản sửa hoá đơn kỳ ${monthLabel} chưa được xác nhận kiểm tra.`, links);
+        `Bản sửa hoá đơn kỳ ${monthLabel} chưa được xác nhận kiểm tra.`,
+        { ...links, basis: `${inv.adjustment_revision}:${inv.total_amount}` });
     }
   }
 
@@ -171,7 +178,8 @@ export function buildProfitIncomeIssues(data: IncomeReviewData): ProfitIncomeIss
         const duplicate = dayRanges(span, d => (billed?.get(d)?.size ?? 0) > 1);
         if (duplicate) {
           add('rent', room.building_id, `${c.id}:overlap`, room, 'Trùng ngày tính tiền thuê',
-            `Nhiều hoá đơn cùng tính tiền thuê ngày ${duplicate} tháng ${monthLabel}.`, { contractId: c.id });
+            `Nhiều hoá đơn cùng tính tiền thuê ngày ${duplicate} tháng ${monthLabel}.`,
+            { contractId: c.id, basis: [...new Set([...billed?.values() ?? []].flatMap(ids => ids.size > 1 ? [...ids] : []))].sort().join() });
         }
         if (exemptFromMissingRent(c, month)) continue;
         const days = dayRanges(span, d => !billed?.has(d));
@@ -228,7 +236,7 @@ export function buildProfitIncomeIssues(data: IncomeReviewData): ProfitIncomeIss
       const type = meterNames[meter.type] ?? '';
       add('meter', meter.buildingId, meter.id, byRoom.get(meter.roomId ?? ''),
         today <= end ? 'Chưa thấy chỉ số công tơ' : 'Thiếu chỉ số công tơ',
-        `Công tơ${type ? ' ' + type : ''} chưa có chỉ số kỳ ${monthLabel}.${today <= end ? ' Có thể chưa đến ngày ghi.' : ''}`);
+        `Công tơ${type ? ' ' + type : ''} chưa có chỉ số kỳ ${monthLabel}.${today <= end ? ' Có thể chưa đến ngày ghi.' : ''}`, { what: type });
     }
   }
   return [...issues.values()];
