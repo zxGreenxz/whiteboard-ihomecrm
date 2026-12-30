@@ -18,9 +18,10 @@ const fee = (them: Partial<FixedFeeCell>): ProfitReviewIssue => {
   return issue('fixed', 'fixed-dien', { fee: cell, detail: `đã tính ${cell.actual}` });
 };
 const phieu = (n: number, amount: number) => ({ voucherId: 'v' + n, amount }) as FixedFeeCell['vouchers'][number];
-const management = (amounts: number[], rate: Partial<ProfitCheckFeeRate> = {}, disabled = false) => {
+const management = (amounts: number[], rate: Partial<ProfitCheckFeeRate> = {}, disabled = false, needsReview = true) => {
   const vouchers = amounts.map((amount, index) => ({
-    ...phieu(index + 1, amount), needsReview: true, profitAmount: 0, cashState: 'UNPAID' as const, pending: true,
+    ...phieu(index + 1, amount), needsReview, profitAmount: needsReview ? 0 : amount,
+    cashState: needsReview ? 'UNPAID' as const : 'PAID' as const, pending: needsReview,
     periods: [{ start: '2026-12-01', end: '2026-12-31', amount }], duplicate: false,
   }));
   const cell: FixedFeeCell = {
@@ -120,10 +121,33 @@ describe('chi cố định nói rõ sai theo chiều nào', () => {
     }
   });
 
-  it('cùng phiếu chặn vẫn cần rà độc lập nếu thiếu, vượt, nghi trùng hoặc khoản đã tắt', () => {
+  it('P01 chờ 41 ngày và mới đạt nửa gợi ý, chỉ tách khoản thiếu khi sửa xong vẫn còn thiếu', () => {
+    const half = management([50_000]);
+    expect(half.fee).toMatchObject({ status: 'REVIEW', reviewReason: 'SHORT', gap: 0 });
+    const current = tasks([half, issue('stale', 'v1', { voucherId: 'v1', detail: 'Chờ 41 ngày' })],
+      [chan('EXPENSE', 'v1', 'P01')]);
+    expect(current.map(t => t.key)).toEqual(['block:expense']);
+    expect(current[0].see).toMatch(/Phiếu cần sửa.*Chờ 41 ngày.*Thấp hơn gợi ý 50\.000/);
+    expect(current[0]).toMatchObject({ level: 1, over: 0, under: 0 });
+    expect(current[0].keep).toBeUndefined();
+    const fixed = one(management([50_000], {}, false, false));
+    expect(fixed).toMatchObject({ key: 'fixed:quan_ly', level: 2, over: 50_000, under: 0 });
+    expect(fixed.title).toContain('Thấp hơn gợi ý');
+  });
+
+  it('hai phiếu cùng chặn chỉ nhắc số thiếu một lần, nếu còn phiếu cần rà khác thì giữ việc riêng', () => {
+    const half = management([20_000, 30_000]);
+    const blocked = [chan('EXPENSE', 'v1', 'P01'), chan('EXPENSE', 'v2', 'P02')];
+    const list = tasks([half], blocked);
+    expect(list.map(t => t.key)).toEqual(['block:expense']);
+    expect(JSON.stringify(list).match(/Thấp hơn gợi ý 50\.000/g)).toHaveLength(1);
+    expect(tasks([half], blocked.slice(0, 1)).map(t => t.key)).toEqual(['block:expense', 'fixed:quan_ly']);
+  });
+
+  it('cùng phiếu chặn vẫn cần rà độc lập nếu vượt, nghi trùng hoặc khoản đã tắt', () => {
     const both = [chan('EXPENSE', 'v1', 'P01'), chan('EXPENSE', 'v2', 'P02')];
     for (const [i, title] of [
-      [management([50_000]), 'Thấp hơn'], [management([150_000]), 'Vượt'],
+      [management([150_000]), 'Vượt'], [management([100_000], { basis: 'COMMITMENT', amount: 90_000 }), 'Vượt cam kết tháng'],
       [management([60_000, 60_000]), 'Nghi trùng'], [management([100_000], {}, true), 'Khoản đã tắt'],
     ] as const) {
       const list = tasks([i], both);

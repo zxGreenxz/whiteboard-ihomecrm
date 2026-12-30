@@ -117,7 +117,7 @@ const rowsOf = (issues: readonly ProfitReviewIssue[]): CloseTaskRow[] => issues.
 /** Chỉ gộp khi mọi phiếu cần rà đều có mặt trong danh sách chặn của máy chủ.
  * Khoản có lý do khác vẫn phải mở và xác nhận riêng, kể cả khi chung một phiếu. */
 function coveredByBlockers(fee: FixedFeeCell, blocked: ReadonlySet<string>) {
-  if (fee.status !== 'REVIEW' || fee.reviewReason || fee.duplicateReason || fee.exceedsCommitment) return false;
+  if (fee.status !== 'REVIEW' || fee.reviewReason === 'DISABLED' || fee.duplicateReason || fee.exceedsCommitment) return false;
   const pending = fee.vouchers.filter(v => v.needsReview || v.profitAmount !== v.amount);
   if (!pending.length || !pending.every(v => blocked.has(v.voucherId))) return false;
   return !fee.incomplete || fee.vouchers.every(v => blocked.has(v.voucherId));
@@ -191,9 +191,15 @@ function fixedTask(issue: ProfitReviewIssue, fee: FixedFeeCell, thang: string): 
   }, [issue]);
 }
 
-function blockerTask(type: ProfitBlockingVoucher['type'], items: readonly ProfitBlockingVoucher[], thang: string, issues: readonly ProfitReviewIssue[]): CloseTask {
+function blockerTask(type: ProfitBlockingVoucher['type'], items: readonly ProfitBlockingVoucher[], thang: string,
+  issues: readonly ProfitReviewIssue[], mergedFees: ReadonlySet<FixedFeeCell>): CloseTask {
   const income = type === 'INCOME';
   const name = income ? 'Phiếu thu' : 'Phiếu chi';
+  // Chênh lệch đang chờ sửa là của cả khoản. Chỉ giải thích một lần, không cộng vào ước thiếu.
+  const shortfalls = income ? [] : [...mergedFees].flatMap(fee =>
+    fee.reviewReason === 'SHORT' && fee.expected != null && fee.expected > fee.actual && fee.basis !== 'UNVERIFIED'
+      ? [`${fee.label} · Thấp hơn ${feeBasisLabel(fee)} ${formatCurrency(fee.expected - fee.actual)}. Sửa phiếu rồi kiểm tra lại.`]
+      : []);
   // Mã phiếu chỉ đi kèm khi người xem được mở phiếu.
   const open = (v: ProfitBlockingVoucher): CloseTaskAction => v.voucher_id
     ? { do: 'voucher', id: v.voucher_id, label: income ? 'Mở phiếu thu' : 'Mở phiếu chi' }
@@ -215,7 +221,7 @@ function blockerTask(type: ProfitBlockingVoucher['type'], items: readonly Profit
       : count(items, `Phiếu chi${code(items[0])} đang cần rà`, 'phiếu chi đang cần rà'),
     effect: 'Chưa xử lý thì không chốt được nhà này',
     see: [`${items.length} ${name.toLowerCase()} cần xử lý trước khi chốt ${thang.toLowerCase()}.`,
-      items.length === 1 ? reasons(items[0]) : ''].filter(Boolean).join(' '),
+      items.length === 1 ? reasons(items[0]) : '', ...shortfalls].filter(Boolean).join(' '),
     why: 'Máy chủ kiểm tra cả ngày phiếu và kỳ ghi nhận. Phiếu chờ thuộc phạm vi này vẫn cản chốt dù chưa quá 30 ngày.',
     steps: income ? [
       'Mở phiếu, xem tiền đã về sổ quỹ chưa.', 'Tiền đã về: bấm Thu.', 'Phiếu nhập nhầm: bấm Huỷ và ghi lý do.',
@@ -246,9 +252,11 @@ export interface CloseTaskInput {
 export function closeTasksOf({ period, blockers, issues, groupMessage, salaryScope }: CloseTaskInput): CloseTask[] {
   const thang = 'Tháng ' + Number(period.slice(5, 7));
   const tasks: CloseTask[] = [];
+  const blockedExpenses = new Set(blockers.flatMap(v => v.type === 'EXPENSE' && v.voucher_id ? [v.voucher_id] : []));
+  const mergedFees = new Set(issues.flatMap(i => i.fee && coveredByBlockers(i.fee, blockedExpenses) ? [i.fee] : []));
   for (const type of ['INCOME', 'EXPENSE'] as const) {
     const items = blockers.filter(v => v.type === type);
-    if (items.length) tasks.push(blockerTask(type, items, thang, issues));
+    if (items.length) tasks.push(blockerTask(type, items, thang, issues, mergedFees));
   }
   if (groupMessage) tasks.push({
     key: 'group', level: 1, title: 'Chưa đủ nhà chung lương điều hành', effect: 'Các nhà chung nhóm phải chốt cùng lúc',
@@ -259,14 +267,13 @@ export function closeTasksOf({ period, blockers, issues, groupMessage, salarySco
 
   // Phiếu đã nằm ở mức phải xử lý thì không nhắc lại ở mục chờ lâu.
   const blocking = new Set(blockers.map(v => v.voucher_id));
-  const blockedExpenses = new Set(blockers.flatMap(v => v.type === 'EXPENSE' && v.voucher_id ? [v.voucher_id] : []));
   const pick = (test: (i: ProfitReviewIssue) => boolean) => issues.filter(test);
   const group = (items: readonly ProfitReviewIssue[], draft: (items: readonly ProfitReviewIssue[]) => Draft) => {
     if (items.length) tasks.push(taskOf(draft(items), items));
   };
 
   for (const i of pick(i => i.kind === 'fixed')) {
-    if (i.fee && !coveredByBlockers(i.fee, blockedExpenses)) tasks.push(fixedTask(i, i.fee, thang));
+    if (i.fee && !mergedFees.has(i.fee)) tasks.push(fixedTask(i, i.fee, thang));
   }
   for (const i of pick(i => i.kind === 'expense' || i.kind === 'pending')) tasks.push(taskOf({
     key: i.key.slice(0, 120), level: 2, title: i.label, effect: 'Lợi nhuận có thể cao hơn thật', see: i.detail,
