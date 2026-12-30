@@ -276,16 +276,17 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
       // Giá và hỗ trợ hiển thị đã được tính lại theo kỳ, bản nháp có thể còn giá kỳ cũ.
       const row = { ...rows[idx], ...patch };
       if (patch.rent_price !== undefined) row.manualRent = { month: billingMonth, amount: patch.rent_price };
-      // Auto-recompute electric_amount unless user manually overrode it.
+      // Tiền điện nhập tay chỉ áp dụng cho cặp chỉ số hiện tại.
       if (
-        ('current_reading' in patch || 'prev_reading' in patch) &&
-        !row.electric_overridden
+        ('current_reading' in patch && row.current_reading !== rows[idx].current_reading) ||
+        ('prev_reading' in patch && row.prev_reading !== rows[idx].prev_reading)
       ) {
         const consumption = Math.max(
           0,
           (Number(row.current_reading) || 0) - (Number(row.prev_reading) || 0)
         );
         row.electric_amount = consumption * row.elec_rate;
+        row.electric_overridden = false;
       }
       // Auto-recompute water unless user overrode it. HĐ không đăng ký nước →
       // giữ 0.
@@ -550,9 +551,9 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
                 <th className="p-2 border text-left">Phòng</th>
                 <th className="p-2 border text-right">Giá Phòng</th>
                 <th className="p-2 border text-right w-[70px]">Số người</th>
-                <th className="p-2 border text-right w-[90px]">Chỉ số đầu</th>
-                <th className="p-2 border text-right w-[100px]">Chỉ số cuối</th>
-                <th className="p-2 border text-right">Tiền điện</th>
+                <th className="p-2 border text-right w-[90px] min-w-[90px]">Chỉ số đầu</th>
+                <th className="p-2 border text-right w-[100px] min-w-[100px]">Chỉ số cuối</th>
+                <th className="p-2 border text-right min-w-28">Tiền điện</th>
                 <th className="p-2 border text-right">Nước</th>
                 <th className="p-2 border text-right">Phí Dịch Vụ</th>
                 <th className="p-2 border text-right w-[150px]" title="Khoản thu thêm của kỳ (VD: phí gửi xe, tiền thiếu kỳ trước). Có số tiền thì phải nhập nội dung; không chia theo ngày.">Thu thêm</th>
