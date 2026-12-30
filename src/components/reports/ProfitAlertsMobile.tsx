@@ -34,8 +34,8 @@ export interface ProfitAlertsMobileProps {
   postLock: { entries: readonly PostLockVoucher[]; count: number; income: number; expense: number; isError: boolean };
   commissionScope: ProfitCommissionScope;
   pending: { count: number; income: number; expense: number };
-  verifyIssue: boolean;
-  /** Mở thanh kiểm chứng trên trang (mục "Số tổng lệch với kiểm chứng"). */
+  verifyState: MobileAlertsInput["verifyState"];
+  /** Mở thanh kiểm chứng cả khi lệch và khi chưa tải được nguồn đối chiếu. */
   onOpenVerify: () => void;
   actionsFor?: FeeActionsFor;
   pageLoading: boolean;
@@ -67,11 +67,11 @@ function useCommissionAlertState(scope: ProfitCommissionScope): CommissionAlertS
 }
 
 export default function ProfitAlertsMobile(props: ProfitAlertsMobileProps) {
-  const { monthLabel, checks, roomSummary, postLock, commissionScope, pending, verifyIssue, onOpenVerify, actionsFor, pageLoading, unchecked, fmt } = props;
+  const { monthLabel, checks, roomSummary, postLock, commissionScope, pending, verifyState, onOpenVerify, actionsFor, pageLoading, unchecked, fmt } = props;
   const commission = useCommissionAlertState(commissionScope);
   // Thuần và rẻ (vài chục phép so) — tính lại mỗi lần vẽ.
   const alerts = buildMobileProfitAlerts({
-    checks, room: roomSummary, commission, pending, verifyIssue, pageLoading: pageLoading || !!props.roomReview?.loading, unchecked, fmt,
+    checks, room: roomSummary, commission, pending, verifyState, pageLoading: pageLoading || !!props.roomReview?.loading, unchecked, fmt,
     roomItems: props.roomReview?.groups.map(({ key, tone, title, hint }) => ({
       key, title, sub: hint, group: tone === "warn" ? "todo" : "info", detail: key, counted: true, value: null,
     })),

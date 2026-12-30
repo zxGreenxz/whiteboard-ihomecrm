@@ -22,7 +22,7 @@ const room = (over: Partial<RoomNotesSummary> = {}): RoomNotesSummary => ({
 const base = (over: Partial<MobileAlertsInput> = {}): MobileAlertsInput => ({
   checks: checks(), room: room(), postLock: { count: 0, income: 0, expense: 0, isError: false },
   commission: { status: 'ready', contracts: 0, vouchers: 0, missing: 0, unverified: 0, completeVisibility: true },
-  pending: { count: 0, income: 0, expense: 0 }, verifyIssue: false, pageLoading: false, unchecked: [], fmt, ...over,
+  pending: { count: 0, income: 0, expense: 0 }, verifyState: 'OK', pageLoading: false, unchecked: [], fmt, ...over,
 });
 
 describe('buildMobileProfitAlerts', () => {
@@ -93,7 +93,7 @@ describe('buildMobileProfitAlerts', () => {
       feeRates: [{ buildingId: 'a', feeCategory: 'tien_nha', defaultAmount: 18_500_000 }],
     }).issues.filter(c => c.key === 'tien_nha');
     const a = buildMobileProfitAlerts(base({
-      verifyIssue: true,
+      verifyState: 'ERROR',
       checks: checks(fixed({ missingBuildingCount: 3, missingAmount: 18_500_000, duplicateBuildingCount: 1, excessAmount: 2_400_000,
         issues: missing }), 2),
       room: room({ missingInvoiceRooms: 4, unpaidInvoiceRooms: 6, unpaidInvoiceAmount: 21_500_000, overdueInvoiceRooms: 2, endedUnsettled: 1, vacantRooms: 5 }),
@@ -123,10 +123,21 @@ describe('buildMobileProfitAlerts', () => {
       .toEqual({ kind: 'alerts', tone: 'neutral', lead: '1 ghi chú về số liệu', rest: null });
   });
 
-  it('lỗi tải không bị nuốt: hoa hồng lỗi là việc cần xử lý, phát sinh sau chốt lỗi là mục làm lệch', () => {
-    const a = buildMobileProfitAlerts(base({ commission: { status: 'error' }, postLock: { count: 0, income: 0, expense: 0, isError: true } }));
-    expect(a.items.map((it) => `${it.group}:${it.key}:${it.detail}`)).toEqual(['skew:post-lock-error:null', 'todo:commission:commission']);
-    expect(a.bar.kind === 'alerts' && a.bar.tone).toBe('red');
+  it.each(['UNAVAILABLE', 'ERROR'] as const)('mất nguồn sau chốt chỉ báo một lần, kể cả còn kết quả %s của lần so trước', verifyState => {
+    const a = buildMobileProfitAlerts(base({ verifyState, commission: { status: 'error' },
+      postLock: { count: 1, income: 0, expense: 100, isError: true } }));
+    expect(a.items.map((it) => `${it.group}:${it.key}:${it.detail}`)).toEqual(['todo:post-lock-error:verify', 'todo:commission:commission']);
+    expect(a.bar.kind === 'alerts' && a.bar.tone).toBe('amber');
+  });
+
+  it('mất nguồn đối chiếu số tổng không gắn nhãn lệch và không lẫn với lỗi sổ riêng', () => {
+    const a = buildMobileProfitAlerts(base({ verifyState: 'UNAVAILABLE',
+      unchecked: [{ source: 'sổ và công tơ', group: 'info' }] }));
+    expect(a.items).toMatchObject([
+      { key: 'verify', group: 'todo', title: 'Chưa kiểm chứng được số tổng', detail: 'verify' },
+      { group: 'info', title: 'Chưa kiểm tra được sổ và công tơ' },
+    ]);
+    expect(a.bar).toMatchObject({ kind: 'alerts', tone: 'amber' });
   });
 
   it('hoa hồng thiếu quyền xem toàn bộ vẫn báo dù không đếm được mục', () => {

@@ -13,7 +13,7 @@ vi.mock('../useBuildings', () => ({
 vi.mock('../useProfitIncomeReview', () => ({ useProfitIncomeReview: () => ({ errors: [], issues: [] }) }));
 vi.mock('../useProfitExpenseReview', () => ({ useProfitExpenseReview: () => ({ errors: [], issues: [] }) }));
 vi.mock('../useFeeConfigMatrix', () => ({ useFeeConfigMatrix: () => ({ data: [] }) }));
-vi.mock('../useProfitReminderSettings', () => ({
+vi.mock('../useProfitReviewRates', () => ({
   useProfitReviewRates: rates,
 }));
 vi.mock('../useIncomeExpenseTypes', () => ({ useIncomeExpenseTypes: () => ({ data: [] }) }));

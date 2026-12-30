@@ -56,7 +56,7 @@ import {
   pendingRoomNoteText,
   summarizeRoomNotes,
 } from "@/lib/profitReportChecks";
-import { pendingVoucherLabel } from "@/lib/profitVerification";
+import { pendingVoucherLabel, type ProfitVerificationVisualState } from "@/lib/profitVerification";
 import { MobileHeader, fmtShort } from "@/components/shareholders/profitMobileShared";
 import { format, startOfMonth, endOfMonth } from "date-fns";
 
@@ -149,7 +149,7 @@ export default function ProfitDistributionMobile({
   const [sheet, setSheet] = useState<null | "month" | "bld" | "filter">(null);
   // Thanh kiểm chứng ẨN mặc định — chỉ khi CÓ LỆCH mới hiện chấm đỏ chớp ở ô
   // LỢI NHUẬN; bấm chấm mới xổ thanh ra (yêu cầu chủ 11/07).
-  const [hasVerifyIssue, setHasVerifyIssue] = useState(false);
+  const [comparisonState, setComparisonState] = useState<ProfitVerificationVisualState>("LOADING");
   const [verifyOpen, setVerifyOpen] = useState(false);
 
   const hideSpecialTypes = useUiPrefBool("pd_hideSpecialTypes", false);
@@ -852,9 +852,9 @@ export default function ProfitDistributionMobile({
     </div>
   );
 
-  // Thanh kiểm chứng: luôn MOUNT (để tính trạng thái lệch server-side) nhưng chỉ
-  // HIỆN khi có lệch VÀ user bấm chấm đỏ (hoặc đang ẩn dải thống kê → hiện thẳng).
-  const showVerify = hasVerifyIssue && (verifyOpen || hideStatCards);
+  // Lỗi sau chốt dừng so tổng ngay, kể cả trước khi thanh báo lại trạng thái mới.
+  const verifyState = postLock.isError ? "UNAVAILABLE" : comparisonState;
+  const showVerify = (verifyState === "ERROR" || verifyState === "UNAVAILABLE") && (verifyOpen || hideStatCards);
 
   const close = useProfitReportClose({
     scope, period: startDate, openClose, mobile: true, loading, reportError, postLockError: postLock.isError, checks, actions,
@@ -883,7 +883,7 @@ export default function ProfitDistributionMobile({
                 {stripCol("CHI PHÍ", "#e0691f", loading ? skel : fmtShort(displayExpense), "#c2570f")}
                 <div className="w-px self-stretch bg-[#efece4] shrink-0" />
                 {stripCol("LỢI NHUẬN", "#1b1813", loading ? skel : fmtShort(displayDiff), profitPos ? "#0e7a47" : "#c2570f", "flex-[1.1]", {
-                  on: hasVerifyIssue,
+                  on: verifyState === "ERROR",
                   toggle: () => setVerifyOpen((v) => !v),
                 })}
               </div>
@@ -942,7 +942,7 @@ export default function ProfitDistributionMobile({
                 }}
                 commissionScope={{ organizationId: selectedOrganizationId, buildingIds: scopeIds, month: ymStr, enabled: !loading }}
                 pending={pendingInfo}
-                verifyIssue={hasVerifyIssue}
+                verifyState={verifyState}
                 onOpenVerify={() => setVerifyOpen(true)}
                 actionsFor={buildingId => actions.closeActions([buildingId])}
                 pageLoading={alertsChecking}
@@ -952,8 +952,7 @@ export default function ProfitDistributionMobile({
             )}
           </ProfitRoomReview>
 
-          {/* B5: thanh kiểm chứng — ẩn mặc định, chỉ hiện khi có lệch + bấm chấm đỏ.
-              Luôn mount (display:none) để tự tính trạng thái lệch. */}
+          {/* Luôn giữ thanh để tính trạng thái. Lỗi nguồn mở từ dải, lệch thật có thêm chấm đỏ. */}
           <div id="ph-verify" className={showVerify ? "" : "hidden target:block"}>
             {/* buildingIds: luôn là toà cụ thể của CÔNG TY đang chọn (scopeIds), tránh RPC
                 kiểm chứng quét cả org khác (V2-PRE-1, đồng bộ desktop). */}
@@ -982,8 +981,13 @@ export default function ProfitDistributionMobile({
             extraWarnings={checkWarnings}
             engineExclusions={accrualMode ? postLock.engineExclusions : undefined}
             pageLoading={loading || checks.checkingFees}
-            onIssueChange={setHasVerifyIssue}
+            onComparisonChange={setComparisonState}
           />
+          {showVerify && verifyState === "UNAVAILABLE" && !hideStatCards && (
+            <button type="button" className="min-h-11 w-full text-sm underline" onClick={() => setVerifyOpen(false)}>
+              Ẩn thanh kiểm chứng
+            </button>
+          )}
           </div>
 
           {/* Phân đoạn Khoản thu | Khoản chi (+ tạo phiếu chi, bánh răng cấu hình) */}

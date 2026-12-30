@@ -8,7 +8,7 @@ import { useMemo } from 'react';
 import { useBuildings } from '@/hooks/useBuildings';
 import { useAccrualMonthReport } from '@/hooks/useAccrualReport';
 import { useFeeConfigMatrix } from '@/hooks/useFeeConfigMatrix';
-import { useProfitReviewRates } from '@/hooks/useProfitReminderSettings';
+import { useProfitReviewRates } from '@/hooks/useProfitReviewRates';
 import { vnTodayISO } from '@/lib/vnDate';
 import { useIncomeExpenseTypes } from '@/hooks/useIncomeExpenseTypes';
 import { useLandlordOperations } from '@/hooks/useLandlordSettlement';

@@ -55,6 +55,8 @@ vi.mock('@/hooks/useInvoices', () => ({ useInvoice: () => ({}) }));
 vi.mock('@/hooks/useFeeConfigMatrix', () => ({ useFeeConfigMatrix: () => ({}) }));
 vi.mock('@/hooks/useProfitReminderSettings', () => ({
   useProfitReminderSettings: () => ({ data: [] }),
+}));
+vi.mock('@/hooks/useProfitReviewRates', () => ({
   useProfitReviewRates: (_period: string, _enabled: boolean, base: unknown) => ({ data: base, refetch: vi.fn() }),
 }));
 vi.mock('@/hooks/useProfitIncomeReview', () => ({ useProfitIncomeReview: () => ({ errors: [], issues: [],

@@ -37,7 +37,7 @@ const props = (over: Partial<ProfitAlertsMobileProps> = {}): ProfitAlertsMobileP
   roomSummary: { vacantRooms: 2, missingInvoiceRooms: 0, unpaidInvoiceRooms: 0, unpaidInvoiceAmount: 0, overdueInvoiceRooms: 0, endedUnsettled: 0, endedUnsettledRemaining: 0 },
   postLock: { entries: [], count: 0, income: 0, expense: 0, isError: false },
   commissionScope: { organizationId: 'org', buildingIds: ['A', 'B'], month: '2026-10' },
-  pending: { count: 0, income: 0, expense: 0 }, verifyIssue: false, onOpenVerify: vi.fn(),
+  pending: { count: 0, income: 0, expense: 0 }, verifyState: 'OK', onOpenVerify: vi.fn(),
   pageLoading: false, unchecked: [], fmt: (n) => `${n / 1_000_000}tr`, ...over,
 });
 const show = (p: ProfitAlertsMobileProps) => render(<MemoryRouter><ProfitAlertsMobile {...p} /></MemoryRouter>);
@@ -136,18 +136,25 @@ describe('ProfitAlertsMobile', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('mục kiểm chứng lệch đóng tấm và mở thanh kiểm chứng trên trang', async () => {
+  it.each([
+    ['ERROR', false, 'Số tổng đang lệch', 'Cần kiểm chứng'],
+    ['UNAVAILABLE', false, 'Chưa kiểm chứng được số tổng', 'Nên đối chiếu'],
+    ['UNAVAILABLE', true, 'Chưa tải được khoản phát sinh sau chốt', 'Nên đối chiếu'],
+  ] as const)('mục %s (lỗi sau chốt %s) đóng tấm và mở được thanh kiểm chứng', async (verifyState, isError, label, group) => {
     const onOpenVerify = vi.fn();
-    show(props({ verifyIssue: true, onOpenVerify }));
+    show(props({ checks: null, roomSummary: null, verifyState, onOpenVerify, postLock: { ...props().postLock, isError } }));
     fireEvent.click(screen.getByTestId('profit-alert-bar'));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Số tổng lệch hoặc chưa kiểm chứng được/ }));
+    expect(screen.getAllByRole('region')).toHaveLength(1);
+    const section = screen.getByRole('region', { name: group });
+    expect(within(section).getAllByRole('button')).toHaveLength(1);
+    fireEvent.click(within(section).getByRole('button', { name: new RegExp(label) }));
     await waitFor(() => expect(onOpenVerify).toHaveBeenCalledOnce());
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('đóng bằng nút X 44 px không chạy việc nào khác, focus về lại dải', async () => {
     const onOpenVerify = vi.fn();
-    show(props({ verifyIssue: true, onOpenVerify }));
+    show(props({ verifyState: 'ERROR', onOpenVerify }));
     fireEvent.click(screen.getByTestId('profit-alert-bar'));
     expect(screen.getByTestId('profit-alert-bar').getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Đóng' }));

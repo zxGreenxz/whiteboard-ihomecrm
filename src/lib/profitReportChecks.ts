@@ -196,6 +196,8 @@ export interface FixedFeeCell {
   key: FixedFeeKey;
   label: string;
   status: FixedFeeStatus;
+  /** Lý do độc lập vẫn cần rà dù phiếu chưa tính lợi nhuận đã nằm trong danh sách chặn. */
+  reviewReason?: 'SHORT' | 'DISABLED';
   basis: FixedFeeBasis;
   dueDate: string | null;
   deferred: boolean;

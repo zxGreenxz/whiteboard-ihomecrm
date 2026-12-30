@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type ProfitLockTab from "@/components/shareholders/ProfitLockTab";
 import type IncomeExpenseForm from "@/components/income-expenses/IncomeExpenseForm";
 import type { FixedFeeCell } from "@/lib/profitReportChecks";
+import type { ProfitVerificationVisualState } from "@/lib/profitVerification";
 import { NO_BUILDING_ID } from "@/lib/profitReportScope";
 import ProfitDistributionReport from "../ProfitDistributionReport";
 
@@ -30,6 +31,7 @@ const state = vi.hoisted(() => ({
   empty: [], notes: new Map(), retry: vi.fn(), reads: vi.fn(), invalidate: vi.fn(),
   lock: vi.fn<(props: ComponentProps<typeof ProfitLockTab>) => void>(),
   form: vi.fn<(props: ComponentProps<typeof IncomeExpenseForm>) => void>(),
+  compare: undefined as ((state: ProfitVerificationVisualState) => void) | undefined,
 }));
 
 vi.mock("@/hooks/use-mobile", () => ({ usePhoneViewport: () => state.phone }));
@@ -61,6 +63,8 @@ vi.mock("@/hooks/useLandlordSettlement", () => ({
 vi.mock("@/hooks/useReports", () => ({ useVacantRoomNotes: () => ({ data: state.notes }) }));
 vi.mock("@/hooks/useProfitReminderSettings", () => ({
   useProfitReminderSettings: () => ({ data: [] }),
+}));
+vi.mock("@/hooks/useProfitReviewRates", () => ({
   useProfitReviewRates: (_period: string, _enabled: boolean, base: unknown) => ({
     data: state.error === "history" ? ["a", "c"].map(buildingId =>
       ({ buildingId, feeCategory: "tien_nha", defaultAmount: 100, historyIncomplete: true })) :
@@ -143,15 +147,21 @@ vi.mock("@/components/invoices/PaymentsSummaryDialog", () => ({
 }));
 vi.mock("@/components/reports/MissingExpenseSettingsDialog", () => ({ default: () => null }));
 vi.mock("@/components/reports/ProfitVerificationBar", () => ({
-  default: ({ feeReviewIssue }: { feeReviewIssue?: string }) =>
-    <span data-testid="verification-fees">{feeReviewIssue}</span>,
+  default: ({ feeReviewIssue, onComparisonChange }: { feeReviewIssue?: string; onComparisonChange?: typeof state.compare }) => {
+    state.compare = onComparisonChange;
+    return <span data-testid="verification-fees">{feeReviewIssue}</span>;
+  },
 }));
 vi.mock("@/components/reports/ProfitReportChecks", () => ({ default: () => null }));
 vi.mock("@/components/reports/ProfitCommissionChecks", () => ({ default: () => null }));
 vi.mock("@/components/reports/ProfitPostLockNotice", () => ({ default: () => null }));
 vi.mock("@/components/reports/ProfitAlertsMobile", () => ({
-  default: ({ unchecked }: { unchecked: { source: string; group: string }[] }) =>
-    <span data-testid="mobile-unchecked">{unchecked.map(item => item.group + "/" + item.source).join(", ")}</span>,
+  default: ({ unchecked, onOpenVerify, verifyState }: {
+    unchecked: { source: string; group: string }[]; onOpenVerify: () => void; verifyState: ProfitVerificationVisualState;
+  }) => <>
+    <span data-testid="mobile-unchecked">{unchecked.map(item => item.group + "/" + item.source).join(", ")}</span>
+    <button onClick={onOpenVerify}>Xem đối chiếu {verifyState}</button>
+  </>,
 }));
 vi.mock("@/components/reports/ProfitRowFilters", () => ({ ProfitFilterBar: () => null, ProfitRowSearchInput: () => null }));
 
@@ -197,6 +207,23 @@ describe.each([false, true])("Chốt trong báo cáo, điện thoại %s", phone
     expect(panel.hidden).toBe(true);
     fireEvent.click(screen.getByText("Chốt lợi nhuận tháng"));
     expect(screen.getByDisplayValue("mẫu")).toBeTruthy();
+  });
+
+  if (phone) it("mở và thu được thanh khi thiếu nguồn, chấm đỏ chỉ hiện khi lệch thật", () => {
+    render(renderPage(closeOrg, false));
+    const bar = document.getElementById("ph-verify")!;
+    const total = screen.getByText("LỢI NHUẬN");
+    act(() => state.compare!("UNAVAILABLE"));
+    expect(bar.classList.contains("hidden")).toBe(true);
+    expect(total.querySelector(".animate-pulse")).toBeNull();
+    fireEvent.click(screen.getByText("Xem đối chiếu UNAVAILABLE"));
+    expect(bar.classList.contains("hidden")).toBe(false);
+    fireEvent.click(screen.getByText("Ẩn thanh kiểm chứng"));
+    expect(bar.classList.contains("hidden")).toBe(true);
+    act(() => state.compare!("ERROR"));
+    expect(total.querySelector(".animate-pulse")).toBeTruthy();
+    fireEvent.click(total);
+    expect(bar.classList.contains("hidden")).toBe(false);
   });
 
   it("ghi chú lịch sử hiển thị một lần trên báo cáo hoặc trong bảng chốt trên điện thoại", () => {

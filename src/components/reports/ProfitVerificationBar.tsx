@@ -90,9 +90,8 @@ export interface ProfitVerificationBarProps {
    *  engine (fa_*) vẫn tính ⇒ trừ đúng phần này phía engine trước khi so, kẻo báo LỆCH giả.
    *  Trang tự đẩy cảnh báo của nó vào `extraWarnings`. */
   engineExclusions?: EngineExclusions;
-  /** Báo trạng thái CÓ LỆCH (cờ đỏ) lên parent — mobile dùng để ẩn thanh, chỉ hiện
-   *  chấm đỏ ở ô Lợi nhuận khi lệch. Truyền setState (identity ổn định). */
-  onIssueChange?: (hasIssue: boolean) => void;
+  /** Điện thoại báo nguồn kiểm phí riêng, cần biết kết quả đối chiếu số tổng độc lập. */
+  onComparisonChange?: (state: ProfitVerificationVisualState) => void;
   /** Trạng thái ĐẦY ĐỦ (gồm LOADING/WARNING) — desktop dựng chip kiểm chứng trên
    *  dải hero xanh. Truyền callback identity ổn định (useCallback/setState). */
   onStateChange?: (state: ProfitVerificationVisualState) => void;
@@ -192,12 +191,10 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
   const visualState = feeReviewIssue && (comparisonState === "OK" || comparisonState === "WARNING")
     ? "UNAVAILABLE" : comparisonState;
 
-  // Di động báo nguồn kiểm phí bị thiếu riêng. Chỉ gắn cờ đỏ cho đối chiếu số tổng.
-  const hasIssue = comparisonState === "ERROR" || comparisonState === "UNAVAILABLE";
-  const { onIssueChange, onStateChange } = props;
+  const { onComparisonChange, onStateChange } = props;
   useEffect(() => {
-    onIssueChange?.(hasIssue);
-  }, [hasIssue, onIssueChange]);
+    onComparisonChange?.(comparisonState);
+  }, [comparisonState, onComparisonChange]);
   useEffect(() => {
     onStateChange?.(visualState);
   }, [visualState, onStateChange]);

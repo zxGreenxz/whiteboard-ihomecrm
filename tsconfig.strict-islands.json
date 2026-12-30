@@ -2451,6 +2451,7 @@
     "src/hooks/__tests__/useProfitReminderSettings.test.tsx",
     "src/hooks/useProfitFeeRates.ts",
     "src/hooks/useProfitReminderSettings.ts",
+    "src/hooks/useProfitReviewRates.ts",
     "src/lib/__tests__/profitAlertRulesMigration.test.ts",
     "src/lib/__tests__/profitRoomReview.test.ts",
     "src/lib/profitFeeAssessment.ts",

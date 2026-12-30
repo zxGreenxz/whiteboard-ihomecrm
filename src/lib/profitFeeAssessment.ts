@@ -241,6 +241,7 @@ export function assessFee(
       suggestion != null && suggestion <= expected ? suggestion : null;
   return {
     status, actual, profitAmount, pendingAmount, paidAmount, expected, vouchers,
+    reviewReason: status !== 'REVIEW' ? undefined : disabled ? 'DISABLED' : comparison.status === 'SHORT' ? 'SHORT' : undefined,
     entrySuggestion: status === 'MISSING' && !hidden && !exceedsCommitment ? entrySuggestion ?? 0 : undefined,
     basis, dueDate, deferred: deferred && !excluded && !duplicateReason, incomplete,
     note: notes.join(' '), ruleVersion: rate?.ruleVersion,

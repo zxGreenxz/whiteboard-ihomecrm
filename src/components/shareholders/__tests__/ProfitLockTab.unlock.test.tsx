@@ -787,6 +787,26 @@ describe("ProfitLockTab — rà 21/10 (F20 dò chi cố định, F07 nhãn, F60 
     expect((within(nha).getByLabelText("Ghi chú cho Chưa có phiếu Tiền nhà") as HTMLInputElement).value).toBe("");
   });
 
+  it("kiểm lại giữa lúc nhập ghi chú chỉ khóa nút xác nhận, giữ con trỏ và phần đang nhập", async () => {
+    state.lockChecks = { ...state.lockChecks, checks: thieuTienNha() };
+    const { nha, rerender } = await moTungNha();
+    const note = within(nha).getByLabelText("Ghi chú cho Chưa có phiếu Tiền nhà") as HTMLInputElement;
+    note.focus();
+    fireEvent.change(note, { target: { value: "Chủ nhà" } });
+    state.lockChecks = { ...state.lockChecks, isLoading: true, checks: null };
+    rerender();
+    const button = () => within(nha).getByRole("button", { name: "Tháng này không có khoản này" }) as HTMLButtonElement;
+    expect(button().disabled).toBe(true);
+    expect(note.disabled).toBe(false);
+    expect(document.activeElement).toBe(note);
+    fireEvent.change(note, { target: { value: "Chủ nhà miễn phí" } });
+    state.lockChecks = { ...state.lockChecks, isLoading: false, checks: thieuTienNha() };
+    rerender();
+    expect(button().disabled).toBe(false);
+    fireEvent.click(button());
+    expect(state.marks[0].answer).toBe("Tháng này không có khoản này · Chủ nhà miễn phí");
+  });
+
   it("nhà không đủ giá chỉ hỏi xác nhận giới hạn của nhà đang chốt", async () => {
     const config = thieuTienNha();
     Object.assign(config.fixedFees.issues[0], {
@@ -1151,11 +1171,11 @@ describe("Chốt theo từng nhà", () => {
     expect(chot.disabled).toBe(true);
   });
 
-  it("chốt một lượt chỉ lấy nhà đã xong; phần máy chưa kiểm đổi thì phải tick lại", async () => {
+  it("nút chốt đếm cả nhà chưa kiểm đủ, phần máy chưa kiểm đổi thì phải tick lại", async () => {
     state.lockChecks = { ...state.lockChecks, errors: ["Chưa đọc được chỉ số."], isError: true, issues: [vanDe("rent", B2, "p2", { roomName: "201" })] };
     const { rerender } = await moTungNha([previewRow(), nhaKhac()]);
     expect(screen.getByText("Có phần máy chưa kiểm được")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Chốt 1 nhà đã xong" }));
+    fireEvent.click(screen.getByRole("button", { name: "Chốt 1 nhà" }));
     const hop = await screen.findByRole("alertdialog");
     const xacNhan = within(hop).getByRole("button", { name: "Chốt 15KV" }) as HTMLButtonElement;
     fireEvent.click(within(hop).getByRole("checkbox"));

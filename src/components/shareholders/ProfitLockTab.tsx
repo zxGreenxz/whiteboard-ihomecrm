@@ -1333,7 +1333,7 @@ export default function ProfitLockTab({ organizations, report }: ProfitLockTabPr
               disabled={closeBlocked || review.checking || !readyIds.length}
             >
               <Lock className="mr-1.5 h-3.5 w-3.5" />
-              {readyIds.length ? `Chốt ${readyIds.length} nhà đã xong` : "Chưa có nhà nào xong"}
+              {readyIds.length ? `Chốt ${readyIds.length} nhà` : "Chưa có nhà nào xong"}
             </Button>
           )}
           {canLock && !mixedState && rows.length > 0 && !houseView && (

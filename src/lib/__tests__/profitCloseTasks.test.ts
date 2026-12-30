@@ -3,8 +3,9 @@ import type { ProfitBlockingVoucher } from '@/hooks/useShareholderProfit';
 import {
   closeHouseState, closeTasksOf, closeTaskStamp, openTasks, withMarks, type CloseMark, type CloseTask, type MarkedTask,
 } from '@/lib/profitCloseTasks';
-import type { ProfitReviewIssue } from '@/lib/profitLockPrecheck';
-import type { FixedFeeCell } from '@/lib/profitReportChecks';
+import { closeFeeDetails, type ProfitReviewIssue } from '@/lib/profitLockPrecheck';
+import { assessFee } from '@/lib/profitFeeAssessment';
+import type { FixedFeeCell, ProfitCheckFeeRate } from '@/lib/profitReportChecks';
 
 // Số liệu giả, tròn.
 const issue = (kind: ProfitReviewIssue['kind'], key: string, them: Partial<ProfitReviewIssue> = {}): ProfitReviewIssue =>
@@ -17,6 +18,18 @@ const fee = (them: Partial<FixedFeeCell>): ProfitReviewIssue => {
   return issue('fixed', 'fixed-dien', { fee: cell, detail: `đã tính ${cell.actual}` });
 };
 const phieu = (n: number, amount: number) => ({ voucherId: 'v' + n, amount }) as FixedFeeCell['vouchers'][number];
+const management = (amounts: number[], rate: Partial<ProfitCheckFeeRate> = {}, disabled = false) => {
+  const vouchers = amounts.map((amount, index) => ({
+    ...phieu(index + 1, amount), needsReview: true, profitAmount: 0, cashState: 'UNPAID' as const, pending: true,
+    periods: [{ start: '2026-12-01', end: '2026-12-31', amount }], duplicate: false,
+  }));
+  const cell: FixedFeeCell = {
+    buildingId: 'a', buildingName: 'Nhà A', key: 'quan_ly', label: 'Quản lý',
+    ...assessFee('quan_ly', vouchers, { buildingId: 'a', feeCategory: 'quan_ly', defaultAmount: 100_000,
+      ruleVersion: 'cùng-phiên-bản', ...rate }, disabled, { closing: true, period: '2026-12-01' }),
+  };
+  return issue('fixed', 'fixed-quan_ly', { fee: cell, detail: closeFeeDetails(cell) });
+};
 const chan = (type: 'INCOME' | 'EXPENSE', id: string | null, code: string): ProfitBlockingVoucher =>
   ({ building_id: 'a', type, voucher_id: id, code }) as ProfitBlockingVoucher;
 const tasks = (issues: ProfitReviewIssue[], blockers: ProfitBlockingVoucher[] = [], groupMessage = '') =>
@@ -88,6 +101,38 @@ describe('phiếu phải xử lý', () => {
 });
 
 describe('chi cố định nói rõ sai theo chiều nào', () => {
+  it('P01 bị chặn, cần sửa và chờ 41 ngày chỉ là một việc có đủ lý do', () => {
+    const blocked = chan('EXPENSE', 'v1', 'P01');
+    const list = tasks([management([100_000]), issue('stale', 'v1', { voucherId: 'v1', detail: 'Chờ 41 ngày' })], [blocked]);
+    expect(list.map(t => t.key)).toEqual(['block:expense']);
+    expect(list[0].see).toMatch(/Quản lý.*Phiếu cần sửa.*Tính lợi nhuận 0 đ.*Chờ 41 ngày/);
+    expect(list[0].actions).toEqual([{ do: 'voucher', id: 'v1', label: 'Mở phiếu chi' }]);
+    expect(list[0].keep).toBeUndefined();
+  });
+
+  it('chỉ gộp khi đủ mã phiếu chi cần sửa, không suy từ mã bị ẩn hay phiếu thu', () => {
+    const both = [chan('EXPENSE', 'v1', 'P01'), chan('EXPENSE', 'v2', 'P02')];
+    const list = tasks([management([40_000, 60_000])], both);
+    expect(list.map(t => t.key)).toEqual(['block:expense']);
+    expect(list[0].rows.map(r => r.detail)).toEqual([expect.stringContaining('Phiếu cần sửa'), expect.stringContaining('Phiếu cần sửa')]);
+    for (const blocker of [both[0], chan('EXPENSE', null, ''), chan('INCOME', 'v2', 'PT02')]) {
+      expect(tasks([management([40_000, 60_000])], [blocker]).map(t => t.key)).toContain('fixed:quan_ly');
+    }
+  });
+
+  it('cùng phiếu chặn vẫn cần rà độc lập nếu thiếu, vượt, nghi trùng hoặc khoản đã tắt', () => {
+    const both = [chan('EXPENSE', 'v1', 'P01'), chan('EXPENSE', 'v2', 'P02')];
+    for (const [i, title] of [
+      [management([50_000]), 'Thấp hơn'], [management([150_000]), 'Vượt'],
+      [management([60_000, 60_000]), 'Nghi trùng'], [management([100_000], {}, true), 'Khoản đã tắt'],
+    ] as const) {
+      const list = tasks([i], both);
+      expect(list.map(t => t.key)).toEqual(['block:expense', 'fixed:quan_ly']);
+      expect(list[1].title).toContain(title);
+      expect(list[1].actions.some(a => a.do === 'expense')).toBe(false);
+    }
+  });
+
   it('thiếu phiếu làm lợi nhuận cao hơn thật, ghi dư làm thấp hơn', () => {
     expect(one(fee({}))).toMatchObject({ over: 100_000, under: 0, title: 'Chưa có phiếu Điện' });
     expect(one(fee({ status: 'SHORT', actual: 40_000, gap: 60_000 }))).toMatchObject({ over: 60_000, under: 0 });
@@ -114,6 +159,17 @@ describe('chi cố định nói rõ sai theo chiều nào', () => {
 
 describe('lần xác nhận chỉ còn đúng khi số liệu chưa đổi', () => {
   const apply = (task: CloseTask, marks: CloseMark[]) => withMarks('a', [task], marks)[0];
+
+  it('hai vai nhìn khác cảnh báo nghi trùng do quyền xem cam kết vẫn dùng cùng dấu xác nhận', () => {
+    const owner = management([60_000, 60_000], { basis: 'COMMITMENT', amount: 90_000, defaultAmount: null });
+    const viewer = management([60_000, 60_000], { basis: 'UNVERIFIED', canReadLimits: false, defaultAmount: null });
+    expect(owner.fee).toMatchObject({ status: 'OVER', duplicateReason: 'SAME_PERIOD_AMOUNT' });
+    expect(viewer.fee?.duplicateReason).toBeUndefined();
+    const saved = one(owner);
+    expect(apply(one(viewer), [mark(saved)]).mark?.stamp).toBe(saved.stamp);
+    viewer.fee!.vouchers[0].periods[0].end = '2026-12-30';
+    expect(apply(one(viewer), [mark(saved)]).outdated).toBeTruthy();
+  });
 
   it('đổi nội dung thì phải xem lại, đổi thứ tự hay sang ngày khác thì không', () => {
     const truoc = one(issue('rent', 'p1', { detail: 'Thiếu 3 ngày' }), issue('rent', 'p2'));

@@ -4,16 +4,15 @@
 // hiển thị thu chi số liệu". Thiết kế: claude.ai/artifact MGecEpFsadUB7jAVBVioAh.
 //
 // Đầu màn chỉ còn MỘT dải (màu theo mục nặng nhất); chạm dải mở tấm liệt kê mọi mục, chia 3 nhóm:
-//   - "skew": làm lệch số lợi nhuận (kiểm chứng lệch, chi cố định thiếu / có thể trùng,
-//             không tải được khoản phát sinh sau chốt).
-//   - "todo": việc cần xử lý nhưng số lợi nhuận vẫn đúng như đang tính.
+//   - "skew": đã so và số tổng thực sự lệch.
+//   - "todo": việc nên đối chiếu, bao gồm nguồn chưa tải được.
 //   - "info": để biết.
 // Module thuần — không tự tải dữ liệu; trang truyền kết quả các bộ dò đã có vào.
 // =============================================================================
 
 import { commissionNeedsReview, type CommissionCheckVoucher, type ProfitCommissionCheck } from '@/lib/profitCommissionChecks';
 import { FEE_HISTORY_NOTE, fixedFeeNotice, fixedFeeReviewNotice, type ProfitReportChecksResult, type RoomNotesSummary } from '@/lib/profitReportChecks';
-import { pendingVoucherLabel } from '@/lib/profitVerification';
+import { pendingVoucherLabel, type ProfitVerificationVisualState } from '@/lib/profitVerification';
 
 export type MobileAlertGroup = 'skew' | 'todo' | 'info';
 /** Phần chi tiết mở khi chạm mục; null = mục chỉ để đọc. */
@@ -60,8 +59,8 @@ export interface MobileAlertsInput {
   postLock: { count: number; income: number; expense: number; isError: boolean };
   commission: CommissionAlertState;
   pending: { count: number; income: number; expense: number };
-  /** Thanh kiểm chứng báo LỆCH. */
-  verifyIssue: boolean;
+  /** Đối chiếu số tổng, tách lỗi nguồn khỏi số liệu lệch. */
+  verifyState: ProfitVerificationVisualState;
   /** Số liệu trang hoặc dữ liệu của bộ dò còn đang tải ⇒ chưa được báo "không có gì". */
   pageLoading: boolean;
   /** Bộ dò không chạy được vì lỗi tải (vd "chi cố định") ⇒ báo ra, không im lặng. */
@@ -91,8 +90,8 @@ export function buildMobileProfitAlerts(input: MobileAlertsInput): MobileAlerts 
   const push = (it: Omit<MobileAlertItem, 'counted'> & { counted?: boolean }) => items.push({ counted: true, ...it });
 
   // ── Làm lệch số lợi nhuận ──
-  if (input.verifyIssue) {
-    push({ key: 'verify', group: 'skew', title: 'Số tổng lệch hoặc chưa kiểm chứng được', sub: 'Chạm để mở thanh đối chiếu', value: null, detail: 'verify' });
+  if (!postLock.isError && input.verifyState === 'ERROR') {
+    push({ key: 'verify', group: 'skew', title: 'Số tổng đang lệch', sub: 'Chạm để mở thanh đối chiếu', value: null, detail: 'verify' });
   }
   if (checks) {
     const f = checks.fixedFees;
@@ -114,11 +113,14 @@ export function buildMobileProfitAlerts(input: MobileAlertsInput): MobileAlerts 
         counted: Boolean(f.reviewCount || f.incompleteCount) });
     }
   }
+  // Sau chốt lỗi thì phép so tổng cũng bị dừng. Chỉ hiện nguồn gây lỗi, vẫn mở được thanh.
   if (postLock.isError) {
     push({
-      key: 'post-lock-error', group: 'skew', title: 'Chưa tải được khoản phát sinh sau chốt',
-      sub: 'Tháng đã chốt có thể đang cộng cả khoản phát sinh sau chốt', value: null, detail: null,
+      key: 'post-lock-error', group: 'todo', title: 'Chưa tải được khoản phát sinh sau chốt',
+      sub: 'Tháng đã chốt có thể đang cộng cả khoản phát sinh sau chốt. Chạm để mở thanh đối chiếu.', value: null, detail: 'verify',
     });
+  } else if (input.verifyState === 'UNAVAILABLE') {
+    push({ key: 'verify', group: 'todo', title: 'Chưa kiểm chứng được số tổng', sub: 'Chạm để mở thanh đối chiếu', value: null, detail: 'verify' });
   }
 
   // ── Việc cần xử lý ──
@@ -167,7 +169,7 @@ export function buildMobileProfitAlerts(input: MobileAlertsInput): MobileAlerts 
       });
     }
   }
-  if (postLock.count > 0) {
+  if (!postLock.isError && postLock.count > 0) {
     push({
       key: 'post-lock', group: 'todo', title: 'Phát sinh sau chốt — chưa cộng',
       sub: `thu ${fmt(postLock.income)} · chi ${fmt(postLock.expense)}`, value: `${postLock.count} khoản`, detail: 'postLock',

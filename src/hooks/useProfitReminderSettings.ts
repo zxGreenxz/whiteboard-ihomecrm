@@ -1,10 +1,8 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect } from 'react';
 import { focusManager, onlineManager, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import { z } from 'zod';
 import { supabase } from '@/integrations/supabase/client';
-import type { ProfitCheckFeeRate } from '@/lib/profitReportChecks';
 import { useAuth } from './useAuth';
-import { useProfitFeeRates, type ProfitFeeSources } from './useProfitFeeRates';
 import { FEE_KINDS } from './useFeeConfigMatrix';
 
 const db = supabase as unknown as {
@@ -79,14 +77,7 @@ const result = z.object({
   org: z.string(), month: z.string(), canManage: z.boolean(), rows: z.array(row),
   history: z.array(entry.extend({ month: z.string(), at: z.string(), by: z.string().nullable(), reason: z.string() })),
 });
-export interface ProfitReminderSetting extends ProfitCheckFeeRate {
-  dueDay: number | null;
-  version: string;
-  ruleId: string;
-  applicable: boolean | null;
-  suggestedAmount: number | null;
-  locked: boolean;
-}
+export type ProfitReminderSetting = z.infer<typeof row> & { ruleVersion: string };
 export function parseAlertSettings(data: unknown, org: string, month: string, house?: string) {
   const value = result.parse(data);
   if (value.org !== org || value.month !== month) throw new Error('Căn cứ cảnh báo sai công ty hoặc kỳ.');
@@ -103,7 +94,7 @@ export function parseAlertSettings(data: unknown, org: string, month: string, ho
     buildings.add(item.buildingId);
   }
   if ((house && !buildings.size) || seen.size !== buildings.size * keys.size) throw new Error('Thiếu căn cứ của tòa.');
-  return { ...value, rows: value.rows.map(r => ({ ...r, ruleVersion: r.version })) as ProfitReminderSetting[] };
+  return { ...value, rows: value.rows.map(r => ({ ...r, ruleVersion: r.version })) };
 }
 export function useProfitReminderSettings(period: string, enabled: boolean, organizationId?: string | null, house?: string) {
   const auth = useAuth();
@@ -130,22 +121,6 @@ export function useProfitReminderSettings(period: string, enabled: boolean, orga
     canManage: valid && q.data?.canManage === true, isError, isLoading,
     isFetching: active && q.isFetching,
     refetch: () => active ? q.refetch({ cancelRefetch: false }) : auth.refetch(),
-  };
-}
-export function useProfitReviewRates(period: string, enabled: boolean, fees: readonly ProfitCheckFeeRate[] | undefined,
-  org: string | null | undefined, sources: ProfitFeeSources) {
-  const settings = useProfitReminderSettings(period, enabled, org);
-  const combined = useMemo(() => {
-    if (!settings.data || !fees) return undefined;
-    const indexed = new Map(settings.data.map(r => [r.buildingId + ':' + r.feeCategory, r]));
-    return fees.map((fee): ProfitCheckFeeRate => indexed.get(fee.buildingId + ':' + fee.feeCategory) ??
-      { ...fee, basis: 'UNVERIFIED', canReadLimits: false });
-  }, [settings.data, fees]);
-  const detail = useProfitFeeRates(period, enabled, combined, org, sources);
-  return {
-    ...detail, isLoading: settings.isLoading || detail.isLoading, isFetching: settings.isFetching || detail.isFetching,
-    isError: settings.isError || detail.isError,
-    refetch: () => { void settings.refetch(); detail.refetch(); },
   };
 }
 export function useSaveAlertRule(org: string, house: string, month: string) {

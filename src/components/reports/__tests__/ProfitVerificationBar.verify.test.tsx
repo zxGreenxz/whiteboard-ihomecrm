@@ -5,6 +5,7 @@ import type { ProfitVerificationData } from "@/hooks/useProfitVerification";
 
 const m = vi.hoisted(() => ({
   data: undefined as unknown,
+  error: undefined as unknown,
   lastOpts: undefined as unknown,
   invoicePaid: undefined as number | undefined,
   invoicePaidOpts: undefined as unknown,
@@ -23,7 +24,7 @@ const settled = (data: unknown, enabled: boolean) => ({
 vi.mock("@/hooks/useProfitVerification", () => ({
   useProfitVerification: (opts: { enabled?: boolean }) => {
     m.lastOpts = opts;
-    return settled(m.data, opts.enabled !== false);
+    return { ...settled(m.data, opts.enabled !== false), isError: Boolean(m.error), error: m.error };
   },
   useProfitInvoicePaid: (opts: { enabled: boolean }) => {
     m.invoicePaidOpts = opts;
@@ -34,6 +35,7 @@ vi.mock("@/hooks/useProfitVerification", () => ({
 import { ProfitVerificationBar } from "../ProfitVerificationBar";
 
 afterEach(() => {
+  m.error = undefined;
   cleanup();
   vi.clearAllMocks();
 });
@@ -96,18 +98,31 @@ describe("ProfitVerificationBar", () => {
     m.data = { ...baseData, fa: engine(1000, 400) };
     const states: string[] = [];
     const issue = "Chưa tải được phí cố định";
-    const issues: boolean[] = [];
+    const comparison: string[] = [];
     const props = { ...baseProps, feeReviewIssue: issue, onStateChange: (s: string) => states.push(s),
-      onIssueChange: (value: boolean) => issues.push(value) };
+      onComparisonChange: (value: string) => comparison.push(value) };
     const { rerender } = render(<ProfitVerificationBar {...props} />);
     expect(states.at(-1)).toBe("UNAVAILABLE");
-    expect(issues.at(-1)).toBe(false);
+    expect(comparison.at(-1)).toBe("OK");
     expect(screen.getByText("Chưa kiểm đủ · " + issue)).toBeTruthy();
     expect(screen.getByRole("button", { name: /Kiểm chứng T9/ }).textContent).not.toMatch(/Khớp engine|LỆCH/);
     rerender(<ProfitVerificationBar {...props} totalExpense={470} shownExpenseSum={470} />);
     expect(states.at(-1)).toBe("ERROR");
-    expect(issues.at(-1)).toBe(true);
+    expect(comparison.at(-1)).toBe("ERROR");
     expect(screen.getByText("Chưa kiểm đủ · " + issue)).toBeTruthy();
+  });
+
+  it.each([
+    [{ code: "42501" }, "Thiếu quyền xem số liệu đối chiếu"],
+    [new Error("offline"), "Chưa tải được số liệu đối chiếu"],
+  ] as const)("không báo lệch nếu chưa tải được nguồn so tổng %j", (error, message) => {
+    m.error = error;
+    m.data = { ...baseData, fa: engine(3000, 2000) };
+    const comparison = vi.fn();
+    render(<ProfitVerificationBar {...baseProps} onComparisonChange={comparison} />);
+    expect(comparison).toHaveBeenLastCalledWith("UNAVAILABLE");
+    expect(screen.getByRole("button", { name: /Kiểm chứng T9/ }).textContent).toContain(message);
+    expect(document.body.textContent).not.toMatch(/LỆCH|Khớp engine/);
   });
 
   it("phần chưa tính lợi nhuận trừ ra khi so engine và gọi đúng tên phiếu; đã tính hết (T12) thì không có hàng này", () => {

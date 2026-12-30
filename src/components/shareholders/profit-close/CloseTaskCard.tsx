@@ -112,7 +112,7 @@ export function CloseTaskCard({ task, open, onToggle, actions, blocked, busy, on
             <label className="pc-note">
               Ghi chú khi xác nhận (tuỳ chọn)
               <input type="text" className="mt-1 w-full rounded-md border bg-white px-3 py-2 text-sm text-slate-800"
-                aria-label={`Ghi chú cho ${task.title}`} value={note} maxLength={maxLength} disabled={busy}
+                aria-label={`Ghi chú cho ${task.title}`} value={note} maxLength={maxLength}
                 placeholder="Lý do giữ nguyên hoặc chứng từ đã kiểm tra" onChange={e => setNote(e.currentTarget.value)} />
               <span>Người có quyền chốt nhà này xem được ghi chú.</span>
             </label>

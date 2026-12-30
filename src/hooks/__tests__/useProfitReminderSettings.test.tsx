@@ -5,7 +5,8 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { computeFixedFeeChecks } from '@/lib/profitReportChecks';
 import { FEE_KINDS } from '../useFeeConfigMatrix';
-import { useProfitReminderSettings, useProfitReviewRates } from '../useProfitReminderSettings';
+import { useProfitReminderSettings } from '../useProfitReminderSettings';
+import { useProfitReviewRates } from '../useProfitReviewRates';
 
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc } }));

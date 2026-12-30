@@ -7,7 +7,7 @@ import { useOrganization } from "@/contexts/OrganizationContext";
 import type { AccrualReportResult } from "@/hooks/useAccrualReport";
 import { useBuildings } from "@/hooks/useBuildings";
 import { useFeeConfigMatrix } from "@/hooks/useFeeConfigMatrix";
-import { useProfitReviewRates } from "@/hooks/useProfitReminderSettings";
+import { useProfitReviewRates } from "@/hooks/useProfitReviewRates";
 import { useIncomeExpenseTypes } from "@/hooks/useIncomeExpenseTypes";
 import { useLandlordIhomeProfit, useLandlordOperations } from "@/hooks/useLandlordSettlement";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
