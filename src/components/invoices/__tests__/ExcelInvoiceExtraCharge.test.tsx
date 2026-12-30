@@ -83,6 +83,44 @@ async function openWithCredit(promotion: number, debt?: Debt) {
   return { submit: screen.getByRole<HTMLButtonElement>('button', { name: 'Tạo 1 hoá đơn' }), input };
 }
 
+it('đổi chỉ số cuối sau khi sửa tay tiền điện tính lại cả ô tiền, tổng và dòng hoá đơn', async () => {
+  const { submit, input } = await openWithCredit(0);
+  const amount = input('Tiền điện');
+  const reading = input('Chỉ số cuối');
+  fireEvent.change(amount, { target: { value: '0' } });
+  fireEvent.change(reading, { target: { value: '1050' } });
+  expect(money(amount.value)).toBe(150_000);
+
+  fireEvent.change(amount, { target: { value: '90000' } });
+  fireEvent.change(reading, { target: { value: '1050,00' } });
+  fireEvent.change(input('Giảm trừ'), { target: { value: '0' } });
+  expect(money(amount.value)).toBe(90_000);
+  expect(rowTotal('P101')).toBe(2_790_000);
+  fireEvent.change(reading, { target: { value: '1060' } });
+  expect(money(amount.value)).toBe(180_000);
+  expect(rowTotal('P101')).toBe(2_880_000);
+
+  fireEvent.click(submit);
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
+  expect(api.create.mock.calls[0][1]).toMatchObject({
+    p_total_amount: 2_880_000,
+    p_items: expect.arrayContaining([expect.objectContaining({
+      service_id: 'elec', previous_reading: 1000, current_reading: 1060, quantity: 60, unit_price: 3000, amount: 180_000,
+    })]),
+  });
+});
+
+it('đổi chỉ số đầu sau khi sửa tay tiền điện về 0 thì báo đúng lý do hai số bằng nhau', async () => {
+  const { submit, input } = await openWithCredit(0);
+  fireEvent.change(input('Tiền điện'), { target: { value: '0' } });
+  fireEvent.click(screen.getByTitle('Sửa tay chỉ số đầu'));
+  fireEvent.change(input('Chỉ số đầu'), { target: { value: '1100' } });
+  fireEvent.click(submit);
+  const dialog = await screen.findByRole('alertdialog');
+  expect(dialog.textContent).toContain('Số cuối bằng số đầu');
+  expect(api.create).not.toHaveBeenCalled();
+});
+
 it.each([0, 200_000])('dư 3.500.000, không cọc hoặc nợ cũ, tạo một lần với khuyến mãi %s', async promotion => {
   const { submit, input } = await openWithCredit(promotion);
   expect(money(input('Giảm trừ').value)).toBe(3_500_000 + promotion);
