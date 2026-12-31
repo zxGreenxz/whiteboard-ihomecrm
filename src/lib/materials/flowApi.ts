@@ -4,6 +4,7 @@ import type {
 } from '@/types/materialFlow';
 import { supabase } from '@/integrations/supabase/client';
 import { isKnownRejectionCode } from '@/lib/operationOutcome';
+import { MaterialFlowConflictError } from '@/lib/materials/flowError';
 import {
   parseDecide, parseInbox, parseJobAnswer, parseMatchData, parseReceipt, parseSaved, parseSettings, parseUnreceive,
 } from '@/lib/materials/flowSchema';
@@ -56,7 +57,8 @@ function throwMapped(error: unknown, writing = false): never {
   const code = codeOf(error);
   const serverMessage = messageOf(error);
   if (isKnownRejectionCode(code)) {
-    throw new Error(readableServerMessage(serverMessage, 'Dữ liệu kho vật tư vừa thay đổi. Tải lại rồi thử lại.'));
+    const message = readableServerMessage(serverMessage, 'Dữ liệu kho vật tư vừa thay đổi. Tải lại rồi thử lại.');
+    throw code === '23505' ? new MaterialFlowConflictError(message) : new Error(message);
   }
   if (writing) throw new Error('Chưa rõ kết quả. Bấm lại để kiểm tra, không bị ghi hai lần.');
   throw new Error('Không tải được dữ liệu kho vật tư. Kiểm tra mạng rồi thử lại.');

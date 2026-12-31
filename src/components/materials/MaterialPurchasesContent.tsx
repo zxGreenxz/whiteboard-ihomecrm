@@ -37,10 +37,9 @@ import { format } from 'date-fns';
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { LoadingState } from '@/components/loading/LoadingState';
 import { useMaterialFlowAccess } from '@/hooks/materials/useMaterialFlow';
+import ReceiptDialogLoader from '@/components/materials/flow/ReceiptDialogLoader';
 import { useReceiptSave } from '@/components/materials/flow/useReceiptSave';
-import { deferDialog } from '@/lib/deferDialog';
 import { formatVND } from '@/lib/utils';
-const VoucherReceiptDialog = deferDialog(() => import('@/components/materials/flow/VoucherReceiptDialog'));
 
 type PurchaseAction = (purchase: MaterialPurchaseWithItems) => void;
 
@@ -281,7 +280,7 @@ export default function MaterialPurchasesContent() {
       <PurchasesTable onEdit={editPurchase} onRemove={removePurchase} />
 
       <MaterialPurchaseFormDialog open={formOpen} onOpenChange={setFormOpen} editing={editing} />
-      {flowEditId && <VoucherReceiptDialog voucherIds={[flowEditId]} open onOpenChange={(next) => !next && setFlowEditId(null)} />}
+      {flowEditId && <ReceiptDialogLoader voucherIds={[flowEditId]} open onOpenChange={(next) => !next && setFlowEditId(null)} />}
 
       {unreceiveTarget && <UnreceiveDialog target={unreceiveTarget} onClose={() => setUnreceiveTarget(null)} />}
 

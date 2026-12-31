@@ -44,9 +44,15 @@ function useMaterialRead<T>(
   });
 }
 
-function useMaterialWrite<T, V>(mutationFn: (value: V) => Promise<T>): UseMutationResult<T, Error, V> {
+/** Tải lại mọi màn hình kho; dùng khi vừa ghi nhiều phiếu bằng `refresh: false`. */
+export function useRefreshMaterialFlow(): () => void {
   const queryClient = useQueryClient();
-  return useMutation({ mutationFn, onSettled: () => refreshMaterialFlow(queryClient) });
+  return () => refreshMaterialFlow(queryClient);
+}
+
+function useMaterialWrite<T, V>(mutationFn: (value: V) => Promise<T>, refresh = true): UseMutationResult<T, Error, V> {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn, onSettled: () => { if (refresh) refreshMaterialFlow(queryClient); } });
 }
 
 export function useMaterialFlowInbox(options: { enabled?: boolean } = {}): UseQueryResult<MaterialFlowInbox, Error> {
@@ -86,8 +92,9 @@ export function useMaterialFlowJob(jobId: string | null, options: { enabled?: bo
   { ...options, enabled: options.enabled !== false && !!jobId });
 }
 
-export function useReceiveVoucher(): UseMutationResult<ReceiveVoucherResult, Error, ReceiveVoucherInput> {
-  return useMaterialWrite(receiveVoucher);
+/** `refresh: false`: không tải lại sau từng phiếu, nơi gọi tự gọi `useRefreshMaterialFlow` khi xong cả lô. */
+export function useReceiveVoucher(options: { refresh?: boolean } = {}): UseMutationResult<ReceiveVoucherResult, Error, ReceiveVoucherInput> {
+  return useMaterialWrite(receiveVoucher, options.refresh);
 }
 export function useUnreceiveVoucher(): UseMutationResult<UnreceiveVoucherResult, Error, { voucherId: string; purchaseId: string }> {
   return useMaterialWrite(input => unreceiveVoucher(input.voucherId, input.purchaseId));

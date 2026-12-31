@@ -15,6 +15,8 @@ type RequestIds = Map<string, { signature: string; id: string }>;
 
 export interface ReceiptSaveOptions {
   canDelete?: boolean;
+  /** false: nhập cả lô, nơi gọi tự tải lại một lần khi xong. */
+  refresh?: boolean;
 }
 
 function receiptDescription(voucher: FlowVoucher, draft: ReceiptDraft): string | undefined {
@@ -57,8 +59,8 @@ function reportUndoError(cause: unknown) {
 }
 
 /** Nơi duy nhất gọi các mutation ghi của luồng nhập kho. */
-export function useReceiptSave({ canDelete = false }: ReceiptSaveOptions = {}) {
-  const receive = useReceiveVoucher();
+export function useReceiptSave({ canDelete = false, refresh = true }: ReceiptSaveOptions = {}) {
+  const receive = useReceiveVoucher({ refresh });
   const unreceive = useUnreceiveVoucher();
   const decideMutation = useDecideMaterialFlow();
   const requestIds = useRef<RequestIds>(new Map());

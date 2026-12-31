@@ -23,6 +23,8 @@ export interface MaterialJobsToAnswerProps {
   matchData: MaterialMatchData | undefined;
   onOpenVoucher: (voucherId: string) => void;
   onChanged?: () => void;
+  /** false: chỉ xem, không có nút ghi nào. */
+  canCreate?: boolean;
 }
 
 const EMPTY_SUGGESTIONS: JobSuggestions = { items: [], drafts: {}, blocked_voucher_ids: [] };

@@ -1233,6 +1233,29 @@ describe('Quyết định «bỏ qua», «chờ hàng về»', () => {
   }));
 });
 
+describe('Từng lớp chặn đứng được một mình', () => {
+  // Siêu quản trị thấy mọi công ty nên RLS không che giúp: phép so công ty trong hàm phải tự chặn.
+  it('việc và món của công ty khác không ghép được vào phiếu chi của công ty này', () => m.ca(async () => {
+    const viecNgoai = await m.viec({ organization_id: CTY_KHAC, building_id: TOA.khac, room_id: null, job_type_id: LOAI_VIEC.cuaCtyKhac });
+    const phieu = await m.phieu();
+    await biTuChoi(async () => m.nhap(NGUOI.sieu, await m.loiGoiNhap(phieu, [dongNhap({ use: choViec(viecNgoai, 1) })])), 'P0002', /công việc/i);
+    await biTuChoi(() => m.traLoiViec(NGUOI.sieu, { job_id: viecNgoai, lines: [{ material_id: MON.xa, quantity: 1 }], receive: [] }), 'P0002', /danh mục/i);
+  }));
+
+  it('phiếu thu không lọt vào danh sách, vào việc cùng phòng hay vào quyết định', () => m.ca(async () => {
+    const [thu, viec] = [await m.phieu({ type: 'INCOME' }), await m.viec()];
+    expect(duoc(await m.hop(NGUOI.chu, { phieu: [thu] })).vouchers).toEqual([]);
+    expect(viecCua(duoc(await m.hop(NGUOI.chu, { viec: [viec] })), viec)?.voucher_ids).toEqual([]);
+    await biTuChoi(() => m.quyet(NGUOI.chu, { voucher_ids: [thu], state: 'SKIP' }), 'P0002');
+  }));
+
+  it('thiếu quyền thì hàm nói ngay thiếu quyền gì, không đợi tới lúc ghi bảng', () => m.ca(async () => {
+    const p = await m.loiGoiNhap(await m.phieu(), [dongNhap()]);
+    await biTuChoi(() => m.nhap(NGUOI.chiXem, p), '42501', /chưa có quyền nhập kho vật tư/);
+    await biTuChoi(() => m.luuCaiDat(NGUOI.chiThem, '2027-01-01', [LOAI_CHI.dienNuoc], [LOAI_VIEC.suaNuoc]), '42501', /chưa có quyền đổi cài đặt kho/);
+  }));
+});
+
 describe('Lưu bản đọc AI', () => {
   it('lưu, đọc lại, lưu đè; không đổi quyết định đang có', () => m.ca(async () => {
     const phieu = await m.phieu();

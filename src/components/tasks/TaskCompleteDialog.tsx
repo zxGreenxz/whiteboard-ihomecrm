@@ -212,7 +212,7 @@ export default function TaskCompleteDialog({
         }}/>
     </Suspense>;
     return <Dialog open={open} onOpenChange={v=>{if(!v)close();}}>
-      <DialogContent aria-describedby={undefined} className="w-[calc(100%-1rem)] max-w-md rounded-xl">
+      <DialogContent aria-describedby={undefined} className="max-h-[90dvh] w-[calc(100%-1rem)] max-w-md overflow-y-auto rounded-xl">
         <DialogTitle>Đã hoàn thành công việc</DialogTitle>
         <p className="break-words text-sm">{job.code} · {job.title}</p>
         {processing&&<p role="status" className="text-xs">Đang cập nhật ngày công và thưởng…</p>}

@@ -78,6 +78,8 @@ export interface ReceiptDraftLine {
   /** true: tiền chia ước tính từ tổng phiếu, chứng từ không ghi riêng từng món. */
   amount_estimated: boolean;
   use: LineUse | null;
+  /** Số người dùng muốn dùng ngay, giữ nguyên trong lúc gõ lại số lượng mua; 'all' = dùng hết. Thiếu thì suy từ `use`. Không gửi lên máy chủ. */
+  use_wanted?: number | 'all';
 }
 
 export interface ReceiptDraft {
@@ -339,6 +341,8 @@ export interface JobAnswerInput {
   lines: Array<{ material_id: string; quantity: number }>;
   /** Phiếu chi nhập kho cùng lúc; mỗi phiếu có dòng `use` trỏ về đúng việc này. */
   receive: ReceiveVoucherInput[];
+  /** Vật tư đã ghi mà màn hình đang thấy; rỗng = chưa ghi gì. Máy chủ từ chối khi người khác vừa ghi khác đi. */
+  expected_used?: Array<{ material_id: string; quantity: number }>;
 }
 
 export interface JobAnswerResult {
