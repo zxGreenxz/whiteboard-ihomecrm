@@ -29,8 +29,9 @@ const o = (so: number, nhan: string) => (within(mon(so)).queryByLabelText(nhan) 
 const cacNoiDung = (so: number) => [...(within(mon(so)).getByLabelText('Dùng cho') as HTMLSelectElement).options].map(x => x.textContent ?? '');
 const mo = async (p: FlowVoucher) => {
   mayChu.phieu = [p];
-  hien(<VoucherReceiptDialog voucherIds={[p.id]} open onOpenChange={vi.fn()} />);
+  const ket = hien(<VoucherReceiptDialog voucherIds={[p.id]} open onOpenChange={vi.fn()} />);
   await waitFor(() => expect(within(bang()).queryAllByRole('group', { name: /^Món \d+$/ }).length).toBeGreaterThan(0));
+  return ket;
 };
 const ghi = async (ten: string | RegExp) => {
   fireEvent.click(nut(ten));
@@ -76,6 +77,17 @@ describe('việc đã ghi mà không còn trong danh sách gợi ý', () => {
     await mo(phieu({ jobs: [], review: quyetDinh({ state: 'WAITING', draft: nhap }) }));
     expect(dungCho(mon(1))).toBe('Việc đã chọn trước đó');
     expect((await ghi(/^Nhập kho 1 món/))?.use).toMatchObject({ target: 'JOB', job_id: 'cv-1' });
+  });
+
+  it('đang sửa dở thì việc rời danh sách: ô không được âm thầm đổi thành «Cất vào kho»', async () => {
+    const { queryClient } = await mo(phieu({ jobs: [viecGan()] }));
+    go(mon(1), 'Số lượng', '2');
+    expect(dungCho(mon(1))).toMatch(/^Việc: sửa thay bộ xả/);
+    mayChu.phieu = [phieu({ jobs: [] })];
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ['material-flow'] }); });
+    await waitFor(() => expect(cacNoiDung(1).some(chu => chu.startsWith('Việc: sửa thay bộ xả'))).toBe(false));
+    expect(dungCho(mon(1))).toBe('Việc đã chọn trước đó');
+    expect((await ghi(/^Nhập kho 1 món/))?.use).toEqual({ target: 'JOB', job_id: 'cv-1', quantity: 2 });
   });
 });
 

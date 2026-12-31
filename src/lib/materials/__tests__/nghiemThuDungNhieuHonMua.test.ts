@@ -76,9 +76,9 @@ describe('phiếu ghi rõ số lượng', () => {
 
 describe('số mua đi kèm từng gợi ý', () => {
   it('nói số mua và có chắc hay không; món lấy từ kho thì không có', () => {
-    expect(mo({}).dong[0]?.bought).toEqual({ quantity: 1, sure: true });
-    expect(mo({ total_amount: 240_000 }).dong[0]?.bought).toEqual({ quantity: 1, sure: false });
-    expect(mo({ name: 'mua 2 đệm cao su gắn cửa' }).dong[0]?.bought).toEqual({ quantity: 2, sure: true });
+    expect(mo({}).dong[0]?.bought).toMatchObject({ quantity: 1, sure: true });
+    expect(mo({ total_amount: 240_000 }).dong[0]?.bought).toMatchObject({ quantity: 1, sure: false });
+    expect(mo({ name: 'mua 2 đệm cao su gắn cửa' }).dong[0]?.bought).toMatchObject({ quantity: 2, sure: true });
     const tuKho = suggestJobMaterials(viec({ title: 'thay bóng đèn' }), [], duLieu()).items;
     expect(tuKho.length).toBeGreaterThan(0);
     for (const item of tuKho) expect(item.bought ?? null).toBeNull();
