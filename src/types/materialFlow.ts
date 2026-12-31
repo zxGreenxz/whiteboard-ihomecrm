@@ -157,6 +157,8 @@ export interface FlowUsedMaterial {
   material_name: string;
   unit: string;
   quantity: number;
+  /** Phần ghi tay, không đến từ phiếu nhập nào. Chỉ phần này được trừ vào số cần khi nhập kho. Thiếu thì coi như ghi tay hết. */
+  manual_quantity?: number;
 }
 
 /** Công việc có thể nhận vật tư của phiếu chi: cùng toà, gần ngày phiếu. */
