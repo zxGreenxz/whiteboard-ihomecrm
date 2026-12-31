@@ -1,6 +1,6 @@
 ---
 title: "Ghi chú phiên bản"
-description: "Những thay đổi chính của ứng dụng từ 14/08 đến 30/12/2026, cách xác định tài liệu khớp bản hiện hành và giới hạn của trang /changelog."
+description: "Những thay đổi chính của ứng dụng từ 14/08 đến 31/12/2026, cách xác định tài liệu khớp bản hiện hành và giới hạn của trang /changelog."
 routes: []
 permissions: []
 viewport: desktop
@@ -15,6 +15,17 @@ status: published
 # Ghi chú phiên bản
 
 Bộ hướng dẫn này được rà soát theo code, route, catalog quyền và database production hiện hành tại thời điểm ghi trong `captured.date`. Ngày này là **mốc đối chiếu tài liệu**, không phải số phiên bản sản phẩm. Mỗi trang có `captured.date` riêng; trang nào ghi ngày cũ hơn là trang chưa được chụp lại ở lần đồng bộ gần nhất.
+
+## Cập nhật 31/12/2026
+
+Bạn có thể nhập vật tư ngay từ phiếu chi và ghi số đã dùng cho từng công việc.
+
+| Mảng | Thay đổi chính (31/12/2026) | Đọc ở trang |
+|---|---|---|
+| Mua đồ | Sau khi lập phiếu chi thuộc loại đang theo dõi, bảng **Nhập kho** gợi ý món từ tên phiếu và ảnh chứng từ. Bạn kiểm tra rồi bấm nhập hoặc để chờ hàng. | [Thu chi](/03-quan-ly-van-hanh/thu-chi/) |
+| Dùng ngay | Khi nhập kho, bạn chọn việc của phòng và số đã dùng. Phần còn lại được cất vào kho. | [Kho vật tư](/03-quan-ly-van-hanh/kho-vat-tu/) |
+| Xong việc | Mục **Vật tư đã dùng** cho phép chọn món, xác nhận không dùng hoặc để sau. | [Công việc](/03-quan-ly-van-hanh/cong-viec/) |
+| Cần ghi | Tab mới gom phiếu chưa nhập, đơn chờ hàng và việc đã xong chưa ghi vật tư. Phiếu chi bị huỷ hoặc đổi tiền sau khi nhập kho hiện ở đầu danh sách. | [Kho vật tư](/03-quan-ly-van-hanh/kho-vat-tu/) |
 
 ## Cập nhật 30/12/2026
 

@@ -76,6 +76,8 @@ Nếu bạn thêm vật tư vào phiếu, hệ thống tạo một **phiếu xu�
 2. Bấm chụp. Ảnh được **đóng dấu (watermark)**: giờ cỡ lớn + ngày + thứ + **địa chỉ lấy từ toạ độ GPS thực tế** + một dòng GPS cho biết **khoảng cách tới toà nhà**.
 3. Xem trước: **Chụp lại** nếu chưa ưng, hoặc **Dùng ảnh này** để tải ảnh lên và **hoàn thành việc luôn**. Trạng thái chuyển sang **Hoàn thành**, ảnh nghiệm thu được lưu kèm phiếu.
 
+Nếu thấy mục **Vật tư đã dùng**, chọn món và kiểm tra số lượng trước khi lưu. Nếu không dùng gì, bỏ hết dấu tích rồi bấm **Không dùng vật tư**. Khi cần hỏi lại người làm, bấm **Để sau**. Việc vẫn hoàn thành và bạn có thể ghi bù trong [Kho vật tư → Cần ghi](/03-quan-ly-van-hanh/kho-vat-tu/).
+
 **Bước 7**: (Tuỳ chọn) ghi nhận đánh giá. Với việc đã hoàn thành, bấm **Ghi chú đánh giá** để viết nhận xét nghiệm thu rồi **Lưu**; nội dung hiển thị ở **Chi tiết công việc**, nơi bạn cũng xem lại **ảnh nghiệm thu** (bấm để xem lớn, dùng phím ← → để chuyển ảnh).
 
 ::: tip Thưởng nóng khi hoàn thành việc

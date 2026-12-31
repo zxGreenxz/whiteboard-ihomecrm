@@ -68,6 +68,8 @@ Dấu tam giác vàng cạnh nhãn là lời nhắc, ví dụ khoản chi vượ
 
 Phiếu thu vẫn phải chọn **Sổ quỹ**.
 
+Nếu có quyền tạo vật tư, bạn sẽ thấy bảng **Nhập kho** sau khi lưu và đóng phiếu chi thuộc loại đang theo dõi. So lại món và số lượng máy điền từ tên phiếu và ảnh. Bạn có thể [nhập kho, để chờ hàng hoặc ghi dùng ngay cho phòng](/03-quan-ly-van-hanh/kho-vat-tu/) mà không đổi số tiền trên phiếu chi.
+
 **Bước 6** (nếu cần): đặt **Cài đặt lặp lại** (hàng tuần/tháng/quý/năm, số lần lặp hoặc lặp vô hạn). Tới kỳ, máy lập sẵn phiếu **Chưa chi**; bạn trả tiền rồi bấm **Chi**. Phiếu thu lặp có thêm công tắc **Tới kỳ tự ghi nhận đã thu**.
 
 ::: info Hạng mục không lập tay được
