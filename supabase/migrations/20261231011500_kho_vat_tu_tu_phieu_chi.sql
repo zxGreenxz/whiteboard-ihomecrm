@@ -640,12 +640,6 @@ WITH picked AS MATERIALIZED (
   LEFT JOIN public.material_flow_reviews fr ON fr.job_id = j.id
   LEFT JOIN public.profiles dp ON dp.id = fr.decided_by
   WHERE j.organization_id = p_organization_id
-), received AS MATERIALIZED (
-  SELECT u.job_id, pi.material_id, SUM(pi.used_quantity) AS quantity
-  FROM public.material_usages u
-  JOIN public.material_purchase_items pi ON pi.used_usage_id = u.id
-  WHERE u.job_id IN (SELECT id FROM picked)
-  GROUP BY u.job_id, pi.material_id
 ), used_lines AS MATERIALIZED (
   SELECT u.job_id, ui.material_id, m.name AS material_name, m.unit,
     SUM(ui.quantity) AS quantity
@@ -657,11 +651,9 @@ WITH picked AS MATERIALIZED (
 ), used AS MATERIALIZED (
   SELECT l.job_id, jsonb_agg(jsonb_build_object(
       'material_id', l.material_id, 'material_name', l.material_name,
-      'unit', l.unit, 'quantity', l.quantity,
-      'manual_quantity', GREATEST(l.quantity - COALESCE(r.quantity, 0), 0))
+      'unit', l.unit, 'quantity', l.quantity)
     ORDER BY l.material_name, l.material_id) AS list
   FROM used_lines l
-  LEFT JOIN received r ON r.job_id = l.job_id AND r.material_id = l.material_id
   GROUP BY l.job_id
 ), nearby_vouchers AS MATERIALIZED (
   SELECT ie.id, ie.building_id, ie.room_id, ie.voucher_date, ie.created_at
@@ -1472,9 +1464,7 @@ BEGIN
     FROM jsonb_to_recordset(COALESCE(p_clear -> 'pairs', '[]')) AS x(usage_id uuid, material_id uuid, manual numeric)
   ), needed AS (
     SELECT l.*,
-      COALESCE(cl.manual,
-        GREATEST(COALESCE(rec.quantity, 0) - COALESCE(got.quantity, 0), 0)
-      ) AS by_hand,
+      COALESCE(cl.manual, rec.quantity - COALESCE(got.quantity, 0), 0) AS by_hand,
       sum(l.use_quantity) OVER (PARTITION BY l.usage_id, l.material_id ORDER BY l.line_no) AS needed_so_far
     FROM lines l
     LEFT JOIN recorded rec ON rec.usage_id = l.usage_id AND rec.material_id = l.material_id

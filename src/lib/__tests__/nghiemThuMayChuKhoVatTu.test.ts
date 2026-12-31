@@ -470,9 +470,8 @@ describe('Danh sách «Cần ghi»: phiếu chi', () => {
     const r = duoc(await m.nhap(NGUOI.chu, await m.loiGoiNhap(await m.phieu(), [dongNhap({ use: choViec(viec, 1) })])));
     expect(mang(r.used)[0]).toMatchObject({ quantity: 1, added: 0 });
     const moi = await m.phieu();
-    const daGhi = (v?: Dong) => mang(v?.used).map((u) => [u.quantity, u.manual_quantity]);
-    expect(daGhi(mang(phieuCua(duoc(await m.hop(NGUOI.chu, { phieu: [moi] })), moi)!.jobs)[0])).toEqual([[3, 2]]);
-    expect(daGhi(viecCua(duoc(await m.hop(NGUOI.chu, { viec: [viec] })), viec))).toEqual([[3, 2]]);
+    expect(mang(mang(phieuCua(duoc(await m.hop(NGUOI.chu, { phieu: [moi] })), moi)!.jobs)[0]?.used)).toMatchObject([{ quantity: 3, manual_quantity: 2 }]);
+    expect(mang(viecCua(duoc(await m.hop(NGUOI.chu, { viec: [viec] })), viec)?.used)).toMatchObject([{ quantity: 3 }]);
   }));
 
   it('không có quyền kho, ở công ty khác, chưa đăng nhập: không thấy gì', () => m.ca(async () => {

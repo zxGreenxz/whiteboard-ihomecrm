@@ -562,20 +562,21 @@ tay  = cu_cong > 0 ? cu_dung - cu_cong : R - khac_dung
 cong = max(moi - tay, 0)
 ```
 
-`tra` là phần được trả lại trước khi xoá dòng cũ, `tay` là phần ghi tay được
-giữ lại cho lượt mua này, và `cong` là phần thật sự cộng vào phiếu xuất. Vì vậy
-lưu lại một phiếu không đổi không làm số của việc nhảy, gỡ một phiếu không làm
-mất phần người khác đã ghi, và số tồn luôn bằng nhập trừ xuất. `manual_quantity`
-trên việc là đúng số `tay` này.
+`tra` là phần được trả lại trước khi xoá dòng cũ, `tay` là phần ghi tay được giữ lại
+cho lượt mua này, và `cong` là phần thật sự cộng vào phiếu xuất. Vì vậy lưu lại một
+phiếu không đổi không làm số của việc nhảy, gỡ một phiếu không làm mất phần người
+khác đã ghi, và số tồn luôn bằng nhập trừ xuất. `manual_quantity` ở các việc gợi ý
+của phiếu chi là đúng số `tay` này.
 
 Cách tính trên cần một điều: tổng `used_quantity` của các phiếu nhập nối với `U`
-không bao giờ vượt `R`. Nhập kho chỉ cộng thêm nên giữ được. Khi người dùng hạ số
-ngay trên phiếu xuất của việc, `save_job_material_usage_v1` hạ theo phần
-`used_quantity` của các dòng phiếu nhập, phiếu nhập cũ hạ trước. `used_added` giảm
-đúng phần vừa hạ và `used_unit_cost` nhận giá bình quân hiện tại của `U` và `M`.
-Món không còn trong `U` giữ giá cũ. Dòng không đổi thì không ghi, vì mỗi lần ghi
-khoá thêm món và đầu phiếu nhập, dễ khoá chéo khi nhiều người cùng lưu. Hàm nào về sau ghi vào `material_usage_items`
-của một việc cũng phải giữ điều này.
+không bao giờ vượt `R`. Nhập kho chỉ cộng thêm, sửa và gỡ chỉ trừ đúng `cu_cong`,
+nên giữ được. Khi người dùng hạ số ngay trên phiếu xuất của việc,
+`save_job_material_usage_v1` hạ theo phần `used_quantity` của các dòng phiếu nhập,
+phiếu nhập cũ hạ trước. `used_added` giảm đúng phần vừa hạ và `used_unit_cost` nhận
+giá bình quân hiện tại của `U` và `M`. Món không còn trong `U` giữ giá cũ. Dòng
+không đổi thì không ghi, vì mỗi lần ghi khoá thêm món và đầu phiếu nhập, dễ khoá
+chéo khi nhiều người cùng lưu. Hàm nào về sau ghi vào `material_usage_items` của một
+việc cũng phải giữ điều này.
 
 ### Số mua và số dùng trên màn công việc
 
@@ -600,15 +601,14 @@ việc, và khi tính lại tồn thì giữ khoá `NO KEY UPDATE` trên món. T
 phải mở Nhập kho của phiếu chi, còn `replace_material_purchase_v1` với phiếu có
 nguồn từ phiếu chi sẽ từ chối.
 
-Gỡ phiếu nhập hoàn lại phần `used_added` còn tồn trong phiếu xuất, rồi tính giá
-của từng cặp `U` và `M` theo tổng số lượng còn lại. Nếu giá không âm, mọi dòng
-còn lại của cặp nhận cùng giá đó, kể cả dòng không bị trừ số. Nếu giá âm, dòng
-giữ giá cũ. Sau đó máy chủ xoá dòng và phiếu nhập trong cùng giao dịch. Đầu
-phiếu xuất được giữ lại khi sửa để không mất ghi chú, ngày, toà hoặc phòng.
-Sau khi ghi xong, chỉ đầu phiếu thật sự rỗng mới được xoá. Trigger trên dòng
-phiếu nhập chặn màn cũ xoá thẳng món đã ghi dùng ngay và yêu cầu bấm «Gỡ khỏi
-kho». Chỉ lượt dựng lại công ty DEMO (`app_private.demo_reset` bằng `on`) được
-xoá thẳng. Phiếu chi đã huỷ hoặc đã xoá vẫn có thể gỡ.
+Gỡ phiếu nhập hoàn lại đúng phần `used_added`, rồi tính giá của từng cặp `U` và `M`
+theo tổng số lượng còn lại. Nếu giá không âm, mọi dòng còn lại của cặp nhận cùng giá
+đó, kể cả dòng không bị trừ số. Nếu giá âm, dòng giữ giá cũ. Sau đó máy chủ xoá dòng
+và phiếu nhập trong cùng giao dịch. Đầu phiếu xuất được giữ lại khi sửa để không mất
+ghi chú, ngày, toà hoặc phòng. Sau khi ghi xong, chỉ đầu phiếu thật sự rỗng mới được
+xoá. Trigger trên dòng phiếu nhập chặn màn cũ xoá thẳng món đã ghi dùng ngay và yêu
+cầu bấm «Gỡ khỏi kho». Chỉ lượt dựng lại công ty DEMO (`app_private.demo_reset` bằng
+`on`) được xoá thẳng. Phiếu chi đã huỷ hoặc đã xoá vẫn có thể gỡ.
 
 ### Cài đặt theo dõi
 
