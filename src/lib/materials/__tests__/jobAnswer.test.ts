@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { datLaiMayChu, flowApiGia, mayChu } from '@/components/materials/flow/__tests__/mayChuKhoGia';
 import { suggestJobMaterials, toJobAnswerInput } from '../jobSuggest';
 import { defaultLineUse } from '../voucherJob';
 import { duLieu, phieu, viec } from './mauKhoVatTu';
@@ -9,6 +10,55 @@ const vouchers = [voucher];
 const suggestions = suggestJobMaterials(job, vouchers, duLieu());
 const items = suggestions.items.filter(item => item.source === 'voucher');
 const args = { job, vouchers, suggestions, requestIdFor: (id: string) => `yc-${id}` };
+
+describe('lưu lựa chọn của người làm', () => {
+  beforeEach(datLaiMayChu);
+
+  it('đổi món từ kho thì ghi mã người dùng chọn', () => {
+    const task = viec({ title: 'thay bóng đèn' });
+    const stock = suggestJobMaterials(task, [], duLieu());
+    const lamp = stock.items.find(item => item.material_id === 'bong-den')!;
+    const picked = [{ key: lamp.key, material_id: 'ban-nguyet', quantity: 2 }];
+    const input = toJobAnswerInput({ ...args, job: task, vouchers: [], suggestions: stock, picked });
+    expect(input.lines).toEqual([{ material_id: 'ban-nguyet', quantity: 2 }]);
+    expect(input.receive).toEqual([]);
+  });
+
+  it('nhập và dùng cùng món đã đổi, cất dòng bỏ tích', async () => {
+    mayChu.phieu = structuredClone(vouchers);
+    mayChu.viec = [structuredClone(job)];
+    const picked = [{ key: items[0]!.key, material_id: 'day-sen', quantity: 2 }];
+    const input = toJobAnswerInput({ ...args, picked });
+    const result = await flowApiGia.answerJobMaterials(input);
+    expect(result.received[0]?.used).toMatchObject([{ material_id: 'day-sen', job_id: job.id, quantity: 1 }]);
+    expect(mayChu.viec[0]?.used).toMatchObject([{ material_id: 'day-sen', quantity: 2 }]);
+    expect(mayChu.phieu[0]?.receipt?.lines).toMatchObject([
+      { material_id: 'day-sen', used_quantity: 1 },
+      { material_id: 'bang-keo', used_quantity: 0 },
+    ]);
+    expect(suggestions.drafts[voucher.id]?.lines[0]?.material_id).toBe('t-cau');
+  });
+
+  it('đổi món mới sang món có sẵn thì không tạo thêm vật tư', () => {
+    const pending = phieu({ name: 'mua đệm cao su gắn cửa' });
+    const proposed = suggestJobMaterials(job, [pending], duLieu());
+    const line = proposed.items.find(item => item.source === 'voucher')!;
+    expect(line.material_id).toBeNull();
+    const picked = [{ key: line.key, material_id: 'bang-keo', quantity: 0.5 }];
+    const input = toJobAnswerInput({ ...args, suggestions: proposed, vouchers: [pending], picked });
+    expect(input.receive[0]?.lines).toMatchObject([{ material_id: 'bang-keo', new_material: null, use: { quantity: 0.5 } }]);
+    expect(input.lines).toEqual([{ material_id: 'bang-keo', quantity: 0.5 }]);
+  });
+
+  it('gửi đúng vật tư trước khi sửa, kể cả khi chưa ghi', () => {
+    const picked = [{ key: 'stock:day-sen', material_id: 'day-sen', quantity: 2 }];
+    const used = [{ material_id: 'day-sen', material_name: 'Dây sen', unit: 'cái', quantity: 1.5, manual_quantity: 1 }];
+    const input = toJobAnswerInput({ ...args, job: viec({ used }), picked });
+    expect(input.expected_used).toEqual([{ material_id: 'day-sen', quantity: 1.5 }]);
+    expect(input.lines).toEqual([{ material_id: 'day-sen', quantity: 3.5 }]);
+    expect(toJobAnswerInput({ ...args, picked }).expected_used).toEqual([]);
+  });
+});
 
 describe('vật tư của việc', () => {
   it('hai món cùng phiếu chỉ xin mã và nhập một lần, lấy phần thiếu từ kho', () => {

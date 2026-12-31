@@ -153,6 +153,7 @@ export const useUpsertJobMaterialUsage = (options: { silent?: boolean } = {}) =>
   const qc = useQueryClient();
   const refresh = (jobId: string) => { qc.invalidateQueries({ queryKey: ['material-usages', 'by-job', jobId] }); qc.invalidateQueries({ queryKey: ['material-usages', 'list'] }); qc.invalidateQueries({ queryKey: ['materials'] }); };
   return useMutation({
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['material-flow'] }),
     mutationFn: async (input: UpsertInput) => {
       // Đợt 8 (luật 5, cách A): không giữ dấu «chờ đối chiếu»; kết quả chưa rõ báo rõ, form không khoá, bấm lại ghi lại.
       const usageId = await repeatableWrite(JOB_USAGE_OPERATION, () => saveJobMaterialUsage(input))
@@ -173,6 +174,7 @@ export const useCreateMaterialUsage = () => {
   const { selectedOrganizationId } = useOrganization();
   const refresh = () => { qc.invalidateQueries({ queryKey: ['material-usages', 'list'] }); qc.invalidateQueries({ queryKey: ['materials'] }); };
   return useMutation({
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['material-flow'] }),
     // Đợt 9 (cách D): không giữ dấu «chờ đối chiếu»; đầu phiếu và dòng mang mã do trình duyệt sinh (xem
     // `createMaterialVoucherOnce`). Bấm lại dùng lại đúng phiếu, đúng các mã dòng: tồn (trigger tính lại) không trừ hai lần.
     mutationFn: async (input: ManualUsageInput): Promise<MaterialUsage & { replayed: boolean }> => {

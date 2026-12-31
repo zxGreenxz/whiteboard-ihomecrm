@@ -16,15 +16,11 @@ import {
   useMaterialFlowVouchers,
 } from "@/hooks/materials/useMaterialFlow";
 import type { FlowReceiptLine, FlowVoucher } from "@/types/materialFlow";
-import { deferDialog } from "@/lib/deferDialog";
 import { formatDate } from "@/lib/formatDate";
 import { formatQuantity } from "@/lib/materials/quantity";
 import { formatVND } from "@/lib/utils";
 import { useReceiptSave } from "./useReceiptSave";
-
-const VoucherReceiptDialog = deferDialog(
-  () => import("./VoucherReceiptDialog"),
-);
+import ReceiptDialogLoader from "./ReceiptDialogLoader";
 export interface VoucherMaterialBlockProps {
   voucherId: string;
   typeIds: readonly (string | null | undefined)[];
@@ -167,7 +163,7 @@ export default function VoucherMaterialBlock({
           )}
         </CardContent>
       </Card>
-      <VoucherReceiptDialog
+      <ReceiptDialogLoader
         voucherIds={[voucher.id]}
         open={open}
         onOpenChange={setOpen}

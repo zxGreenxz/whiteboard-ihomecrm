@@ -47,6 +47,8 @@ const phieuCua = (hop: Dong, id: string) => mang(hop.vouchers).find((v) => v.id 
 const viecCua = (hop: Dong, id: string) => mang(hop.jobs).find((v) => v.id === id);
 const choViec = (job_id: string, quantity: number) => ({ target: 'JOB', job_id, quantity });
 const taiCho = (quantity: number) => ({ target: 'PLACE', quantity });
+/** Mỗi công ty một lượt ghi kho một lúc. */
+const KHOA_GHI = `material_flow_write_v1:${CTY}`;
 const ngayVn = async (lech = 0) => (await m.mot<{ d: string }>("SELECT ((now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + $1::int)::text AS d", [lech])).d;
 
 /** Phiếu nhập dựng thẳng bằng quyền chủ database (không qua hàm), để soi khoá và các trạng thái khó dựng. */
@@ -909,10 +911,10 @@ describe('Nhập kho từ phiếu chi', () => {
     expect(await m.ton(MON.xa)).toBe(0);
   }));
 
-  it('giữ khoá của phiếu chi và của công việc trong lúc ghi', () => m.ca(async () => {
+  it('giữ khoá ghi kho của công ty và khoá của công việc trong lúc ghi', () => m.ca(async () => {
     const [phieu, viec] = [await m.phieu(), await m.viec()];
     duoc(await m.nhap(NGUOI.chu, await m.loiGoiNhap(phieu, [dongNhap({ use: choViec(viec, 1) })])));
-    expect(await m.dangGiuKhoa(`material_receive_voucher_v1:${phieu}`)).toBe(true);
+    expect(await m.dangGiuKhoa(KHOA_GHI)).toBe(true);
     expect(await m.dangGiuKhoa(`save_job_material_usage_v1:${viec}`)).toBe(true);
   }));
 });
@@ -1061,7 +1063,7 @@ describe('Gỡ khỏi kho', () => {
     duoc(await m.go(NGUOI.chu, phieu, nhap));
     expect(await m.daDung(viec)).toEqual({ [MON.xa]: 1 });
     expect(await m.dangGiuKhoa(`save_job_material_usage_v1:${viec}`)).toBe(true);
-    expect(await m.dangGiuKhoa(`material_receive_voucher_v1:${phieu}`)).toBe(true);
+    expect(await m.dangGiuKhoa(KHOA_GHI)).toBe(true);
   }));
 
   it('từ chối khi không có quyền xoá, sai phiếu nhập, chưa nhập', () => m.ca(async () => {
@@ -1156,13 +1158,13 @@ describe('Trả lời vật tư cho công việc', () => {
     expect([await m.daDung(viec), await m.ton(MON.xa)]).toEqual([{ [MON.xa]: 1 }, 0]);
   }));
 
-  it('khoá mọi phiếu chi đi kèm', () => m.ca(async () => {
+  it('nhập kèm nhiều phiếu chi mà chỉ giữ một khoá ghi kho', () => m.ca(async () => {
     const viec = await m.viec();
     const phieu = [await m.phieu(), await m.phieu()];
     const receive: Dong[] = [];
     for (const p of [...phieu].reverse()) receive.push(await m.loiGoiNhap(p, [dongNhap({ use: choViec(viec, 1) })]));
     duoc(await m.traLoiViec(NGUOI.chu, { job_id: viec, lines: [{ material_id: MON.xa, quantity: 2 }], receive }));
-    for (const p of phieu) expect(await m.dangGiuKhoa(`material_receive_voucher_v1:${p}`)).toBe(true);
+    expect(await m.dangGiuKhoa(KHOA_GHI)).toBe(true);
     expect(await m.daDung(viec)).toEqual({ [MON.xa]: 2 });
   }));
 
@@ -1183,7 +1185,7 @@ describe('Quyết định «bỏ qua», «chờ hàng về»', () => {
     expect(duoc(await m.hop(NGUOI.chu)).counts).toMatchObject({ voucher_new: 0 });
     duoc(await m.quyet(NGUOI.chu, { voucher_ids: [a], job_ids: null, state: null, draft: null, expected_on: null, note: null }));
     expect(phieuCua(duoc(await m.hop(NGUOI.chu)), a)?.review).toMatchObject({ state: null, ai_key: 'k', ai: { version: 1 } });
-    expect(await m.dangGiuKhoa(`material_receive_voucher_v1:${a}`), 'khoá phiếu chi như hàm nhập').toBe(true);
+    expect(await m.dangGiuKhoa(KHOA_GHI), 'cùng khoá với hàm nhập').toBe(true);
   }));
 
   it('giữ bản nháp khi chờ hàng về', () => m.ca(async () => {
@@ -1222,6 +1224,7 @@ describe('Quyết định «bỏ qua», «chờ hàng về»', () => {
     await m.xuat(viec, []);
     expect(duoc(await m.quyet(NGUOI.chu, { job_ids: [viec, viec], state: 'SKIP' }))).toEqual({ changed: 1 });
     expect(await m.dangGiuKhoa(`save_job_material_usage_v1:${viec}`)).toBe(true);
+    expect(await m.dangGiuKhoa(KHOA_GHI)).toBe(true);
   }));
 
   it('người không thấy phiếu chi thì không đọc được quyết định của phiếu đó', () => m.ca(async () => {

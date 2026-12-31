@@ -5,7 +5,11 @@ import { namesAnItem, splitVoucherTitle, type TitlePart } from './text';
 import { foldMaterialText, itemWords, readWords } from './words';
 
 export type LineKind = 'goods' | 'asset' | 'service' | 'fee';
-export type WorkingLine = ReceiptDraftLine & { kind: LineKind; mismatch: boolean };
+export type WorkingLine = ReceiptDraftLine & {
+  kind: LineKind;
+  mismatch: boolean;
+  ai?: { confidence: number; amountOnly?: boolean };
+};
 
 const clean = (value: string | null | undefined): string => String(value ?? '').trim();
 const integer = (value: unknown): number | null => typeof value === 'number' && Number.isSafeInteger(value) ? value : null;
@@ -61,10 +65,11 @@ function aiLine(voucher: FlowVoucher, line: MaterialAiLine, index: number, data:
   const found = direct ? null : matchMaterial(source, data);
   const machine = found?.material_id && found.score >= 0.72 ? found.material_id : null;
   const materialId = direct ?? machine;
+  const confidence = Math.max(0, Math.min(1, line.confidence));
   return {
     ...blankLine(voucher, index, source, line.source === 'image' ? 'image' : 'title'),
     material_id: materialId, match: direct ? 'ai' : found?.kind ?? 'none',
-    confidence: Math.max(0, Math.min(1, line.confidence)),
+    confidence, ai: { confidence },
     new_material: newMaterial(clean(line.new_name), line.unit, !materialId),
     ...readQuantity(line.quantity),
     line_total: integer(line.line_total), amount_estimated: line.line_total === null,
@@ -103,23 +108,28 @@ function matching(base: WorkingLine, candidates: readonly WorkingLine[], used: S
   }) ?? null;
 }
 
-function mergedMatch(base: WorkingLine, image: WorkingLine, keepTitle: boolean): WorkingLine['match'] {
-  if (keepTitle) return base.match;
-  return image.material_id ? 'ai' : base.match;
+function mergedItem(base: WorkingLine, image: WorkingLine) {
+  const keepTitle = (base.match === 'alias' || base.match === 'exact') && Boolean(base.material_id);
+  const material_id = keepTitle ? base.material_id : (image.material_id ?? base.material_id);
+  const new_material = material_id ? null : image.new_material ?? base.new_material;
+  const match = !keepTitle && image.material_id ? 'ai' as const : base.match;
+  return { material_id, new_material, match };
 }
 
 function merge(base: WorkingLine, image: WorkingLine): WorkingLine {
-  const keepTitle = (base.match === 'alias' || base.match === 'exact') && Boolean(base.material_id);
+  const item = mergedItem(base, image);
   const mismatch = Boolean(base.material_id && image.material_id && base.material_id !== image.material_id);
-  const materialId = keepTitle ? base.material_id : (image.material_id ?? base.material_id);
   const count = !image.quantity_guessed && (image.origin === 'image' || base.quantity_guessed) ? image : base;
+  const pickedByAi = item.match === 'ai' || (item.new_material && item.new_material === image.new_material);
+  const amountOnly = !pickedByAi && count !== image;
+  const usedAi = !amountOnly || (image.line_total ?? -1) >= 0;
   return {
-    ...base, material_id: materialId, new_material: materialId ? null : image.new_material ?? base.new_material,
-    match: mergedMatch(base, image, keepTitle),
+    ...base, ...item,
     confidence: mismatch ? Math.min(base.confidence, 0.7) : Math.max(base.confidence, image.confidence),
+    ai: usedAi ? { confidence: image.confidence, amountOnly } : undefined,
     quantity: count.quantity, quantity_guessed: count.quantity_guessed,
     line_total: image.line_total, amount_estimated: image.line_total === null,
-    kind: materialId ? 'goods' : image.kind, mismatch,
+    kind: item.material_id ? 'goods' : image.kind, mismatch,
   };
 }
 
@@ -193,7 +203,7 @@ export function genericTitleLine(voucher: FlowVoucher): WorkingLine {
 }
 
 export function stripWorking(line: WorkingLine): ReceiptDraftLine {
-  const { kind: _kind, mismatch: _mismatch, ...publicLine } = line;
+  const { kind: _kind, mismatch: _mismatch, ai: _ai, ...publicLine } = line;
   return publicLine;
 }
 

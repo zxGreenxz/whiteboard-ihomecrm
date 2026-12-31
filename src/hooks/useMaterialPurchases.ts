@@ -45,6 +45,7 @@ export const useCreateMaterialPurchase = () => {
   const { selectedOrganizationId } = useOrganization();
   const refresh = () => { qc.invalidateQueries({ queryKey: KEY }); qc.invalidateQueries({ queryKey: ['materials'] }); };
   return useMutation({
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['material-flow'] }),
     // Đợt 9 (cách D): không giữ dấu «chờ đối chiếu»; đầu phiếu và dòng mang mã do trình duyệt sinh (xem
     // `createMaterialVoucherOnce`). Kết quả chưa rõ báo rõ, form không khoá; bấm lại dùng lại đúng phiếu, đúng các mã dòng
     // nên tồn và giá vốn (trigger tính lại từ mọi dòng) không cộng hai lần.
@@ -98,6 +99,7 @@ export const useUpdateMaterialPurchase = () => {
   const qc = useQueryClient();
   const refresh = () => { qc.invalidateQueries({ queryKey: KEY }); qc.invalidateQueries({ queryKey: ['materials'] }); };
   return useMutation({
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['material-flow'] }),
     mutationFn: async ({ id, input }: { id: string; input: PurchaseInput }) => {
       // Đợt 8 (luật 5, cách A): đường SỬA không giữ dấu; kết quả chưa rõ báo rõ, form không khoá, bấm lại ghi lại.
       // Đường TẠO phiếu nhập (cùng namespace, khoá `create`) không giữ dấu từ đợt 9 (cách D, mã do trình duyệt sinh).
@@ -115,6 +117,7 @@ export const useUpdateMaterialPurchase = () => {
 export const useDeleteMaterialPurchase = () => {
   const qc = useQueryClient();
   return useMutation({
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['material-flow'] }),
     mutationFn: async (id: string) => {
       const { data, error } = await supabase.from('material_purchases' as any).delete().eq('id', id).select('id').single();
       if (error) throw error;

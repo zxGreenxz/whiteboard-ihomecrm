@@ -4,12 +4,10 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import type { FlowVoucher } from "@/types/materialFlow";
-import { deferDialog } from "@/lib/deferDialog";
 import { formatQuantity } from "@/lib/materials/quantity";
 import { money } from "./InboxUtils";
 import MaterialFlowSettingsDialog from "./MaterialFlowSettingsDialog";
-
-const VoucherReceiptDialog = deferDialog(() => import("./VoucherReceiptDialog"));
+import ReceiptDialogLoader from "./ReceiptDialogLoader";
 
 interface InboxDialogsProps {
   dialogIds: string[];
@@ -23,6 +21,7 @@ interface InboxDialogsProps {
   sureCount: number;
   itemCount: number;
   totalAmount: number;
+  outsideAmount: number;
   bulkReceive: () => void;
   removeIssue: (voucher: FlowVoucher) => void;
   lightbox: { attachments: string[]; index: number } | null;
@@ -31,11 +30,11 @@ interface InboxDialogsProps {
 
 export default function InboxDialogs({
   dialogIds, setDialogIds, settingsOpen, setSettingsOpen, bulkOpen, setBulkOpen,
-  issueTarget, setIssueTarget, sureCount, itemCount, totalAmount, bulkReceive, removeIssue, lightbox, setLightbox,
+  issueTarget, setIssueTarget, sureCount, itemCount, totalAmount, outsideAmount, bulkReceive, removeIssue, lightbox, setLightbox,
 }: InboxDialogsProps) {
   return <>
     <MaterialFlowSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
-    <VoucherReceiptDialog voucherIds={dialogIds} open={dialogIds.length > 0} onOpenChange={(open) => { if (!open) setDialogIds([]); }} />
+    <ReceiptDialogLoader voucherIds={dialogIds} open={dialogIds.length > 0} onOpenChange={(open) => { if (!open) setDialogIds([]); }} />
     <AttachmentLightbox
       attachments={lightbox?.attachments ?? []}
       index={lightbox?.index ?? null}
@@ -47,6 +46,7 @@ export default function InboxDialogs({
           <AlertDialogTitle>Nhập {sureCount} phiếu chắc chắn?</AlertDialogTitle>
           <AlertDialogDescription>
             {formatQuantity(itemCount)} món, tổng tiền các phiếu là {money(totalAmount)}.
+            {outsideAmount > 0 && <> Trong đó {money(outsideAmount)} không vào kho.</>}
             {" "}Các phiếu sẽ được ghi lần lượt. Phiếu lỗi vẫn giữ nguyên để bạn kiểm tra lại.
           </AlertDialogDescription>
         </AlertDialogHeader>

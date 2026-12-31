@@ -550,25 +550,40 @@ Không được tự sửa bảng tiền để làm khớp.
 
 ### Ghi tay, có nguồn và cộng thêm
 
-Với từng món trong một việc, `đã ghi` là tổng số trong phiếu xuất hiện có.
-`có nguồn` là tổng `used_quantity` từ các phiếu nhập khác trỏ vào phiếu xuất.
-`ghi tay` bằng số lớn hơn giữa 0 và `đã ghi - có nguồn - phần phiếu đang xem đã
-cộng`. `cộng thêm` bằng số lớn hơn giữa 0 và `số cần - ghi tay`.
+Với từng cặp phiếu xuất `U` và món `M`, máy chủ giữ bốn số trước khi sửa. `R` là
+tổng đang ghi, `cu_dung` và `cu_cong` là hai tổng của phiếu nhập đang sửa,
+`khac_dung` và `khac_cong` là hai tổng của các phiếu khác, còn `moi` là số dùng
+ngay của lượt lưu này. Máy chủ tính theo thứ tự sau:
 
-Ví dụ việc đã ghi 5 bộ, phiếu khác cung cấp 3 bộ và phiếu đang xem đã cộng 1 bộ.
-Phần ghi tay là `5 - 3 - 1 = 1` bộ. Khi phiếu đang xem cần 4 bộ, máy chủ cộng
-thêm `4 - 1 = 3` bộ. Nếu có hai phiếu chi, phiếu thứ hai chỉ trừ phần đã có nguồn
-từ phiếu thứ nhất một lần. Trường `manual_quantity` trên việc hiển thị đúng phần
-ghi tay còn lại.
+```text
+giu  = min(cu_cong, max(moi - (cu_dung - cu_cong), 0))
+tra  = min(R, cu_cong, max(R - khac_cong, giu))
+R1   = R - tra
+du   = max(R1 - khac_dung, 0)
+tay  = cu_cong > 0 ? min(du, cu_dung - cu_cong) : du
+cong = max(moi - tay, 0)
+```
+
+`tra` là phần được trả lại trước khi xoá dòng cũ, `tay` là phần ghi tay được
+giữ lại cho lượt mua này, và `cong` là phần thật sự cộng vào phiếu xuất. Vì vậy
+lưu lại một phiếu không đổi không làm số của việc nhảy, gỡ một phiếu không làm
+mất phần người khác đã ghi, và số tồn luôn bằng nhập trừ xuất. `manual_quantity`
+trên việc lấy đúng phần `tay` còn lại.
 
 ### Chống ghi đôi, sửa và gỡ
 
 Mỗi phiếu chi có tối đa một phiếu nhập. `request_id` làm cho lần bấm lặp lại trả
-kết quả cũ. Máy chủ khoá theo phiếu chi và theo việc trước khi ghi. Thay phiếu
-nhập phải mở Nhập kho của phiếu chi, còn `replace_material_purchase_v1` với phiếu
-có nguồn từ phiếu chi sẽ từ chối.
-Gỡ phiếu nhập hoàn lại phần `used_added` còn tồn trong phiếu xuất, rồi xoá dòng
-và phiếu nhập trong cùng giao dịch. Phiếu chi đã huỷ hoặc đã xoá vẫn có thể gỡ.
+kết quả cũ. Mọi lượt ghi kho giữ một khoá theo công ty rồi mới giữ khoá theo
+việc, nên hai người không thể cùng đọc một tổng tồn cũ. Thay phiếu nhập phải mở
+Nhập kho của phiếu chi, còn `replace_material_purchase_v1` với phiếu có nguồn từ
+phiếu chi sẽ từ chối.
+
+Gỡ phiếu nhập hoàn lại phần `used_added` còn tồn trong phiếu xuất, cập nhật giá
+vốn bình quân của phần còn lại, rồi xoá dòng và phiếu nhập trong cùng giao dịch.
+Đầu phiếu xuất được giữ lại khi sửa để không mất ghi chú, ngày, toà hoặc phòng.
+Sau khi ghi xong, chỉ đầu phiếu thật sự rỗng mới được xoá. Trigger trên dòng
+phiếu nhập chặn màn cũ xoá thẳng món đã ghi dùng ngay và yêu cầu bấm «Gỡ khỏi
+kho». Phiếu chi đã huỷ hoặc đã xoá vẫn có thể gỡ.
 
 ### Cài đặt theo dõi
 

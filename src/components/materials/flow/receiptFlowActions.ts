@@ -12,6 +12,7 @@ interface ActionArgs {
   voucher: FlowVoucher | null;
   draft: ReceiptDraft | null;
   busy: boolean;
+  canWrite: boolean;
   problems: Problem[];
   ai: ReturnType<typeof useMaterialVoucherAi>;
   save: SaveApi;
@@ -54,7 +55,7 @@ const focusProblem = (problem: Problem) => {
 };
 
 const answerReceipt = async (args: ActionArgs, state: "WAITING" | "SKIP") => {
-  if (!args.voucher || args.busy || !args.draft) return;
+  if (!args.canWrite || !args.voucher || args.busy || !args.draft) return;
   try {
     const expectedOn = args.ai.reading?.expected_on ?? args.voucher.review?.expected_on ?? null;
     await args.save.decide(args.voucher, state, args.draft, expectedOn);
@@ -65,7 +66,7 @@ const answerReceipt = async (args: ActionArgs, state: "WAITING" | "SKIP") => {
 };
 
 const submitReceipt = async (args: ActionArgs) => {
-  if (!args.voucher || !args.draft || args.busy) return;
+  if (!args.canWrite || !args.voucher || !args.draft || args.busy) return;
   args.setCheckedId(args.voucher.id);
   const first = args.problems[0];
   if (first) {
@@ -83,7 +84,7 @@ const submitReceipt = async (args: ActionArgs) => {
 };
 
 const removeLine = (args: ActionArgs, key: string) => {
-  if (!args.draft || args.draft.lines.length < 2 || args.busy) return;
+  if (!args.canWrite || !args.draft || args.draft.lines.length < 2 || args.busy) return;
   const lines = args.draft.lines.filter((line) => line.key !== key);
   if (lines.length === 1 || lines.every((line) => line.amount_estimated)) {
     const total = args.voucher ? args.voucher.total_amount - args.draft.outside_amount : 0;
@@ -100,12 +101,12 @@ const removeLine = (args: ActionArgs, key: string) => {
 
 export function useReceiptFlowActions(args: ActionArgs) {
   const change = (next: ReceiptDraft) => {
-    if (!args.voucher) return;
+    if (!args.canWrite || !args.voucher) return;
     args.setEdited({ voucherId: args.voucher.id, draft: next, beforeAi: args.ai.status === "reading" });
     args.setFlowError(null);
   };
   const allocate = () => {
-    if (!args.draft || !args.voucher) return;
+    if (!args.canWrite || !args.draft || !args.voucher) return;
     const amounts = splitEstimate(args.voucher.total_amount - args.draft.outside_amount, args.draft.lines.map((line) => line.line_total));
     const lines = args.draft.lines.map((line, lineIndex) => ({
       ...line,
@@ -115,7 +116,7 @@ export function useReceiptFlowActions(args: ActionArgs) {
     change({ ...args.draft, lines });
   };
   const moveShortfallOutside = () => {
-    if (!args.draft || !args.voucher) return;
+    if (!args.canWrite || !args.draft || !args.voucher) return;
     const missing = draftBalance(args.draft, args.voucher.total_amount);
     if (missing > 0) change({ ...args.draft, outside_amount: args.draft.outside_amount + missing });
   };

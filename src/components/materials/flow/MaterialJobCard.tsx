@@ -12,6 +12,7 @@ import { useJobMaterialsAnswer, type JobMaterialsAnswerController } from './useJ
 interface MaterialJobCardProps {
   job: FlowJob;
   inbox: MaterialFlowInbox;
+  canCreate?: boolean;
   matchData: MaterialMatchData | undefined;
   suggestions: JobSuggestions;
   onOpenVoucher: (voucherId: string) => void;
@@ -31,14 +32,16 @@ function metadata(job: FlowJob) {
   return [job.building_name, job.room_name, completed, assignee].filter(Boolean).join(' · ');
 }
 
-function summaryText(answer: JobMaterialsAnswerController, materials: MatchMaterial[]) {
-  if (!answer.picked.length) return 'Chưa có gợi ý';
-  return answer.picked.map((item) => {
-    const name = materials.find((material) => material.id === item.material_id)?.name
-      ?? answer.items.find((candidate) => candidate.key === item.key)?.name;
+function summaryText(items: { name: string | undefined; quantity: number }[]) {
+  if (!items.length) return 'Chưa có gợi ý';
+  return items.map((item) => {
     const quantity = Number.isFinite(item.quantity) && item.quantity > 0 ? formatQuantity(item.quantity) : '?';
-    return `${name} ×${quantity}`;
+    return `${item.name} ×${quantity}`;
   }).join(', ');
+}
+
+function voucherWarning(vouchers: MaterialFlowInbox['vouchers'], id: string) {
+  return `Phiếu ${vouchers.find((voucher) => voucher.id === id)?.code} cần kiểm trước`;
 }
 
 interface ActionsProps {
@@ -70,7 +73,19 @@ function CollapsedActions({ answer, onExpand, disabled }: ActionsProps) {
   );
 }
 
-export default function MaterialJobCard({
+export default function MaterialJobCard(props: MaterialJobCardProps) {
+  if (props.canCreate !== false) return <EditableJobCard {...props} />;
+
+  const { job, inbox, matchData, suggestions } = props;
+  const warning = suggestions.blocked_voucher_ids.map((id) => voucherWarning(inbox.vouchers, id)).join(' · ');
+  return (
+    <InboxRow title={job.title} details={metadata(job)} items={matchData ? summaryText(suggestions.items) : undefined} warning={warning} stacked>
+      {null}
+    </InboxRow>
+  );
+}
+
+function EditableJobCard({
   job, inbox, matchData, suggestions, onOpenVoucher, onChanged, onCompleted, onUndone, onBulkEligible, bulkBusy,
 }: MaterialJobCardProps) {
   const [expanded, setExpanded] = useState(false);
@@ -91,7 +106,8 @@ export default function MaterialJobCard({
     },
   });
   const disabled = answer.busy || bulkBusy;
-  const canSkipInBulk = !!matchData && !answer.busy && answer.picked.length === 0;
+  const canSkipInBulk = !!matchData && !answer.busy && answer.picked.length === 0
+    && suggestions.blocked_voucher_ids.length === 0 && !suggestions.items.some((item) => item.source === 'voucher');
   useEffect(() => {
     if (!canSkipInBulk) return;
     onBulkEligible(job.id, true);
@@ -119,18 +135,23 @@ export default function MaterialJobCard({
 
   const actions = <CollapsedActions answer={answer} onExpand={() => setExpanded(true)} disabled={disabled} />;
   const blocked = suggestions.blocked_voucher_ids;
+  const picked = answer.picked.map((item) => ({
+    name: materials.find((material) => material.id === item.material_id)?.name
+      ?? answer.items.find((candidate) => candidate.key === item.key)?.name,
+    quantity: item.quantity,
+  }));
   return (
     <InboxRow
       title={job.title}
       details={metadata(job)}
-      items={matchData ? summaryText(answer, materials) : undefined}
+      items={matchData ? summaryText(picked) : undefined}
       error={answer.error}
     >
       {blocked.length === 0 ? actions : (
         <div className="min-w-0 flex-1 space-y-2">
           {blocked.map((id) => (
             <div key={id} className="flex items-center justify-between gap-2 text-sm text-amber-700">
-              <span>Phiếu {vouchers.find((voucher) => voucher.id === id)?.code} cần kiểm trước</span>
+              <span>{voucherWarning(vouchers, id)}</span>
               <Button type="button" className="h-10" variant="outline" onClick={() => onOpenVoucher(id)} disabled={disabled}>
                 Kiểm tra
               </Button>

@@ -57,7 +57,7 @@ Nếu trước đó bạn đã ghi tay 1 bóng cho việc này, máy báo đã g
 Trên màn **Đã hoàn thành công việc**, xem **Vật tư đã dùng**. Nếu thấy **Đã ghi vật tư**, kiểm tra danh sách và bấm **Sửa** khi cần.
 
 - Tích món đã dùng, chỉnh số lượng hoặc bấm **Thêm món**. Nếu chọn một món, bấm **Lưu 1 món và xong**. Kho trừ số đã dùng cho việc.
-- Nếu không dùng gì, bỏ hết dấu tích rồi bấm **Không dùng vật tư**. Việc sẽ ra khỏi danh sách cần ghi.
+- Nếu không dùng gì, bỏ hết dấu tích rồi bấm **Không dùng vật tư**. Việc sẽ ra khỏi danh sách cần ghi. Lỡ ghi nhầm thì mở lại việc và bấm **Ghi lại**.
 - Nếu chưa chắc, bấm **Để sau**. Việc vẫn hoàn thành và bạn có thể ghi bù ở **Cần ghi**.
 
 ::: warning Khi gợi ý có mã phiếu chi

@@ -2490,6 +2490,7 @@
     "src/components/materials/flow/ReceiptDialogView.tsx",
     "src/components/materials/flow/ReceiptDraftUtils.ts",
     "src/components/materials/flow/ReceiptLineEditor.tsx",
+    "src/components/materials/flow/ReceiptLineUse.tsx",
     "src/components/materials/flow/ReceiptUsedMessage.tsx",
     "src/components/materials/flow/VoucherMaterialBlock.tsx",
     "src/components/materials/flow/VoucherReceiptDialog.tsx",

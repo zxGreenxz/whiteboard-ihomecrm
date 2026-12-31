@@ -8,7 +8,7 @@ import {
 import { formatQuantity } from "@/lib/materials/quantity";
 import { toReceiveInput } from "@/lib/materials/receiptDraft";
 import type { FlowVoucher, ReceiptDraft } from "@/types/materialFlow";
-import { newRequestId } from "./ReceiptDraftUtils";
+import { draftToStore, newRequestId } from "./ReceiptDraftUtils";
 
 type UndoInput = { voucherId: string; purchaseId: string };
 type RequestIds = Map<string, { signature: string; id: string }>;
@@ -58,6 +58,15 @@ function reportUndoError(cause: unknown) {
   toast.error(cause instanceof Error ? cause.message : "Chưa hoàn tác được.");
 }
 
+function restoreDecision(voucher: FlowVoucher) {
+  const previous = voucher.review;
+  if (previous?.state === "WAITING") {
+    return { state: "WAITING" as const, expected_on: previous.expected_on ?? null, draft: previous.draft ?? null };
+  }
+  if (previous?.state === "SKIP") return { state: "SKIP" as const };
+  return { state: null };
+}
+
 /** Nơi duy nhất gọi các mutation ghi của luồng nhập kho. */
 export function useReceiptSave({ canDelete = false, refresh = true }: ReceiptSaveOptions = {}) {
   const receive = useReceiveVoucher({ refresh });
@@ -93,15 +102,16 @@ export function useReceiptSave({ canDelete = false, refresh = true }: ReceiptSav
   const decide = async (voucher: FlowVoucher, state: "WAITING" | "SKIP", draft: ReceiptDraft | null, expectedOn: string | null) => {
     const waiting = state === "WAITING";
     const voucher_ids = [voucher.id];
+    const restore = restoreDecision(voucher);
     await decideMutation.mutateAsync({
       voucher_ids,
       state,
       expected_on: waiting ? expectedOn : null,
-      draft: waiting ? draft : null,
+      draft: waiting && draft ? draftToStore(draft) : null,
     });
     toast.success(waiting ? "Đã để phiếu chờ hàng về." : "Đã đánh dấu không phải vật tư.", {
       action: undoAction(() => {
-        void decideMutation.mutateAsync({ voucher_ids, state: null }).catch(reportUndoError);
+        void decideMutation.mutateAsync({ voucher_ids, ...restore }).catch(reportUndoError);
       }),
     });
   };

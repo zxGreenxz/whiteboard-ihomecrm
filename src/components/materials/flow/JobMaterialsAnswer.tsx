@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import MaterialSearchPicker from './MaterialSearchPicker';
@@ -46,7 +46,14 @@ function VoucherNotices({
       className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950"
     >
       <span>Phiếu {byId.get(id)?.code ?? id} cần kiểm trước</span>
-      <Button type="button" size="sm" variant="outline" className="h-10" onClick={() => onOpen?.(id)} disabled={busy || disabled}>Kiểm tra</Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="h-10"
+        onClick={() => onOpen?.(id)}
+        disabled={busy || disabled}
+      >Kiểm tra</Button>
     </div>
   ))}</>;
 }
@@ -93,7 +100,13 @@ function AddMaterial({ answer, materials, disabled }: { answer: Answer; material
   const open = answer.pickerKey === NEW_ITEM;
   const locked = answer.busy || disabled;
   return <>
-    <Button type="button" variant="outline" className="h-11 w-full border-dashed" onClick={() => answer.setPickerKey(open ? null : NEW_ITEM)} disabled={locked}>
+    <Button
+      type="button"
+      variant="outline"
+      className="h-11 w-full border-dashed"
+      onClick={() => answer.setPickerKey(open ? null : NEW_ITEM)}
+      disabled={locked}
+    >
       <Plus aria-hidden />Thêm món
     </Button>
     {open && (
@@ -128,8 +141,21 @@ function AnswerActions({
     );
   }
   return (
-    <Button type="button" className="h-12 w-full sm:w-auto" onClick={() => void answer.run('save')} disabled={answer.busy || disabled || invalid}>
+    <Button
+      type="button"
+      className="h-12 w-full sm:w-auto"
+      onClick={() => void answer.run('save')}
+      disabled={answer.busy || disabled || invalid}
+    >
       Lưu {answer.picked.length} món và xong
+    </Button>
+  );
+}
+
+function DoneAction({ doneButton, onLater }: { doneButton?: ReactNode; onLater: () => void }) {
+  return doneButton ?? (
+    <Button type="button" variant="outline" className="h-10 w-full sm:w-auto" onClick={onLater}>
+      Xong
     </Button>
   );
 }
@@ -155,6 +181,25 @@ function AnswerPanel({
   disabled,
 }: AnswerPanelProps) {
   const existing = job.used.length > 0;
+  const skipRecorded = !existing && job.review?.state === 'SKIP';
+  const [editingSkip, setEditingSkip] = useState(!skipRecorded);
+  useEffect(() => {
+    setEditingSkip(!skipRecorded);
+  }, [job.id, skipRecorded]);
+  if (skipRecorded && !editingSkip) {
+    return (
+      <section aria-label="Vật tư đã dùng" className="w-full space-y-3 rounded-lg border bg-card p-3 text-left">
+        <h3 className="font-semibold">Vật tư đã dùng</h3>
+        <p className="rounded-md border bg-background p-2 text-sm">Đã ghi: không dùng vật tư</p>
+        <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+          <Button type="button" className="h-10 w-full sm:w-auto" onClick={() => setEditingSkip(true)} disabled={answer.busy || disabled}>
+            Ghi lại
+          </Button>
+          <DoneAction doneButton={doneButton} onLater={onLater} />
+        </div>
+      </section>
+    );
+  }
   return (
     <section aria-label="Vật tư đã dùng" className="w-full space-y-3 rounded-lg border bg-card p-3 text-left">
       <h3 className="font-semibold">Vật tư đã dùng</h3>

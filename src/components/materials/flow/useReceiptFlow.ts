@@ -19,6 +19,12 @@ export interface UseReceiptFlowArgs {
 
 const uniqueIds = (values: readonly string[]) => [...new Set(values.filter(Boolean))];
 
+const canWriteFor = (voucher: FlowVoucher | null, access: ReturnType<typeof useMaterialFlowAccess>) => {
+  if (!voucher) return false;
+  if (voucher.receipt) return access.canEdit;
+  return access.canCreate;
+};
+
 export function useReceiptFlow({ voucherIds, open, onOpenChange, onAnswered }: UseReceiptFlowArgs) {
   const [ids] = useState(() => uniqueIds(voucherIds));
   const [selectedId, setSelectedId] = useState<string | null>(() => ids[0] ?? null);
@@ -30,14 +36,16 @@ export function useReceiptFlow({ voucherIds, open, onOpenChange, onAnswered }: U
   const access = useMaterialFlowAccess();
   const vouchersQuery = useMaterialFlowVouchers(ids, { enabled: open && ids.length > 0 });
   const matchQuery = useMaterialMatchData({ enabled: open });
+  const matchData = matchQuery.data;
   const ordered = useMemo(() => {
     const rows = new Map((vouchersQuery.data?.vouchers ?? []).map((item) => [item.id, item]));
     return ids.map((id) => rows.get(id)).filter((item): item is FlowVoucher => Boolean(item));
   }, [ids, vouchersQuery.data?.vouchers]);
   const voucher = ordered.find((item) => item.id === selectedId) ?? ordered[0] ?? null;
   const index = Math.max(0, ordered.findIndex((item) => item.id === voucher?.id));
-  const ai = useMaterialVoucherAi(voucher, matchQuery.data, { enabled: aiEnabledFor(open, voucher) });
-  const machine = useMemo(() => machineDraftFor(voucher, matchQuery.data, ai.reading), [ai.reading, matchQuery.data, voucher]);
+  const canWrite = canWriteFor(voucher, access);
+  const ai = useMaterialVoucherAi(voucher, matchData, { enabled: aiEnabledFor(open && canWrite, voucher) });
+  const machine = useMemo(() => machineDraftFor(voucher, matchData, ai.reading), [ai.reading, matchData, voucher]);
   const draft = draftFor(edited, voucher, machine);
   const showProblems = checkedId === voucher?.id;
   const problems = useMemo(() => problemsFor(draft, voucher), [draft, voucher]);
@@ -52,6 +60,7 @@ export function useReceiptFlow({ voucherIds, open, onOpenChange, onAnswered }: U
     busy,
     problems,
     ai,
+    canWrite,
     save,
     ordered,
     index,
@@ -73,8 +82,8 @@ export function useReceiptFlow({ voucherIds, open, onOpenChange, onAnswered }: U
   const savedStatus = savedStatusFor(voucher, statusText);
   const handleOpenChange = (next: boolean) => handleReceiptOpenChange(next, busy, onOpenChange);
   return {
-    access, balance, busy, change: actions.change, draft, edited: Boolean(edited?.voucherId === voucher?.id), handleOpenChange,
-    index, isSaved, lightbox, matchData: matchQuery.data, matchError: matchQuery.error,
+    access, balance, busy, canWrite, change: actions.change, draft, edited: Boolean(edited?.voucherId === voucher?.id), handleOpenChange,
+    index, isSaved, lightbox, matchData, matchError: matchQuery.error,
     matchLoading: matchQuery.isLoading, refetchMatchData: matchQuery.refetch,
     ordered, pickerKey, problems, removeLine: actions.removeLine, setLightbox, setPickerKey, savedStatus,
     showProblems, suggested, submit: actions.submit, answer: actions.answer, voucher, vouchersError: vouchersQuery.error,

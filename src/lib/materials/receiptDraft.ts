@@ -1,5 +1,6 @@
 // Dựng bản nháp «Nhập kho» từ phiếu chi: món, số lượng, tiền, nơi dùng, và vì sao cần người xem lại.
 import type { FlowReceipt, FlowVoucher, LineUse, MaterialAiReading, MaterialMatchData, ReceiptDraft, ReceiptDraftLine } from '@/types/materialFlow';
+import { formatVND } from '@/lib/utils';
 import { allocateAmounts, allocateLineAmounts, linePrice, splitEstimate } from './amounts';
 import { buildDraftLines, classifyLines, genericTitleLine, imageBelongs, stripWorking, type WorkingLine } from './draftLines';
 import { draftBalance, toReceiveInput, validateReceiptDraft } from './receiptValidation';
@@ -109,9 +110,15 @@ const weakMatch = (line: WorkingLine, imageUsed: boolean): boolean =>
 /** Vì sao phiếu này cần người xem lại; danh sách trống nghĩa là đủ chắc để ghi ngay. */
 function reasonsFor(state: DraftState): string[] {
   const { voucher, lines, data } = state;
+  const note = state.imageUsed ? state.ai?.note?.trim().slice(0, 160) : null;
+  // Phiếu một món lấy trọn tiền còn lại của phiếu, không dùng tiền dòng AI đọc.
+  const weakAi = lines.some(({ ai }) => ai && ai.confidence < 0.6 && (!ai.amountOnly || lines.length > 1));
   const checks: ReadonlyArray<readonly [boolean, string]> = [
     [state.waiting, 'Hàng chưa giao.'],
     [state.imageIgnored, 'Ảnh là đơn khác nên không dùng.'],
+    [Boolean(note), `AI nhắc: ${note}`],
+    [weakAi, 'AI chưa chắc về món này.'],
+    [lines.length > 0 && state.outside > 50_000, `Có ${formatVND(state.outside)} không vào kho, xem lại.`],
     [state.assetOnly, 'Món này là tài sản, không phải vật tư.'],
     [state.suggested === 'skip' && !state.assetOnly, SERVICE_ONLY],
     [lines.some(line => line.new_material), 'Món mới, chưa có trong kho.'],

@@ -155,22 +155,26 @@ function BulkSkip({ count, bulk }: { count: number; bulk: ReturnType<typeof useB
   );
 }
 
-export default function MaterialJobsToAnswer({ inbox, matchData, onOpenVoucher, onChanged }: MaterialJobsToAnswerProps) {
+export default function MaterialJobsToAnswer({ inbox, matchData, onOpenVoucher, onChanged, canCreate = true }: MaterialJobsToAnswerProps) {
   const list = useJobList(inbox.jobs);
   const bulk = useBulkSkip(list, onChanged);
   const suggestionsFor = useMemo(() => createSuggestionLookup(matchData), [matchData]);
   const byId = useMemo(() => new Map(inbox.vouchers.map((voucher) => [voucher.id, voucher])), [inbox.vouchers]);
-  if (!list.visible.length) return null;
+  const shown = list.visible.length;
+  const total = shown + Math.max(0, inbox.counts.jobs - inbox.jobs.length);
+  if (!total) return null;
+  const suffix = total > shown ? `, đang hiện ${formatQuantity(shown)}` : '';
 
   return (
     <div className="space-y-2">
       {!matchData && <p role="status" className="text-sm text-muted-foreground">Đang tải gợi ý vật tư…</p>}
-      <InboxSection title={`Việc đã xong chưa ghi vật tư · ${formatQuantity(list.visible.length)}`}>
+      <InboxSection title={`Việc đã xong chưa ghi vật tư · ${formatQuantity(total)}${suffix}`}>
         {list.visible.map((job) => (
           <MaterialJobCard
             key={job.id}
             job={job}
             inbox={inbox}
+            canCreate={canCreate}
             matchData={matchData}
             suggestions={suggestionsFor(job, byId)}
             onOpenVoucher={onOpenVoucher}
@@ -182,7 +186,7 @@ export default function MaterialJobsToAnswer({ inbox, matchData, onOpenVoucher, 
           />
         ))}
       </InboxSection>
-      {matchData && list.bulkIds.length >= 2 && <BulkSkip count={list.bulkIds.length} bulk={bulk} />}
+      {canCreate && matchData && list.bulkIds.length >= 2 && <BulkSkip count={list.bulkIds.length} bulk={bulk} />}
     </div>
   );
 }

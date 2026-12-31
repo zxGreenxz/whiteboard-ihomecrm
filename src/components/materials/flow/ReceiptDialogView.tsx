@@ -65,6 +65,7 @@ function ReceiptDialogStatus({ flow, draft }: { flow: ReceiptFlow; draft: NonNul
 
 function ReceiptDialogBalance({ flow }: { flow: ReceiptFlow }) {
   if (flow.balance === 0 || flow.draft?.lines.length === 0) return null;
+  const disabled = flow.busy || !flow.canWrite;
   const totalProblem = flow.showProblems ? flow.problems.find((problem) => problem.field === "total") : null;
   return <div className="rounded border border-amber-400/60 bg-amber-50 p-3 text-sm" role={totalProblem ? "alert" : undefined}>
     <p className="flex items-center gap-2">
@@ -72,8 +73,12 @@ function ReceiptDialogBalance({ flow }: { flow: ReceiptFlow }) {
       {flow.balance > 0 ? `Còn thiếu ${formatVND(flow.balance)}` : `Đang dư ${formatVND(-flow.balance)}`}
     </p>
     <div className="mt-2 flex flex-wrap gap-2">
-      <Button id="allocate-amount" type="button" variant="outline" onClick={flow.allocate}>Chia vào các món</Button>
-      {flow.balance > 0 && <Button type="button" variant="outline" onClick={flow.moveShortfallOutside}>Đưa vào phần không vào kho</Button>}
+      <Button id="allocate-amount" type="button" variant="outline" disabled={disabled} onClick={flow.allocate}>Chia vào các món</Button>
+      {flow.balance > 0 && (
+        <Button type="button" variant="outline" disabled={disabled} onClick={flow.moveShortfallOutside}>
+          Đưa vào phần không vào kho
+        </Button>
+      )}
     </div>
     {totalProblem && <p className="sr-only">{totalProblem.message}</p>}
   </div>;
@@ -83,16 +88,19 @@ function ReceiptDialogDraft({
   flow, voucher, draft, addLine,
 }: { flow: ReceiptFlow; voucher: Voucher; draft: NonNullable<ReceiptFlow["draft"]>; addLine: () => void }) {
   const noLinesProblem = flow.showProblems ? flow.problems.find((problem) => problem.field === "lines") : null;
-  const outsideProblems = flow.showProblems ? flow.problems.filter((problem) => problem.field === "amount" && !problem.key) : [];
+  const outsideProblems = flow.showProblems
+    ? flow.problems.filter((problem) => problem.field === "amount" && !problem.key)
+    : [];
+  const disabled = flow.busy || !flow.canWrite;
   return <div className="space-y-4">
     <ReceiptDialogStatus flow={flow} draft={draft} />
     {draft.lines.map((line, lineIndex) => <ReceiptLineEditor
       key={line.key} voucher={voucher} draft={draft} line={line} lineIndex={lineIndex}
-      materials={flow.matchData?.materials ?? []} pickerKey={flow.pickerKey} busy={flow.busy}
+      materials={flow.matchData?.materials ?? []} pickerKey={flow.pickerKey} busy={disabled}
       problems={flow.showProblems ? flow.problems : []} onChange={flow.change} onPickerChange={flow.setPickerKey} onRemove={flow.removeLine}
     />)}
     {noLinesProblem && <p role="alert" className="text-sm text-destructive">{noLinesProblem.message}</p>}
-    <Button id="add-line" type="button" variant="outline" className="h-11 w-full border-dashed" disabled={flow.busy} onClick={addLine}>
+    <Button id="add-line" type="button" variant="outline" className="h-11 w-full border-dashed" disabled={disabled} onClick={addLine}>
       <Plus aria-hidden />Thêm món
     </Button>
     <div className="flex items-start gap-3">
@@ -102,7 +110,7 @@ function ReceiptDialogDraft({
           id="outside-amount"
           aria-label="Không vào kho (ship, tiền công)"
           value={draft.outside_amount}
-          disabled={flow.busy}
+          disabled={disabled}
           onChange={(value) => flow.change({ ...draft, outside_amount: Math.max(0, Math.round(value)) })}
         />
         {outsideProblems.map((problem) => <p key={problem.message} role="alert" className="mt-1 text-sm text-destructive">{problem.message}</p>)}
@@ -128,14 +136,14 @@ function ReceiptDialogBody({
       <Button type="button" variant="link" className="h-10 px-1" onClick={() => void flow.refetchMatchData()}>Thử lại</Button>
     </p>}
     {!flow.vouchersLoading && !flow.vouchersError && !voucher && <p className="py-8 text-center">Không có phiếu cần nhập.</p>}
-    {voucher && draft && !flow.matchError && <ReceiptDialogDraft flow={flow} voucher={voucher} draft={draft} addLine={addLine} />}
+    {voucher && draft && <ReceiptDialogDraft flow={flow} voucher={voucher} draft={draft} addLine={addLine} />}
   </div>;
 }
 
 export default function ReceiptDialogView({ flow, open, onOpenChange }: { flow: ReceiptFlow; open: boolean; onOpenChange: (open: boolean) => void }) {
   const { voucher, draft } = flow;
   const addLine = () => {
-    if (!draft) return;
+    if (!draft || !flow.canWrite) return;
     const key = `manual-${Date.now()}-${draft.lines.length}`;
     const empty = draft.lines.length === 0;
     flow.change({
@@ -165,6 +173,7 @@ export default function ReceiptDialogView({ flow, open, onOpenChange }: { flow: 
           draft={draft}
           busy={flow.busy}
           isSaved={flow.isSaved}
+          canWrite={flow.canWrite}
           suggested={flow.suggested}
           submit={() => void flow.submit()}
           answer={(state) => void flow.answer(state)}

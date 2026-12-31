@@ -2,7 +2,7 @@ import type {
   FlowJob,
   FlowVoucher,
   JobAnswerInput,
-  ReceiptDraft,
+  ReceiptDraftLine,
   ReceiveVoucherInput,
 } from '@/types/materialFlow';
 import type { JobSuggestions } from './jobSuggest';
@@ -24,7 +24,7 @@ export interface JobAnswerArgs {
 }
 
 interface Totals {
-  voucherIds: Set<string>;
+  byVoucher: Map<string, Map<string, PickedMaterial>>;
   voucher: Map<string, number>;
   stock: Map<string, number>;
 }
@@ -33,34 +33,23 @@ function add(map: Map<string, number>, id: string, quantity: number): void {
   map.set(id, roundQuantity((map.get(id) ?? 0) + quantity));
 }
 
-function selectedForVoucher(args: JobAnswerArgs, voucherId: string): Map<string, number> {
-  const selected = new Map<string, number>();
-  for (const picked of args.picked) {
-    const suggestion = args.suggestions.items.find(item => item.key === picked.key);
-    if (suggestion?.voucher_id !== voucherId) continue;
-    add(selected, picked.key, picked.quantity);
-  }
-  return selected;
-}
-
-function selectedLine(
-  line: ReceiptDraft['lines'][number],
-  selected: ReadonlyMap<string, number>,
-  voucherId: string,
-  jobId: string,
-) {
-  const picked = selected.get(`voucher:${voucherId}:${line.key}`) ?? 0;
-  const quantity = Math.min(line.quantity ?? 0, picked);
+function selectedLine(line: ReceiptDraftLine, picked: PickedMaterial | undefined, jobId: string): ReceiptDraftLine {
+  if (!picked) return { ...line, use: null };
+  const quantity = Math.min(line.quantity ?? 0, picked.quantity);
   const use = quantity > 0 ? { target: 'JOB' as const, job_id: jobId, quantity } : null;
-  return { ...line, use };
+  if (picked.material_id === line.material_id) return { ...line, use };
+  return { ...line, material_id: picked.material_id, new_material: null, match: 'manual', use };
 }
 
-function receiveForVoucher(args: JobAnswerArgs, voucherId: string): ReceiveVoucherInput | null {
+function receiveForVoucher(
+  args: JobAnswerArgs,
+  voucherId: string,
+  selected: ReadonlyMap<string, PickedMaterial>,
+): ReceiveVoucherInput | null {
   const voucher = args.vouchers.find(item => item.id === voucherId);
   const original = args.suggestions.drafts[voucherId];
   if (!voucher || !original) return null;
-  const selected = selectedForVoucher(args, voucherId);
-  const lines = original.lines.map(line => selectedLine(line, selected, voucher.id, args.job.id));
+  const lines = original.lines.map(line => selectedLine(line, selected.get(`voucher:${voucherId}:${line.key}`), args.job.id));
   const draft = { ...original, lines };
   if (!draft.lines.some(line => line.use)) return null;
   return toReceiveInput({
@@ -72,29 +61,30 @@ function receiveForVoucher(args: JobAnswerArgs, voucherId: string): ReceiveVouch
 }
 
 function collectTotals(args: JobAnswerArgs): Totals {
-  const totals: Totals = { voucherIds: new Set(), voucher: new Map(), stock: new Map() };
+  const totals: Totals = { byVoucher: new Map(), voucher: new Map(), stock: new Map() };
   const byKey = new Map(args.suggestions.items.map(item => [item.key, item]));
   for (const picked of args.picked) {
     const suggestion = byKey.get(picked.key);
-    const materialId = suggestion?.material_id ?? picked.material_id;
-    if (suggestion?.voucher_id) totals.voucherIds.add(suggestion.voucher_id);
-    if (!materialId) continue;
-    if (suggestion?.source === 'voucher') {
-      add(totals.voucher, materialId, picked.quantity);
-      continue;
+    if (suggestion?.voucher_id) {
+      const selected = totals.byVoucher.get(suggestion.voucher_id) ?? new Map<string, PickedMaterial>();
+      const quantity = roundQuantity((selected.get(picked.key)?.quantity ?? 0) + picked.quantity);
+      selected.set(picked.key, { ...picked, quantity });
+      totals.byVoucher.set(suggestion.voucher_id, selected);
     }
-    add(totals.stock, materialId, picked.quantity);
+    if (!picked.material_id) continue;
+    const amounts = suggestion?.source === 'voucher' ? totals.voucher : totals.stock;
+    add(amounts, picked.material_id, picked.quantity);
   }
   return totals;
 }
 
-function receiveVouchers(args: JobAnswerArgs, voucherIds: ReadonlySet<string>): ReceiveVoucherInput[] {
+function receiveVouchers(args: JobAnswerArgs, byVoucher: Totals['byVoucher']): ReceiveVoucherInput[] {
   const receive: ReceiveVoucherInput[] = [];
-  for (const voucherId of voucherIds) {
+  for (const [voucherId, selected] of byVoucher) {
     if (args.suggestions.blocked_voucher_ids.includes(voucherId)) {
       throw new Error('Phiếu chi cần kiểm tra trước khi ghi vật tư cho công việc.');
     }
-    const input = receiveForVoucher(args, voucherId);
+    const input = receiveForVoucher(args, voucherId, selected);
     if (input) receive.push(input);
   }
   return receive;
@@ -119,7 +109,8 @@ export function toJobAnswerInput(args: JobAnswerArgs): JobAnswerInput {
   const totals = collectTotals(args);
   return {
     job_id: args.job.id,
+    expected_used: args.job.used.map(({ material_id, quantity }) => ({ material_id, quantity })),
     lines: answerLines(args.job, totals),
-    receive: receiveVouchers(args, totals.voucherIds),
+    receive: receiveVouchers(args, totals.byVoucher),
   };
 }

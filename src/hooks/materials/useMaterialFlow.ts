@@ -37,6 +37,8 @@ function useMaterialRead<T>(
   const { selectedOrganizationId } = useOrganization();
   return useQuery({
     queryKey: key,
+    meta: { errorDisplay: 'inline' },
+    networkMode: 'always',
     enabled: options.enabled !== false && !!selectedOrganizationId,
     staleTime: options.staleTime,
     refetchOnWindowFocus: options.refetchOnWindowFocus,
@@ -52,7 +54,14 @@ export function useRefreshMaterialFlow(): () => void {
 
 function useMaterialWrite<T, V>(mutationFn: (value: V) => Promise<T>, refresh = true): UseMutationResult<T, Error, V> {
   const queryClient = useQueryClient();
-  return useMutation({ mutationFn, onSettled: () => { if (refresh) refreshMaterialFlow(queryClient); } });
+  return useMutation({
+    mutationFn,
+    meta: { handlesFeedback: true },
+    networkMode: 'always',
+    onSettled: () => {
+      if (refresh) refreshMaterialFlow(queryClient);
+    },
+  });
 }
 
 export function useMaterialFlowInbox(options: { enabled?: boolean } = {}): UseQueryResult<MaterialFlowInbox, Error> {
@@ -112,7 +121,7 @@ export function useSaveMaterialFlowSettings(): UseMutationResult<MaterialFlowSet
 export function useMaterialFlowAccess(): { ready: boolean; canView: boolean; canCreate: boolean; canEdit: boolean; canDelete: boolean } {
   const { selectedOrganizationId, isLoading: organizationLoading } = useOrganization();
   const permissions = useMyPermissions();
-  const ready = !!selectedOrganizationId && !organizationLoading && !permissions.isPending && !permissions.isError;
+  const ready = !!selectedOrganizationId && !organizationLoading && permissions.data !== undefined;
   return {
     ready,
     canView: can(permissions.data, 'materials', 'view'),

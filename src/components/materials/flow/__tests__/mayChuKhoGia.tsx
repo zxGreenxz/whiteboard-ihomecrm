@@ -10,6 +10,7 @@ import type { MaterialSearchPickerProps } from '@/components/materials/flow/Mate
 import type { VoucherReceiptDialogProps } from '@/components/materials/flow/VoucherReceiptDialog';
 import type { MaterialAiBatch, MaterialVoucherAi } from '@/hooks/materials/useMaterialVoucherAi';
 import { materialAiKey } from '@/lib/materials/aiRead';
+import { MaterialFlowConflictError } from '@/lib/materials/flowError';
 import type { InboxRequest } from '@/lib/materials/flowApi';
 import { duLieu, quyetDinh } from '@/lib/materials/__tests__/mauKhoVatTu';
 import type {
@@ -51,8 +52,12 @@ const macDinh = () => ({
   loiDoc: [] as string[],
   /** Câu lỗi cho các lần đọc danh mục kế tiếp. */
   loiDanhMuc: [] as string[],
-  /** Câu lỗi cho các lần ghi kế tiếp; chuỗi rỗng là lần đó ghi được. */
-  loiGhi: [] as string[],
+  /** Lỗi cho các lần ghi kế tiếp; chuỗi rỗng là lần đó ghi được. */
+  loiGhi: [] as Array<string | Error>,
+  /** Lần ghi kế tiếp đã vào máy chủ nhưng phản hồi bị mất: màn hình chỉ thấy câu này. */
+  loiSauGhi: [] as string[],
+  /** Số mục máy chủ còn mà không gửi về vì quá giới hạn mỗi nhóm. */
+  conThem: { voucher_new: 0, voucher_waiting: 0, voucher_issue: 0, jobs: 0 },
   thongBao: [] as ThongBao[],
 });
 
@@ -89,8 +94,11 @@ export function giuCuaGhi(): () => void {
 async function ghi<T>(viecLam: () => T): Promise<T> {
   await (cua?.cho ?? Promise.resolve());
   const loi = mayChu.loiGhi.shift();
-  if (loi) throw new Error(loi);
-  return viecLam();
+  if (loi) throw typeof loi === 'string' ? new Error(loi) : loi;
+  const ketQua = viecLam();
+  const mat = mayChu.loiSauGhi.shift();
+  if (mat) throw new Error(mat);
+  return ketQua;
 }
 
 const banSao = <T,>(gia: T): T => structuredClone(gia);
@@ -104,11 +112,12 @@ const phieuThay = (id: string): FlowVoucher => {
 
 function traDanhSach(yeuCau: InboxRequest): MaterialFlowInbox {
   const cho = mayChu.phieu.filter(canGhi);
+  const them = mayChu.conThem;
   const dem = {
-    voucher_new: cho.filter(p => !p.issue && p.review?.state !== 'WAITING').length,
-    voucher_waiting: cho.filter(p => !p.issue && p.review?.state === 'WAITING').length,
-    voucher_issue: cho.filter(p => p.issue).length,
-    jobs: mayChu.viec.filter(viecCanGhi).length,
+    voucher_new: cho.filter(p => !p.issue && p.review?.state !== 'WAITING').length + them.voucher_new,
+    voucher_waiting: cho.filter(p => !p.issue && p.review?.state === 'WAITING').length + them.voucher_waiting,
+    voucher_issue: cho.filter(p => p.issue).length + them.voucher_issue,
+    jobs: mayChu.viec.filter(viecCanGhi).length + them.jobs,
   };
   const tra = (vouchers: FlowVoucher[], jobs: FlowJob[]) => banSao({ settings: mayChu.caiDat, counts: dem, vouchers, jobs });
   if (yeuCau.limit === 0) return tra([], []);
@@ -164,10 +173,17 @@ function nhapKho(input: ReceiveVoucherInput): ReceiveVoucherResult {
   return ketQua;
 }
 
+const boVatTu = (dong: ReadonlyArray<{ material_id: string; quantity: number }>) =>
+  JSON.stringify(dong.map(({ material_id, quantity }) => [material_id, quantity]).sort());
+
 function traLoiViec(input: JobAnswerInput): JobAnswerResult {
-  const received = input.receive.map(nhapKho);
   const v = mayChu.viec.find(x => x.id === input.job_id);
   if (!v) throw new Error('Không tìm thấy công việc.');
+  const dangCo = boVatTu(v.used);
+  if (input.expected_used && dangCo !== boVatTu(input.expected_used) && dangCo !== boVatTu(input.lines)) {
+    throw new MaterialFlowConflictError('Vật tư của công việc vừa được người khác ghi. Tải lại rồi thử lại.');
+  }
+  const received = input.receive.map(nhapKho);
   v.used = input.lines.map(dong => {
     const mon = mayChu.danhMuc.materials.find(m => m.id === dong.material_id);
     return { material_id: dong.material_id, material_name: mon?.name ?? '', unit: mon?.unit ?? 'cái', quantity: dong.quantity };

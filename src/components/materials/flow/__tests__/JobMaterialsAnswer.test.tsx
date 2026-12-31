@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { duLieu, phieu, viec } from '@/lib/materials/__tests__/mauKhoVatTu';
+import { duLieu, phieu, quyetDinh, viec } from '@/lib/materials/__tests__/mauKhoVatTu';
 import { suggestJobMaterials } from '@/lib/materials/jobSuggest';
 import type { FlowJob, FlowVoucher } from '@/types/materialFlow';
 import JobMaterialsAnswer from '../JobMaterialsAnswer';
@@ -70,6 +70,19 @@ describe('ghi «Không dùng vật tư»', () => {
     expect(mayChu.thongBao).toEqual([{ loai: 'duoc', chu: 'Đã ghi 1 món cho việc này', moTa: '', nut: null }]);
     expect(mayChu.goi.quyet).toEqual([]);
   });
+
+  it('việc đã ghi không dùng vật tư mở lại thì chỉ hiện trạng thái và nút Ghi lại', async () => {
+    mo({ title: 'thông cống', review: quyetDinh({ state: 'SKIP' }) });
+    expect(screen.getByText('Đã ghi: không dùng vật tư')).toBeTruthy();
+    expect(nut('Ghi lại')).toBeTruthy();
+    expect(nut('Xong')).toBeTruthy();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(nut('Ghi lại'));
+    expect(nut('Không dùng vật tư')).toBeTruthy();
+    fireEvent.click(nut('Không dùng vật tư'));
+    await waitFor(() => expect(xong).toHaveBeenCalledOnce());
+  });
+
 });
 
 describe('một món đã dùng', () => {

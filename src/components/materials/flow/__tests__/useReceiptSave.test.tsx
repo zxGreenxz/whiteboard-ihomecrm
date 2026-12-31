@@ -89,6 +89,17 @@ describe("ghi kho từ phiếu chi", () => {
     else expect(mayChu.goi.quyet.slice(1)).toEqual([{ voucher_ids: [voucher.id], state: null }]);
   });
 
+  it("để chờ hàng về: lưu đủ bản nháp, không kèm số chỉ để màn hình nhớ", async () => {
+    const { result } = setup();
+    const saved = line("xa-chen", 80_000, { target: "PLACE", quantity: 1 });
+    await act(async () => {
+      await result.current.decide(voucher, "WAITING", { ...draft, lines: [{ ...saved, use_wanted: 3 }] }, "2027-01-08");
+    });
+    expect(mayChu.goi.quyet).toStrictEqual([
+      { voucher_ids: [voucher.id], state: "WAITING", expected_on: "2027-01-08", draft: { ...draft, lines: [saved] } },
+    ]);
+  });
+
   it("gửi lại cùng nội dung giữ mã yêu cầu, đổi bản nháp thì đổi mã", async () => {
     const { result } = setup();
     mayChu.loiGhi = ["Mất mạng.", "Mất mạng."];

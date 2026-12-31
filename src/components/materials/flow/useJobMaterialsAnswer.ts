@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'r
 import { toast } from 'sonner';
 import { useAnswerJobMaterials, useDecideMaterialFlow } from '@/hooks/materials/useMaterialFlow';
 import { toJobAnswerInput, type JobSuggestions } from '@/lib/materials/jobSuggest';
+import { MaterialFlowConflictError } from '@/lib/materials/flowError';
 import type { FlowJob, FlowVoucher, MatchMaterial } from '@/types/materialFlow';
 
 export interface PickedJobMaterial { key: string; material_id: string | null; quantity: number }
@@ -34,6 +35,65 @@ function defaultRow(item: JobSuggestions['items'][number], blocked: ReadonlySet<
   };
 }
 
+function answerItems(
+  suggestions: JobSuggestions,
+  active: TouchedAnswer,
+): JobSuggestions['items'] {
+  const suggestionItems = suggestions.items.filter((item) => {
+    if (item.source === 'voucher') return true;
+    const row = active.rows.get(item.key);
+    const selectedMaterialId = row?.materialId ?? item.material_id;
+    return !active.extraItems.some((extra) => {
+      const extraRow = active.rows.get(extra.key);
+      return (extraRow?.materialId ?? extra.material_id) === selectedMaterialId;
+    });
+  });
+  const suggestionKeys = new Set(suggestions.items.map((item) => item.key));
+  return [
+    ...suggestionItems,
+    ...active.extraItems.filter((extra) => !suggestionKeys.has(extra.key)),
+  ];
+}
+
+function pickedRows(
+  rows: Map<string, JobMaterialRowState>,
+  item: JobSuggestions['items'][number],
+  materialId: string,
+  items: JobSuggestions['items'],
+  blocked: ReadonlySet<string>,
+): Map<string, JobMaterialRowState> {
+  const next = new Map(rows);
+  const currentRow = next.get(item.key) ?? defaultRow(item, blocked);
+  const duplicates = items.filter((candidate) => {
+    const candidateRow = next.get(candidate.key) ?? defaultRow(candidate, blocked);
+    return candidate.key !== item.key && candidateRow.materialId === materialId
+      && !(item.source === 'voucher' && candidate.source === 'voucher');
+  });
+  const voucherDuplicates = duplicates.filter((candidate) => candidate.source === 'voucher');
+  if (item.source === 'voucher') {
+    next.set(item.key, { ...currentRow, materialId, checked: true });
+    for (const duplicate of duplicates) {
+      if (duplicate.source === 'voucher') continue;
+      const duplicateRow = next.get(duplicate.key) ?? defaultRow(duplicate, blocked);
+      next.set(duplicate.key, { ...duplicateRow, checked: false });
+    }
+  } else if (voucherDuplicates.length > 0) {
+    next.set(item.key, { ...currentRow, materialId, checked: false });
+    for (const duplicate of voucherDuplicates) {
+      const duplicateRow = next.get(duplicate.key) ?? defaultRow(duplicate, blocked);
+      next.set(duplicate.key, { ...duplicateRow, checked: true });
+    }
+  } else if (duplicates.length > 0) {
+    next.set(item.key, { ...currentRow, materialId, checked: false });
+    const duplicate = duplicates[0];
+    const duplicateRow = next.get(duplicate.key) ?? defaultRow(duplicate, blocked);
+    next.set(duplicate.key, { ...duplicateRow, checked: true });
+  } else {
+    next.set(item.key, { ...currentRow, materialId, checked: true });
+  }
+  return next;
+}
+
 function useTouchedAnswer(job: FlowJob, suggestions: JobSuggestions) {
   const [draft, setDraft] = useState<TouchedAnswer>(() => ({
     jobId: job.id,
@@ -41,16 +101,16 @@ function useTouchedAnswer(job: FlowJob, suggestions: JobSuggestions) {
     extraItems: [],
     pickerKey: null,
   }));
-  const active = draft.jobId === job.id ? draft : {
+  const active = useMemo(() => draft.jobId === job.id ? draft : {
     jobId: job.id,
     rows: new Map<string, JobMaterialRowState>(),
     extraItems: [],
     pickerKey: null,
-  };
+  }, [draft, job.id]);
   const blocked = useMemo(() => new Set(suggestions.blocked_voucher_ids), [suggestions.blocked_voucher_ids]);
   const items = useMemo(
-    () => [...suggestions.items, ...active.extraItems.filter((extra) => !suggestions.items.some((item) => item.key === extra.key))],
-    [active.extraItems, suggestions.items],
+    () => answerItems(suggestions, active),
+    [active, suggestions],
   );
   const rows = useMemo(() => Object.fromEntries(items.map((item) => [
     item.key,
@@ -72,29 +132,48 @@ function useTouchedAnswer(job: FlowJob, suggestions: JobSuggestions) {
     });
   };
   const pickMaterial = (item: JobSuggestions['items'][number], materialId: string) => {
-    setActive((current) => {
-      const next = new Map(current.rows);
-      const currentRow = next.get(item.key) ?? defaultRow(item, blocked);
-      const duplicate = items.find((candidate) => {
-        const candidateRow = next.get(candidate.key) ?? defaultRow(candidate, blocked);
-        return candidate.key !== item.key && candidateRow.materialId === materialId;
-      });
-      if (duplicate) {
-        const duplicateRow = next.get(duplicate.key) ?? defaultRow(duplicate, blocked);
-        next.set(duplicate.key, { ...duplicateRow, checked: true });
-        next.set(item.key, { ...currentRow, checked: false });
-      } else {
-        next.set(item.key, { ...currentRow, materialId, checked: true });
-      }
-      return { ...current, rows: next, pickerKey: null };
-    });
+    setActive((current) => ({
+      ...current,
+      rows: pickedRows(current.rows, item, materialId, items, blocked),
+      pickerKey: null,
+    }));
   };
-  return { draft: active, extraItems: active.extraItems, pickerKey: active.pickerKey, setActive, setPickerKey, changeRow, pickMaterial, items, rows };
+  return {
+    draft: active,
+    extraItems: active.extraItems,
+    pickerKey: active.pickerKey,
+    setActive,
+    setPickerKey,
+    changeRow,
+    pickMaterial,
+    items,
+    rows,
+  };
 }
 
 export type JobMaterialsAnswerController = ReturnType<typeof useJobMaterialsAnswer>;
 
 const messageOf = (cause: unknown, fallback: string) => (cause instanceof Error ? cause.message : fallback);
+
+function useUndoSkip(
+  jobId: string,
+  decideMutation: ReturnType<typeof useDecideMaterialFlow>,
+  onUndone?: () => void,
+) {
+  const undoingRef = useRef(false);
+  return async () => {
+    if (undoingRef.current) return;
+    undoingRef.current = true;
+    try {
+      await decideMutation.mutateAsync({ job_ids: [jobId], state: null });
+      onUndone?.();
+    } catch (cause) {
+      toast.error(messageOf(cause, 'Chưa hoàn tác được. Hãy thử lại.'));
+    } finally {
+      undoingRef.current = false;
+    }
+  };
+}
 
 function useAnswerSubmit(args: UseJobMaterialsAnswerArgs, picked: PickedJobMaterial[]) {
   const { job, suggestions, vouchers = [], onDone, onUndone, onBusyChange, disabled } = args;
@@ -103,21 +182,9 @@ function useAnswerSubmit(args: UseJobMaterialsAnswerArgs, picked: PickedJobMater
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
-  const undoingRef = useRef(false);
   const requestIds = useRef(new Map<string, string>());
   const requestSignature = useRef<string | null>(null);
-  const undoSkip = async () => {
-    if (undoingRef.current) return;
-    undoingRef.current = true;
-    try {
-      await decideMutation.mutateAsync({ job_ids: [job.id], state: null });
-      onUndone?.();
-    } catch (cause) {
-      toast.error(messageOf(cause, 'Chưa hoàn tác được. Hãy thử lại.'));
-    } finally {
-      undoingRef.current = false;
-    }
-  };
+  const undoSkip = useUndoSkip(job.id, decideMutation, onUndone);
   const run = async (kind: 'save' | 'skip', explicitPicked = picked) => {
     if (busyRef.current || busy || disabled) return;
     busyRef.current = true;
@@ -153,7 +220,9 @@ function useAnswerSubmit(args: UseJobMaterialsAnswerArgs, picked: PickedJobMater
       }
       onDone?.();
     } catch (cause) {
-      setError(messageOf(cause, 'Chưa lưu được vật tư. Hãy thử lại.'));
+      const message = messageOf(cause, 'Chưa lưu được vật tư. Hãy thử lại.');
+      setError(message);
+      if (cause instanceof MaterialFlowConflictError) toast.error(message);
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -183,7 +252,7 @@ function useAnswerItems(
       return;
     }
     const item: JobSuggestions['items'][number] = {
-      key: `stock:${material.id}`,
+      key: `extra:${material.id}`,
       material_id: material.id,
       name: material.name,
       unit: material.unit,

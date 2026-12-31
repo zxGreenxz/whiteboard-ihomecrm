@@ -11,7 +11,7 @@ import { splitVoucherTitle } from '@/lib/materials/text';
 import { matchMaterial } from '@/lib/materials/match';
 
 export type AiResult = { reading: MaterialAiReading; model: string | null };
-export type AiReadResult = AiResult & { savePromise: Promise<void> };
+export type AiReadResult = AiResult & { savePromise: Promise<boolean> };
 export type VoucherAiState = {
   status: 'reading' | 'done' | 'failed' | 'off';
   result: AiResult | null;
@@ -36,11 +36,17 @@ export class MaterialAiReadError extends Error {
   }
 }
 
+interface ReadingSave {
+  input: Parameters<typeof saveMaterialAi>[0];
+  promise?: Promise<boolean>;
+  saved: boolean;
+}
+
 interface Entry {
   state?: VoucherAiState;
   saved?: VoucherAiState;
   inFlight?: Promise<AiReadResult>;
-  savePromise?: Promise<void>;
+  save?: ReadingSave;
   forced?: boolean;
   listeners: Set<() => void>;
 }
@@ -88,13 +94,29 @@ export function setVoucherAiState(key: string, state: VoucherAiState): void {
   trimEntries();
 }
 
+function saveReading(save: ReadingSave): Promise<boolean> {
+  // Các màn cùng chờ một lượt lưu. Chỉ bỏ lời hứa bị lỗi, giữ bản đọc để thử lưu lại.
+  save.promise ??= saveMaterialAi(save.input).then(() => {
+    save.saved = true;
+    return true;
+  }, () => {
+    save.promise = undefined;
+    return false;
+  });
+  return save.promise;
+}
+
 export function clearVoucherAi(key: string): void {
   const entry = entryFor(key);
   if (entry.inFlight) return;
+  if (entry.save && !entry.save.saved) {
+    void saveReading(entry.save);
+    return;
+  }
   entry.forced = true;
   entry.state = undefined;
   entry.saved = undefined;
-  entry.savePromise = undefined;
+  entry.save = undefined;
   entry.listeners.forEach(listener => listener());
   trimEntries();
 }
@@ -204,15 +226,13 @@ export async function readMaterialVoucher(
   const key = voucherAiCacheKey(voucher, organizationId);
   const entry = entryFor(key);
   if (entry.inFlight) return entry.inFlight;
-  if (entry.state?.result && entry.savePromise) return { ...entry.state.result, savePromise: entry.savePromise };
+  if (entry.state?.result && entry.save) return { ...entry.state.result, savePromise: saveReading(entry.save) };
 
   const aiKey = materialAiKey(voucher);
   entry.inFlight = readWithTimeout(voucher, data, organizationId, signal).then(result => {
     // Hiện ngay bản đọc. Lô chờ lưu xong mới tải lại.
-    const savePromise = saveMaterialAi({ voucherId: voucher.id, aiKey, ...result }).catch(() => {
-      // Bản lưu chỉ để lần sau khỏi đọc lại; người dùng vẫn đang có bản đọc này trên màn.
-    });
-    entry.savePromise = savePromise;
+    entry.save = { input: { voucherId: voucher.id, aiKey, ...result }, saved: false };
+    const savePromise = saveReading(entry.save);
     entry.forced = false;
     setVoucherAiState(key, { status: 'done', result, error: null });
     return { ...result, savePromise };

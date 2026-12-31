@@ -190,6 +190,49 @@ describe('đọc một phiếu', () => {
 });
 
 describe('đọc hàng loạt', () => {
+  it('tính lỗi lưu vào lô, đọc lại chỉ lưu bản cũ và không lưu trùng khi đã thành công', async () => {
+    const item = voucher();
+    server.save.mockRejectedValueOnce(new Error('Mất mạng'));
+    const { start, result } = batch();
+    start([item]);
+    await waitFor(() => expect(result.current.running).toBe(false));
+    expect(result.current).toMatchObject({ done: 1, failed: 1 });
+    start([{ ...item }]);
+    await waitFor(() => expect(result.current.running).toBe(false));
+    expect(result.current).toMatchObject({ done: 1, failed: 0 });
+    const again = await readMaterialVoucher(item, mayChu.danhMuc, server.org);
+    expect(await again.savePromise).toBe(true);
+    expect(chat).toHaveBeenCalledTimes(1);
+    expect(server.save).toHaveBeenCalledTimes(2);
+    expect(server.save.mock.calls[1]).toEqual(server.save.mock.calls[0]);
+  });
+
+  it('hai lượt thử lưu cùng phiếu dùng chung kết quả và cùng một lần lưu', async () => {
+    const item = voucher();
+    const read = () => readMaterialVoucher(item, mayChu.danhMuc, server.org);
+    server.save.mockRejectedValueOnce(new Error('Mất mạng'));
+    expect(await (await read()).savePromise).toBe(false);
+    const held = pending<void>();
+    server.save.mockReturnValueOnce(held.promise);
+    const [first, second] = await Promise.all([read(), read()]);
+    expect(first.savePromise).toBe(second.savePromise);
+    held.finish();
+    expect(await first.savePromise).toBe(true);
+    expect(server.save).toHaveBeenCalledTimes(2);
+    expect(chat).toHaveBeenCalledTimes(1);
+  });
+
+  it('bấm Đọc lại sau khi lưu hỏng vẫn giữ bản đọc trên màn và không tốn lượt AI', async () => {
+    server.save.mockRejectedValueOnce(new Error('Mất mạng'));
+    const { result } = open(voucher());
+    await waitFor(() => expect(result.current.status).toBe('done'));
+    const reading = result.current.reading;
+    await act(async () => result.current.retry());
+    expect(server.save).toHaveBeenCalledTimes(2);
+    expect(chat).toHaveBeenCalledTimes(1);
+    expect(result.current.reading).toBe(reading);
+  });
+
   it('Dừng không mở phiếu thứ ba, vẫn lưu đủ hai phiếu rồi mới tải lại', async () => {
     const requests = [pending<Response>(), pending<Response>()];
     const save = pending<void>();

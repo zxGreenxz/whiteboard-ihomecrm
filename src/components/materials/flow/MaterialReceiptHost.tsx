@@ -1,9 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { onMaterialReceiptRequest } from "@/lib/materials/receiptRequest";
 import { useMaterialFlowAccess, useMaterialFlowVouchers } from "@/hooks/materials/useMaterialFlow";
-import { deferDialog } from "@/lib/deferDialog";
-
-const VoucherReceiptDialog = deferDialog(() => import("./VoucherReceiptDialog"));
+import ReceiptDialogLoader from "./ReceiptDialogLoader";
 
 export interface MaterialReceiptHostProps {
   formClosed?: boolean;
@@ -12,27 +10,36 @@ export interface MaterialReceiptHostProps {
 export default function MaterialReceiptHost({ formClosed = true }: MaterialReceiptHostProps) {
   const access = useMaterialFlowAccess();
   const [queue, setQueue] = useState<string[]>([]);
+  const [activeIds, setActiveIds] = useState<string[] | null>(null);
   const canOpen = formClosed && access.ready && access.canCreate && queue.length > 0;
-  const query = useMaterialFlowVouchers(queue, { enabled: canOpen });
-  const dialogIds = useMemo(() => {
-    if (!canOpen || !query.data) return [];
+  const query = useMaterialFlowVouchers(queue, { enabled: canOpen && activeIds === null });
+
+  useEffect(() => {
+    if (!canOpen || activeIds || !query.data) return;
     const eligible = new Set(query.data.vouchers
       .filter((voucher) => voucher.eligible && !voucher.receipt && !voucher.review?.state)
       .map((voucher) => voucher.id));
-    return queue.filter((id) => eligible.has(id));
-  }, [canOpen, query.data, queue]);
+    const next = queue.filter((id) => eligible.has(id));
+    setQueue((current) => current.filter((id) => eligible.has(id) || !queue.includes(id)));
+    // Không phiếu nào phải nhập kho thì để trống, phiếu lập sau mới mở được.
+    if (next.length > 0) setActiveIds(next);
+  }, [activeIds, canOpen, query.data, queue]);
 
   useEffect(() => onMaterialReceiptRequest((request) => {
     setQueue((current) => [...new Set([...current, ...request.voucherIds])]);
   }), []);
 
-  if (!canOpen || dialogIds.length === 0) return null;
+  if (!canOpen || !activeIds) return null;
   return (
-    <VoucherReceiptDialog
-      voucherIds={dialogIds}
+    <ReceiptDialogLoader
+      voucherIds={activeIds}
       open
       onOpenChange={(next) => {
-        if (!next) setQueue([]);
+        if (!next) {
+          const closed = new Set(activeIds);
+          setQueue((current) => current.filter((id) => !closed.has(id)));
+          setActiveIds(null);
+        }
       }}
     />
   );

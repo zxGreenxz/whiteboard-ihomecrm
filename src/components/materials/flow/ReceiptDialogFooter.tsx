@@ -5,12 +5,22 @@ interface ReceiptDialogFooterProps {
   draft: ReceiptDraft;
   busy: boolean;
   isSaved: boolean;
+  canWrite?: boolean;
   suggested?: string;
   submit: () => void;
   answer: (state: "WAITING" | "SKIP") => void;
 }
 
-export default function ReceiptDialogFooter({ draft, busy, isSaved, suggested, submit, answer }: ReceiptDialogFooterProps) {
+export default function ReceiptDialogFooter({ draft, busy, isSaved, canWrite = true, suggested, submit, answer }: ReceiptDialogFooterProps) {
+  if (!canWrite) {
+    return (
+      <div className="flex shrink-0 items-center border-t bg-background px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6">
+        <p role="status" className="text-sm text-muted-foreground">
+          {isSaved ? "Tài khoản này chưa có quyền sửa phiếu nhập." : "Tài khoản này chưa có quyền nhập kho."}
+        </p>
+      </div>
+    );
+  }
   const hasLines = draft.lines.length > 0;
   const primaryAction = () => {
     if (isSaved) submit();

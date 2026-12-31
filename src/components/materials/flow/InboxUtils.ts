@@ -7,6 +7,13 @@ import type { FlowVoucher, MaterialMatchData, ReceiptDraft } from "@/types/mater
 
 export const money = (value: number) => formatVND(value);
 
+export const sectionTitle = (label: string, shown: number, total: number) => {
+  const count = formatQuantity(total);
+  return total > shown
+    ? `${label} · ${count}, đang hiện ${formatQuantity(shown)}`
+    : `${label} · ${count}`;
+};
+
 export const location = (voucher: FlowVoucher) =>
   [voucher.room_name, voucher.building_name ?? voucher.building_code].filter(Boolean).join(" · ");
 
@@ -47,8 +54,8 @@ export const summary = (draft: ReceiptDraft, data: MaterialMatchData, voucher: F
   });
   const first = items[0];
   if (!first) return "";
-  if (items.every((item) => item.target === first.target)) {
-    return `${items.map((item) => item.text).join(" · ")}, ${first.target}`;
-  }
-  return items.map((item) => `${item.text}, ${item.target}`).join(" · ");
+  const text = items.every((item) => item.target === first.target)
+    ? `${items.map((item) => item.text).join(" · ")}, ${first.target}`
+    : items.map((item) => `${item.text}, ${item.target}`).join(" · ");
+  return draft.outside_amount > 0 ? `${text} · ${money(draft.outside_amount)} không vào kho` : text;
 };

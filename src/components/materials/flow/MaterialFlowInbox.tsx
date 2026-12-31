@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Link } from "react-router-dom";
@@ -8,11 +8,12 @@ import {
   useMaterialFlowAccess,
   useMaterialFlowInbox,
   useMaterialMatchData,
+  useRefreshMaterialFlow,
 } from "@/hooks/materials/useMaterialFlow";
 import { materialAiKey } from "@/lib/materials/aiRead";
 import { useIncomeExpenseTypes } from "@/hooks/useIncomeExpenseTypes";
 import { useJobTypes } from "@/hooks/useJobTypes";
-import type { FlowVoucher, ReceiptDraft } from "@/types/materialFlow";
+import type { FlowVoucher, MaterialFlowInbox, ReceiptDraft } from "@/types/materialFlow";
 import MaterialJobsToAnswer from "./MaterialJobsToAnswer";
 import InboxControls from "./InboxControls";
 import InboxDialogs from "./InboxDialogs";
@@ -22,29 +23,57 @@ import InboxVoucherSection from "./InboxVoucherSection";
 import InboxWaitingSection from "./InboxWaitingSection";
 import { useReceiptSave } from "./useReceiptSave";
 
-function useInboxWrites(access: ReturnType<typeof useMaterialFlowAccess>, draftMap: Map<string, ReceiptDraft>) {
+function useInboxWrites(
+  access: ReturnType<typeof useMaterialFlowAccess>,
+  draftMap: Map<string, ReceiptDraft>,
+  inboxData: MaterialFlowInbox | undefined,
+) {
   const receiptSave = useReceiptSave({ canDelete: access.canDelete });
+  const batchReceiptSave = useReceiptSave({ canDelete: access.canDelete, refresh: false });
+  const refreshMaterialFlow = useRefreshMaterialFlow();
   const [batch, setBatch] = useState({ done: 0, total: 0 });
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [savingIds, setSavingIds] = useState<ReadonlySet<string>>(new Set());
+  const [hiddenIds, setHiddenIds] = useState<ReadonlySet<string>>(new Set());
   const inFlight = useRef(new Set<string>());
+  const batchRetryIds = useRef(new Set<string>());
+  const lastVouchers = useRef<readonly FlowVoucher[] | undefined>();
 
-  const direct = async (voucher: FlowVoucher, silent = false): Promise<boolean> => {
+  useEffect(() => {
+    const vouchers = inboxData?.vouchers;
+    if (lastVouchers.current && vouchers && lastVouchers.current !== vouchers) setHiddenIds(new Set());
+    lastVouchers.current = vouchers;
+  }, [inboxData?.vouchers]);
+
+  const direct = async (
+    voucher: FlowVoucher,
+    silent = false,
+    saver = receiptSave,
+    hideOnSuccess = false,
+  ): Promise<boolean> => {
     const draft = draftMap.get(voucher.id);
     const action = quickAction(draft);
     if (!draft || !action || !access.canCreate || inFlight.current.has(voucher.id)) return false;
+    const batchRetry = batchRetryIds.current.has(voucher.id);
+    const effectiveSaver = batchRetry ? batchReceiptSave : saver;
     inFlight.current.add(voucher.id);
     setSavingIds(new Set(inFlight.current));
     setRowErrors((current) => ({ ...current, [voucher.id]: "" }));
     try {
       if (action === "receive") {
-        await receiptSave.save(voucher, draft, { notify: !silent });
+        await effectiveSaver.save(voucher, draft, { notify: !silent });
       } else {
         const expectedOn = currentAi(voucher)?.expected_on ?? voucher.review?.expected_on ?? null;
         await receiptSave.decide(voucher, action === "waiting" ? "WAITING" : "SKIP", draft, expectedOn);
       }
+      if (batchRetry) {
+        batchRetryIds.current.delete(voucher.id);
+        refreshMaterialFlow();
+      }
+      if (hideOnSuccess) setHiddenIds((current) => new Set([...current, voucher.id]));
       return true;
     } catch (cause) {
+      if (effectiveSaver === batchReceiptSave && action === "receive") batchRetryIds.current.add(voucher.id);
       setRowErrors((current) => ({ ...current, [voucher.id]: cause instanceof Error ? cause.message : "Chưa rõ đã lưu chưa." }));
       return false;
     } finally {
@@ -57,9 +86,10 @@ function useInboxWrites(access: ReturnType<typeof useMaterialFlowAccess>, draftM
     setBatch({ done: 0, total: sure.length });
     let ok = 0;
     for (const [index, voucher] of sure.entries()) {
-      if (await direct(voucher, true)) ok += 1;
+      if (await direct(voucher, true, batchReceiptSave, true)) ok += 1;
       setBatch({ done: index + 1, total: sure.length });
     }
+    refreshMaterialFlow();
     const failed = sure.length - ok;
     if (failed) toast.warning(`Đã nhập ${ok} phiếu, ${failed} phiếu chưa được`);
     else toast.success(`Đã nhập ${ok} phiếu`);
@@ -74,7 +104,7 @@ function useInboxWrites(access: ReturnType<typeof useMaterialFlowAccess>, draftM
       setRowErrors((current) => ({ ...current, [voucher.id]: message }));
     }
   };
-  return { batch, rowErrors, savingIds, direct, bulkReceive, removeIssue };
+  return { batch, rowErrors, savingIds, hiddenIds, direct, bulkReceive, removeIssue };
 }
 
 function LoadError({ message, retry }: { message: string; retry: () => void }) {
@@ -105,14 +135,19 @@ export default function MaterialFlowInbox() {
     if (!data || !catalog) return new Map<string, ReceiptDraft>();
     return new Map(data.vouchers.map((voucher) => [voucher.id, draftFor(voucher, catalog)]));
   }, [data, match.data]);
-  const { batch, rowErrors, savingIds, direct, bulkReceive, removeIssue } = useInboxWrites(access, draftMap);
+  const { batch, rowErrors, savingIds, hiddenIds, direct, bulkReceive, removeIssue } = useInboxWrites(access, draftMap, data);
   if (!access.ready || inbox.isLoading) {
     return <div role="status" className="space-y-3"><Skeleton className="h-12 w-full" /><Skeleton className="h-48 w-full" /></div>;
   }
   if (!access.canView) return <p role="alert" className="rounded border p-4 text-sm">Bạn không có quyền xem kho vật tư.</p>;
-  if (inbox.error) return <LoadError message={inbox.error.message} retry={() => void inbox.refetch()} />;
-  if (!data) return null;
-  const { vouchers } = data;
+  if (!data) {
+    if (inbox.error) return <LoadError message={inbox.error.message} retry={() => void inbox.refetch()} />;
+    return null;
+  }
+  const vouchers = data.vouchers.filter((voucher) => !hiddenIds.has(voucher.id));
+  const { counts } = data;
+  // Phiếu vừa nhập xong trong lô đã ẩn thì bớt luôn khỏi số đếm, không đợi tải lại.
+  const justReceived = data.vouchers.length - vouchers.length;
   const issues = vouchers.filter((voucher) => voucher.issue);
   const waiting = vouchers.filter((voucher) => !voucher.issue && voucher.review?.state === "WAITING");
   const newVouchers = vouchers.filter((voucher) => !voucher.issue && !voucher.receipt && voucher.review?.state !== "WAITING");
@@ -132,6 +167,7 @@ export default function MaterialFlowInbox() {
   };
   return <div className="space-y-5" data-testid="material-flow-inbox">
     <h2 className="sr-only">Cần ghi</h2>
+    {inbox.error && <LoadError message={inbox.error.message} retry={() => void inbox.refetch()} />}
     {match.error && <LoadError message={match.error.message} retry={() => void match.refetch()} />}
     <InboxControls
       running={aiBatch.running}
@@ -153,7 +189,9 @@ export default function MaterialFlowInbox() {
     />
     <InboxIssueSection
       issues={issues}
+      canEdit={access.canEdit}
       canDelete={access.canDelete}
+      totalCount={counts.voucher_issue}
       rowErrors={rowErrors}
       onRemove={setIssueTarget}
       onOpen={(voucher) => setDialogIds([voucher.id])}
@@ -164,6 +202,7 @@ export default function MaterialFlowInbox() {
       matchData={match.data}
       loading={match.isLoading}
       canCreate={access.canCreate}
+      totalCount={counts.voucher_new - justReceived}
       bulkBusy={bulkBusy}
       savingIds={savingIds}
       rowErrors={rowErrors}
@@ -171,9 +210,14 @@ export default function MaterialFlowInbox() {
       onOpen={(id) => setDialogIds([id])}
       onImage={(attachments) => setLightbox({ attachments, index: 0 })}
     />
-    <InboxWaitingSection vouchers={waiting} onOpen={(id) => setDialogIds([id])} />
+    <InboxWaitingSection
+      vouchers={waiting}
+      canCreate={access.canCreate}
+      totalCount={counts.voucher_waiting}
+      onOpen={(id) => setDialogIds([id])}
+    />
     {data.jobs.length > 0 && (
-      <MaterialJobsToAnswer inbox={data} matchData={match.data} onOpenVoucher={(id) => setDialogIds([id])} />
+      <MaterialJobsToAnswer inbox={data} matchData={match.data} canCreate={access.canCreate} onOpenVoucher={(id) => setDialogIds([id])} />
     )}
     {negativeCount > 0 && (
       <Link className="text-sm text-amber-700 underline" to="/materials/adjustments">
@@ -192,6 +236,7 @@ export default function MaterialFlowInbox() {
       sureCount={sure.length}
       itemCount={sure.reduce((sum, voucher) => sum + (draftMap.get(voucher.id)?.lines.length ?? 0), 0)}
       totalAmount={sure.reduce((sum, voucher) => sum + voucher.total_amount, 0)}
+      outsideAmount={sure.reduce((sum, voucher) => sum + (draftMap.get(voucher.id)?.outside_amount ?? 0), 0)}
       bulkReceive={() => bulkReceive(sure)}
       removeIssue={removeIssue}
       lightbox={lightbox}

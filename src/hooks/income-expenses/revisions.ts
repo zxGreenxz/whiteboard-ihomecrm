@@ -26,6 +26,7 @@ export const VOUCHER_QUERY_KEYS = [
   ["ie-history"],
   ["voucher-change-log"],
   ["income-expense-revisions"],
+  ["material-flow"],
   ["thu-chi-nut"],
 ] as const;
 

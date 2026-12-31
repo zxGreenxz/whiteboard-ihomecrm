@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as chunks from '@/lib/chunkReload';
 import { phieu, viec } from '@/lib/materials/__tests__/mauKhoVatTu';
@@ -12,6 +12,7 @@ vi.mock('@/hooks/materials/useMaterialFlow', async goc => ({
   ...(await goc<typeof import('@/hooks/materials/useMaterialFlow')>()),
   useMaterialFlowAccess: (await import('./mayChuKhoGia')).quyenGia,
 }));
+vi.mock('sonner', async () => (await import('./mayChuKhoGia')).thongBaoGia);
 vi.mock('../VoucherReceiptDialog', async () => ({ default: (await import('./mayChuKhoGia')).BangNhapKhoGia }));
 
 afterEach(() => {
@@ -30,7 +31,8 @@ it('mất mạng khi mở Nhập kho, bấm Kiểm tra lần nữa vẫn mở đ
   go(vung, 'Số lượng bóng đèn', '2');
   expect(tai).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra' }));
-  expect((await screen.findByRole('alert')).textContent).toMatch(/Nhập kho/);
+  await waitFor(() => expect(mayChu.thongBao.at(-1)?.chu).toMatch(/Chưa mở được bảng Nhập kho/));
+  expect(screen.queryByRole('alert')).toBeNull();
   expect(tai).toHaveBeenCalled();
   tai.mockRestore();
   expect(screen.getByRole('region', { name: 'Vật tư đã dùng' })).toBe(vung);

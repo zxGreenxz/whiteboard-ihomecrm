@@ -15,16 +15,16 @@ const gui = (job: FlowJob, vouchers: FlowVoucher[], suggestions: JobSuggestions,
 };
 
 describe('phiếu chi chưa nhập của phòng', () => {
-  it('phiếu đang chờ hàng về được đề nghị, tích sẵn; lưu là nhập kho và dùng cho việc trong cùng lượt', () => {
+  it('phiếu đang chờ hàng về được đề nghị nhưng để người dùng tự tích; lưu là nhập kho và dùng cho việc trong cùng lượt', () => {
     const cho = phieu({ review: quyetDinh({ state: 'WAITING', expected_on: '2027-01-02' }) });
     const job = viec({ voucher_ids: ['pc-1'] });
     const s = goiY(job, [cho]);
     expect(s.blocked_voucher_ids).toEqual([]);
     expect(s.items.filter(item => item.source === 'voucher')).toEqual([expect.objectContaining({
-      material_id: 'xa-chen', quantity: 1, checked: true, voucher_id: 'pc-1', voucher_code: 'PC-1', unit: 'cái',
+      material_id: 'xa-chen', quantity: 1, checked: false, voucher_id: 'pc-1', voucher_code: 'PC-1', unit: 'cái',
     })]);
     expect(s.drafts['pc-1']?.lines[0]?.use).toEqual({ target: 'JOB', job_id: 'cv-1', quantity: 1 });
-    const input = gui(job, [cho], s);
+    const input = gui(job, [cho], s, s.items.filter(item => item.source === 'voucher').map(({ key, material_id, quantity }) => ({ key, material_id, quantity })));
     expect(input.job_id).toBe('cv-1');
     expect(input.lines).toEqual([{ material_id: 'xa-chen', quantity: 1 }]);
     expect(input.receive).toEqual([expect.objectContaining({
@@ -170,7 +170,9 @@ describe('«Chọn món khác» và món lấy từ kho', () => {
   it('món người dùng tự chọn không nằm trong gợi ý vẫn được ghi', () => {
     const job = viec({ title: 'thông cống nhà tắm' });
     const s = goiY(job);
-    expect(gui(job, [], s, [{ key: 'stock:day-sen', material_id: 'day-sen', quantity: 2 }])).toEqual({ job_id: 'cv-1', lines: [{ material_id: 'day-sen', quantity: 2 }], receive: [] });
+    expect(gui(job, [], s, [{ key: 'stock:day-sen', material_id: 'day-sen', quantity: 2 }])).toEqual({
+      job_id: 'cv-1', expected_used: [], lines: [{ material_id: 'day-sen', quantity: 2 }], receive: [],
+    });
   });
 
   it('chọn thêm món việc đã ghi sẵn thì cộng thêm; hai lần chọn một món thì gộp', () => {

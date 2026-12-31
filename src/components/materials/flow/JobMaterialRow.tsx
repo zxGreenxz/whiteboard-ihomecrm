@@ -78,7 +78,15 @@ export default function JobMaterialRow({
       {row.checked && (
         <div className="-mt-2 flex flex-wrap gap-x-4 pl-9">
           <Button type="button" variant="link" className="h-10 p-0" disabled={locked} onClick={onTogglePicker}>Đổi món</Button>
-          {isExtra && <Button type="button" variant="link" className="h-auto min-h-10 min-w-0 whitespace-normal p-0 text-left" disabled={locked} onClick={onRemove}>Bỏ {name}</Button>}
+          {isExtra && (
+            <Button
+              type="button"
+              variant="link"
+              className="h-auto min-h-10 min-w-0 whitespace-normal p-0 text-left"
+              disabled={locked}
+              onClick={onRemove}
+            >Bỏ {name}</Button>
+          )}
         </div>
       )}
       {pickerOpen && (

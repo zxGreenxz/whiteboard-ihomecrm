@@ -13,14 +13,19 @@ export function patchLine(
   return { ...draft, lines: draft.lines.map((line) => (line.key === key ? update(line) : line)) };
 }
 
+/** Bản nháp để lưu lên máy chủ: bỏ `use_wanted`, số chỉ để màn hình nhớ trong lúc gõ. */
+export function draftToStore(draft: ReceiptDraft): ReceiptDraft {
+  return { ...draft, lines: draft.lines.map(({ use_wanted: _wanted, ...line }) => line) };
+}
+
 export function setQuantity(draft: ReceiptDraft, key: string, quantity: number | null): ReceiptDraft {
   return patchLine(draft, key, (line) => {
     const next = { ...line, quantity, quantity_guessed: false };
     if (!line.use) return next;
-    // Đang dùng hết thì theo số mới. Lúc ô số lượng tạm trống, phần dùng ghi 0 để lần gõ sau vẫn biết là «dùng hết».
-    const usesAll = line.quantity === null ? line.use.quantity === 0 : line.use.quantity === line.quantity;
-    const used = usesAll ? quantity ?? 0 : Math.min(line.use.quantity, quantity ?? line.use.quantity);
-    return { ...next, use: { ...line.use, quantity: used } };
+    const wanted = line.use_wanted ?? (line.use.quantity === line.quantity ? "all" : line.use.quantity);
+    const bought = quantity ?? 0;
+    const used = wanted === "all" ? bought : Math.min(wanted, bought);
+    return { ...next, use_wanted: wanted, use: { ...line.use, quantity: used } };
   });
 }
 

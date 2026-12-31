@@ -1,6 +1,7 @@
-import type { FlowJob, FlowVoucher, MaterialMatchData, ReceiptDraft } from '@/types/materialFlow';
+import type { FlowJob, FlowVoucher, MaterialMatchData, ReceiptDraft, ReceiptDraftLine } from '@/types/materialFlow';
+import { materialAiKey } from './aiRead';
 import { guessJobMaterials, type JobGuess } from './jobHistory';
-import { buildReceiptDraft, draftBalance } from './receiptDraft';
+import { buildReceiptDraft, draftBalance, validateReceiptDraft } from './receiptDraft';
 
 export interface JobMaterialSuggestion {
   key: string;
@@ -42,29 +43,48 @@ function placeReason(place: PlaceUse | undefined): string | null {
   return 'Đã ghi ở phòng này, không tính lại.';
 }
 
+function currentDraft(voucher: FlowVoucher, data: MaterialMatchData): ReceiptDraft {
+  const review = voucher.review;
+  if (review?.draft && draftBalance(review.draft, voucher.total_amount) === 0) return review.draft;
+  const ai = review?.ai && review.ai_key === materialAiKey(voucher) ? review.ai : null;
+  return buildReceiptDraft(voucher, data, ai);
+}
+
 function draftForVoucher(voucher: FlowVoucher, job: FlowJob, data: MaterialMatchData): ReceiptDraft | null {
-  const saved = voucher.review?.draft;
-  let draft = buildReceiptDraft(voucher, data, voucher.review?.ai ?? null);
-  if (saved && draftBalance(saved, voucher.total_amount) === 0) draft = saved;
-  if (draft.suggested !== 'receive') return null;
+  const draft = currentDraft(voucher, data);
+  if (draft.suggested === 'skip') return null;
+  // Nháp chờ có thể vẫn mang gợi ý ban đầu sau khi người dùng đã chọn đủ món.
+  if (draft.suggested !== 'receive' && voucher.review?.state !== 'WAITING') return null;
   const lines = draft.lines.map(line => {
     const use = line.quantity && line.quantity > 0
       ? { target: 'JOB' as const, job_id: job.id, quantity: line.quantity }
       : null;
     return { ...line, use };
   });
-  return { ...draft, lines };
+  const result = { ...draft, lines };
+  return validateReceiptDraft(result, voucher.total_amount).length ? null : result;
+}
+
+function voucherChoice(voucher: FlowVoucher, line: ReceiptDraftLine, place: PlaceUse | undefined) {
+  const waiting = voucher.review?.state === 'WAITING';
+  const recorded = placeReason(place);
+  const reasons: string[] = [];
+  if (waiting) reasons.push(`Phiếu ${voucher.code} đang chờ hàng về.`);
+  if (recorded) reasons.push(recorded);
+  if (!waiting && !place) reasons.push(`Phiếu ${voucher.code} mua cho phòng này.`);
+  if (line.quantity_guessed) reasons.push('Số lượng đang đoán.');
+  if (line.new_material) reasons.push('Món mới, sẽ tạo trong kho.');
+  return { checked: !place && !waiting, reason: reasons.join(' ') };
 }
 
 function voucherLine(
   voucher: FlowVoucher,
-  line: ReceiptDraft['lines'][number],
+  line: ReceiptDraftLine,
   data: MaterialMatchData,
   places: PlaceMap,
 ): JobMaterialSuggestion {
   const material = materialById(data, line.material_id);
   const place = line.material_id ? places.get(line.material_id) : undefined;
-  const reason = placeReason(place) ?? `Phiếu ${voucher.code} mua cho phòng này.`;
   return {
     key: `voucher:${voucher.id}:${line.key}`,
     material_id: line.material_id,
@@ -75,8 +95,7 @@ function voucherLine(
     source: 'voucher',
     voucher_id: voucher.id,
     voucher_code: voucher.code,
-    checked: !place,
-    reason,
+    ...voucherChoice(voucher, line, place),
   };
 }
 

@@ -20,10 +20,10 @@ const khongGoiY = (id: string) => viec({ id, title: `thông cống ${id}` });
 const tenNhom = 'Việc đã xong chưa ghi vật tư';
 const moPhieu = vi.fn();
 
-function danhSach(jobs: FlowJob[], vouchers: FlowVoucher[] = []): MaterialFlowInbox {
+function danhSach(jobs: FlowJob[], vouchers: FlowVoucher[] = [], tong = jobs.length): MaterialFlowInbox {
   return {
     jobs, vouchers, settings: mayChu.caiDat,
-    counts: { voucher_new: vouchers.length, voucher_waiting: 0, voucher_issue: 0, jobs: jobs.length },
+    counts: { voucher_new: vouchers.length, voucher_waiting: 0, voucher_issue: 0, jobs: tong },
   };
 }
 
@@ -51,6 +51,74 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('MaterialJobsToAnswer', () => {
+  it('chỉ xem vẫn thấy tên, nơi, ngày và món gợi ý, không có nút ghi hay kiểm tra', () => {
+    const mot = viec({ voucher_ids: ['pc-1'] });
+    const hai = viec({ ...khongGoiY('cv-2'), voucher_ids: ['pc-2'] });
+    const phieuMo = phieu({ id: 'pc-2', code: 'PC-2', name: 'mua vòi nước bồn rửa' });
+    const inbox = danhSach([mot, hai, khongGoiY('cv-3'), khongGoiY('cv-4')], [phieu(), phieuMo]);
+    hien(<MaterialJobsToAnswer inbox={inbox} matchData={mayChu.danhMuc} onOpenVoucher={moPhieu} canCreate={false} />);
+    const hang = screen.getAllByRole('listitem');
+    expect(hang).toHaveLength(4);
+    for (const chu of [mot.title, 'Toà 12AB', 'G03', 'xong 31/12/2026', 'bộ xả bồn rửa chén ×1']) {
+      expect(hang[0].textContent).toContain(chu);
+    }
+    expect(hang[1].textContent).toContain('Phiếu PC-2 cần kiểm trước');
+    expect(screen.queryAllByRole('button').map(n => n.textContent)).toEqual([]);
+  });
+
+  it('chuyển sang chỉ xem khi đang chọn món vẫn thấy cả gợi ý chưa tích', () => {
+    const job = viec({
+      voucher_ids: ['pc-1'],
+      place_used: [{
+        material_id: 'xa-chen', material_name: 'bộ xả bồn rửa chén', unit: 'cái', quantity: 1, usage_date: '2026-12-30', voucher_code: null,
+      }],
+    });
+    const inbox = danhSach([job], [phieu()]);
+    const { doi } = hien(khung(inbox));
+    fireEvent.click(nut(document.body, 'Chọn món'));
+    expect(screen.getByRole('checkbox', { name: 'bộ xả bồn rửa chén' }).getAttribute('aria-checked')).toBe('false');
+    doi(<MaterialJobsToAnswer inbox={inbox} matchData={mayChu.danhMuc} onOpenVoucher={moPhieu} canCreate={false} />);
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    expect(screen.getByRole('listitem').textContent).toContain('bộ xả bồn rửa chén ×1');
+  });
+
+  it('đánh dấu hàng loạt loại việc có phiếu cần kiểm và việc đã bỏ tích món từ phiếu', async () => {
+    const canKiem = viec({ ...khongGoiY('cv-1'), voucher_ids: ['pc-1'] });
+    const coMon = viec({ id: 'cv-2', voucher_ids: ['pc-2'] });
+    mo([canKiem, coMon, khongGoiY('cv-3'), khongGoiY('cv-4')], [
+      phieu({ name: 'mua vòi nước bồn rửa' }), phieu({ id: 'pc-2', code: 'PC-2' }),
+    ]);
+    const [mot, hai] = screen.getAllByRole('listitem');
+    expect(nut(mot, 'Kiểm tra')).toBeTruthy();
+    fireEvent.click(nut(hai, 'Chọn món'));
+    fireEvent.click(within(hai).getByRole('checkbox', { name: 'bộ xả bồn rửa chén' }));
+    fireEvent.click(nut(hai, 'Thu gọn'));
+    expect(within(hai).queryByRole('button', { name: /^Lưu/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Đánh dấu/ }).textContent).toContain('Đánh dấu 2 việc');
+    xacNhanNhom();
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2));
+    expect(mayChu.goi.quyet).toEqual([{ job_ids: ['cv-3', 'cv-4'], state: 'SKIP' }]);
+    expect(screen.getAllByRole('listitem')).toEqual([mot, hai]);
+  });
+
+  it('đếm tổng và số đang hiện sau lưu, tải lại, đánh dấu nhóm và hoàn tác', async () => {
+    const jobs = [viec({ voucher_ids: ['pc-1'] }), khongGoiY('cv-2'), khongGoiY('cv-3')];
+    mayChu.viec = structuredClone(jobs);
+    mayChu.phieu = [phieu()];
+    const { doi } = hien(khung(danhSach(jobs, [phieu()], 75)));
+    const tieuDe = () => screen.getByRole('heading').textContent;
+    expect(tieuDe()).toBe(`${tenNhom} · 75, đang hiện 3`);
+    fireEvent.click(nut(document.body, 'Lưu 1 món'));
+    await waitFor(() => expect(tieuDe()).toBe(`${tenNhom} · 74, đang hiện 2`));
+    doi(khung(danhSach([...jobs.slice(1), viec({ id: 'cv-4', title: 'thay bóng đèn' })], [], 74)));
+    expect(tieuDe()).toBe(`${tenNhom} · 74, đang hiện 3`);
+    xacNhanNhom();
+    await waitFor(() => expect(tieuDe()).toBe(`${tenNhom} · 72, đang hiện 1`));
+    act(() => mayChu.thongBao.at(-1)?.nut?.onClick());
+    await waitFor(() => expect(tieuDe()).toBe(`${tenNhom} · 74, đang hiện 3`));
+  });
+
   it('đếm đúng việc cần ghi, mỗi việc một hàng, hết việc thì ẩn cả nhóm', () => {
     const jobs = [viec(), viec({ id: 'khac', eligible: false }), viec({ id: 'bo', review: quyetDinh({ state: 'SKIP' }) })];
     const { doi, container } = mo(jobs);

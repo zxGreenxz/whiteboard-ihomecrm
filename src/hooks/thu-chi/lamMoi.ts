@@ -19,6 +19,7 @@ const KHOA_THEM = [
   ['commission-interventions'],
   ['commission-support'],
   ['income-expense-revisions'],
+  ['material-flow'],
   ['invoice-history'],
   ['invoice-rounding-report'],
   ['excess-amount'],

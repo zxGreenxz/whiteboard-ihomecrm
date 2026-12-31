@@ -2,7 +2,7 @@ import { ImageIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { FlowVoucher, MaterialMatchData, ReceiptDraft } from "@/types/materialFlow";
 import { InboxRow, InboxSection } from "./InboxRow";
-import { formatDate, location, money, quickAction, summary } from "./InboxUtils";
+import { formatDate, location, money, quickAction, sectionTitle, summary } from "./InboxUtils";
 
 interface InboxVoucherSectionProps {
   vouchers: FlowVoucher[];
@@ -10,6 +10,7 @@ interface InboxVoucherSectionProps {
   matchData?: MaterialMatchData;
   loading: boolean;
   canCreate: boolean;
+  totalCount?: number;
   bulkBusy: boolean;
   savingIds: ReadonlySet<string>;
   rowErrors: Record<string, string>;
@@ -25,11 +26,11 @@ const actionLabels = {
 };
 
 export default function InboxVoucherSection({
-  vouchers, draftMap, matchData, loading, canCreate, bulkBusy, savingIds, rowErrors, onDirect, onOpen, onImage,
+  vouchers, draftMap, matchData, loading, canCreate, totalCount = vouchers.length, bulkBusy, savingIds, rowErrors, onDirect, onOpen, onImage,
 }: InboxVoucherSectionProps) {
   if (vouchers.length === 0) return null;
   return (
-    <InboxSection title={`Phiếu chi chưa nhập · ${vouchers.length}`}>
+    <InboxSection title={sectionTitle("Phiếu chi chưa nhập", vouchers.length, totalCount)}>
       {vouchers.map((voucher) => {
         const draft = draftMap.get(voucher.id);
         const action = quickAction(draft);

@@ -1,30 +1,15 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { ReconcileBoundary } from '@/components/bank-reconcile/ReconcileBoundary';
+import { Button } from '@/components/ui/button';
 import {
   useMaterialFlowAccess,
   useMaterialFlowJob,
   useMaterialMatchData,
 } from '@/hooks/materials/useMaterialFlow';
-import { importInBackground } from '@/lib/chunkReload';
-import { deferDialog } from '@/lib/deferDialog';
 import { suggestJobMaterials } from '@/lib/materials/jobSuggest';
 import JobMaterialsAnswer from './JobMaterialsAnswer';
+import ReceiptDialogLoader from './ReceiptDialogLoader';
 import { useJobMaterialsAnswer, type UseJobMaterialsAnswerArgs } from './useJobMaterialsAnswer';
-import type { VoucherReceiptDialogProps } from './VoucherReceiptDialog';
 import type { FlowJob } from '@/types/materialFlow';
-
-function JobReceiptDialog(props: VoucherReceiptDialogProps) {
-  const [VoucherReceiptDialog] = useState(() => deferDialog(
-    () => importInBackground(() => import('./VoucherReceiptDialog')),
-  ));
-  return (
-    <ReconcileBoundary fallback={() => (
-      <p role="alert" className="text-sm text-destructive">Chưa mở được bảng Nhập kho. Bấm «Kiểm tra» để thử lại.</p>
-    )}>
-      <VoucherReceiptDialog {...props} />
-    </ReconcileBoundary>
-  );
-}
 
 interface JobMaterialsFlowProps {
   id: string;
@@ -69,33 +54,51 @@ export default function JobMaterialsFlow({
   const query = useMaterialFlowJob(id, { enabled: access.ready && access.canCreate });
   const matchQuery = useMaterialMatchData({ enabled: access.ready && access.canCreate });
   const [receipt, setReceipt] = useState<{ ids: string[]; attempt: number } | null>(null);
-  const job = useMemo<FlowJob | undefined>(() => query.data?.jobs.find((item) => item.id === id), [id, query.data]);
+  // Lượt tải lại hỏng thì React Query vẫn giữ dữ liệu cũ, nên khung và món đang chọn còn nguyên.
+  const inbox = query.data;
+  const matchData = matchQuery.data;
+  const job = useMemo<FlowJob | undefined>(() => inbox?.jobs.find((item) => item.id === id), [id, inbox]);
   const vouchers = useMemo(
-    () => (query.data && job ? query.data.vouchers.filter((voucher) => job.voucher_ids.includes(voucher.id)) : []),
-    [job, query.data],
+    () => (inbox && job ? inbox.vouchers.filter((voucher) => job.voucher_ids.includes(voucher.id)) : []),
+    [inbox, job],
   );
   const suggestions = useMemo(
-    () => (job && matchQuery.data ? suggestJobMaterials(job, vouchers, matchQuery.data) : undefined),
-    [job, matchQuery.data, vouchers],
+    () => (job && matchData ? suggestJobMaterials(job, vouchers, matchData) : undefined),
+    [job, matchData, vouchers],
   );
 
   if (!access.ready) return <>{legacy}</>;
   if (!access.canCreate) return <>{legacy}</>;
   if (query.isPending || matchQuery.isPending) return null;
-  if (query.isError || matchQuery.isError || !query.data || !matchQuery.data) return <>{legacy}</>;
+  if (!inbox || !matchData) return <>{legacy}</>;
   if (!job?.eligible || !suggestions) return <>{legacy}</>;
 
   const openVoucher = (voucherId: string) => {
     setReceipt(previous => ({ ids: [voucherId], attempt: (previous?.attempt ?? 0) + 1 }));
   };
 
+  const reloadFailed = query.isError || matchQuery.isError;
+  const retry = () => {
+    void query.refetch();
+    void matchQuery.refetch();
+  };
+
   return (
     <>
+      {reloadFailed && (
+        <div
+          role="alert"
+          className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border p-2 text-sm text-destructive"
+        >
+          <span>Chưa tải lại được dữ liệu kho.</span>
+          <Button type="button" variant="outline" className="h-10" onClick={retry}>Thử lại</Button>
+        </div>
+      )}
       <OpenJobMaterials
         key={job.id}
         job={job}
         suggestions={suggestions}
-        materials={matchQuery.data.materials}
+        materials={matchData.materials}
         vouchers={vouchers}
         onLater={onLater}
         onDone={onDone ?? onLater}
@@ -106,7 +109,7 @@ export default function JobMaterialsFlow({
         disabled={disabled ?? false}
       />
       {receipt && (
-        <JobReceiptDialog
+        <ReceiptDialogLoader
           key={receipt.attempt}
           voucherIds={receipt.ids}
           open

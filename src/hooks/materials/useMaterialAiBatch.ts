@@ -30,7 +30,7 @@ interface Batch {
 async function readNext(batch: Batch, voucher: FlowVoucher, data: MaterialMatchData): Promise<void> {
   try {
     const read = await readMaterialVoucher(voucher, data, batch.organizationId);
-    await read.savePromise;
+    if (!await read.savePromise) batch.progress.failed += 1;
   } catch (error) {
     batch.progress.failed += 1;
     if (error instanceof MaterialAiReadError) {
