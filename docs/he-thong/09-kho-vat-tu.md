@@ -552,17 +552,13 @@ Không được tự sửa bảng tiền để làm khớp.
 
 ### Ghi tay, có nguồn và cộng thêm
 
-Với từng cặp phiếu xuất `U` và món `M`, máy chủ giữ bốn số trước khi sửa. `R` là
-tổng đang ghi, `cu_dung` và `cu_cong` là hai tổng của phiếu nhập đang sửa,
-`khac_dung` và `khac_cong` là hai tổng của các phiếu khác, còn `moi` là số dùng
-ngay của lượt lưu này. Máy chủ tính theo thứ tự sau:
+Với từng cặp phiếu xuất `U` và món `M`: `R` là tổng đang ghi, `cu_dung` và
+`cu_cong` là phần dùng và phần đã cộng của phiếu nhập đang sửa, `khac_dung` là
+phần dùng của các phiếu nhập khác, còn `moi` là số dùng ngay của lượt lưu này.
 
 ```text
-giu  = min(cu_cong, max(moi - (cu_dung - cu_cong), 0))
-tra  = min(R, cu_cong, max(R - khac_cong, giu))
-R1   = R - tra
-du   = max(R1 - khac_dung, 0)
-tay  = cu_cong > 0 ? min(du, cu_dung - cu_cong) : du
+tra  = cu_cong
+tay  = cu_cong > 0 ? cu_dung - cu_cong : R - khac_dung
 cong = max(moi - tay, 0)
 ```
 
@@ -570,13 +566,15 @@ cong = max(moi - tay, 0)
 giữ lại cho lượt mua này, và `cong` là phần thật sự cộng vào phiếu xuất. Vì vậy
 lưu lại một phiếu không đổi không làm số của việc nhảy, gỡ một phiếu không làm
 mất phần người khác đã ghi, và số tồn luôn bằng nhập trừ xuất. `manual_quantity`
-trên việc lấy đúng phần `tay` còn lại.
+trên việc là đúng số `tay` này.
 
-Khi người dùng hạ số ngay trên phiếu xuất của việc, `save_job_material_usage_v1`
-hạ theo phần `used_quantity` của các dòng phiếu nhập nối với `U`, phiếu nhập cũ
-hạ trước, để tổng của chúng không vượt số còn ghi. `used_added` giảm đúng phần
-vừa hạ và `used_unit_cost` nhận giá bình quân hiện tại của `U` và `M`. Món không
-còn trong `U` giữ giá cũ.
+Cách tính trên cần một điều: tổng `used_quantity` của các phiếu nhập nối với `U`
+không bao giờ vượt `R`. Nhập kho chỉ cộng thêm nên giữ được. Khi người dùng hạ số
+ngay trên phiếu xuất của việc, `save_job_material_usage_v1` hạ theo phần
+`used_quantity` của các dòng phiếu nhập, phiếu nhập cũ hạ trước. `used_added` giảm
+đúng phần vừa hạ và `used_unit_cost` nhận giá bình quân hiện tại của `U` và `M`.
+Món không còn trong `U` giữ giá cũ. Hàm nào về sau ghi vào `material_usage_items`
+của một việc cũng phải giữ điều này.
 
 ### Số mua và số dùng trên màn công việc
 

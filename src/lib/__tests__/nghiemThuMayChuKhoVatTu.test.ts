@@ -425,7 +425,7 @@ describe('Danh sách «Cần ghi»: phiếu chi', () => {
     duoc(await m.nhap(NGUOI.chu, await m.loiGoiNhap(phieu, [dongNhap({ quantity: 3, use: choViec(viec, 3) })])));
     const doc = async () => mang((phieuCua(duoc(await m.hop(NGUOI.chu, { phieu: [phieu] })), phieu)!.receipt as Dong).lines)[0];
     expect(await doc()).toMatchObject({ used_quantity: 3, used_job_id: viec });
-    await m.dong('UPDATE public.material_usage_items SET quantity = 1');
+    await m.suaTay(viec, [[MON.xa, 1]]);
     expect(await doc()).toMatchObject({ used_quantity: 1 });
     await m.dong('DELETE FROM public.material_usages WHERE job_id = $1', [viec]);
     expect(await doc()).toMatchObject({ used_quantity: 0, used_job_id: null, used_at_place: false });
@@ -434,13 +434,13 @@ describe('Danh sách «Cần ghi»: phiếu chi', () => {
   it('món đã bị bỏ khỏi việc thì dòng nhập trở về cất kho, không biến thành dùng tại phòng', () => m.ca(async () => {
     const [phieu, viec] = [await m.phieu(), await m.viec()];
     duoc(await m.nhap(NGUOI.chu, await m.loiGoiNhap(phieu, [dongNhap({ quantity: 3, use: choViec(viec, 3) })])));
-    await m.dong('UPDATE public.material_usage_items SET material_id = $1', [MON.sen]);
+    await m.suaTay(viec, [[MON.sen, 3]]);
     const doc = async (id: string) => mang((phieuCua(duoc(await m.hop(NGUOI.chu, { phieu: [id] })), id)!.receipt as Dong).lines)[0];
     expect(await doc(phieu)).toMatchObject({ used_quantity: 0, used_job_id: null, used_job_title: null, used_at_place: false });
     const taiPhong = await m.phieu();
     duoc(await m.nhap(NGUOI.chu, await m.loiGoiNhap(taiPhong, [dongNhap({ quantity: 2, use: taiCho(2) })])));
     expect(await doc(taiPhong)).toMatchObject({ used_quantity: 2, used_at_place: true });
-    await m.dong('DELETE FROM public.material_usage_items i USING public.material_usages u WHERE u.id = i.usage_id AND u.job_id IS NULL');
+    await m.dong('DELETE FROM public.material_usages WHERE job_id IS NULL');
     expect(await doc(taiPhong)).toMatchObject({ used_quantity: 0, used_job_id: null, used_at_place: false });
   }));
 
@@ -1063,7 +1063,7 @@ describe('Gỡ khỏi kho', () => {
   it('không trừ quá số còn: người dùng đã bớt hoặc đã bỏ món', () => m.ca(async () => {
     const [phieu, viec] = [await m.phieu(), await m.viec()];
     const r = duoc(await m.nhap(NGUOI.chu, await m.loiGoiNhap(phieu, [dongNhap({ quantity: 3, use: choViec(viec, 3) })])));
-    await m.dong('UPDATE public.material_usage_items SET quantity = 1');
+    await m.suaTay(viec, [[MON.xa, 1]]);
     expect(duoc(await m.go(NGUOI.chu, phieu, String(r.purchase_id))).usage_removed).toBe(1);
     expect([await m.daDung(viec), await m.ton(MON.xa)]).toEqual([{}, 0]);
   }));

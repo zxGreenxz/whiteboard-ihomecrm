@@ -403,6 +403,12 @@ export class MayChu {
     return { request_id: maMoi(), voucher_id: phieu, expected_total: Number(total_amount), expected_purchase_id: null, purchase_date: '2027-01-05', vendor_name: null, notes: null, outside_amount: 0, lines: dong, ...them };
   }
 
+  /** Người dùng sửa số ngay ở phiếu xuất của việc, qua đúng hàm mà màn đang chạy gọi. */
+  async suaTay(viec: string, mon: Array<[string, number]>): Promise<void> {
+    const dong = mon.map(([material_id, quantity]) => ({ material_id, quantity, unit_cost_at_usage: 0 }));
+    const { loi } = await this.nhu(NGUOI.chu, "SELECT public.save_job_material_usage_v1($1, '2027-01-06', NULL, $2::jsonb)", [viec, JSON.stringify(dong)]);
+    if (loi) throw new Error(loi.message);
+  }
   async ton(mon: string): Promise<number> {
     return Number((await this.mot<{ on_hand: string }>('SELECT on_hand FROM public.materials WHERE id = $1', [mon])).on_hand);
   }
