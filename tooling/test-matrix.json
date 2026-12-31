@@ -725,6 +725,26 @@
       ]
     },
     {
+      "id": "material-flow-live-browser",
+      "sourcePaths": [
+        "src/components/materials/flow/**",
+        "src/components/tasks/JobMaterials.tsx",
+        "src/hooks/materials/**",
+        "src/lib/materials/**",
+        "src/pages/materials/**",
+        "supabase/migrations/*_kho_vat_tu_*.sql",
+        ".e2e-fleet/specs/material-flow.spec.ts"
+      ],
+      "suiteId": "e2e-fleet",
+      "testPatterns": [
+        ".e2e-fleet/specs/material-flow.spec.ts"
+      ],
+      "viewports": [
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
       "id": "bank-event-offline-browser",
       "sourcePaths": [
         "src/pages/bank-events/**",

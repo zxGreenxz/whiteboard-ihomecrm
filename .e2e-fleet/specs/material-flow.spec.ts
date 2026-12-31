@@ -76,9 +76,10 @@ async function cleanup(fixture: Fixture, vouchers: readonly string[]) {
         'idempotencyKey','${randomUUID()}'));
       COMMIT;`);
   }
-  await sql(`DELETE FROM public.rooms WHERE id IN ('${fixture.roomA}','${fixture.roomB}') AND organization_id='${ORG}';`);
+  // Phiếu đã huỷ bị khoá và còn trỏ vào phòng, nên phòng chỉ ẩn đi như các bài thử tiền khác.
+  await sql(`UPDATE public.rooms SET deleted_at=now() WHERE id IN ('${fixture.roomA}','${fixture.roomB}') AND organization_id='${ORG}';`);
   const [left] = await sql<{ count: string }>(`SELECT (SELECT count(*) FROM public.materials WHERE id='${fixture.material}')
-    + (SELECT count(*) FROM public.jobs WHERE id IN (${jobs})) + (SELECT count(*) FROM public.rooms WHERE id IN ('${fixture.roomA}','${fixture.roomB}'))
+    + (SELECT count(*) FROM public.jobs WHERE id IN (${jobs})) + (SELECT count(*) FROM public.rooms WHERE id IN ('${fixture.roomA}','${fixture.roomB}') AND deleted_at IS NULL)
     + (SELECT count(*) FROM public.income_expenses WHERE id IN (${ids}) AND approval_status<>'CANCELLED') AS count;`, true);
   expect(Number(left?.count), 'Đã dọn hết dữ liệu thử').toBe(0);
 }

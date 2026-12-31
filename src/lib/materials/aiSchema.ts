@@ -79,19 +79,16 @@ const readingSchema = z.object({
 
 const extractJson = (content: string): unknown => {
   const cleaned = content.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
-  try {
-    return JSON.parse(cleaned);
-  } catch {
-    const start = cleaned.indexOf('{');
-    const end = cleaned.lastIndexOf('}');
-    if (start < 0 || end <= start) return null;
+  // AI đôi khi viết thêm lời quanh JSON, nên thử cả đoạn rồi tới phần trong ngoặc nhọn.
+  const inner = cleaned.slice(cleaned.indexOf('{'), cleaned.lastIndexOf('}') + 1);
+  for (const text of [cleaned, inner]) {
     try {
-      return JSON.parse(cleaned.slice(start, end + 1));
+      return JSON.parse(text);
     } catch {
-      // Không phải JSON: nơi gọi báo «AI chưa đọc được».
-      return null;
+      // Đoạn này không phải JSON. Không đoạn nào đọc được thì nơi gọi báo «AI chưa đọc được».
     }
   }
+  return null;
 };
 
 const shrink = (value: MaterialAiReading): void => {
