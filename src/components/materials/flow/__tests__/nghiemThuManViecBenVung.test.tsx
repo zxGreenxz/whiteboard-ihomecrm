@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-// Nghiệm thu khung «Vật tư đã dùng» lúc mạng rớt, lúc người khác vừa ghi, lúc mở lại việc đã trả lời và lúc đổi món trùng nhau.
+// Nghiệm thu khung «Vật tư đã dùng» lúc mạng rớt, lúc người khác vừa ghi, lúc mở lại việc đã trả lời, lúc đổi món trùng nhau
+// và lúc phiếu chi hiện món sau khi đã thêm tay.
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import JobMaterialsFlow from '@/components/materials/flow/JobMaterialsFlow';
 import { MaterialFlowConflictError } from '@/lib/materials/flowError';
-import { phieu, quyetDinh, viec } from '@/lib/materials/__tests__/mauKhoVatTu';
-import { chonVatTu, datLaiMayChu, go, hien, mayChu } from './mayChuKhoGia';
+import { banDocAi, dongAi, phieu, quyetDinh, viec } from '@/lib/materials/__tests__/mauKhoVatTu';
+import { chonVatTu, daDoc, datLaiMayChu, go, hien, mayChu } from './mayChuKhoGia';
 
 vi.mock('@/lib/materials/flowApi', async () => (await import('./mayChuKhoGia')).flowApiGia);
 vi.mock('@/contexts/OrganizationContext', async () => (await import('./mayChuKhoGia')).congTyGia);
@@ -204,5 +205,118 @@ describe('đổi món trúng món đang có ở dòng khác', () => {
     fireEvent.click(nut(khungVatTu(), 'Lưu 1 món và xong'));
     await waitFor(() => expect(mayChu.goi.viec).toHaveLength(1));
     expect(mayChu.goi.viec[0]?.lines).toEqual([{ material_id: 'bong-den', quantity: 3 }]);
+  });
+});
+
+describe('danh sách đổi trong lúc đang chọn', () => {
+  type Mo = Awaited<ReturnType<typeof mo>>;
+  const taiLai = async ({ queryClient }: Mo) => {
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ['material-flow'] }); });
+    await nghi();
+  };
+  const chuaRo = phieu({ name: 'mua đồ sửa phòng' });
+  /** Ảnh đọc xong: phiếu mua 2 bóng đèn. */
+  const docXong = (thay: Parameters<typeof quyetDinh>[0] = {}) => {
+    mayChu.phieu = [daDoc({ ...chuaRo, review: quyetDinh(thay) }, banDocAi({
+      doc_kind: 'shop_bill', lines: [dongAi({ text: 'bóng đèn', source: 'image', material_id: 'bong-den', quantity: 2, line_total: 80_000 })],
+    }))];
+  };
+  const moChuaRo = async (thay: Parameters<typeof viec>[0] = {}) => {
+    mayChu.phieu = [chuaRo];
+    mayChu.viec = [viec({ title: 'sửa phòng', voucher_ids: ['pc-1'], ...thay })];
+    const ket = await mo();
+    expect(dangTich()).toEqual([]);
+    themMon('bóng đèn');
+    return ket;
+  };
+  const tatCa = (ten: string) => within(khungVatTu()).queryAllByRole('checkbox', { name: ten });
+  const luu = async () => {
+    fireEvent.click(nut(khungVatTu(), /^Lưu \d+ món và xong$/));
+    await waitFor(() => expect(mayChu.goi.viec).toHaveLength(1));
+    return mayChu.goi.viec[0];
+  };
+
+  it('đã thêm tay bóng đèn × 3 rồi phiếu chi hiện đúng bóng đèn: gộp vào dòng phiếu chi, giữ số đã gõ', async () => {
+    const ket = await moChuaRo();
+    go(khungVatTu(), 'Số lượng bóng đèn', '3');
+    docXong();
+    await taiLai(ket);
+    expect(tatCa('bóng đèn')).toHaveLength(1);
+    expect(dangTich()).toEqual(['bóng đèn']);
+    expect(soLuong('bóng đèn')).toBe('3');
+    const gui = await luu();
+    expect(gui?.lines).toEqual([{ material_id: 'bong-den', quantity: 3 }]);
+    expect(gui?.receive.map(r => r.voucher_id)).toEqual(['pc-1']);
+  });
+
+  it('gộp xong rồi bỏ tích: dòng thêm tay không hiện lại; tích lại thì còn số đã gõ', async () => {
+    const ket = await moChuaRo();
+    go(khungVatTu(), 'Số lượng bóng đèn', '3');
+    docXong();
+    await taiLai(ket);
+    const [o] = tatCa('bóng đèn');
+    if (!o) throw new Error('thiếu dòng bóng đèn');
+    fireEvent.click(o);
+    expect(dangTich()).toEqual([]);
+    expect(tatCa('bóng đèn')).toHaveLength(1);
+    fireEvent.click(tatCa('bóng đèn')[0] ?? o);
+    expect(soLuong('bóng đèn')).toBe('3');
+  });
+
+  it('thêm tay mà chưa gõ số thì theo số của phiếu chi', async () => {
+    const ket = await moChuaRo();
+    docXong();
+    await taiLai(ket);
+    expect(dangTich()).toEqual(['bóng đèn']);
+    expect(soLuong('bóng đèn')).toBe('2');
+  });
+
+  it('phiếu chi đó đang chờ hàng về: món thêm tay là lấy từ kho, không nhập phiếu', async () => {
+    const ket = await moChuaRo();
+    go(khungVatTu(), 'Số lượng bóng đèn', '3');
+    docXong({ state: 'WAITING' });
+    await taiLai(ket);
+    expect(tatCa('bóng đèn')).toHaveLength(2);
+    expect(dangTich()).toEqual(['bóng đèn']);
+    expect(soLuong('bóng đèn')).toBe('3');
+    expect(await luu()).toMatchObject({ lines: [{ material_id: 'bong-den', quantity: 3 }], receive: [] });
+  });
+
+  it('món đó đã ghi dùng ở phòng này: vẫn giữ món thêm tay, không tự tích dòng phiếu chi', async () => {
+    const place_used = [{ material_id: 'bong-den', material_name: 'bóng đèn', unit: 'cái', quantity: 2, usage_date: '2026-12-31', voucher_code: 'PC-1' }];
+    const ket = await moChuaRo({ place_used });
+    docXong();
+    await taiLai(ket);
+    expect(tatCa('bóng đèn')).toHaveLength(2);
+    expect(await luu()).toMatchObject({ lines: [{ material_id: 'bong-den', quantity: 1 }], receive: [] });
+  });
+
+  it('thêm tay X, đổi thành Y, rồi thêm X lần nữa: còn đủ cả hai với số riêng', async () => {
+    mayChu.viec = [viec({ title: 'thông cống nhà tắm' })];
+    await mo();
+    themMon('bóng đèn');
+    go(khungVatTu(), 'Số lượng bóng đèn', '4');
+    doiMon('bóng đèn', 'dây điện');
+    expect(soLuong('dây điện')).toBe('4');
+    themMon('bóng đèn');
+    expect(dangTich()).toEqual(['dây điện', 'bóng đèn']);
+    expect([soLuong('dây điện'), soLuong('bóng đèn')]).toEqual(['4', '1']);
+  });
+
+  it('bỏ tích rồi tích lại món mới, sau đó máy khác vừa tạo đúng món đó: vẫn lưu được', async () => {
+    mayChu.phieu = [phieu({ name: 'mua đệm cao su gắn cửa' })];
+    mayChu.viec = [viec({ title: 'sửa cửa toilet kêu', voucher_ids: ['pc-1'] })];
+    const ket = await mo();
+    const [ten] = dangTich();
+    if (!ten) throw new Error('thiếu món mới');
+    for (const mong of [[], [ten]]) {
+      fireEvent.click(within(khungVatTu()).getByRole('checkbox', { name: ten }));
+      expect(dangTich()).toEqual(mong);
+    }
+    const mau = mayChu.danhMuc.materials[0];
+    if (!mau) throw new Error('danh mục trống');
+    mayChu.danhMuc = { ...mayChu.danhMuc, materials: [...mayChu.danhMuc.materials, { ...mau, id: 'dem', name: ten }] };
+    await taiLai(ket);
+    expect((await luu())?.lines).toEqual([{ material_id: 'dem', quantity: 1 }]);
   });
 });

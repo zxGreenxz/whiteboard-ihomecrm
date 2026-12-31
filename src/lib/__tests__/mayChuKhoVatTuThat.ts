@@ -472,6 +472,8 @@ export async function moMayChu({ dungMigration = true }: { dungMigration?: boole
   await buoc('quyền bảng tiền', `
     REVOKE ALL ON public.income_expenses, public.income_expense_items, public.organizations, public.organization_memberships FROM anon, authenticated;
     GRANT SELECT ON public.income_expenses, public.income_expense_items, public.organizations, public.organization_memberships TO authenticated;`);
+  // Mỗi ca là một giao dịch nên now() đứng yên; trên database mỗi lần nhập kho là một giao dịch, phiếu mua sau có giờ sau.
+  await buoc('giờ lập phiếu nhập', 'ALTER TABLE public.material_purchases ALTER COLUMN created_at SET DEFAULT clock_timestamp()');
   if (dungMigration) await buoc(MIGRATION, migrationSql);
   return new MayChu(db);
 }

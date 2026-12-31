@@ -172,6 +172,18 @@ describe('Nhập, sửa, gỡ và ghi tay xen nhau', () => {
       p.phan = sau;
     };
 
+    // Số của việc bị hạ: phiếu mua sau giữ phần của mình trước, phiếu mua trước bị cắt, cắt phần cộng thêm trước phần ghi tay.
+    const haPhan = (k: string) => {
+      let con = ghi.get(k) ?? 0;
+      for (const p of [...phieu].reverse()) {
+        const phan = p.phan.get(k);
+        if (!phan) continue;
+        const cat = phan.dung - Math.min(phan.dung, con);
+        con = Math.max(con - phan.dung, 0);
+        p.phan.set(k, { dung: phan.dung - cat, cong: Math.max(phan.cong - cat, 0) });
+      }
+    };
+
     for (let luot = 0; luot < 90; luot += 1) {
       const kieu = so(10);
       if (kieu < 3 && phieu.length < 4) {
@@ -197,6 +209,7 @@ describe('Nhập, sửa, gỡ và ghi tay xen nhau', () => {
         duoc(await m.nhu(NGUOI.chu, 'SELECT public.save_job_material_usage_v1($1, $2, NULL, $3::jsonb)', [v, '2027-01-06', JSON.stringify(bo)]));
         for (const x of mon) ghi.set(khoa(v, x), bo.find((y) => y.material_id === x)?.quantity ?? 0);
         if (!bo.length) for (const p of phieu) for (const x of mon) p.phan.delete(khoa(v, x));
+        for (const x of mon) haPhan(khoa(v, x));
         nhatKy.push(`tay ${viec.indexOf(v) + 1}`);
       }
 
@@ -384,7 +397,8 @@ describe('Tính lại tồn', () => {
     const [cu, moi] = [await doc(goc), await doc(m)];
     await goc.db.close();
     expect(moi.dau).toBe(cu.dau);
-    const khoa = moi.than.search(/FROM\s+(public\.)?materials[\s\S]{0,80}FOR UPDATE/i);
+    // NO KEY: dòng nhập, dòng xuất trỏ tới món này đang giữ KEY SHARE; đòi FOR UPDATE thì hai người nhập cùng món khoá chéo nhau.
+    const khoa = moi.than.search(/FROM\s+(public\.)?materials[\s\S]{0,80}FOR NO KEY UPDATE/i);
     expect(khoa, 'có khoá dòng').toBeGreaterThan(-1);
     expect(khoa, 'khoá đứng trước phép cộng').toBeLessThan(moi.than.search(/material_purchase_items/i));
   }, 120_000);
