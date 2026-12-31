@@ -79,6 +79,17 @@ describe('Phần dùng ngay khi số của việc đã đổi từ lúc nhập',
     expect([await cua(viec), await m.ton(MON.xa)]).toEqual([2, 0]);
   }));
 
+  it('có người hạ số của việc, giảm số dùng trên phiếu này cũng không lấy mất phần của phiếu khác', () => m.ca(async () => {
+    const viec = await m.viec();
+    await ghiTay(viec, 1);
+    const mot = await nhapKho([xa(3, choViec(viec, 3))]);
+    await nhapKho([xa(2, choViec(viec, 2))]);
+    expect(await cua(viec)).toBe(5);
+    await ghiTay(viec, 3);
+    await mot.luu([xa(3, choViec(viec, 2))]);
+    expect([await cua(viec), await m.ton(MON.xa)]).toEqual([4, 1]);
+  }));
+
   it('đã ghi tay dư, tăng số dùng trên phiếu mà chưa vượt số ghi tay thì không cộng thêm', () => m.ca(async () => {
     const viec = await m.viec();
     await ghiTay(viec, 5);
@@ -300,6 +311,14 @@ describe('Màn đang giữ số cũ', () => {
     expect(await cua(viec)).toBe(4);
   }));
 
+  it('giữ khoá của công ty và của việc trước khi so, cả khi bộ vật tư không đổi', () => m.ca(async () => {
+    const viec = await m.viec();
+    await m.xuat(viec, [[MON.xa, 1, 0]]);
+    await ghiTay(viec, 1);
+    expect(await m.dangGiuKhoa(`material_flow_write_v1:${CTY}`)).toBe(true);
+    expect(await m.dangGiuKhoa(`save_job_material_usage_v1:${viec}`)).toBe(true);
+  }));
+
   it('bấm lại sau khi mất phản hồi: trả kết quả bình thường, không ghi đôi', () => m.ca(async () => {
     const [viec, phieu] = [await m.viec(), await m.phieu()];
     const moi = dongNhap({ material_id: null, new_material: { name: 'Van khoá nước', unit: 'cái', category_id: null }, use: choViec(viec, 1) });
@@ -410,7 +429,7 @@ describe('Quyền: từng lớp chặn đứng được một mình', () => {
     const p = await nhapKho([xa(2, choViec(viec, 2))]);
     await ghiTay(viec, 5);
     await m.dong("INSERT INTO thu.quyen (user_id, ma) VALUES ($1, 'materials.delete')", [NGUOI.chiThem]);
-    await biTuChoi(() => m.go(NGUOI.chiThem, p.phieu, p.ma()), '42501');
+    await biTuChoi(() => m.go(NGUOI.chiThem, p.phieu, p.ma()), '42501', /Chưa trả lại được vật tư đã dùng/);
   }));
 
   it('tên đã học: chỉ người có quyền xoá mới xoá được', () => m.ca(async () => {

@@ -26,7 +26,7 @@ vi.mock('@/lib/authSession', () => ({ getSessionUser: async () => ({ id: 'nv-1' 
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     from: (table: string) => records.from(table),
-    rpc: (name: string, args: Record<string, unknown>) => records.rpc(name, args),
+    get rpc() { return records.rpc; },
   },
 }));
 
