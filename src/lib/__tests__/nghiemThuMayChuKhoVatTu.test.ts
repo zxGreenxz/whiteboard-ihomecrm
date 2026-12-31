@@ -82,10 +82,21 @@ describe('Migration', () => {
   it('tệp đọc được: UTF-8 không hỏng chữ, không BOM, không dòng dài quá 140 ký tự', () => {
     expect(migrationSql.charCodeAt(0)).not.toBe(0xfeff);
     expect(migrationSql).not.toMatch(/Ã[\u0080-\u00bf]|á»|áº|â€|Ä‘|Æ°/);
-    // Dòng chép nguyên từ hàm đang chạy (replace_material_purchase_v1) thì giữ như cũ.
-    const dongCu = new Set(thanHamSong('public.replace_material_purchase_v1', { truoc: MIGRATION }).sql.split('\n').map((d) => d.trim()));
+    // Dòng chép nguyên từ hàm đang chạy thì giữ như cũ.
+    const dongCu = new Set(['replace_material_purchase_v1', 'save_job_material_usage_v1']
+      .flatMap((ten) => thanHamSong(`public.${ten}`, { truoc: MIGRATION }).sql.split('\n').map((d) => d.trim())));
     const dai = migrationSql.split('\n').map((d, i) => [i + 1, dongCu.has(d.trim()) ? 0 : d.length]).filter(([, n]) => n > 140);
     expect(dai, 'dòng quá dài [số dòng, độ dài]').toEqual([]);
+  });
+
+  it('hàm ghi vật tư của màn cũ được chép nguyên từng dòng, chỉ thêm đúng một khối liền nhau', () => {
+    const dong = (sql: string) => sql.replaceAll('\r', '').split('\n').map((d) => d.trimEnd());
+    const cu = dong(thanHamSong('public.save_job_material_usage_v1', { truoc: MIGRATION }).sql);
+    const moi = dong(thanHamSong('public.save_job_material_usage_v1').sql);
+    const dau = moi.findIndex((d, i) => d !== cu[i]);
+    const them = moi.length - cu.length;
+    expect(moi.slice(dau, dau + them).join('\n')).toContain('UPDATE public.material_purchase_items');
+    expect([...moi.slice(0, dau), ...moi.slice(dau + them)]).toEqual(cu);
   });
 
   it('không có câu lệnh thừa: cột mới đã có mặc định, trigger và chính sách tạo thẳng', () => {

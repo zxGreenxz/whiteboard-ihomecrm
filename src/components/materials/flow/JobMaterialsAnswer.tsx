@@ -132,7 +132,6 @@ function AnswerActions({
   if (job.used.length > 0) {
     return <>{doneButton}<Button type="button" variant="outline" onClick={onEdit} disabled={answer.busy || disabled || !onEdit}>Sửa</Button></>;
   }
-  const invalid = answer.picked.some((item) => !Number.isFinite(item.quantity) || item.quantity <= 0);
   if (answer.picked.length === 0) {
     return (
       <Button type="button" className="h-12 w-full sm:w-auto" onClick={() => void answer.run('skip')} disabled={answer.busy || disabled}>
@@ -145,7 +144,7 @@ function AnswerActions({
       type="button"
       className="h-12 w-full sm:w-auto"
       onClick={() => void answer.run('save')}
-      disabled={answer.busy || disabled || invalid}
+      disabled={answer.busy || disabled || answer.invalid}
     >
       Lưu {answer.picked.length} món và xong
     </Button>

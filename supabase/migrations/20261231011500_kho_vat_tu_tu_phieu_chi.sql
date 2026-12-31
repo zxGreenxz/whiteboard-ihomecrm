@@ -32,6 +32,8 @@ ALTER TABLE public.material_purchase_items
   ADD COLUMN IF NOT EXISTS used_quantity numeric(12,2) NOT NULL DEFAULT 0;
 ALTER TABLE public.material_purchase_items
   ADD COLUMN IF NOT EXISTS used_added numeric(12,2) NOT NULL DEFAULT 0;
+ALTER TABLE public.material_purchase_items
+  ADD COLUMN IF NOT EXISTS used_unit_cost numeric(15,2) NOT NULL DEFAULT 0;
 
 ALTER TABLE public.material_usages
   ADD COLUMN IF NOT EXISTS building_id uuid
@@ -65,7 +67,8 @@ SECURITY INVOKER
 SET search_path TO 'pg_catalog', 'public'
 AS $fn$
 BEGIN
-  IF OLD.used_usage_id IS NOT NULL AND OLD.used_added > 0 THEN
+  IF OLD.used_usage_id IS NOT NULL AND OLD.used_added > 0
+    AND COALESCE(current_setting('app_private.demo_reset', true), '') <> 'on' THEN
     RAISE EXCEPTION 'Phiếu nhập này có món đã ghi dùng ngay. Tải lại trang rồi bấm «Gỡ khỏi kho».'
       USING ERRCODE = '23514';
   END IF;
@@ -92,7 +95,7 @@ DECLARE
   v_adj_out NUMERIC := 0;
   v_avg NUMERIC := 0;
 BEGIN
-  PERFORM 1 FROM public.materials WHERE id = _material_id FOR UPDATE;
+  PERFORM 1 FROM public.materials WHERE id = _material_id FOR NO KEY UPDATE;
 
   SELECT COALESCE(SUM(quantity), 0), COALESCE(SUM(line_total), 0)
     INTO v_in, v_in_cost
@@ -450,16 +453,14 @@ WITH picked AS MATERIALIZED (
   FROM picked p
   CROSS JOIN LATERAL jsonb_array_elements(
     CASE WHEN jsonb_typeof(p.attachments) = 'array' THEN p.attachments ELSE '[]'::jsonb END
-  )
-    WITH ORDINALITY x(value, ord)
+  ) WITH ORDINALITY x(value, ord)
   UNION ALL
   SELECT bi.income_expense_id, x.value, 1, x.ord
   FROM public.income_expense_batch_items bi
   JOIN public.income_expense_batches eb ON eb.id = bi.batch_id
   CROSS JOIN LATERAL jsonb_array_elements(
     CASE WHEN jsonb_typeof(eb.attachments) = 'array' THEN eb.attachments ELSE '[]'::jsonb END
-  )
-    WITH ORDINALITY x(value, ord)
+  ) WITH ORDINALITY x(value, ord)
   WHERE bi.income_expense_id IN (SELECT id FROM picked)
 ), photos AS MATERIALIZED (
   SELECT r.voucher_id, jsonb_agg(r.value ORDER BY r.pos) AS list
@@ -483,11 +484,6 @@ WITH picked AS MATERIALIZED (
   FROM public.material_purchase_items pi
   JOIN public.materials m ON m.id = pi.material_id
   WHERE pi.purchase_id IN (SELECT id FROM purchases)
-), usage_left AS MATERIALIZED (
-  SELECT ui.usage_id, ui.material_id, SUM(ui.quantity) AS quantity
-  FROM public.material_usage_items ui
-  WHERE ui.usage_id IN (SELECT used_usage_id FROM purchase_lines)
-  GROUP BY ui.usage_id, ui.material_id
 ), receipts AS MATERIALIZED (
   SELECT mp.income_expense_id AS voucher_id, mp.voucher_total,
     jsonb_build_object('purchase_id', mp.id, 'code', mp.code,
@@ -499,18 +495,20 @@ WITH picked AS MATERIALIZED (
           'material_name', l.material_name, 'unit', l.unit,
           'quantity', l.quantity, 'unit_price', l.unit_price,
           'line_total', COALESCE(l.paid_amount, l.line_total), 'source_text', l.source_text,
-          'used_quantity', LEAST(l.used_quantity, COALESCE(ul.quantity, 0)),
-          'used_added', l.used_added,
-          'used_job_id', CASE WHEN COALESCE(ul.quantity, 0) > 0 THEN u.job_id END,
-          'used_job_title', CASE WHEN COALESCE(ul.quantity, 0) > 0 THEN j.title END,
-          'used_at_place', COALESCE(ul.quantity > 0 AND u.job_id IS NULL, false))
+          'used_quantity', still.used, 'used_added', l.used_added,
+          'used_job_id', CASE WHEN still.used > 0 THEN u.job_id END,
+          'used_job_title', CASE WHEN still.used > 0 THEN j.title END,
+          'used_at_place', still.used > 0 AND u.job_id IS NULL)
         ORDER BY l.line_no NULLS LAST, l.material_name, l.id)
         FILTER (WHERE l.id IS NOT NULL), '[]')
     ) AS body
   FROM purchases mp
   LEFT JOIN purchase_lines l ON l.purchase_id = mp.id
-  LEFT JOIN usage_left ul ON ul.usage_id = l.used_usage_id
-    AND ul.material_id = l.material_id
+  LEFT JOIN LATERAL (
+    SELECT LEAST(l.used_quantity, COALESCE(sum(ui.quantity), 0)) AS used
+    FROM public.material_usage_items ui
+    WHERE ui.usage_id = l.used_usage_id AND ui.material_id = l.material_id
+  ) still ON true
   LEFT JOIN public.material_usages u ON u.id = l.used_usage_id
   LEFT JOIN public.jobs j ON j.id = u.job_id
   GROUP BY mp.id, mp.income_expense_id, mp.code, mp.purchase_date,
@@ -559,14 +557,18 @@ WITH picked AS MATERIALIZED (
   SELECT c.voucher_id, ju.job_id,
     jsonb_agg(jsonb_build_object('material_id', ju.material_id,
       'material_name', ju.material_name, 'unit', ju.unit,
-      'quantity', ju.quantity, 'manual_quantity', GREATEST(ju.quantity
-        - COALESCE((SELECT SUM(CASE WHEN jr.voucher_id = c.voucher_id
-          THEN jr.added ELSE jr.need END)
-          FROM job_received jr WHERE jr.job_id = ju.job_id
-            AND jr.material_id = ju.material_id), 0), 0))
+      'quantity', ju.quantity, 'manual_quantity', CASE WHEN r.added > 0
+        THEN LEAST(GREATEST(ju.quantity - r.added - r.others, 0), r.need - r.added)
+        ELSE GREATEST(ju.quantity - r.others, 0) END)
       ORDER BY ju.material_name, ju.material_id) AS list
   FROM candidates c
   JOIN job_used ju ON ju.job_id = c.id
+  CROSS JOIN LATERAL (
+    SELECT COALESCE(sum(jr.need) FILTER (WHERE jr.voucher_id = c.voucher_id), 0) AS need,
+      COALESCE(sum(jr.added) FILTER (WHERE jr.voucher_id = c.voucher_id), 0) AS added,
+      COALESCE(sum(jr.need) FILTER (WHERE jr.voucher_id IS DISTINCT FROM c.voucher_id), 0) AS others
+    FROM job_received jr WHERE jr.job_id = ju.job_id AND jr.material_id = ju.material_id
+  ) r
   GROUP BY c.voucher_id, ju.job_id
 ), jobs AS MATERIALIZED (
   SELECT c.voucher_id,
@@ -1287,8 +1289,9 @@ BEGIN
 END
 $fn$;
 
--- Thu hồi phần phiếu nhập này đã cộng vào phiếu xuất. p_lines là bộ dòng mới
--- khi sửa, còn NULL nghĩa là gỡ hẳn. Kết quả giữ lại phần ghi tay để store dùng.
+-- Với từng cặp phiếu xuất và món: phiếu nhập này phải trả lại bao nhiêu, phần ghi tay
+-- còn giữ bao nhiêu. p_lines là bộ dòng mới khi sửa, NULL là gỡ hẳn. Công thức có lời
+-- giải ở docs/he-thong/09-kho-vat-tu.md, mục «Ghi tay, có nguồn và cộng thêm».
 CREATE OR REPLACE FUNCTION public.material_flow_clear_pairs_v1(
   p_purchase_id uuid,
   p_organization_id uuid,
@@ -1321,8 +1324,7 @@ AS $fn$
     SELECT pi.used_usage_id AS usage_id, pi.material_id,
       COALESCE(sum(pi.used_quantity), 0) AS cu_dung,
       COALESCE(sum(pi.used_added), 0) AS cu_cong,
-      COALESCE(sum(COALESCE(pi.paid_amount, pi.line_total)), 0)
-        / NULLIF(sum(pi.quantity), 0) AS unit_cost
+      max(pi.used_unit_cost) AS unit_cost
     FROM public.material_purchase_items pi
     WHERE pi.purchase_id = p_purchase_id AND pi.used_usage_id IS NOT NULL
     GROUP BY pi.used_usage_id, pi.material_id
@@ -1368,26 +1370,20 @@ AS $fn$
     SELECT k.*, LEAST(k.r, k.cu_cong,
       GREATEST(k.r - k.khac_cong, k.giu)) AS tra
     FROM with_keep k
-  ), calculated AS (
-    SELECT r.*,
-      GREATEST(r.r - r.tra - r.khac_dung, 0) AS du,
-      CASE WHEN r.cu_cong > 0
-        THEN LEAST(GREATEST(r.r - r.tra - r.khac_dung, 0),
-          r.cu_dung - r.cu_cong)
-        ELSE GREATEST(r.r - r.tra - r.khac_dung, 0)
-      END AS tay
-    FROM with_return r
-  ), result AS (
-    SELECT c.*, GREATEST(c.moi - c.tay, 0) AS cong
-    FROM calculated c
+  ), with_left AS (
+    SELECT t.*, GREATEST(t.r - t.tra - t.khac_dung, 0) AS du
+    FROM with_return t
   )
   SELECT COALESCE(jsonb_agg(jsonb_build_object(
-    'usage_id', usage_id, 'material_id', material_id,
-    'returned', tra, 'manual', tay, 'unit_cost', unit_cost
+    'usage_id', usage_id, 'material_id', material_id, 'returned', tra,
+    'manual', CASE WHEN cu_cong > 0 THEN LEAST(du, cu_dung - cu_cong) ELSE du END,
+    'unit_cost', unit_cost
   ) ORDER BY usage_id, material_id), '[]')
-  FROM result
+  FROM with_left
 $fn$;
 
+-- Trả lại phần phiếu nhập này đã cộng vào phiếu xuất rồi xoá các dòng của nó.
+-- Kết quả đưa số trả lại và phần ghi tay cho bước ghi dòng mới.
 CREATE OR REPLACE FUNCTION public.material_flow_clear_receipt_v1(
   p_purchase_id uuid,
   p_lines jsonb DEFAULT NULL
@@ -1448,6 +1444,8 @@ BEGIN
   ), rows AS (
     SELECT ui.id, ui.quantity, ui.unit_cost_at_usage, p.returned,
       p.unit_cost,
+      sum(ui.quantity) OVER (PARTITION BY ui.usage_id, ui.material_id) AS pair_quantity,
+      sum(ui.quantity * ui.unit_cost_at_usage) OVER (PARTITION BY ui.usage_id, ui.material_id) AS pair_cost,
       COALESCE(sum(ui.quantity) OVER (
         PARTITION BY ui.usage_id, ui.material_id
         ORDER BY ui.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
@@ -1457,46 +1455,29 @@ BEGIN
       AND p.material_id = ui.material_id
   ), allocated AS (
     SELECT r.*, LEAST(r.quantity,
-      GREATEST(r.returned - r.before_quantity, 0)) AS returned_row
+      GREATEST(r.returned - r.before_quantity, 0)) AS returned_row,
+      (r.pair_cost - r.returned * r.unit_cost) / NULLIF(r.pair_quantity - r.returned, 0) AS cost_left
     FROM rows r
   )
   SELECT COALESCE(jsonb_agg(jsonb_build_object(
-    'id', id, 'quantity', quantity, 'unit_cost', unit_cost,
-    'old_cost', unit_cost_at_usage, 'returned_row', returned_row
+    'id', id, 'quantity', quantity, 'returned_row', returned_row,
+    'unit_cost', CASE WHEN cost_left >= 0 THEN round(cost_left, 2) ELSE unit_cost_at_usage END
   )), '[]')
   INTO v_alloc
-  FROM allocated
-  WHERE returned_row > 0;
+  FROM allocated;
 
-  SELECT count(*) INTO v_expected
-  FROM jsonb_to_recordset(v_alloc) AS x(
-    id uuid, quantity numeric, unit_cost numeric,
-    old_cost numeric, returned_row numeric
-  );
+  v_expected := jsonb_array_length(v_alloc);
   DELETE FROM public.material_usage_items ui
   WHERE ui.id IN (
     SELECT x.id
-    FROM jsonb_to_recordset(v_alloc) AS x(
-      id uuid, quantity numeric, unit_cost numeric,
-      old_cost numeric, returned_row numeric
-    )
+    FROM jsonb_to_recordset(v_alloc) AS x(id uuid, quantity numeric, unit_cost numeric, returned_row numeric)
     WHERE x.returned_row >= x.quantity
   );
   GET DIAGNOSTICS v_deleted = ROW_COUNT;
   UPDATE public.material_usage_items ui
   SET quantity = ui.quantity - x.returned_row,
-      unit_cost_at_usage = CASE
-        WHEN (x.quantity - x.returned_row) <= 0 THEN x.old_cost
-        WHEN (x.quantity * x.old_cost - x.returned_row * x.unit_cost)
-          / (x.quantity - x.returned_row) >= 0
-        THEN round((x.quantity * x.old_cost - x.returned_row * x.unit_cost)
-          / (x.quantity - x.returned_row), 2)
-        ELSE x.old_cost
-      END
-  FROM jsonb_to_recordset(v_alloc) AS x(
-    id uuid, quantity numeric, unit_cost numeric,
-    old_cost numeric, returned_row numeric
-  )
+      unit_cost_at_usage = x.unit_cost
+  FROM jsonb_to_recordset(v_alloc) AS x(id uuid, quantity numeric, unit_cost numeric, returned_row numeric)
   WHERE ui.id = x.id AND x.returned_row < x.quantity;
   GET DIAGNOSTICS v_reduced = ROW_COUNT;
   IF v_deleted + v_reduced <> v_expected THEN
@@ -1620,22 +1601,17 @@ BEGIN
   )
   INSERT INTO public.material_purchase_items (
     organization_id, purchase_id, line_no, material_id, quantity, unit_price, paid_amount, source_text,
-    used_usage_id, used_quantity, used_added
+    used_usage_id, used_quantity, used_added, used_unit_cost
   )
   SELECT v_purchase.organization_id, p_purchase_id, n.line_no, n.material_id, n.quantity, round(n.line_total / n.quantity, 2),
     n.line_total, left(n.source_text, 500), n.usage_id, COALESCE(n.use_quantity, 0),
-    COALESCE(LEAST(n.use_quantity, GREATEST(n.needed_so_far - n.by_hand, 0)), 0)
+    COALESCE(LEAST(n.use_quantity, GREATEST(n.needed_so_far - n.by_hand, 0)), 0),
+    round(sum(n.line_total) OVER (PARTITION BY n.material_id) / sum(n.quantity) OVER (PARTITION BY n.material_id), 2)
   FROM needed n;
 
   WITH uses AS (
     SELECT pi.used_usage_id AS usage_id, pi.material_id, sum(pi.used_added) AS added,
-      (
-        SELECT sum(COALESCE(bought.paid_amount, bought.line_total))
-          / sum(bought.quantity)
-        FROM public.material_purchase_items bought
-        WHERE bought.purchase_id = p_purchase_id
-          AND bought.material_id = pi.material_id
-      ) AS unit_cost
+      max(pi.used_unit_cost) AS unit_cost
     FROM public.material_purchase_items pi
     WHERE pi.purchase_id = p_purchase_id
       AND pi.used_usage_id IS NOT NULL
@@ -1690,6 +1666,118 @@ BEGIN
     last_used_at = now();
 END
 $fn$;
+
+-- Chép nguyên hàm đang chạy (20261126180450), chỉ thêm một khối sau khi ghi các dòng mới.
+CREATE OR REPLACE FUNCTION public.save_job_material_usage_v1(p_job_id uuid, p_usage_date date, p_notes text, p_items jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ VOLATILE
+ SECURITY INVOKER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+DECLARE
+  v_id      uuid;
+  v_deleted uuid;
+  v_removed boolean := false;
+  v_header  jsonb;
+  v_items   jsonb := '[]'::jsonb;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Chưa đăng nhập' USING ERRCODE = '42501';
+  END IF;
+  IF p_job_id IS NULL THEN
+    RAISE EXCEPTION 'Thiếu mã công việc' USING ERRCODE = '22023';
+  END IF;
+  IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array' OR jsonb_array_length(p_items) > 500 THEN
+    RAISE EXCEPTION 'Danh sách vật tư phải là mảng (tối đa 500 dòng)' USING ERRCODE = '22023';
+  END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_items) e
+              WHERE jsonb_typeof(e) <> 'object'
+                 OR jsonb_typeof(e -> 'material_id') IS DISTINCT FROM 'string'
+                 OR jsonb_typeof(e -> 'quantity') IS DISTINCT FROM 'number'
+                 OR jsonb_typeof(e -> 'unit_cost_at_usage') IS DISTINCT FROM 'number') THEN
+    RAISE EXCEPTION 'Mỗi dòng cần material_id (chuỗi), quantity và unit_cost_at_usage (số)' USING ERRCODE = '22023';
+  END IF;
+
+  -- Khoá tư vấn theo công việc TRƯỚC khi tra phiếu: hai lần lưu đầu tiên cùng lúc không cùng tạo phiếu (lần sau thấy phiếu
+  -- lần trước vừa tạo và đi nhánh sửa). Không khoá dòng công việc (sẽ đòi quyền sửa công việc).
+  PERFORM pg_advisory_xact_lock(hashtextextended('save_job_material_usage_v1:' || p_job_id::text, 0));
+
+  SELECT u.id INTO v_id FROM public.material_usages u WHERE u.job_id = p_job_id;
+
+  IF v_id IS NOT NULL THEN
+    -- Luồng hôm nay vốn UPDATE đầu phiếu: FOR UPDATE đòi đúng quyền đó (xem + sửa vật tư).
+    PERFORM 1 FROM public.material_usages WHERE id = v_id FOR UPDATE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Không sửa được phiếu xuất của công việc này: tài khoản chưa có quyền sửa, hoặc phiếu vừa bị xoá. Tải lại để kiểm tra.' USING ERRCODE = 'P0002';
+    END IF;
+    UPDATE public.material_usages SET usage_date = p_usage_date, notes = p_notes WHERE id = v_id;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Không sửa được phiếu xuất của công việc này: tài khoản chưa có quyền sửa, hoặc phiếu vừa bị xoá. Tải lại để kiểm tra.' USING ERRCODE = 'P0002';
+    END IF;
+    DELETE FROM public.material_usage_items WHERE usage_id = v_id;
+    IF EXISTS (SELECT 1 FROM public.material_usage_items WHERE usage_id = v_id) THEN
+      RAISE EXCEPTION 'Chưa gỡ được vật tư cũ của công việc: tài khoản chưa có quyền xoá dòng. Chưa lưu thay đổi nào.' USING ERRCODE = '42501';
+    END IF;
+    IF jsonb_array_length(p_items) = 0 THEN
+      DELETE FROM public.material_usages WHERE id = v_id RETURNING id INTO v_deleted;
+      v_removed := v_deleted IS NOT NULL;
+    END IF;
+  ELSIF jsonb_array_length(p_items) = 0 THEN
+    RETURN jsonb_build_object('usage_id', NULL, 'usage', NULL, 'removed', false, 'items', '[]'::jsonb);
+  ELSE
+    INSERT INTO public.material_usages (job_id, usage_date, notes)
+    VALUES (p_job_id, p_usage_date, p_notes)
+    RETURNING id INTO v_id;
+  END IF;
+
+  IF jsonb_array_length(p_items) > 0 THEN
+    WITH ins AS (
+      INSERT INTO public.material_usage_items (usage_id, material_id, quantity, unit_cost_at_usage)
+      SELECT v_id, (t.e ->> 'material_id')::uuid, (t.e ->> 'quantity')::numeric, (t.e ->> 'unit_cost_at_usage')::numeric
+        FROM jsonb_array_elements(p_items) WITH ORDINALITY AS t(e, n)
+       ORDER BY t.n
+      RETURNING id, usage_id, material_id, quantity, unit_cost_at_usage
+    )
+    SELECT coalesce(jsonb_agg(jsonb_build_object('id', ins.id, 'usage_id', ins.usage_id, 'material_id', ins.material_id,
+                                                 'quantity', ins.quantity, 'unit_cost_at_usage', ins.unit_cost_at_usage)
+                              ORDER BY ins.material_id, ins.id), '[]'::jsonb)
+      INTO v_items FROM ins;
+  END IF;
+
+  -- Phần thêm: người dùng hạ số ở phiếu xuất thì phần dùng ngay của các phiếu nhập nối vào đây hạ theo, phiếu cũ trước.
+  -- Nhờ vậy gỡ hay sửa một phiếu nhập về sau chỉ trả lại đúng phần nó còn giữ, với đúng giá đang ghi ở phiếu xuất.
+  IF NOT v_removed THEN
+    WITH linked AS (
+      SELECT pi.id, pi.used_quantity, COALESCE(rec.unit_cost, pi.used_unit_cost) AS unit_cost,
+        GREATEST(COALESCE(rec.quantity, 0) - COALESCE(sum(pi.used_quantity) OVER (
+          PARTITION BY pi.material_id ORDER BY mp.created_at DESC, mp.id DESC, pi.line_no, pi.id
+          ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0), 0) AS con
+      FROM public.material_purchase_items pi
+      JOIN public.material_purchases mp ON mp.id = pi.purchase_id
+      LEFT JOIN (
+        SELECT ui.material_id, sum(ui.quantity) AS quantity,
+          round(sum(ui.quantity * ui.unit_cost_at_usage) / sum(ui.quantity), 2) AS unit_cost
+        FROM public.material_usage_items ui WHERE ui.usage_id = v_id GROUP BY ui.material_id
+      ) rec ON rec.material_id = pi.material_id
+      WHERE pi.used_usage_id = v_id
+    )
+    UPDATE public.material_purchase_items pi
+    SET used_quantity = LEAST(l.used_quantity, l.con),
+      used_added = GREATEST(pi.used_added - GREATEST(l.used_quantity - l.con, 0), 0),
+      used_unit_cost = l.unit_cost
+    FROM linked l
+    WHERE pi.id = l.id;
+  END IF;
+
+  IF NOT v_removed THEN
+    SELECT jsonb_build_object('id', u.id, 'job_id', u.job_id, 'code', u.code, 'usage_date', u.usage_date, 'notes', u.notes,
+                              'organization_id', u.organization_id)
+      INTO v_header FROM public.material_usages u WHERE u.id = v_id;
+  END IF;
+  RETURN jsonb_build_object('usage_id', v_id, 'usage', v_header, 'removed', v_removed, 'items', v_items);
+END;
+$function$;
 
 -- Xoá câu trả lời «bỏ qua», «chờ hàng về» của một phiếu chi và của các việc vừa có vật tư. Giữ bản đọc AI.
 CREATE OR REPLACE FUNCTION public.material_flow_answered_v1(p_voucher_id uuid, p_job_ids uuid[])

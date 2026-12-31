@@ -3,7 +3,7 @@ import { Label } from "@/components/ui/label";
 import { formatQuantity } from "@/lib/materials/quantity";
 import type { DraftProblem, FlowVoucher, ReceiptDraft, ReceiptDraftLine } from "@/types/materialFlow";
 import { QuantityInput } from "./QuantityStepper";
-import { patchLine } from "./ReceiptDraftUtils";
+import { patchLine, receiptJobsFor } from "./ReceiptDraftUtils";
 
 const useValue = (line: ReceiptDraftLine) => {
   if (line.use?.target === "JOB") return `JOB:${line.use.job_id}`;
@@ -62,15 +62,11 @@ export default function ReceiptLineUse({ line, draft, voucher, unit, busy, lineP
         {!voucher.building_is_virtual && !voucher.room_id && voucher.building_name && (
           <option value="PLACE">Tại {voucher.building_name}, không kèm việc</option>
         )}
-        {voucher.jobs.map((job) => (
-          <option key={job.id} value={`JOB:${job.id}`}>
-            Việc: {job.title} ({job.room_name ?? voucher.building_code ?? ""})
-          </option>
-        ))}
+        {receiptJobsFor(voucher, draft).map((job) => <option key={job.id} value={`JOB:${job.id}`}>{job.label}</option>)}
       </select>
       <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
     </div>
-    {line.use && line.quantity !== null && line.quantity > 1 && (
+    {line.use && line.quantity !== null && (line.quantity > 1 || usedQuantity !== quantity) && (
       <div className="mt-2 flex items-center gap-2 text-sm">
         <Label htmlFor={`used-${line.key}`} className="shrink-0">Dùng ngay</Label>
         <QuantityInput

@@ -60,6 +60,13 @@ export function linePrice(line: AmountLine, materials: readonly MatchMaterial[])
   return price > 0 && line.quantity && line.quantity > 0 ? price * line.quantity : null;
 }
 
+/** Tiền của dòng có hợp với số lượng đang ghi, theo giá mua lần trước. Món chưa có giá thì chưa biết, coi như không. */
+export function priceFits(line: AmountLine, materials: readonly MatchMaterial[]): boolean {
+  const price = linePrice(line, materials);
+  const amount = line.line_total ?? 0;
+  return price !== null && amount >= price * 0.6 && amount <= price * 1.6;
+}
+
 /** Trọng số để ước tính: giá lần trước; món chưa có giá thì chia đều phần các món kia chưa dùng hết. */
 function estimateWeights(prices: ReadonlyArray<number | null>, total: number): ReadonlyArray<number | null> {
   const known = sumOf(prices.map(price => price ?? 0));

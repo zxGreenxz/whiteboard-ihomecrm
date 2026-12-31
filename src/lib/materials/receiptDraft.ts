@@ -1,7 +1,7 @@
 // Dựng bản nháp «Nhập kho» từ phiếu chi: món, số lượng, tiền, nơi dùng, và vì sao cần người xem lại.
 import type { FlowReceipt, FlowVoucher, LineUse, MaterialAiReading, MaterialMatchData, ReceiptDraft, ReceiptDraftLine } from '@/types/materialFlow';
 import { formatVND } from '@/lib/utils';
-import { allocateAmounts, allocateLineAmounts, linePrice, splitEstimate } from './amounts';
+import { allocateAmounts, allocateLineAmounts, linePrice, priceFits, splitEstimate } from './amounts';
 import { buildDraftLines, classifyLines, genericTitleLine, imageBelongs, stripWorking, type WorkingLine } from './draftLines';
 import { draftBalance, toReceiveInput, validateReceiptDraft } from './receiptValidation';
 import { titleKind } from './titleKind';
@@ -86,9 +86,7 @@ function quantityUnsure({ voucher, lines, ai, data }: DraftState): boolean {
   const only = lines.length === 1 && voucher.room_id ? lines[0] : undefined;
   if (!only) return true;
   if (ai?.lines.some(item => item.material_id === only.material_id && (item.quantity ?? 1) === 1)) return false;
-  const price = linePrice(only, data.materials);
-  const amount = only.line_total ?? 0;
-  return price === null || amount < price * 0.6 || amount > price * 1.6;
+  return !priceFits(only, data.materials);
 }
 
 function oddPrice(line: WorkingLine, data: MaterialMatchData): boolean {

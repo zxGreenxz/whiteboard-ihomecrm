@@ -126,4 +126,19 @@ describe('ghi lại và gỡ phiếu nhập', () => {
     );
     expect(Number(row.cost)).toBeGreaterThan(0);
   }));
+
+  it('giữ giá bình quân của mọi dòng cùng món để dùng khi hoàn tác', () => m.ca(async () => {
+    const job = await m.viec();
+    const voucher = await m.phieu({ total_amount: 120 });
+    const received = ok(await m.nhap(NGUOI.chu, await m.loiGoiNhap(voucher, [
+      dongNhap({ material_id: MON.xa, quantity: 2, line_total: 20,
+        use: { target: 'JOB', job_id: job, quantity: 1 } }),
+      dongNhap({ material_id: MON.xa, quantity: 1, line_total: 100 }),
+    ])));
+    const rows = await m.dong<{ used_unit_cost: string }>(
+      'SELECT used_unit_cost FROM public.material_purchase_items '
+        + 'WHERE purchase_id = $1 ORDER BY line_no', [received.purchase_id],
+    );
+    expect(rows.map((row) => Number(row.used_unit_cost))).toEqual([40, 40]);
+  }));
 });

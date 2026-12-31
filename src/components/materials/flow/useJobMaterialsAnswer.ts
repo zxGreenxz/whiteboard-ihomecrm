@@ -1,8 +1,10 @@
 import { useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { toast } from 'sonner';
 import { useAnswerJobMaterials, useDecideMaterialFlow } from '@/hooks/materials/useMaterialFlow';
-import { toJobAnswerInput, type JobSuggestions } from '@/lib/materials/jobSuggest';
+import { voucherUse } from '@/lib/materials/jobAnswer';
+import { toJobAnswerInput, type JobMaterialSuggestion, type JobSuggestions } from '@/lib/materials/jobSuggest';
 import { MaterialFlowConflictError } from '@/lib/materials/flowError';
+import { isValidQuantity } from '@/lib/materials/quantity';
 import type { FlowJob, FlowVoucher, MatchMaterial } from '@/types/materialFlow';
 
 export interface PickedJobMaterial { key: string; material_id: string | null; quantity: number }
@@ -10,8 +12,9 @@ export interface JobMaterialRowState { checked: boolean; quantity: number | null
 
 interface TouchedAnswer {
   jobId: string;
-  rows: Map<string, JobMaterialRowState>;
-  extraItems: JobSuggestions['items'];
+  /** Chỉ giữ phần người dùng đã đổi; phần chưa đụng tới vẫn theo gợi ý mới nhất. */
+  rows: ReadonlyMap<string, Partial<JobMaterialRowState>>;
+  extraItems: readonly JobMaterialSuggestion[];
   pickerKey: string | null;
 }
 
@@ -27,7 +30,9 @@ export interface UseJobMaterialsAnswerArgs {
   disabled: boolean;
 }
 
-function defaultRow(item: JobSuggestions['items'][number], blocked: ReadonlySet<string>): JobMaterialRowState {
+const emptyAnswer = (jobId: string): TouchedAnswer => ({ jobId, rows: new Map(), extraItems: [], pickerKey: null });
+
+function defaultRow(item: JobMaterialSuggestion, blocked: ReadonlySet<string>): JobMaterialRowState {
   return {
     checked: item.checked && !(item.voucher_id && blocked.has(item.voucher_id)),
     quantity: Number.isFinite(item.quantity) && item.quantity > 0 ? item.quantity : 1,
@@ -35,87 +40,37 @@ function defaultRow(item: JobSuggestions['items'][number], blocked: ReadonlySet<
   };
 }
 
-function answerItems(
-  suggestions: JobSuggestions,
-  active: TouchedAnswer,
-): JobSuggestions['items'] {
-  const suggestionItems = suggestions.items.filter((item) => {
-    if (item.source === 'voucher') return true;
-    const row = active.rows.get(item.key);
-    const selectedMaterialId = row?.materialId ?? item.material_id;
-    return !active.extraItems.some((extra) => {
-      const extraRow = active.rows.get(extra.key);
-      return (extraRow?.materialId ?? extra.material_id) === selectedMaterialId;
-    });
-  });
-  const suggestionKeys = new Set(suggestions.items.map((item) => item.key));
-  return [
-    ...suggestionItems,
-    ...active.extraItems.filter((extra) => !suggestionKeys.has(extra.key)),
-  ];
-}
-
-function pickedRows(
-  rows: Map<string, JobMaterialRowState>,
-  item: JobSuggestions['items'][number],
-  materialId: string,
-  items: JobSuggestions['items'],
-  blocked: ReadonlySet<string>,
-): Map<string, JobMaterialRowState> {
-  const next = new Map(rows);
-  const currentRow = next.get(item.key) ?? defaultRow(item, blocked);
-  const duplicates = items.filter((candidate) => {
-    const candidateRow = next.get(candidate.key) ?? defaultRow(candidate, blocked);
-    return candidate.key !== item.key && candidateRow.materialId === materialId
-      && !(item.source === 'voucher' && candidate.source === 'voucher');
-  });
-  const voucherDuplicates = duplicates.filter((candidate) => candidate.source === 'voucher');
-  if (item.source === 'voucher') {
-    next.set(item.key, { ...currentRow, materialId, checked: true });
-    for (const duplicate of duplicates) {
-      if (duplicate.source === 'voucher') continue;
-      const duplicateRow = next.get(duplicate.key) ?? defaultRow(duplicate, blocked);
-      next.set(duplicate.key, { ...duplicateRow, checked: false });
-    }
-  } else if (voucherDuplicates.length > 0) {
-    next.set(item.key, { ...currentRow, materialId, checked: false });
-    for (const duplicate of voucherDuplicates) {
-      const duplicateRow = next.get(duplicate.key) ?? defaultRow(duplicate, blocked);
-      next.set(duplicate.key, { ...duplicateRow, checked: true });
-    }
-  } else if (duplicates.length > 0) {
-    next.set(item.key, { ...currentRow, materialId, checked: false });
-    const duplicate = duplicates[0];
-    const duplicateRow = next.get(duplicate.key) ?? defaultRow(duplicate, blocked);
-    next.set(duplicate.key, { ...duplicateRow, checked: true });
-  } else {
-    next.set(item.key, { ...currentRow, materialId, checked: true });
+/** Danh sách đang hiện: gợi ý mới nhất, chồng lên là phần người dùng đã đổi. */
+function shownAnswer(suggestions: JobSuggestions, active: TouchedAnswer) {
+  const blocked = new Set(suggestions.blocked_voucher_ids);
+  const rowOf = (item: JobMaterialSuggestion) => ({ ...defaultRow(item, blocked), ...active.rows.get(item.key) });
+  // Phiếu chi hiện ra sau, đúng món đã thêm tay: chỉ để lại dòng phiếu chi, giữ số đã gõ.
+  const replaced = new Map<string, JobMaterialSuggestion>();
+  for (const extra of active.extraItems) {
+    const row = rowOf(extra);
+    const voucher = row.checked && suggestions.items.find((item) => (
+      item.source === 'voucher' && item.material_id === row.materialId && rowOf(item).checked
+      && !active.rows.has(item.key) && !replaced.has(item.key)
+    ));
+    if (voucher) replaced.set(voucher.key, extra);
   }
-  return next;
+  const hidden = new Set(replaced.values());
+  const addedByHand = new Set(active.extraItems.map((extra) => rowOf(extra).materialId));
+  const items = [
+    ...suggestions.items.filter((item) => item.source === 'voucher' || !addedByHand.has(rowOf(item).materialId)),
+    ...active.extraItems.filter((extra) => !hidden.has(extra)),
+  ];
+  const rows = Object.fromEntries(items.map((item) => {
+    const extra = replaced.get(item.key);
+    return [item.key, extra ? { ...rowOf(item), ...active.rows.get(extra.key) } : rowOf(item)];
+  }));
+  return { items, rows, replaced };
 }
 
 function useTouchedAnswer(job: FlowJob, suggestions: JobSuggestions) {
-  const [draft, setDraft] = useState<TouchedAnswer>(() => ({
-    jobId: job.id,
-    rows: new Map(),
-    extraItems: [],
-    pickerKey: null,
-  }));
-  const active = useMemo(() => draft.jobId === job.id ? draft : {
-    jobId: job.id,
-    rows: new Map<string, JobMaterialRowState>(),
-    extraItems: [],
-    pickerKey: null,
-  }, [draft, job.id]);
-  const blocked = useMemo(() => new Set(suggestions.blocked_voucher_ids), [suggestions.blocked_voucher_ids]);
-  const items = useMemo(
-    () => answerItems(suggestions, active),
-    [active, suggestions],
-  );
-  const rows = useMemo(() => Object.fromEntries(items.map((item) => [
-    item.key,
-    active.rows.get(item.key) ?? defaultRow(item, blocked),
-  ])), [active.rows, blocked, items]);
+  const [draft, setDraft] = useState<TouchedAnswer>(() => emptyAnswer(job.id));
+  const active = useMemo(() => draft.jobId === job.id ? draft : emptyAnswer(job.id), [draft, job.id]);
+  const { items, rows, replaced } = useMemo(() => shownAnswer(suggestions, active), [suggestions, active]);
 
   const setActive = (update: (current: TouchedAnswer) => TouchedAnswer) => {
     setDraft((current) => update(current.jobId === job.id ? current : active));
@@ -123,32 +78,34 @@ function useTouchedAnswer(job: FlowJob, suggestions: JobSuggestions) {
   const setPickerKey: Dispatch<SetStateAction<string | null>> = (value) => {
     setActive((current) => ({ ...current, pickerKey: typeof value === 'function' ? value(current.pickerKey) : value }));
   };
-  const changeRow = (item: JobSuggestions['items'][number], patch: Partial<JobMaterialRowState>) => {
+  /** Dòng phiếu chi đang thay cho một dòng thêm tay thì nhận luôn phần đã gõ ở dòng đó. */
+  const touch = (current: TouchedAnswer, item: JobMaterialSuggestion, patch: Partial<JobMaterialRowState>): TouchedAnswer => {
+    const extra = replaced.get(item.key);
+    const typed = extra && current.rows.get(extra.key);
+    return {
+      ...current,
+      rows: new Map(current.rows).set(item.key, { ...typed, ...current.rows.get(item.key), ...patch }),
+      extraItems: current.extraItems.filter((candidate) => candidate !== extra),
+    };
+  };
+  const changeRow = (item: JobMaterialSuggestion, patch: Partial<JobMaterialRowState>) => {
+    setActive((current) => touch(current, item, patch));
+  };
+  const pickMaterial = (item: JobMaterialSuggestion, materialId: string) => {
+    const isVoucher = item.source === 'voucher';
+    const same = items.filter((other) => (
+      other.key !== item.key && rows[other.key].materialId === materialId && !(isVoucher && other.source === 'voucher')
+    ));
+    // Hai dòng cùng món thì chỉ một dòng được tích: ưu tiên dòng phiếu chi, rồi tới dòng có sẵn.
+    const vouchers = same.filter((other) => other.source === 'voucher');
+    const kept = vouchers.length > 0 ? vouchers : same.slice(0, 1);
     setActive((current) => {
-      const previous = current.rows.get(item.key) ?? defaultRow(item, blocked);
-      const next = new Map(current.rows);
-      next.set(item.key, { ...previous, ...patch });
-      return { ...current, rows: next };
+      let next = touch(current, item, { materialId, checked: isVoucher || same.length === 0 });
+      for (const other of isVoucher ? same : kept) next = touch(next, other, { checked: !isVoucher });
+      return { ...next, pickerKey: null };
     });
   };
-  const pickMaterial = (item: JobSuggestions['items'][number], materialId: string) => {
-    setActive((current) => ({
-      ...current,
-      rows: pickedRows(current.rows, item, materialId, items, blocked),
-      pickerKey: null,
-    }));
-  };
-  return {
-    draft: active,
-    extraItems: active.extraItems,
-    pickerKey: active.pickerKey,
-    setActive,
-    setPickerKey,
-    changeRow,
-    pickMaterial,
-    items,
-    rows,
-  };
+  return { extraItems: active.extraItems, pickerKey: active.pickerKey, setActive, setPickerKey, changeRow, pickMaterial, items, rows };
 }
 
 export type JobMaterialsAnswerController = ReturnType<typeof useJobMaterialsAnswer>;
@@ -251,8 +208,9 @@ function useAnswerItems(
       state.setPickerKey(null);
       return;
     }
-    const item: JobSuggestions['items'][number] = {
-      key: `extra:${material.id}`,
+    // Khoá riêng cho mỗi lần thêm: thêm A, đổi thành B rồi thêm A lần nữa vẫn là hai dòng.
+    const item: JobMaterialSuggestion = {
+      key: `extra:${crypto.randomUUID()}`,
       material_id: material.id,
       name: material.name,
       unit: material.unit,
@@ -264,17 +222,10 @@ function useAnswerItems(
       checked: true,
       reason: 'Đã chọn thêm vật tư.',
     };
-    state.setActive((current) => ({
-      ...current,
-      extraItems: current.extraItems.some((candidate) => candidate.key === item.key)
-        ? current.extraItems
-        : [...current.extraItems, item],
-      rows: new Map(current.rows).set(item.key, { checked: true, quantity: 1, materialId: material.id }),
-      pickerKey: null,
-    }));
+    state.setActive((current) => ({ ...current, extraItems: [...current.extraItems, item], pickerKey: null }));
   };
-  const removeItem = (item: JobSuggestions['items'][number]) => {
-    if (!state.draft.extraItems.some((extra) => extra.key === item.key)) {
+  const removeItem = (item: JobMaterialSuggestion) => {
+    if (!state.extraItems.some((extra) => extra.key === item.key)) {
       state.changeRow(item, { checked: false });
       return;
     }
@@ -293,12 +244,18 @@ export function useJobMaterialsAnswer(args: UseJobMaterialsAnswerArgs) {
     const row = state.rows[item.key];
     return row?.checked ? [{ key: item.key, material_id: row.materialId, quantity: row.quantity ?? 0 }] : [];
   }), [state.items, state.rows]);
+  const invalid = state.items.some((item) => {
+    const { checked, quantity, materialId } = state.rows[item.key];
+    return checked && (!isValidQuantity(quantity) || Boolean(voucherUse(item, quantity, materialId)?.refused));
+  });
   const submit = useAnswerSubmit(args, picked);
   const items = useAnswerItems(state, args.materials);
   return {
     ...state,
     ...items,
     picked,
+    /** Có dòng đang tích mà chưa ghi được: thiếu số, hoặc món mới dùng nhiều hơn số mua. */
+    invalid,
     ...submit,
   };
 }

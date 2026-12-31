@@ -52,12 +52,11 @@ interface ActionsProps {
 
 function CollapsedActions({ answer, onExpand, disabled }: ActionsProps) {
   const count = answer.picked.length;
-  const invalid = answer.picked.some(({ quantity }) => !Number.isFinite(quantity) || quantity <= 0);
   const skip = () => void answer.skip();
   return (
     <div className="grid min-w-0 flex-1 grid-cols-2 gap-2 md:flex">
       {count > 0 ? (
-        <Button type="button" className="h-11" onClick={() => void answer.save()} disabled={disabled || invalid}>
+        <Button type="button" className="h-11" onClick={() => void answer.save()} disabled={disabled || answer.invalid}>
           Lưu {formatQuantity(count)} món
         </Button>
       ) : (

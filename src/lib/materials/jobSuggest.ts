@@ -1,5 +1,6 @@
 import type { FlowJob, FlowVoucher, MaterialMatchData, ReceiptDraft, ReceiptDraftLine } from '@/types/materialFlow';
 import { materialAiKey } from './aiRead';
+import { priceFits } from './amounts';
 import { guessJobMaterials, type JobGuess } from './jobHistory';
 import { buildReceiptDraft, draftBalance, validateReceiptDraft } from './receiptDraft';
 
@@ -15,6 +16,17 @@ export interface JobMaterialSuggestion {
   voucher_code: string | null;
   checked: boolean;
   reason: string;
+  /** Chỉ có ở món đến từ phiếu chi. */
+  bought?: BoughtQuantity;
+}
+
+/** Số đã mua ở dòng phiếu chi. Phiếu không ghi số lượng thì máy để là 1, chưa chắc đúng. */
+export interface BoughtQuantity {
+  quantity: number;
+  /** Phiếu ghi rõ số lượng. */
+  stated: boolean;
+  /** Phiếu ghi rõ, hoặc tiền hợp với giá lần trước. */
+  sure: boolean;
 }
 
 export interface JobSuggestions {
@@ -95,6 +107,7 @@ function voucherLine(
     source: 'voucher',
     voucher_id: voucher.id,
     voucher_code: voucher.code,
+    bought: { quantity: line.quantity ?? 1, stated: !line.quantity_guessed, sure: !line.quantity_guessed || priceFits(line, data.materials) },
     ...voucherChoice(voucher, line, place),
   };
 }

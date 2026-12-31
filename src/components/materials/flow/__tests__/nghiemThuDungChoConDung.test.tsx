@@ -71,6 +71,11 @@ describe('việc đã ghi mà không còn trong danh sách gợi ý', () => {
     expect(cacNoiDung(1).filter(chu => chu.startsWith('Việc'))).toEqual([expect.stringMatching(/^Việc: sửa thay bộ xả .*\(G03\)$/)]);
   });
 
+  it('việc của cả toà thì ghi mã toà thay cho phòng', async () => {
+    await mo(phieu({ room_id: null, room_name: null, jobs: [viecGan({ room_id: null, room_name: null })] }));
+    expect(cacNoiDung(1).filter(chu => chu.startsWith('Việc'))).toEqual([expect.stringMatching(/^Việc: sửa thay bộ xả .*\(12AB\)$/)]);
+  });
+
   it('phiếu chờ hàng: nháp đã chọn việc nay không còn trong danh sách thì nói là việc đã chọn trước đó, và ghi cho việc đó', async () => {
     const nhap = buildReceiptDraft(phieu({ jobs: [viecGan()] }), duLieu(), null);
     expect(nhap.lines[0]?.use).toMatchObject({ target: 'JOB', job_id: 'cv-1' });
@@ -84,7 +89,9 @@ describe('việc đã ghi mà không còn trong danh sách gợi ý', () => {
     go(mon(1), 'Số lượng', '2');
     expect(dungCho(mon(1))).toMatch(/^Việc: sửa thay bộ xả/);
     mayChu.phieu = [phieu({ jobs: [] })];
-    await act(async () => { await queryClient.invalidateQueries({ queryKey: ['material-flow'] }); });
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ['material-flow'] });
+    });
     await waitFor(() => expect(cacNoiDung(1).some(chu => chu.startsWith('Việc: sửa thay bộ xả'))).toBe(false));
     expect(dungCho(mon(1))).toBe('Việc đã chọn trước đó');
     expect((await ghi(/^Nhập kho 1 món/))?.use).toEqual({ target: 'JOB', job_id: 'cv-1', quantity: 2 });
@@ -95,6 +102,15 @@ describe('ô «Dùng ngay»', () => {
   it('xoá trống rồi giảm số mua còn 1: là dùng hết 1, vẫn nhập được', async () => {
     await mo(phieu({ name: 'mua 3 bóng đèn', total_amount: 84_000, jobs: [viecGan()] }));
     chonDungCho(mon(1), /^Tại G03/);
+    go(mon(1), 'Dùng ngay', '');
+    go(mon(1), 'Số lượng', '1');
+    expect(await ghi(/^Nhập kho 1 món/)).toMatchObject({ quantity: 1, use: { target: 'PLACE', quantity: 1 } });
+  });
+
+  it('đang dùng 2 trong 3, xoá trống rồi giảm số mua còn 1: cũng là dùng hết 1', async () => {
+    await mo(phieu({ name: 'mua 3 bóng đèn', total_amount: 84_000, jobs: [viecGan()] }));
+    chonDungCho(mon(1), /^Tại G03/);
+    go(mon(1), 'Dùng ngay', '2');
     go(mon(1), 'Dùng ngay', '');
     go(mon(1), 'Số lượng', '1');
     expect(await ghi(/^Nhập kho 1 món/)).toMatchObject({ quantity: 1, use: { target: 'PLACE', quantity: 1 } });
@@ -122,6 +138,10 @@ describe('«Dùng bản AI» ở phiếu đang chờ hàng', () => {
       doc_kind: 'shopee_order', lines: [dongAi({ text: 'bóng đèn', source: 'image', material_id: 'bong-den', quantity: 7, line_total: 84_000 })],
     }) }));
     expect(o(1, 'Số lượng')).toBe('9');
+    fireEvent.click(nut('Dùng bản AI'));
+    expect(o(1, 'Số lượng')).toBe('7');
+    expect(within(bang()).queryByRole('button', { name: 'Dùng bản AI' })).toBeNull();
+    go(mon(1), 'Số lượng', '8');
     fireEvent.click(nut('Dùng bản AI'));
     expect(o(1, 'Số lượng')).toBe('7');
     expect(await ghi(/^Nhập kho 1 món/)).toMatchObject({ material_id: 'bong-den', quantity: 7, line_total: 84_000 });

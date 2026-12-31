@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
 import { useMaterialFlowAccess, useMaterialFlowVouchers, useMaterialMatchData } from "@/hooks/materials/useMaterialFlow";
 import { useMaterialVoucherAi } from "@/hooks/materials/useMaterialVoucherAi";
-import { draftBalance } from "@/lib/materials/receiptDraft";
-import type { FlowVoucher, ReceiptDraft } from "@/types/materialFlow";
+import { buildReceiptDraft, draftBalance } from "@/lib/materials/receiptDraft";
+import type { FlowVoucher, MaterialAiReading, MaterialMatchData, ReceiptDraft } from "@/types/materialFlow";
 import {
   aiEnabledFor, draftFor, errorForVoucher, handleReceiptOpenChange, machineDraftFor, problemsFor,
   receiptStatusText, savedStatusFor, setReceiptError,
@@ -25,10 +25,27 @@ const canWriteFor = (voucher: FlowVoucher | null, access: ReturnType<typeof useM
   return access.canCreate;
 };
 
+interface EditedDraft {
+  voucherId: string;
+  draft: ReceiptDraft;
+  beforeAi: boolean;
+  /** Bản AI vừa lấy bằng «Dùng bản AI», người dùng chưa sửa gì thêm. */
+  fromAi?: boolean;
+}
+
+/** Phiếu chờ hàng luôn mở bằng nháp đã lưu, nên muốn xem bản AI phải đặt nó làm bản đang sửa. */
+const aiVersionFor = (
+  voucher: FlowVoucher | null, matchData: MaterialMatchData | undefined, reading: MaterialAiReading | null,
+): EditedDraft | null => {
+  if (!voucher?.review?.draft || voucher.review.state !== "WAITING" || !matchData || !reading) return null;
+  const draft: ReceiptDraft = { ...buildReceiptDraft(voucher, matchData, reading), suggested: "receive", sure: false, reasons: [] };
+  return { voucherId: voucher.id, draft, beforeAi: false, fromAi: true };
+};
+
 export function useReceiptFlow({ voucherIds, open, onOpenChange, onAnswered }: UseReceiptFlowArgs) {
   const [ids] = useState(() => uniqueIds(voucherIds));
   const [selectedId, setSelectedId] = useState<string | null>(() => ids[0] ?? null);
-  const [edited, setEdited] = useState<{ voucherId: string; draft: ReceiptDraft; beforeAi: boolean } | null>(null);
+  const [edited, setEdited] = useState<EditedDraft | null>(null);
   const [checkedId, setCheckedId] = useState<string | null>(null);
   const [pickerKey, setPickerKey] = useState<string | null>(null);
   const [error, setError] = useState<{ voucherId: string; message: string } | null>(null);
@@ -72,7 +89,7 @@ export function useReceiptFlow({ voucherIds, open, onOpenChange, onAnswered }: U
     setPickerKey,
     setFlowError,
   });
-  const useAiVersion = () => setEdited(null);
+  const useAiVersion = () => setEdited(aiVersionFor(voucher, matchData, ai.reading));
   const statusText = receiptStatusText(
     ai.status, ai.error, Boolean(edited?.beforeAi), Boolean(ai.reading), ai.reading?.doc_kind, Boolean(ai.reading),
   );
@@ -82,7 +99,8 @@ export function useReceiptFlow({ voucherIds, open, onOpenChange, onAnswered }: U
   const savedStatus = savedStatusFor(voucher, statusText);
   const handleOpenChange = (next: boolean) => handleReceiptOpenChange(next, busy, onOpenChange);
   return {
-    access, balance, busy, canWrite, change: actions.change, draft, edited: Boolean(edited?.voucherId === voucher?.id), handleOpenChange,
+    access, balance, busy, canWrite, change: actions.change, draft, handleOpenChange,
+    edited: edited !== null && edited.voucherId === voucher?.id && !edited.fromAi,
     index, isSaved, lightbox, matchData, matchError: matchQuery.error,
     matchLoading: matchQuery.isLoading, refetchMatchData: matchQuery.refetch,
     ordered, pickerKey, problems, removeLine: actions.removeLine, setLightbox, setPickerKey, savedStatus,

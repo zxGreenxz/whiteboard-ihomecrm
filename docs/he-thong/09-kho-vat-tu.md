@@ -511,7 +511,9 @@ nhập, hàng chờ về, phiếu có vấn đề và việc chưa trả lời n
 - `material_purchase_items.line_no` giữ thứ tự dòng người dùng gửi. `paid_amount`
   giữ đúng tiền trên chứng từ vì đơn giá làm tròn hai chữ số có thể làm `line_total`
   lệch vài đồng khi mua số lượng lớn. Các cột `source_text`, `used_usage_id`,
-  `used_quantity` và `used_added` giữ câu nguồn cùng phần dùng ngay.
+  `used_quantity`, `used_added` và `used_unit_cost` giữ câu nguồn, phần dùng ngay
+  cùng giá vốn của phần đó. `used_unit_cost` là giá bình quân của mọi dòng cùng
+  món trong phiếu nhập và chỉ dùng cho máy chủ tính lại phiếu xuất.
 - `material_usages.building_id` và `room_id` mô tả phiếu xuất không kèm việc.
 - `material_aliases` học tên đã gấp dấu. `material_flow_reviews` giữ quyết định,
   bản nháp và bản đọc AI. `material_flow_settings` giữ ngày bắt đầu và loại theo dõi.
@@ -570,20 +572,40 @@ lưu lại một phiếu không đổi không làm số của việc nhảy, g�
 mất phần người khác đã ghi, và số tồn luôn bằng nhập trừ xuất. `manual_quantity`
 trên việc lấy đúng phần `tay` còn lại.
 
+Khi người dùng hạ số ngay trên phiếu xuất của việc, `save_job_material_usage_v1`
+hạ theo phần `used_quantity` của các dòng phiếu nhập nối với `U`, phiếu nhập cũ
+hạ trước, để tổng của chúng không vượt số còn ghi. `used_added` giảm đúng phần
+vừa hạ và `used_unit_cost` nhận giá bình quân hiện tại của `U` và `M`. Món không
+còn trong `U` giữ giá cũ.
+
+### Số mua và số dùng trên màn công việc
+
+Món đến từ phiếu chi được ghi số dùng nhiều hơn số mua. Phiếu ghi rõ số lượng,
+hoặc tiền hợp với giá lần trước, thì phiếu nhập giữ số mua và phần dùng thêm lấy
+từ kho. Phiếu không ghi số lượng thì phiếu nhập ghi theo số vừa gõ. Món mới chưa
+có trong kho nên không lấy thêm được. `voucherUse` tính các số này cho cả màn
+hình lẫn lời gửi lên máy chủ, nên số đang thấy là số được ghi.
+
+Bảng Nhập kho chỉ tự mở sau khi lập phiếu chi ở các trang Thu chi, với phiếu từ
+ngày bắt đầu trong cài đặt trở đi. Phiếu lập ở nơi khác chờ trong Cần ghi.
+
 ### Chống ghi đôi, sửa và gỡ
 
 Mỗi phiếu chi có tối đa một phiếu nhập. `request_id` làm cho lần bấm lặp lại trả
 kết quả cũ. Mọi lượt ghi kho giữ một khoá theo công ty rồi mới giữ khoá theo
-việc, nên hai người không thể cùng đọc một tổng tồn cũ. Thay phiếu nhập phải mở
-Nhập kho của phiếu chi, còn `replace_material_purchase_v1` với phiếu có nguồn từ
-phiếu chi sẽ từ chối.
+việc, và khi tính lại tồn thì giữ khoá `NO KEY UPDATE` trên món. Thay phiếu nhập
+phải mở Nhập kho của phiếu chi, còn `replace_material_purchase_v1` với phiếu có
+nguồn từ phiếu chi sẽ từ chối.
 
-Gỡ phiếu nhập hoàn lại phần `used_added` còn tồn trong phiếu xuất, cập nhật giá
-vốn bình quân của phần còn lại, rồi xoá dòng và phiếu nhập trong cùng giao dịch.
-Đầu phiếu xuất được giữ lại khi sửa để không mất ghi chú, ngày, toà hoặc phòng.
+Gỡ phiếu nhập hoàn lại phần `used_added` còn tồn trong phiếu xuất, rồi tính giá
+của từng cặp `U` và `M` theo tổng số lượng còn lại. Nếu giá không âm, mọi dòng
+còn lại của cặp nhận cùng giá đó, kể cả dòng không bị trừ số. Nếu giá âm, dòng
+giữ giá cũ. Sau đó máy chủ xoá dòng và phiếu nhập trong cùng giao dịch. Đầu
+phiếu xuất được giữ lại khi sửa để không mất ghi chú, ngày, toà hoặc phòng.
 Sau khi ghi xong, chỉ đầu phiếu thật sự rỗng mới được xoá. Trigger trên dòng
 phiếu nhập chặn màn cũ xoá thẳng món đã ghi dùng ngay và yêu cầu bấm «Gỡ khỏi
-kho». Phiếu chi đã huỷ hoặc đã xoá vẫn có thể gỡ.
+kho». Chỉ lượt dựng lại công ty DEMO (`app_private.demo_reset` bằng `on`) được
+xoá thẳng. Phiếu chi đã huỷ hoặc đã xoá vẫn có thể gỡ.
 
 ### Cài đặt theo dõi
 

@@ -30,10 +30,10 @@ describe('lưu lựa chọn của người làm', () => {
     const picked = [{ key: items[0]!.key, material_id: 'day-sen', quantity: 2 }];
     const input = toJobAnswerInput({ ...args, picked });
     const result = await flowApiGia.answerJobMaterials(input);
-    expect(result.received[0]?.used).toMatchObject([{ material_id: 'day-sen', job_id: job.id, quantity: 1 }]);
+    expect(result.received[0]?.used).toMatchObject([{ material_id: 'day-sen', job_id: job.id, quantity: 2 }]);
     expect(mayChu.viec[0]?.used).toMatchObject([{ material_id: 'day-sen', quantity: 2 }]);
     expect(mayChu.phieu[0]?.receipt?.lines).toMatchObject([
-      { material_id: 'day-sen', used_quantity: 1 },
+      { material_id: 'day-sen', used_quantity: 2 },
       { material_id: 'bang-keo', used_quantity: 0 },
     ]);
     expect(suggestions.drafts[voucher.id]?.lines[0]?.material_id).toBe('t-cau');

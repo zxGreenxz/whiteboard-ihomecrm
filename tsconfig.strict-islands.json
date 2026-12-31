@@ -2520,6 +2520,7 @@
     "src/lib/materials/receiptValidation.ts",
     "src/lib/materials/text.ts",
     "src/lib/materials/titleKind.ts",
+    "src/lib/materials/usageCost.ts",
     "src/lib/materials/voucherJob.ts",
     "src/lib/materials/words.ts",
     "src/types/materialFlow.ts"

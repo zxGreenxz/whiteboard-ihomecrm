@@ -13,6 +13,23 @@ export function patchLine(
   return { ...draft, lines: draft.lines.map((line) => (line.key === key ? update(line) : line)) };
 }
 
+const CHOSEN_BEFORE = "Việc đã chọn trước đó";
+
+/** Việc chọn được ở «Dùng cho»: danh sách máy chủ gợi ý, cộng việc mà phiếu nhập hay bản nháp đang ghi cho. */
+export function receiptJobsFor(voucher: FlowVoucher, draft: ReceiptDraft): Array<{ id: string; label: string }> {
+  const labels = new Map(voucher.jobs.map((job) => [job.id, `Việc: ${job.title} (${job.room_name ?? voucher.building_code ?? ""})`]));
+  const add = (id: string, label: string) => {
+    if (!labels.has(id)) labels.set(id, label);
+  };
+  for (const line of voucher.receipt?.lines ?? []) {
+    if (line.used_job_id) add(line.used_job_id, line.used_job_title ? `Việc: ${line.used_job_title}` : CHOSEN_BEFORE);
+  }
+  for (const line of [...(voucher.review?.draft?.lines ?? []), ...draft.lines]) {
+    if (line.use?.target === "JOB") add(line.use.job_id, CHOSEN_BEFORE);
+  }
+  return [...labels].map(([id, label]) => ({ id, label }));
+}
+
 /** Bản nháp để lưu lên máy chủ: bỏ `use_wanted`, số chỉ để màn hình nhớ trong lúc gõ. */
 export function draftToStore(draft: ReceiptDraft): ReceiptDraft {
   return { ...draft, lines: draft.lines.map(({ use_wanted: _wanted, ...line }) => line) };
@@ -22,7 +39,9 @@ export function setQuantity(draft: ReceiptDraft, key: string, quantity: number |
   return patchLine(draft, key, (line) => {
     const next = { ...line, quantity, quantity_guessed: false };
     if (!line.use) return next;
-    const wanted = line.use_wanted ?? (line.use.quantity === line.quantity ? "all" : line.use.quantity);
+    const kept = line.use_wanted ?? (line.use.quantity === line.quantity ? "all" : line.use.quantity);
+    // «Dùng ngay» đang bỏ trống thì chưa có số nào để giữ.
+    const wanted = kept === 0 ? "all" : kept;
     const bought = quantity ?? 0;
     const used = wanted === "all" ? bought : Math.min(wanted, bought);
     return { ...next, use_wanted: wanted, use: { ...line.use, quantity: used } };
