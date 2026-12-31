@@ -225,6 +225,15 @@ describe('Giá vốn của phần đã dùng', () => {
     expect(await cua(viec)).toBe(1);
     expect(Math.abs(await giaCua(viec) - 50_000)).toBeLessThanOrEqual(1);
   }));
+
+  it('đơn giá ở phiếu xuất đã bị sửa thấp hẳn: gỡ phiếu thì phần còn lại giữ giá đang ghi, không ra số âm', () => m.ca(async () => {
+    const viec = await m.viec();
+    await m.xuat(viec, [[MON.xa, 1, 50_000]]);
+    const p = await nhapKho([xa(2, choViec(viec, 2))]);
+    await m.db.query('UPDATE public.material_usage_items i SET unit_cost_at_usage = 10 FROM public.material_usages u WHERE u.id = i.usage_id AND u.job_id = $1', [viec]);
+    await p.go();
+    expect([await cua(viec), await giaCua(viec)]).toEqual([1, 10]);
+  }));
 });
 
 describe('Xoá sạch dữ liệu của công ty thử', () => {

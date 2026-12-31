@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import JobMaterialsFlow from '@/components/materials/flow/JobMaterialsFlow';
-import { banDocAi, dongAi, phieu, viec, viecCu } from '@/lib/materials/__tests__/mauKhoVatTu';
+import { banDocAi, dongAi, phieu, quyetDinh, viec, viecCu } from '@/lib/materials/__tests__/mauKhoVatTu';
 import { chonVatTu, daDoc, datLaiMayChu, go, hien, mayChu } from './mayChuKhoGia';
 
 vi.mock('@/lib/materials/flowApi', async () => (await import('./mayChuKhoGia')).flowApiGia);
@@ -166,5 +166,64 @@ describe('dòng gợi ý từ kho người dùng đã sửa, rồi phiếu chi h
     mayChu.danhMuc = { ...mayChu.danhMuc, job_history: [] };
     await taiLai(ket);
     expect(thay()).toEqual(['dây điện × 6']);
+  });
+});
+
+describe('hai phiếu chi cùng món, hoặc phiếu còn chờ hàng', () => {
+  const phieuDen = (id: string, quantity: number, choHang = false) => daDoc(
+    phieu({ id, code: id.toUpperCase(), name: 'mua đồ sửa phòng', review: choHang ? quyetDinh({ state: 'WAITING' }) : null }),
+    banDocAi({ doc_kind: 'shop_bill', lines: [dongAi({ text: 'bong-den', source: 'image', material_id: 'bong-den', quantity, line_total: 80_000 })] }),
+  );
+  const moVoi = async (...ds: ReturnType<typeof phieuDen>[]) => {
+    mayChu.phieu = ds;
+    mayChu.viec = [viec({ title: 'sửa phòng', voucher_ids: ds.map(p => p.id) })];
+    return mo();
+  };
+  const gui = async () => {
+    const { lines, receive } = await luu();
+    return { lines, nhap: receive.map(r => r.voucher_id) };
+  };
+  it('đổi món thêm tay thành món đang tích ở phiếu 1: phiếu 2 chờ hàng vẫn không tích, không nhập kho', async () => {
+    await moVoi(phieuDen('pc-1', 1), phieuDen('pc-2', 2, true));
+    themMon('dây điện');
+    doiMon('dây điện', 'bóng đèn');
+    expect(thay()).toEqual(['bóng đèn × 1']);
+    expect(await gui()).toEqual({ lines: [{ material_id: 'bong-den', quantity: 1 }], nhap: ['pc-1'] });
+  });
+  it('thêm món đang tích ở phiếu 2: phiếu 1 chờ hàng đứng trên vẫn không tích', async () => {
+    await moVoi(phieuDen('pc-1', 2, true), phieuDen('pc-2', 1));
+    themMon('bóng đèn');
+    expect(thay()).toEqual(['bóng đèn × 1']);
+  });
+  it('hai phiếu cùng món đều bỏ tích, đổi dây điện × 3 thành bóng đèn: ghi 3, không thành 6', async () => {
+    await moVoi(phieuDen('pc-1', 1), phieuDen('pc-2', 2));
+    for (const o of within(khung()).getAllByRole('checkbox', { name: 'bóng đèn' })) fireEvent.click(o);
+    themMon('dây điện');
+    go(khung(), 'Số lượng dây điện', '3');
+    doiMon('dây điện', 'bóng đèn');
+    expect((await gui()).lines).toEqual([{ material_id: 'bong-den', quantity: 3 }]);
+  });
+  it('phiếu còn chờ hàng, thợ lấy bóng đèn có sẵn trong kho: thêm món thì ghi lấy từ kho, không nhập phiếu', async () => {
+    await moVoi(phieuDen('pc-1', 2, true));
+    expect(thay()).toEqual([]);
+    themMon('bóng đèn');
+    expect(thay()).toEqual(['bóng đèn × 1']);
+    expect(await gui()).toEqual({ lines: [{ material_id: 'bong-den', quantity: 1 }], nhap: [] });
+  });
+  it('lấy 1 từ kho rồi tích thêm phiếu chờ hàng × 2 đã về: ghi 3, nhập phiếu đó', async () => {
+    await moVoi(phieuDen('pc-1', 2, true));
+    themMon('bóng đèn');
+    fireEvent.click(within(khung()).getByRole('checkbox', { name: 'bóng đèn', checked: false }));
+    expect(thay()).toEqual(['bóng đèn × 2', 'bóng đèn × 1']);
+    expect(await gui()).toEqual({ lines: [{ material_id: 'bong-den', quantity: 3 }], nhap: ['pc-1'] });
+  });
+  it('chọn lại đúng món đang có ở một dòng thì không đổi gì', async () => {
+    await moVoi(phieuDen('pc-1', 2, true));
+    themMon('bóng đèn');
+    go(khung(), 'Số lượng bóng đèn', '4');
+    fireEvent.click(within(khung()).getByRole('checkbox', { name: 'bóng đèn', checked: false }));
+    fireEvent.click(within(khung()).getAllByRole('button', { name: 'Đổi món' })[1]!);
+    chonVatTu(khung(), 'bóng đèn');
+    expect(thay()).toEqual(['bóng đèn × 2', 'bóng đèn × 4']);
   });
 });

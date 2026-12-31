@@ -18,6 +18,8 @@ export interface JobMaterialSuggestion {
   reason: string;
   /** Chỉ có ở món đến từ phiếu chi. */
   bought?: BoughtQuantity;
+  /** Phiếu chi đang chờ hàng về. */
+  waiting?: boolean;
 }
 
 /** Số đã mua ở dòng phiếu chi. Phiếu không ghi số lượng thì máy để là 1, chưa chắc đúng. */
@@ -86,7 +88,7 @@ function voucherChoice(voucher: FlowVoucher, line: ReceiptDraftLine, place: Plac
   if (!waiting && !place) reasons.push(`Phiếu ${voucher.code} mua cho phòng này.`);
   if (line.quantity_guessed) reasons.push('Số lượng đang đoán.');
   if (line.new_material) reasons.push('Món mới, sẽ tạo trong kho.');
-  return { checked: !place && !waiting, reason: reasons.join(' ') };
+  return { checked: !place && !waiting, waiting, reason: reasons.join(' ') };
 }
 
 function voucherLine(

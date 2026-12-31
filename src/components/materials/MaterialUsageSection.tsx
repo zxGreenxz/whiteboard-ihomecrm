@@ -38,7 +38,7 @@ export default function MaterialUsageSection({ jobId, className, onState }: Prop
   const loadFailed = usageQuery.isError || materialsQuery.isError;
   const unavailable = loadFailed || usageQuery.isPending || materialsQuery.isPending;
   // Mở lại hộp thì hiện ngay bản còn nhớ trong máy; chờ bản mới về rồi mới cho sửa, kẻo lưu đè lên số vừa cộng thêm.
-  const refreshing = usageQuery.isFetching && !usageQuery.isFetchedAfterMount;
+  const refreshing = !dirty && usageQuery.isFetching && !usageQuery.isFetchedAfterMount;
   const disabled = saving || upsert.isPending || unavailable || refreshing;
   useEffect(() => {
     if (saving) onState?.('saving');

@@ -61,7 +61,7 @@ Trên màn **Đã hoàn thành công việc**, xem **Vật tư đã dùng**. N�
 - Nếu chưa chắc, bấm **Để sau**. Việc vẫn hoàn thành và bạn có thể ghi bù ở **Cần ghi**.
 
 ::: warning Khi gợi ý có mã phiếu chi
-Chỉ chọn món từ phiếu khi đã nhận hàng. Lưu món đó sẽ nhập **cả phiếu** và trừ phần dùng cho việc trong cùng lượt. Nếu thấy lời nhắc phiếu cần kiểm trước, bấm **Kiểm tra** để xem lại phiếu.
+Chỉ chọn món từ phiếu khi đã nhận hàng. Lưu món đó sẽ nhập **cả phiếu** và trừ phần dùng cho việc trong cùng lượt. Hàng chưa về mà lấy món có sẵn trong kho ra dùng thì bấm **Thêm món**. Nếu thấy lời nhắc phiếu cần kiểm trước, bấm **Kiểm tra** để xem lại phiếu.
 :::
 
 ## Tìm phiếu và việc còn sót

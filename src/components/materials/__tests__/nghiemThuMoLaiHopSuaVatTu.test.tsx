@@ -126,3 +126,19 @@ it('mở lại bằng bản cũ còn nhớ trong máy: khoá ô tới khi có b�
   expect([qc.isFetching(), khoa()]).toEqual([1, false]);
   await nghi(80);
 });
+
+it('mở lại khi bản trong máy còn mới, đang gõ thì có lượt làm mới ngầm: không khoá ô, chữ còn nguyên', async () => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+  may.kho = [mon('a', 1)];
+  const dau = moHop(qc);
+  await waitFor(() => expect(thay()).toBe('a×1'));
+  dau.unmount();
+  moHop(qc);
+  go(['a', 4]);
+  may.cho = 60;
+  void qc.invalidateQueries({ queryKey: ['material-usages'] });
+  await nghi(20);
+  expect([qc.isFetching(), thay(), screen.getByRole<HTMLFieldSetElement>('group').disabled]).toEqual([1, 'a×4', false]);
+  await nghi(80);
+  expect(thay()).toBe('a×4');
+});

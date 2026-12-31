@@ -590,6 +590,10 @@ Danh sách tải lại trong lúc đang chọn thì phần người dùng đã c
 Món lấy từ kho vẫn còn dù gợi ý đó mất. Phiếu chi vừa hiện đúng món ấy thì chỉ
 còn dòng phiếu chi, mang theo số đã gõ.
 
+Thêm món, hoặc đổi sang món đã có dòng, thì dùng luôn dòng đó: dòng đang tích
+trước, rồi phiếu chi, rồi kho. Phiếu chi còn chờ hàng về không được tự tích, vì tích
+là nhập kho cả phiếu. Món đó thêm vào thành một dòng lấy từ kho riêng.
+
 Bảng Nhập kho chỉ tự mở sau khi lập phiếu chi ở các trang Thu chi, với phiếu từ
 ngày bắt đầu trong cài đặt trở đi. Phiếu lập ở nơi khác chờ trong Cần ghi.
 

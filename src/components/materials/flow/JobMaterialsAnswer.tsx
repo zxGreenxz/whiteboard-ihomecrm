@@ -134,7 +134,7 @@ function AnswerActions({
   }
   if (answer.picked.length === 0) {
     return (
-      <Button type="button" className="h-12 w-full sm:w-auto" onClick={() => void answer.run('skip')} disabled={answer.busy || disabled}>
+      <Button type="button" className="h-12 w-full sm:w-auto" onClick={() => void answer.skip()} disabled={answer.busy || disabled}>
         Không dùng vật tư
       </Button>
     );
@@ -143,7 +143,7 @@ function AnswerActions({
     <Button
       type="button"
       className="h-12 w-full sm:w-auto"
-      onClick={() => void answer.run('save')}
+      onClick={() => void answer.save()}
       disabled={answer.busy || disabled || answer.invalid}
     >
       Lưu {answer.picked.length} món và xong
