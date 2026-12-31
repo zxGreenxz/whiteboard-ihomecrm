@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useAnswerJobMaterials, useDecideMaterialFlow } from '@/hooks/materials/useMaterialFlow';
 import { voucherUse } from '@/lib/materials/jobAnswer';
@@ -10,11 +10,18 @@ import type { FlowJob, FlowVoucher, MatchMaterial } from '@/types/materialFlow';
 export interface PickedJobMaterial { key: string; material_id: string | null; quantity: number }
 export interface JobMaterialRowState { checked: boolean; quantity: number | null; materialId: string | null }
 
+/** Dòng người dùng đã chạm vào. Giữ cả dòng, vì gợi ý có thể mất khi danh sách tải lại. */
+interface TouchedRow {
+  item: JobMaterialSuggestion;
+  /** Chỉ phần đã đổi; phần chưa đụng tới vẫn theo gợi ý mới nhất. */
+  patch: Partial<JobMaterialRowState>;
+  /** Khoá dòng phiếu chi đang hiện thay cho dòng lấy từ kho này. */
+  shownAs?: string;
+}
+
 interface TouchedAnswer {
   jobId: string;
-  /** Chỉ giữ phần người dùng đã đổi; phần chưa đụng tới vẫn theo gợi ý mới nhất. */
-  rows: ReadonlyMap<string, Partial<JobMaterialRowState>>;
-  extraItems: readonly JobMaterialSuggestion[];
+  rows: ReadonlyMap<string, TouchedRow>;
   pickerKey: string | null;
 }
 
@@ -30,7 +37,9 @@ export interface UseJobMaterialsAnswerArgs {
   disabled: boolean;
 }
 
-const emptyAnswer = (jobId: string): TouchedAnswer => ({ jobId, rows: new Map(), extraItems: [], pickerKey: null });
+const emptyAnswer = (jobId: string): TouchedAnswer => ({ jobId, rows: new Map(), pickerKey: null });
+const isVoucher = (item: JobMaterialSuggestion) => item.source === 'voucher';
+export const isExtra = (item: JobMaterialSuggestion) => item.key.startsWith('extra:');
 
 function defaultRow(item: JobMaterialSuggestion, blocked: ReadonlySet<string>): JobMaterialRowState {
   return {
@@ -41,71 +50,88 @@ function defaultRow(item: JobMaterialSuggestion, blocked: ReadonlySet<string>): 
 }
 
 /** Danh sách đang hiện: gợi ý mới nhất, chồng lên là phần người dùng đã đổi. */
-function shownAnswer(suggestions: JobSuggestions, active: TouchedAnswer) {
+function shownAnswer(suggestions: JobSuggestions, touched: TouchedAnswer['rows']) {
   const blocked = new Set(suggestions.blocked_voucher_ids);
-  const rowOf = (item: JobMaterialSuggestion) => ({ ...defaultRow(item, blocked), ...active.rows.get(item.key) });
-  // Phiếu chi hiện ra sau, đúng món đã thêm tay: chỉ để lại dòng phiếu chi, giữ số đã gõ.
-  const replaced = new Map<string, JobMaterialSuggestion>();
-  for (const extra of active.extraItems) {
-    const row = rowOf(extra);
-    const voucher = row.checked && suggestions.items.find((item) => (
-      item.source === 'voucher' && item.material_id === row.materialId && rowOf(item).checked
-      && !active.rows.has(item.key) && !replaced.has(item.key)
+  const fromStock = [...touched.values()].filter(({ item }) => !isVoucher(item));
+  // Phiếu chi hiện ra sau, đúng món đã chọn từ kho: chỉ để lại dòng phiếu chi, giữ số đã gõ.
+  const twins = new Map<string, TouchedRow>();
+  const rowOf = (item: JobMaterialSuggestion) => ({
+    ...defaultRow(item, blocked),
+    ...(twins.get(item.key) ?? touched.get(item.key))?.patch,
+  });
+  const vouchers = suggestions.items.filter(isVoucher);
+  for (const own of fromStock) {
+    const { checked, materialId } = rowOf(own.item);
+    const voucher = vouchers.find((item) => item.key === own.shownAs) ?? vouchers.find((item) => (
+      checked && item.material_id === materialId && !touched.has(item.key) && !twins.has(item.key) && rowOf(item).checked
     ));
-    if (voucher) replaced.set(voucher.key, extra);
+    if (voucher) twins.set(voucher.key, own);
   }
-  const hidden = new Set(replaced.values());
-  const addedByHand = new Set(active.extraItems.map((extra) => rowOf(extra).materialId));
-  const items = [
-    ...suggestions.items.filter((item) => item.source === 'voucher' || !addedByHand.has(rowOf(item).materialId)),
-    ...active.extraItems.filter((extra) => !hidden.has(extra)),
-  ];
-  const rows = Object.fromEntries(items.map((item) => {
-    const extra = replaced.get(item.key);
-    return [item.key, extra ? { ...rowOf(item), ...active.rows.get(extra.key) } : rowOf(item)];
+  const hidden = new Set([...twins.values()].map(({ item }) => item.key));
+  // Dòng đang giữ món lấy từ kho; gợi ý đã bỏ tích thì không giữ gì.
+  const holders = new Map(fromStock.flatMap(({ item }) => {
+    const { checked, materialId } = rowOf(item);
+    return !hidden.has(item.key) && (checked || isExtra(item)) ? [[materialId, item] as const] : [];
   }));
-  return { items, rows, replaced };
+  const listed = suggestions.items.filter((item) => (
+    isVoucher(item) || (!hidden.has(item.key) && (holders.get(rowOf(item).materialId)?.key ?? item.key) === item.key)
+  ));
+  const kept = [...holders.values()].filter((item) => !suggestions.items.some(({ key }) => key === item.key));
+  const items = [...listed, ...kept];
+  return { items, rows: Object.fromEntries(items.map((item) => [item.key, rowOf(item)])), twins };
 }
 
 function useTouchedAnswer(job: FlowJob, suggestions: JobSuggestions) {
   const [draft, setDraft] = useState<TouchedAnswer>(() => emptyAnswer(job.id));
   const active = useMemo(() => draft.jobId === job.id ? draft : emptyAnswer(job.id), [draft, job.id]);
-  const { items, rows, replaced } = useMemo(() => shownAnswer(suggestions, active), [suggestions, active]);
+  const { items, rows, twins } = useMemo(() => shownAnswer(suggestions, active.rows), [suggestions, active.rows]);
 
   const setActive = (update: (current: TouchedAnswer) => TouchedAnswer) => {
     setDraft((current) => update(current.jobId === job.id ? current : active));
   };
-  const setPickerKey: Dispatch<SetStateAction<string | null>> = (value) => {
-    setActive((current) => ({ ...current, pickerKey: typeof value === 'function' ? value(current.pickerKey) : value }));
+  const setPickerKey = (pickerKey: string | null) => setActive((current) => ({ ...current, pickerKey }));
+  /** Dòng phiếu chi đang thay cho dòng lấy từ kho thì ghi vào dòng đó, để phiếu chi mất thì món vẫn còn. */
+  const touch = (current: TouchedAnswer, shown: JobMaterialSuggestion, patch: Partial<JobMaterialRowState>): TouchedAnswer => {
+    const twin = twins.get(shown.key);
+    const item = twin?.item ?? shown;
+    const before = current.rows.get(item.key);
+    const shownAs = twin ? shown.key : before?.shownAs;
+    return { ...current, rows: new Map(current.rows).set(item.key, { item, patch: { ...before?.patch, ...patch }, shownAs }) };
   };
-  /** Dòng phiếu chi đang thay cho một dòng thêm tay thì nhận luôn phần đã gõ ở dòng đó. */
-  const touch = (current: TouchedAnswer, item: JobMaterialSuggestion, patch: Partial<JobMaterialRowState>): TouchedAnswer => {
-    const extra = replaced.get(item.key);
-    const typed = extra && current.rows.get(extra.key);
-    return {
-      ...current,
-      rows: new Map(current.rows).set(item.key, { ...typed, ...current.rows.get(item.key), ...patch }),
-      extraItems: current.extraItems.filter((candidate) => candidate !== extra),
-    };
-  };
-  const changeRow = (item: JobMaterialSuggestion, patch: Partial<JobMaterialRowState>) => {
-    setActive((current) => touch(current, item, patch));
+  /** Dòng thêm tay thì bỏ hẳn, dòng gợi ý thì bỏ tích. */
+  const drop = (current: TouchedAnswer, item: JobMaterialSuggestion): TouchedAnswer => {
+    if (!isExtra(item)) return touch(current, item, { checked: false });
+    return { ...current, rows: new Map([...current.rows].filter(([key]) => key !== item.key)) };
   };
   const pickMaterial = (item: JobMaterialSuggestion, materialId: string) => {
-    const isVoucher = item.source === 'voucher';
-    const same = items.filter((other) => (
-      other.key !== item.key && rows[other.key].materialId === materialId && !(isVoucher && other.source === 'voucher')
-    ));
+    const same = items.filter((other) => other.key !== item.key && rows[other.key].materialId === materialId);
+    const vouchers = same.filter(isVoucher);
+    const stock = same.filter((other) => !isVoucher(other));
     // Hai dòng cùng món thì chỉ một dòng được tích: ưu tiên dòng phiếu chi, rồi tới dòng có sẵn.
-    const vouchers = same.filter((other) => other.source === 'voucher');
-    const kept = vouchers.length > 0 ? vouchers : same.slice(0, 1);
+    const holders = vouchers.length > 0 ? vouchers : stock.slice(0, 1);
+    const kept = isVoucher(item) ? [] : holders;
     setActive((current) => {
-      let next = touch(current, item, { materialId, checked: isVoucher || same.length === 0 });
-      for (const other of isVoucher ? same : kept) next = touch(next, other, { checked: !isVoucher });
+      let next = kept.length > 0 ? drop(current, item) : touch(current, item, { materialId, checked: true });
+      const typed = current.rows.get(item.key)?.patch.quantity;
+      for (const other of kept) {
+        next = touch(next, other, { checked: true, ...(typed && !rows[other.key].checked && { quantity: typed }) });
+      }
+      if (isVoucher(item)) for (const other of stock) next = drop(next, other);
       return { ...next, pickerKey: null };
     });
   };
-  return { extraItems: active.extraItems, pickerKey: active.pickerKey, setActive, setPickerKey, changeRow, pickMaterial, items, rows };
+  return {
+    items,
+    rows,
+    pickerKey: active.pickerKey,
+    setPickerKey,
+    pickMaterial,
+    changeRow: (item: JobMaterialSuggestion, patch: Partial<JobMaterialRowState>) => setActive((current) => touch(current, item, patch)),
+    removeItem: (item: JobMaterialSuggestion) => setActive((current) => drop(current, item)),
+    addItem: (item: JobMaterialSuggestion) => setActive((current) => (
+      { ...current, rows: new Map(current.rows).set(item.key, { item, patch: {} }), pickerKey: null }
+    )),
+  };
 }
 
 export type JobMaterialsAnswerController = ReturnType<typeof useJobMaterialsAnswer>;
@@ -195,47 +221,27 @@ function useAnswerSubmit(args: UseJobMaterialsAnswerArgs, picked: PickedJobMater
   };
 }
 
-function useAnswerItems(
-  state: ReturnType<typeof useTouchedAnswer>,
-  materials: readonly MatchMaterial[],
-) {
-  const addMaterial = (materialId: string) => {
-    const material = materials.find((candidate) => candidate.id === materialId);
-    if (!material) return;
-    const duplicate = state.items.find((candidate) => state.rows[candidate.key]?.materialId === material.id);
-    if (duplicate) {
-      state.changeRow(duplicate, { checked: true });
-      state.setPickerKey(null);
-      return;
-    }
-    // Khoá riêng cho mỗi lần thêm: thêm A, đổi thành B rồi thêm A lần nữa vẫn là hai dòng.
-    const item: JobMaterialSuggestion = {
-      key: `extra:${crypto.randomUUID()}`,
-      material_id: material.id,
-      name: material.name,
-      unit: material.unit,
-      quantity: 1,
-      on_hand: material.on_hand,
-      source: 'title',
-      voucher_id: null,
-      voucher_code: null,
-      checked: true,
-      reason: 'Đã chọn thêm vật tư.',
-    };
-    state.setActive((current) => ({ ...current, extraItems: [...current.extraItems, item], pickerKey: null }));
-  };
-  const removeItem = (item: JobMaterialSuggestion) => {
-    if (!state.extraItems.some((extra) => extra.key === item.key)) {
-      state.changeRow(item, { checked: false });
-      return;
-    }
-    state.setActive((current) => {
-      const rows = new Map(current.rows);
-      rows.delete(item.key);
-      return { ...current, rows, extraItems: current.extraItems.filter((extra) => extra.key !== item.key) };
-    });
-  };
-  return { addMaterial, removeItem };
+function addMaterialTo(state: ReturnType<typeof useTouchedAnswer>, material: MatchMaterial) {
+  const duplicate = state.items.find((candidate) => state.rows[candidate.key].materialId === material.id);
+  if (duplicate) {
+    state.changeRow(duplicate, { checked: true });
+    state.setPickerKey(null);
+    return;
+  }
+  // Khoá riêng cho mỗi lần thêm: thêm A, đổi thành B rồi thêm A lần nữa vẫn là hai dòng.
+  state.addItem({
+    key: `extra:${crypto.randomUUID()}`,
+    material_id: material.id,
+    name: material.name,
+    unit: material.unit,
+    quantity: 1,
+    on_hand: material.on_hand,
+    source: 'title',
+    voucher_id: null,
+    voucher_code: null,
+    checked: true,
+    reason: 'Đã chọn thêm vật tư.',
+  });
 }
 
 export function useJobMaterialsAnswer(args: UseJobMaterialsAnswerArgs) {
@@ -249,10 +255,12 @@ export function useJobMaterialsAnswer(args: UseJobMaterialsAnswerArgs) {
     return checked && (!isValidQuantity(quantity) || Boolean(voucherUse(item, quantity, materialId)?.refused));
   });
   const submit = useAnswerSubmit(args, picked);
-  const items = useAnswerItems(state, args.materials);
   return {
     ...state,
-    ...items,
+    addMaterial: (materialId: string) => {
+      const material = args.materials.find((candidate) => candidate.id === materialId);
+      if (material) addMaterialTo(state, material);
+    },
     picked,
     /** Có dòng đang tích mà chưa ghi được: thiếu số, hoặc món mới dùng nhiều hơn số mua. */
     invalid,

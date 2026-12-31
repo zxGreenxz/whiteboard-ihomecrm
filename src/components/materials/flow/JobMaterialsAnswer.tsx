@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import MaterialSearchPicker from './MaterialSearchPicker';
 import JobMaterialRow from './JobMaterialRow';
 import { formatQuantity } from '@/lib/materials/quantity';
-import type { JobMaterialsAnswerController } from './useJobMaterialsAnswer';
+import { isExtra, type JobMaterialsAnswerController } from './useJobMaterialsAnswer';
 import type { FlowJob, MatchMaterial, MaterialFlowInbox } from '@/types/materialFlow';
 import type { JobSuggestions } from '@/lib/materials/jobSuggest';
 
@@ -87,7 +87,7 @@ function MaterialRows({ answer, materials, disabled }: { answer: Answer; materia
           onPick={(id) => answer.pickMaterial(item, id)}
           onTogglePicker={() => toggle(item.key)}
           onRemove={() => answer.removeItem(item)}
-          isExtra={answer.extraItems.some((extra) => extra.key === item.key)}
+          isExtra={isExtra(item)}
         />
       ))}
     </div>

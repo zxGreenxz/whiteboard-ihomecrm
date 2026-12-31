@@ -1644,12 +1644,14 @@ BEGIN
       ) rec ON rec.material_id = pi.material_id
       WHERE pi.used_usage_id = v_id
     )
+    -- Chỉ sửa dòng có đổi: mỗi dòng sửa là khoá thêm món và đầu phiếu nhập, dễ khoá chéo khi nhiều người cùng lưu.
     UPDATE public.material_purchase_items pi
     SET used_quantity = LEAST(l.used_quantity, l.con),
       used_added = GREATEST(pi.used_added - GREATEST(l.used_quantity - l.con, 0), 0),
       used_unit_cost = l.unit_cost
     FROM linked l
-    WHERE pi.id = l.id;
+    WHERE pi.id = l.id
+      AND (pi.used_quantity, pi.used_unit_cost) IS DISTINCT FROM (LEAST(l.used_quantity, l.con), l.unit_cost);
   END IF;
 
   IF NOT v_removed THEN

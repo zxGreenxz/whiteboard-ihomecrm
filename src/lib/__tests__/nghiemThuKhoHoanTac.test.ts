@@ -136,6 +136,16 @@ describe('Có người hạ số của việc bằng tay', () => {
     expect(await p.dung()).toEqual([1, 1, 1, 1]);
   }));
 
+  it('số không đổi, hoặc món mà việc đã bỏ từ trước: lưu lại không ghi lên dòng phiếu nhập, để nhiều người cùng lưu không khoá chéo nhau', () => m.ca(async () => {
+    const viec = await m.viec();
+    await nhapKho([xa(2, choViec(viec, 2)), dongNhap({ material_id: MON.sen, quantity: 3, line_total: 3000, use: choViec(viec, 3) })]);
+    const noiLuu = () => m.dong('SELECT id, ctid::text AS cho FROM public.material_purchase_items ORDER BY id');
+    const luc = [await noiLuu()];
+    for (let lan = 0; lan < 2; lan += 1) { await ghiTay(viec, [[MON.sen, 2]]); luc.push(await noiLuu()); }
+    expect(luc[1]).not.toEqual(luc[0]);
+    expect(luc[2]).toEqual(luc[1]);
+  }));
+
   it('hàm ghi vật tư của màn cũ giữ nguyên thuộc tính, quyền gọi và kết quả trả về', async () => {
     const goc = await moMayChu({ dungMigration: false });
     const doc = (may: MayChu) => may.mot(`SELECT concat_ws('|', prosecdef, proconfig::text, provolatile, proparallel, prolang, prorettype, proisstrict, proargnames::text, pg_get_function_arguments(oid),
