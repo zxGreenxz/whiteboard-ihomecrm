@@ -90,7 +90,7 @@ describe('Migration', () => {
   });
 
   it('hàm ghi vật tư của màn cũ được chép nguyên từng dòng, chỉ thêm đúng một khối liền nhau', () => {
-    const dong = (sql: string) => sql.replaceAll('\r', '').split('\n').map((d) => d.trimEnd());
+    const dong = (sql: string) => sql.split('\n').map((d) => d.trimEnd());
     const cu = dong(thanHamSong('public.save_job_material_usage_v1', { truoc: MIGRATION }).sql);
     const moi = dong(thanHamSong('public.save_job_material_usage_v1').sql);
     const dau = moi.findIndex((d, i) => d !== cu[i]);
