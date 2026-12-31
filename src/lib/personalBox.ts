@@ -9,7 +9,8 @@ import { sanitizeStorageFileName, uploadToStorageWithDeadline } from "@/lib/stor
 
 export const PERSONAL_BOX_BUCKET = "personal-box";
 export const PERSONAL_BOX_MAX_FILES = 10;
-export const PERSONAL_BOX_MAX_BYTES = 50 * 1024 * 1024;
+/** Giới hạn mỗi tệp trong kho Supabase (300 MiB, hiển thị là 300 MB trong giao diện). */
+export const PERSONAL_BOX_MAX_BYTES = 300 * 1024 * 1024;
 export const PERSONAL_BOX_MAX_TEXT = 20000;
 export const PERSONAL_BOX_SHARE_DAYS = 7;
 export const SHARED_ITEM_PATH = "/xem-file";

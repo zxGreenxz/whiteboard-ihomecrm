@@ -121,7 +121,7 @@ function Composer({ userId, area, onSent }: { userId: string; area: RefObject<HT
 
   const addFiles = useCallback((picked: File[]) => {
     const fit = picked.filter((file) => file.size > 0 && file.size <= PERSONAL_BOX_MAX_BYTES);
-    if (fit.length < picked.length) toast.error("Mỗi tệp tối đa 50 MB và không được rỗng.");
+    if (fit.length < picked.length) toast.error(`Mỗi tệp tối đa ${PERSONAL_BOX_MAX_BYTES / 1024 / 1024} MB và không được rỗng.`);
     if (files.length + fit.length > PERSONAL_BOX_MAX_FILES) toast.error(`Mỗi lần gửi tối đa ${PERSONAL_BOX_MAX_FILES} tệp.`);
     const added = fit.slice(0, PERSONAL_BOX_MAX_FILES).map((file) => ({ key: crypto.randomUUID(), file }));
     if (added.length) setFiles((current) => [...current, ...added].slice(0, PERSONAL_BOX_MAX_FILES));
