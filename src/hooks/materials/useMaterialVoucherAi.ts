@@ -1,34 +1,52 @@
-// Khung hợp đồng — phiên B viết phần thân. AI đọc phiếu mua vật tư qua hàm máy chủ `quick-entry` có sẵn.
 import type { FlowVoucher, MaterialAiReading, MaterialMatchData } from '@/types/materialFlow';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useOrganization } from '@/contexts/OrganizationContext';
+import {
+  clearVoucherAi, isVoucherAiForced, readMaterialVoucher, setVoucherAiState, subscribeVoucherAi,
+  usefulWithoutImage, voucherAiCacheKey, voucherAiSnapshot, voucherAiState,
+} from '@/lib/materials/aiVoucher';
+export { useMaterialAiBatch, type MaterialAiBatch } from './useMaterialAiBatch';
 
 export interface MaterialVoucherAi {
-  /** cached = dùng lại bản đọc đã lưu; off = không có gì để đọc hoặc tài khoản không dùng được AI. */
   status: 'idle' | 'reading' | 'cached' | 'done' | 'failed' | 'off';
   reading: MaterialAiReading | null;
-  /** Câu tiếng Việt khi `failed`. AI hỏng không bao giờ chặn nhập tay. */
   error: string | null;
   retry: () => void;
 }
 
-/** Đọc một phiếu khi mở: có bản đọc còn đúng thì dùng lại, không thì gọi AI một lần rồi lưu lại trên máy chủ. */
+const emptySnapshot = () => null;
+
 export function useMaterialVoucherAi(
-  _voucher: FlowVoucher | null,
-  _data: MaterialMatchData | undefined,
-  _options?: { enabled?: boolean },
+  voucher: FlowVoucher | null,
+  data: MaterialMatchData | undefined,
+  options: { enabled?: boolean } = {},
 ): MaterialVoucherAi {
-  throw new Error('CHUA_VIET');
-}
+  const { selectedOrganizationId } = useOrganization();
+  const enabled = options.enabled !== false && !!selectedOrganizationId;
+  const key = enabled && voucher && data ? voucherAiCacheKey(voucher, selectedOrganizationId) : null;
+  const subscribe = useCallback((listener: () => void) => subscribeVoucherAi(key, listener), [key]);
+  const external = useSyncExternalStore(
+    subscribe,
+    () => voucherAiSnapshot(key, voucher),
+    emptySnapshot,
+  );
+  const retry = useCallback(() => {
+    if (key) clearVoucherAi(key);
+  }, [key]);
+  useEffect(() => {
+    if (!key || !voucher || !data || external || voucherAiState(key)) return;
+    if (!isVoucherAiForced(key) && !voucher.attachments?.length && usefulWithoutImage(voucher, data)) {
+      setVoucherAiState(key, { status: 'off', result: null, error: null });
+      return;
+    }
+    void readMaterialVoucher(voucher, data, selectedOrganizationId).catch(() => {
+      // Lỗi đã nằm trong trạng thái chung, mọi nơi đang mở phiếu đều thấy.
+    });
+  }, [data, external, key, selectedOrganizationId, voucher]);
 
-export interface MaterialAiBatch {
-  running: boolean;
-  done: number;
-  total: number;
-  failed: number;
-  /** Đọc lần lượt các phiếu chưa có bản đọc còn đúng, tối đa hai phiếu cùng lúc; dừng hẳn khi hết lượt AI. */
-  start: (vouchers: readonly FlowVoucher[], data: MaterialMatchData) => void;
-  stop: () => void;
-}
-
-export function useMaterialAiBatch(): MaterialAiBatch {
-  throw new Error('CHUA_VIET');
+  if (!key || !external) {
+    return { status: !enabled && voucher && data ? 'off' : 'idle', reading: null, error: null, retry };
+  }
+  const status = voucherAiState(key) ? external.status : 'cached';
+  return { status, reading: external.result?.reading ?? null, error: external.error, retry };
 }

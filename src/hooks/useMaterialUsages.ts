@@ -13,8 +13,31 @@ export interface MaterialUsageWithItems extends MaterialUsage {
 }
 export interface MaterialUsageWithJob extends MaterialUsageWithItems {
   job: { id: string; code: string; title: string } | null;
+  /** Có khi phiếu xuất dùng ngay không gắn việc nhưng vẫn lưu nơi dùng. */
+  building_id?: string | null;
+  room_id?: string | null;
+  building?: { name: string } | null;
+  room?: { name: string } | null;
   creator: { full_name: string | null } | null;
 }
+
+type NamedRow = { id: string; name: string };
+
+async function readNameMap(
+  ids: readonly string[],
+  read: (batch: readonly string[]) => Promise<NamedRow[]>,
+): Promise<Map<string, string>> {
+  const pages: Promise<NamedRow[]>[] = [];
+  for (let offset = 0; offset < ids.length; offset += 100) {
+    pages.push(read(ids.slice(offset, offset + 100)));
+  }
+  const map = new Map<string, string>();
+  for (const rows of await Promise.all(pages)) {
+    for (const row of rows) map.set(row.id, row.name);
+  }
+  return map;
+}
+
 export const useMaterialUsages = () => useQuery({
   queryKey: ['material-usages', 'list'],
   queryFn: async (): Promise<MaterialUsageWithJob[]> => {
@@ -40,6 +63,25 @@ export const useMaterialUsages = () => useQuery({
     }
     rows.forEach(row => { row.creator = row.user_id ? { full_name: nameMap.get(row.user_id) ?? null } : null; });
     // hermes-parity:end w2c-material-usages
+    const placeRows = rows.filter((row) => !row.job && (row.building_id || row.room_id));
+    const buildingIds = [...new Set(placeRows.map((row) => row.building_id).filter((id): id is string => !!id))];
+    const roomIds = [...new Set(placeRows.map((row) => row.room_id).filter((id): id is string => !!id))];
+    const [buildingNames, roomNames] = await Promise.all([
+      readNameMap(buildingIds, (ids) => inventoryHistory<NamedRow>(
+        'tên tòa của phiếu xuất',
+        (from, to) => supabase.from('buildings').select('id, name')
+          .in('id', ids).order('id').range(from, to),
+      )),
+      readNameMap(roomIds, (ids) => inventoryHistory<NamedRow>(
+        'tên phòng của phiếu xuất',
+        (from, to) => supabase.from('rooms').select('id, name')
+          .in('id', ids).order('id').range(from, to),
+      )),
+    ]);
+    for (const row of placeRows) {
+      row.building = row.building ?? (row.building_id ? { name: buildingNames.get(row.building_id) ?? '' } : null);
+      row.room = row.room ?? (row.room_id ? { name: roomNames.get(row.room_id) ?? '' } : null);
+    }
     return rows;
   },
 });
@@ -47,7 +89,7 @@ export const useMaterialUsageByJob = (jobId: string | null | undefined) => useQu
   queryKey: ['material-usages', 'by-job', jobId],
   queryFn: async (): Promise<MaterialUsageWithItems | null> => {
     if (!jobId) return null;
-    const { data, error } = await supabase.from('material_usages' as any).select('*, items:material_usage_items(*, material:materials(id,name,unit))').eq('job_id', jobId).maybeSingle();
+    const { data, error } = await supabase.from('material_usages').select('*, items:material_usage_items(*, material:materials(id,name,unit))').eq('job_id', jobId).maybeSingle();
     if (error) throw error;
     return data as unknown as MaterialUsageWithItems | null;
   },

@@ -38,6 +38,9 @@ export interface MaterialPurchase {
   notes: string | null;
   created_at: string;
   updated_at: string;
+  /** Phiếu nhập được tạo từ phiếu chi theo luồng vật tư mới. */
+  income_expense_id?: string | null;
+  vendor_name?: string | null;
 }
 
 export interface MaterialPurchaseItem {
