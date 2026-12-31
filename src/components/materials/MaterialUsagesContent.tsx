@@ -17,6 +17,14 @@ import { QueryRegion } from '@/components/errors/QueryRegion';
 import { LoadingState } from '@/components/loading/LoadingState';
 import MaterialUsageFormDialog from '@/components/materials/MaterialUsageFormDialog';
 import { format } from 'date-fns';
+import type { MaterialUsageWithJob } from '@/hooks/useMaterialUsages';
+
+function placeLabel(usage: MaterialUsageWithJob): string | null {
+  const building = usage.building?.name ?? null;
+  const room = usage.room?.name ?? null;
+  const label = [building, room].filter((part): part is string => !!part && part.trim().length > 0).join(' · ');
+  return label || null;
+}
 
 export default function MaterialUsagesContent() {
   const usagesQuery = useMaterialUsages();
@@ -28,7 +36,8 @@ export default function MaterialUsagesContent() {
   const toggleExpanded = (id: string) =>
     setExpanded((prev) => {
       const next = new Set(prev);
-      next.has(id) ? next.delete(id) : next.add(id);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
 
@@ -122,7 +131,9 @@ export default function MaterialUsagesContent() {
                               {u.job.code}
                             </Link>
                           ) : (
-                            <span className="text-muted-foreground text-xs">(không gắn job)</span>
+                            <span className="text-muted-foreground text-xs">
+                              {placeLabel(u) ?? '(không gắn job)'}
+                            </span>
                           )}
                           {u.job && (
                             <span className="text-muted-foreground text-xs ml-1.5">

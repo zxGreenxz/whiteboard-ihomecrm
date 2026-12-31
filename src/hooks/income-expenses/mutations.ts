@@ -19,6 +19,7 @@ import type {
 import { loadIncomeExpenseAccountingClassResolver } from "./accountingClass";
 import { withDetailReadDeadline } from "./detailRead";
 import { baoPhieuChiVuaLap } from "./baoPhieuVuaLap";
+import { requestMaterialReceipt } from "@/lib/materials/receiptRequest";
 
 // --- Mutation Hooks ---
 
@@ -281,6 +282,8 @@ export const useCreateIncomeExpense = (selectedOrganizationId?:string|null) => {
         void queryClient.invalidateQueries({queryKey:[key]});
       }
       if (input?.type === "EXPENSE") {
+        const voucherId = data && typeof data === "object" && "id" in data && typeof data.id === "string" ? data.id : null;
+        if (voucherId) requestMaterialReceipt({ voucherIds: [voucherId] });
         void baoPhieuChiVuaLap(data, { accountId: input.account_id || null, soAnh: input.attachments?.length ?? 0, ngay: input.voucher_date });
         return;
       }

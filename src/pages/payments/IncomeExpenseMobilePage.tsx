@@ -65,6 +65,7 @@ import { useVoucherFilters } from "@/hooks/income-expenses/useVoucherFilters";
 // Thao tác trên phiếu + hộp xác nhận: một bộ dùng chung với trang máy tính và Báo cáo lợi nhuận.
 import { useVoucherActions } from "@/hooks/income-expenses/useVoucherActions";
 import VoucherActionDialogs from "@/components/income-expenses/VoucherActionDialogs";
+import { MaterialReceiptSlot } from "@/components/materials/flow/MaterialFlowSlots";
 
 // Ba hộp lập phiếu chỉ gắn từ lần mở đầu, như trang máy tính: lúc đóng chúng từng kéo hai danh sách phòng của mọi toà.
 const IncomeExpenseForm = deferDialog(() => import("@/components/income-expenses/IncomeExpenseForm"));
@@ -733,6 +734,7 @@ export default function IncomeExpenseMobilePage() {
         voucher={null}
         defaultType={formType}
       />
+      <MaterialReceiptSlot formClosed={!isFormOpen && !isBatchFormOpen && !isQuickOpen} />
       <ChuyenTienDialog open={isTransferOpen} onOpenChange={setIsTransferOpen} />
       <IncomeExpenseBatchForm
         open={isBatchFormOpen}

@@ -64,6 +64,7 @@ import { formatVND } from "@/lib/utils";
 import { ReservationSettlementDialog } from "@/components/deposits/ReservationSettlementDialog";
 import { VoucherDialogReadState } from "@/components/income-expenses/VoucherReadState";
 import { detailReadErrorMessage, voucherDetailView } from "@/components/income-expenses/voucherSheetState";
+import { VoucherMaterialSlot } from "@/components/materials/flow/MaterialFlowSlots";
 
 interface Props {
   openBankVoucher?: (id: string) => void;
@@ -482,6 +483,7 @@ function IncomeExpenseDetailDialogContent({
             )}
           </div>
 
+          {voucher.type === "EXPENSE" && <VoucherMaterialSlot voucherId={voucher.id} typeIds={voucher.items.map(item => item.income_expense_type_id)} />}
           {/* Chi tiền qua app ngân hàng — mobile, phiếu chi có STK người nhận */}
           {settlement.data && <ReservationSettlementDetails key={settlement.data.id} settlement={settlement.data} onImageOpenChange={setSettlementLightboxOpen} />}
           {needsSettlementLookup && settlement.error && <p role="alert" className="text-sm text-destructive">Không tải được thông tin xử lý cọc. <button className="underline" onClick={() => void settlement.refetch()}>Thử lại</button></p>}

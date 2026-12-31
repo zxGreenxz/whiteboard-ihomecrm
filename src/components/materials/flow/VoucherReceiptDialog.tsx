@@ -1,12 +1,14 @@
-// Khung hợp đồng — phiên C viết phần thân. Bảng nhập kho từ phiếu chi, đi lần lượt nhiều phiếu.
-export interface VoucherReceiptDialogProps {
-  voucherIds: string[];
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  /** Gọi sau mỗi phiếu đã ghi, để hàng chờ, hoặc bỏ qua. */
-  onAnswered?: (voucherId: string) => void;
+import type { UseReceiptFlowArgs } from "./useReceiptFlow";
+import { useReceiptFlow } from "./useReceiptFlow";
+import ReceiptDialogView from "./ReceiptDialogView";
+
+export type VoucherReceiptDialogProps = UseReceiptFlowArgs;
+
+function OpenVoucherReceiptDialog(props: VoucherReceiptDialogProps) {
+  const flow = useReceiptFlow(props);
+  return <ReceiptDialogView flow={flow} open={props.open} onOpenChange={props.onOpenChange} />;
 }
 
-export default function VoucherReceiptDialog(_props: VoucherReceiptDialogProps) {
-  return null;
+export default function VoucherReceiptDialog(props: VoucherReceiptDialogProps) {
+  return props.open ? <OpenVoucherReceiptDialog {...props} /> : null;
 }

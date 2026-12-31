@@ -45,6 +45,8 @@ import {
 } from "@/lib/dayWork";
 import { journeyLink, selectedWorkDate, workProgress } from "@/lib/teamWork";
 import { Route } from "lucide-react";
+import { ReconcileBoundary } from "@/components/bank-reconcile/ReconcileBoundary";
+import { importInBackground } from "@/lib/chunkReload";
 import { dayTitle, shortDate, vnDateOf, vnTime } from "@/lib/staffDay";
 import {
   WorkModal,
@@ -58,6 +60,9 @@ import {
 const MonthJobs = lazy(() => import("./MonthJobs"));
 const DayJob = lazy(() => import("./DayJob"));
 const DayQuickEntry = lazy(() => import("./DayQuickEntry"));
+const MaterialFlowChip = lazy(() =>
+  importInBackground(() => import("@/components/materials/flow/MaterialFlowChip")),
+);
 type Panel =
   | "period"
   | "repeat"
@@ -468,6 +473,13 @@ export default function DayBoard({
               </button>
             )}
             {self && date === today && !team && route}
+            {self && date === today && !team && (
+              <ReconcileBoundary>
+                <Suspense fallback={null}>
+                  <MaterialFlowChip />
+                </Suspense>
+              </ReconcileBoundary>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-1.5">

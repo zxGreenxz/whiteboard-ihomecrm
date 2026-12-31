@@ -90,6 +90,7 @@ export const routeLabels: Record<string, string> = {
   '/changelog': 'Lịch sử cập nhật',
   '/app-guide': 'Hướng dẫn sử dụng App',
   '/materials': 'Kho vật tư',
+  '/materials/inbox': 'Cần ghi',
   '/materials/purchases': 'Nhập kho',
   '/materials/usages': 'Xuất kho',
   '/materials/adjustments': 'Kiểm kê',

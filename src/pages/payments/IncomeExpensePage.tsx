@@ -53,6 +53,7 @@ import { useVoucherFilters } from "@/hooks/income-expenses/useVoucherFilters";
 import { useVoucherSelection } from "@/hooks/income-expenses/useVoucherSelection";
 // Thao tác trên phiếu + hộp xác nhận: một bộ dùng chung với trang điện thoại và Báo cáo lợi nhuận.
 import { useVoucherActions } from "@/hooks/income-expenses/useVoucherActions";
+import { MaterialReceiptSlot } from "@/components/materials/flow/MaterialFlowSlots";
 import VoucherActionDialogs from "@/components/income-expenses/VoucherActionDialogs";
 
 const IncomeExpenseMobilePage = lazyPhonePage(() => import("./IncomeExpenseMobilePage"));
@@ -414,6 +415,7 @@ const IncomeExpenseDesktopPage = () => {
         voucher={null}
         defaultType={formType}
       />
+      <MaterialReceiptSlot formClosed={!isFormOpen && !isBatchFormOpen} />
       <IncomeExpenseBatchForm
         open={canCreate && isBatchFormOpen}
         onOpenChange={setIsBatchFormOpen}

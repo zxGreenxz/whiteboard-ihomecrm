@@ -76,6 +76,7 @@ export default function TaskCompleteDialog({
   const [cameraOpen, setCameraOpen] = useState(false);
   const [finished,setFinished]=useState(false);
   const [processing, setProcessing] = useState(false);
+  const [materialBusy, setMaterialBusy] = useState(false);
   const [savedPhoto, setSavedPhoto] = useState<string | null>(null);
   const [outcomeMessage, setOutcomeMessage] = useState<string | null>(null);
   const [outcomeBlocked, setOutcomeBlocked] = useState(false);
@@ -98,6 +99,7 @@ export default function TaskCompleteDialog({
       setNowTick(new Date());
       setCameraOpen(false);
       setProcessing(false);
+      setMaterialBusy(false);
       setSavedPhoto(null);
       setOutcomeMessage(null);
       setOutcomeBlocked(false);
@@ -198,7 +200,7 @@ export default function TaskCompleteDialog({
   };
 
   if(finished){
-    const close=()=>{if(!processing){onSuccess();onOpenChange(false);}};
+    const close=(force = false)=>{if(!force && (processing || materialBusy))return;onSuccess();onOpenChange(false);};
     const {start}=question;
     if(inspecting) return <Suspense fallback={null}>
       <InspectionRunner open type="FULL" buildingId={inspecting.building_id} buildingName={inspecting.building_name} buildingCoords={inspecting}
@@ -218,8 +220,13 @@ export default function TaskCompleteDialog({
         {start&&<Button type="button" className="h-auto min-h-11 w-full whitespace-normal" disabled={processing}
           onClick={()=>{if(confirmLeaveFull(question.sessions,start.building_id))setInspecting(start);}}>Bắt đầu kiểm tra FULL {start.building_name}</Button>}
         <div className="flex flex-wrap justify-end gap-2">
-          <JobMaterials id={job.id} disabled={processing}/>
-          <Button type="button" variant={start?"outline":"default"} onClick={close} disabled={processing}>Xong</Button>
+          <JobMaterials
+            id={job.id}
+            disabled={processing}
+            onBusyChange={setMaterialBusy}
+            onDone={() => close(true)}
+          />
+          <Button type="button" variant={start ? "outline" : "default"} onClick={() => close()} disabled={processing || materialBusy}>Xong</Button>
         </div>
       </DialogContent>
     </Dialog>;

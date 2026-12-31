@@ -51,6 +51,7 @@ export const COPILOT_PAGE_CONTRACTS: readonly CopilotPageContract[] = [
   page({ key: "services.list", route: "/services", mode: "read", permission: { module: "services", action: "view" }, dataClass: "internal", batch: "property", safeControlIds: [] }),
   page({ key: "assets.list", route: "/assets", mode: "read", permission: { module: "assets", action: "view" }, dataClass: "internal", batch: "property", safeControlIds: [] }),
   page({ key: "materials.list", route: "/materials", mode: "read", permission: { module: "materials", action: "view" }, dataClass: "internal", batch: "property", safeControlIds: [] }),
+  page({ key: "materials.inbox", route: "/materials/inbox", canonicalRoute: "/materials", mode: "read", permission: { module: "materials", action: "view" }, dataClass: "internal", batch: "property", safeControlIds: [] }),
   page({ key: "materials.purchases", route: "/materials/purchases", canonicalRoute: "/materials", mode: "read", permission: { module: "materials", action: "view" }, dataClass: "internal", batch: "property", safeControlIds: [] }),
   page({ key: "materials.usages", route: "/materials/usages", canonicalRoute: "/materials", mode: "read", permission: { module: "materials", action: "view" }, dataClass: "internal", batch: "property", safeControlIds: [] }),
   page({ key: "materials.adjustments", route: "/materials/adjustments", canonicalRoute: "/materials", mode: "read", permission: { module: "materials", action: "view" }, dataClass: "internal", batch: "property", safeControlIds: [] }),

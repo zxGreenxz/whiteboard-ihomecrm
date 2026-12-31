@@ -1,4 +1,5 @@
 import { Fragment, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Plus, Pencil, Trash2, MoreHorizontal, ChevronDown, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -35,15 +36,18 @@ import {
 import { format } from 'date-fns';
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { LoadingState } from '@/components/loading/LoadingState';
+import { useMaterialFlowAccess } from '@/hooks/materials/useMaterialFlow';
+import { useReceiptSave } from '@/components/materials/flow/useReceiptSave';
+import { deferDialog } from '@/lib/deferDialog';
+import { formatVND } from '@/lib/utils';
+const VoucherReceiptDialog = deferDialog(() => import('@/components/materials/flow/VoucherReceiptDialog'));
 
-export default function MaterialPurchasesContent() {
+type PurchaseAction = (purchase: MaterialPurchaseWithItems) => void;
+
+function PurchasesTable({ onEdit, onRemove }: { onEdit: PurchaseAction; onRemove: PurchaseAction }) {
   const purchasesQuery = useMaterialPurchases();
   const { data: purchases = [], isLoading } = purchasesQuery;
-  const deleteMut = useDeleteMaterialPurchase();
-
-  const [formOpen, setFormOpen] = useState(false);
-  const [editing, setEditing] = useState<MaterialPurchaseWithItems | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<MaterialPurchaseWithItems | null>(null);
+  const flowAccess = useMaterialFlowAccess();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   const toggleExpanded = (id: string) => {
@@ -55,25 +59,10 @@ export default function MaterialPurchasesContent() {
     });
   };
 
-  // Nút thêm phiếu hiện ngay; chỉ bảng chờ dữ liệu (dòng bảng xám) — chủ chốt 02/10/2026.
   return (
-    <div className="space-y-4">
-      <div className="flex justify-end">
-        <Button
-          onClick={() => {
-            setEditing(null);
-            setFormOpen(true);
-          }}
-          className="gap-1.5"
-        >
-          <Plus className="h-4 w-4" />
-          Thêm phiếu nhập
-        </Button>
-      </div>
-
-      <Card>
-        <CardContent className="p-0">
-          <QueryRegion label="danh sách phiếu nhập vật tư" queries={[purchasesQuery]} skeleton="table" rows={6}>
+    <Card>
+      <CardContent className="p-0">
+        <QueryRegion label="danh sách phiếu nhập vật tư" queries={[purchasesQuery]} skeleton="table" rows={6}>
           <p className="px-4 py-2 text-sm text-muted-foreground">Tổng cộng {purchases.length} phiếu nhập</p>
           <Table phoneCards>
             <TableHeader>
@@ -88,20 +77,21 @@ export default function MaterialPurchasesContent() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {isLoading ? (
+              {isLoading && (
                 <TableRow>
                   <TableCell colSpan={7} className="p-0">
                     <LoadingState label="phiếu nhập" variant="table" rows={4} />
                   </TableCell>
                 </TableRow>
-              ) : purchases.length === 0 ? (
+              )}
+              {!isLoading && purchases.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={7} className="text-center text-muted-foreground py-8">
                     Chưa có phiếu nhập. Bấm "Thêm phiếu nhập" để bắt đầu.
                   </TableCell>
                 </TableRow>
-              ) : (
-                purchases.map((p) => (
+              )}
+              {!isLoading && purchases.map((p) => (
                   <Fragment key={p.id}>
                     <TableRow className="hover:bg-muted/40">
                       <TableCell>
@@ -118,11 +108,18 @@ export default function MaterialPurchasesContent() {
                           )}
                         </Button>
                       </TableCell>
-                      <TableCell className="font-mono text-sm">{p.code}</TableCell>
+                      <TableCell className="font-mono text-sm">
+                        {p.code}
+                        {p.income_expense_id && (
+                          <Link to={`/income-expense/voucher/${p.income_expense_id}`} className="ml-2 font-sans text-xs text-primary hover:underline">
+                            Từ phiếu chi
+                          </Link>
+                        )}
+                      </TableCell>
                       <TableCell>{format(new Date(p.purchase_date), 'dd/MM/yyyy')}</TableCell>
-                      <TableCell>{p.supplier?.name ?? '—'}</TableCell>
+                      <TableCell>{p.supplier?.name ?? p.vendor_name ?? '—'}</TableCell>
                       <TableCell className="text-right font-mono">
-                        {Number(p.total).toLocaleString('vi-VN')} đ
+                        {formatVND(Number(p.total))}
                       </TableCell>
                       <TableCell className="text-muted-foreground truncate max-w-[280px]">
                         {p.notes ?? '—'}
@@ -136,18 +133,17 @@ export default function MaterialPurchasesContent() {
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
                             <DropdownMenuItem
-                              onClick={() => {
-                                setEditing(p);
-                                setFormOpen(true);
-                              }}
+                              disabled={Boolean(p.income_expense_id) && !flowAccess.canEdit}
+                              onClick={() => onEdit(p)}
                             >
                               <Pencil className="h-3.5 w-3.5 mr-2" /> Sửa
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               className="text-red-600 focus:text-red-600"
-                              onClick={() => setDeleteTarget(p)}
+                              disabled={Boolean(p.income_expense_id) && !flowAccess.canDelete}
+                              onClick={() => onRemove(p)}
                             >
-                              <Trash2 className="h-3.5 w-3.5 mr-2" /> Xoá
+                              <Trash2 className="h-3.5 w-3.5 mr-2" /> {p.income_expense_id ? 'Gỡ khỏi kho' : 'Xoá'}
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
@@ -206,15 +202,88 @@ export default function MaterialPurchasesContent() {
                       </TableRow>
                     )}
                   </Fragment>
-                ))
-              )}
+              ))}
             </TableBody>
           </Table>
-          </QueryRegion>
-        </CardContent>
-      </Card>
+        </QueryRegion>
+      </CardContent>
+    </Card>
+  );
+}
+
+function UnreceiveDialog({ target, onClose }: { target: MaterialPurchaseWithItems; onClose: () => void }) {
+  const { remove } = useReceiptSave();
+  const [removing, setRemoving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function unreceive() {
+    if (removing || !target.income_expense_id) return;
+    setError(null);
+    setRemoving(true);
+    try {
+      await remove({ voucherId: target.income_expense_id, purchaseId: target.id });
+      onClose();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Chưa gỡ được vật tư khỏi kho.');
+      setRemoving(false);
+    }
+  }
+
+  return (
+    <AlertDialog open onOpenChange={(open) => !open && !removing && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Gỡ vật tư khỏi kho?</AlertDialogTitle>
+          <AlertDialogDescription>Hệ thống sẽ trả lại tồn kho và phần đã ghi dùng ngay của phiếu này.</AlertDialogDescription>
+        </AlertDialogHeader>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={removing}>Huỷ</AlertDialogCancel>
+          <Button type="button" disabled={removing} onClick={unreceive}>Gỡ khỏi kho</Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+export default function MaterialPurchasesContent() {
+  const deleteMut = useDeleteMaterialPurchase();
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<MaterialPurchaseWithItems | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<MaterialPurchaseWithItems | null>(null);
+  const [flowEditId, setFlowEditId] = useState<string | null>(null);
+  const [unreceiveTarget, setUnreceiveTarget] = useState<MaterialPurchaseWithItems | null>(null);
+
+  function editPurchase(purchase: MaterialPurchaseWithItems | null) {
+    if (purchase?.income_expense_id) {
+      setFlowEditId(purchase.income_expense_id);
+      return;
+    }
+    setEditing(purchase);
+    setFormOpen(true);
+  }
+
+  function removePurchase(purchase: MaterialPurchaseWithItems) {
+    if (purchase.income_expense_id) setUnreceiveTarget(purchase);
+    else setDeleteTarget(purchase);
+  }
+
+  // Nút thêm phiếu hiện ngay; chỉ bảng chờ dữ liệu (dòng bảng xám) — chủ chốt 02/10/2026.
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-end">
+        <Button onClick={() => editPurchase(null)} className="gap-1.5">
+          <Plus className="h-4 w-4" />
+          Thêm phiếu nhập
+        </Button>
+      </div>
+
+      <PurchasesTable onEdit={editPurchase} onRemove={removePurchase} />
 
       <MaterialPurchaseFormDialog open={formOpen} onOpenChange={setFormOpen} editing={editing} />
+      {flowEditId && <VoucherReceiptDialog voucherIds={[flowEditId]} open onOpenChange={(next) => !next && setFlowEditId(null)} />}
+
+      {unreceiveTarget && <UnreceiveDialog target={unreceiveTarget} onClose={() => setUnreceiveTarget(null)} />}
 
       <AlertDialog open={!!deleteTarget} onOpenChange={(o) => !o && setDeleteTarget(null)}>
         <AlertDialogContent>
