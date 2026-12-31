@@ -125,6 +125,16 @@ describe('dòng thêm tay đã gộp vào dòng phiếu chi', () => {
     await taiLai(ket);
     expect(thay()).toEqual(['bóng đèn × 4']);
   });
+  it('đã gộp, gõ lại số 4, rồi có người bấm «Hàng chưa về»: ghi 4 lấy từ kho, không nhập phiếu', async () => {
+    const ket = await daGop();
+    go(khung(), 'Số lượng bóng đèn', '4');
+    const phieuCho = phieuRa('bong-den');
+    mayChu.phieu = [{ ...phieuCho, review: { ...phieuCho.review!, state: 'WAITING' } }];
+    await taiLai(ket);
+    expect(thay()).toEqual(['bóng đèn × 4']);
+    const { lines, receive } = await luu();
+    expect({ lines, receive }).toEqual({ lines: [{ material_id: 'bong-den', quantity: 4 }], receive: [] });
+  });
   it('bấm Lưu hai lần liền: một lượt gửi', async () => {
     await daGop();
     const o = nut(khung(), /^Lưu 1 món và xong$/);

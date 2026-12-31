@@ -67,13 +67,13 @@ function defaultRow(item: JobMaterialSuggestion, blocked: ReadonlySet<string>): 
 function shownAnswer(suggestions: JobSuggestions, touched: TouchedAnswer['rows']) {
   const blocked = new Set(suggestions.blocked_voucher_ids);
   const fromStock = [...touched.values()].filter(({ item }) => !isVoucher(item));
-  // Phiếu chi hiện ra sau, đúng món đã chọn từ kho: chỉ để lại dòng phiếu chi, giữ số đã gõ.
+  // Phiếu chi đã có hàng hiện ra sau, đúng món đã chọn từ kho: chỉ để lại dòng phiếu chi, giữ số đã gõ.
   const twins = new Map<string, TouchedRow>();
   const rowOf = (item: JobMaterialSuggestion) => ({
     ...defaultRow(item, blocked),
     ...(twins.get(item.key) ?? touched.get(item.key))?.patch,
   });
-  const vouchers = suggestions.items.filter(isVoucher);
+  const vouchers = suggestions.items.filter((item) => isVoucher(item) && !item.waiting);
   for (const own of fromStock) {
     const { checked, materialId } = rowOf(own.item);
     const voucher = vouchers.find((item) => item.key === own.shownAs) ?? vouchers.find((item) => (
