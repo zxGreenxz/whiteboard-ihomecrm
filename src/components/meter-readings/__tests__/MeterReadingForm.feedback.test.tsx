@@ -165,7 +165,11 @@ it('chờ ảnh công tơ trước khi lưu, đóng form thì huỷ lần tải 
   expect(io.save).not.toHaveBeenCalled();
 });
 
-it('mở từ Bảng chính: chọn sẵn toà, tháng, loại công tơ và ngày chốt; đổi tháng thì ngày chốt theo tháng đó', async () => {
+it('mở từ Bảng chính: chọn sẵn toà, tháng, loại công tơ và ngày chốt; đổi tháng thì ngày chốt theo tháng đó', async ({ onTestFinished }) => {
+  // Tháng 01/2027 phải là tháng khác để kiểm nhánh lấy ngày cuối tháng.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => { vi.useRealTimers(); });
+  vi.setSystemTime(new Date('2026-12-15T05:00:00Z'));
   render(<MeterReadingForm open onOpenChange={vi.fn()} reading={null} start={{ buildingId: 'b1', month: '2026-11', day: '2026-11-30', type: 'WATER' }} />);
   expect(screen.getAllByRole('combobox').map((box) => (box as HTMLSelectElement).value)).toEqual(expect.arrayContaining(['b1', 'WATER']));
   const month = screen.getByLabelText('Tháng chốt *') as HTMLInputElement, day = screen.getByLabelText('Ngày chốt *') as HTMLInputElement;
