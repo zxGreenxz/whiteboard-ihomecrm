@@ -1,17 +1,17 @@
 {
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
-    "sourceCallSites": 4046,
-    "catalogFunctions": 1849,
+    "sourceCallSites": 4180,
+    "catalogFunctions": 1875,
     "schemas": [
       "public",
       "api"
     ]
   },
   "counts": {
-    "calledRpcs": 474,
+    "calledRpcs": 482,
     "byRisk": {
-      "normal": 379,
+      "normal": 387,
       "financial": 94,
       "infrastructure": 1
     },
@@ -4340,6 +4340,158 @@
         "src/hooks/income-expenses/specialized.ts"
       ],
       "risk": "financial"
+    },
+    "material_ai_save_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_voucher_id uuid, p_ai_key text, p_ai jsonb, p_model text",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": false,
+          "searchPath": "search_path=pg_catalog, public",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/materials/flowApi.ts"
+      ],
+      "risk": "normal"
+    },
+    "material_flow_decide_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": false,
+          "searchPath": "search_path=pg_catalog, public",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/materials/flowApi.ts"
+      ],
+      "risk": "normal"
+    },
+    "material_flow_inbox_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_voucher_ids uuid[] DEFAULT NULL::uuid[], p_job_ids uuid[] DEFAULT NULL::uuid[], p_limit integer DEFAULT 60",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": false,
+          "searchPath": "search_path=pg_catalog, public",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/materials/flowApi.ts"
+      ],
+      "risk": "normal"
+    },
+    "material_flow_settings_save_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_start_date date, p_voucher_type_ids uuid[], p_job_type_ids uuid[]",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": false,
+          "searchPath": "search_path=pg_catalog, public",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/materials/flowApi.ts"
+      ],
+      "risk": "normal"
+    },
+    "material_job_answer_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": false,
+          "searchPath": "search_path=pg_catalog, public",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/materials/flowApi.ts"
+      ],
+      "risk": "normal"
+    },
+    "material_match_data_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": false,
+          "searchPath": "search_path=pg_catalog, public",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/materials/flowApi.ts"
+      ],
+      "risk": "normal"
+    },
+    "material_receive_voucher_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": false,
+          "searchPath": "search_path=pg_catalog, public",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/materials/flowApi.ts"
+      ],
+      "risk": "normal"
+    },
+    "material_unreceive_voucher_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_voucher_id uuid, p_purchase_id uuid",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": false,
+          "searchPath": "search_path=pg_catalog, public",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/materials/flowApi.ts"
+      ],
+      "risk": "normal"
     },
     "mistaken_contract_cancellation_info_v1": {
       "definitions": [

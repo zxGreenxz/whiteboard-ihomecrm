@@ -89,6 +89,7 @@ export const useCreateMaterial = () => {
   const qc = useQueryClient();
   const { selectedOrganizationId } = useOrganization();
   return useMutation({
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['material-flow'] }),
     mutationFn: async (input: MaterialFormValues): Promise<Material> => {
       const { data, error } = await supabase
         .from('materials' as any)
@@ -120,6 +121,7 @@ export const useCreateMaterial = () => {
 export const useUpdateMaterial = () => {
   const qc = useQueryClient();
   return useMutation({
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['material-flow'] }),
     mutationFn: async ({ id, updates }: { id: string; updates: Partial<MaterialFormValues> }) => {
       const payload: Record<string, unknown> = {};
       if (updates.code !== undefined) payload.code = updates.code?.trim() || null;
@@ -153,6 +155,7 @@ export const useUpdateMaterial = () => {
 export const useSoftDeleteMaterial = () => {
   const qc = useQueryClient();
   return useMutation({
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['material-flow'] }),
     mutationFn: async (id: string) => {
       const { data, error } = await supabase
         .from('materials' as any)

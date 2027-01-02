@@ -36,6 +36,7 @@ import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
 import { canShowAnnotateAction } from '@/lib/voucherAnnotate';
 import IncomeExpenseQuickEditDialog from '@/components/income-expenses/IncomeExpenseQuickEditDialog';
+import { VoucherMaterialSlot } from '@/components/materials/flow/MaterialFlowSlots';
 
 const formatVND = (n: number) => `${n.toLocaleString('vi-VN')} đ`;
 const fmtAmount = (type: 'INCOME' | 'EXPENSE', n: number) =>
@@ -167,6 +168,7 @@ function VoucherCard({
         )}
       </div>
 
+      {v.type === 'EXPENSE' && <VoucherMaterialSlot voucherId={v.id} typeIds={v.items.map(item => item.income_expense_type_id)} />}
       {settlement.data && <ReservationSettlementDetails key={settlement.data.id} settlement={settlement.data} />}
       {needsSettlement && settlement.error && <p role="alert" className="mt-3 text-sm text-destructive">Không tải được thông tin xử lý cọc. <button className="underline" onClick={() => void settlement.refetch()}>Thử lại</button></p>}
       {v.items.length === 0 && <p>Phiếu này không có hạng mục (dữ liệu cũ hoặc phiếu hệ thống).</p>}

@@ -46,6 +46,7 @@ import { CollectionMethodAction } from "@/components/income-expenses/CollectionM
 import { CommissionManagerAction } from "./CommissionManagerAction";
 import { getVoucherDisplayAttachments } from '@/lib/incomeExpenseSupplement';
 import PayViaBankAppSheet from "@/components/income-expenses/PayViaBankAppSheet";
+import { VoucherMaterialSlot } from "@/components/materials/flow/MaterialFlowSlots";
 import {
   VoucherNote,
   coGhiChuHeThong,
@@ -410,6 +411,7 @@ function IncomeExpenseDetailMobileContent({
           )}
         </div>
 
+        {v.type === 'EXPENSE' && <VoucherMaterialSlot voucherId={v.id} typeIds={v.items.map(item => item.income_expense_type_id)} />}
         {settlement.data && <ReservationSettlementDetails key={settlement.data.id} settlement={settlement.data} />}
         {needsSettlementLookup && settlement.error && <p role="alert" className="text-sm text-destructive">Không tải được thông tin xử lý cọc. <button className="underline" onClick={() => void settlement.refetch()}>Thử lại</button></p>}
 

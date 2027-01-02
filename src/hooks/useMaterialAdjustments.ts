@@ -47,6 +47,7 @@ export const useCreateMaterialAdjustment = () => {
   const { selectedOrganizationId } = useOrganization();
   const refresh = () => { qc.invalidateQueries({ queryKey: KEY }); qc.invalidateQueries({ queryKey: ['materials'] }); };
   return useMutation({
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['material-flow'] }),
     // Đợt 9 (cách D): không giữ dấu «chờ đối chiếu»; đầu phiếu và dòng mang mã do trình duyệt sinh (xem
     // `createMaterialVoucherOnce`). Bấm lại dùng lại đúng phiếu, đúng các mã dòng: tồn (trigger tính lại) không cộng hai lần.
     mutationFn: async (input: AdjustmentInput): Promise<CreatedAdjustment> => {
@@ -147,6 +148,7 @@ export const useSetMaterialStock = (options: { silent?: boolean } = {}) => {
   const { selectedOrganizationId } = useOrganization();
   const refresh = () => { qc.invalidateQueries({ queryKey: KEY }); qc.invalidateQueries({ queryKey: ['materials'] }); };
   return useMutation({
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['material-flow'] }),
     mutationFn: async (input: SetStockInput): Promise<CreatedAdjustment | null> => {
       const { getSessionUser } = await import('@/lib/authSession');
       const user = await getSessionUser();
@@ -162,6 +164,7 @@ export const useSetMaterialStock = (options: { silent?: boolean } = {}) => {
 export const useDeleteMaterialAdjustment = () => {
   const qc = useQueryClient();
   return useMutation({
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['material-flow'] }),
     mutationFn: async (id: string) => {
       const { data, error } = await supabase.from('material_adjustments' as any).delete().eq('id', id).select('id').single();
       if (error) throw error;

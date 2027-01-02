@@ -5,6 +5,7 @@ import { useMaterialUsageByJob, useUpsertJobMaterialUsage } from '@/hooks/useMat
 import { useMaterials } from '@/hooks/useMaterials';
 import { todayISO } from '@/lib/collect';
 import { validateMaterialUsageRows } from '@/lib/materialUsageValidation';
+import { priceUsageItems, usageQuantities } from '@/lib/materials/usageCost';
 import { focusFirstError } from '@/lib/formErrors';
 import { materialVoucherFailureMessage } from '@/lib/materialVoucherOutcome';
 import { FinancialWorkflowError } from '@/lib/financialWorkflow';
@@ -34,12 +35,24 @@ export default function MaterialUsageSection({ jobId, className, onState }: Prop
   const [rootError, setRootError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  useEffect(()=>{onState?.(saving?"saving":dirty?"draft":"saved");},[onState,saving,dirty]);
+  const loadFailed = usageQuery.isError || materialsQuery.isError;
+  const unavailable = loadFailed || usageQuery.isPending || materialsQuery.isPending;
+  // Mở lại hộp thì hiện ngay bản còn nhớ trong máy; chờ bản mới về rồi mới cho sửa, kẻo lưu đè lên số vừa cộng thêm.
+  const refreshing = !dirty && usageQuery.isFetching && !usageQuery.isFetchedAfterMount;
+  const disabled = saving || upsert.isPending || unavailable || refreshing;
+  useEffect(() => {
+    if (saving) onState?.('saving');
+    else onState?.(dirty ? 'draft' : 'saved');
+  }, [onState, saving, dirty]);
 
   // Đợt 8: lưu vật tư công việc ghi lặp lại được nên lỗi không khoá form. Sau một lần lưu hỏng, giữ nguyên các dòng đang
   // nhập để bấm «Lưu vật tư» lại. Đợt 10b: một hàm máy chủ thay cả bộ dòng trong một giao dịch (hoặc chưa ghi gì, hoặc đủ).
+  const loaded = useRef('');
   useEffect(() => {
     if (dirty || rootError) return;
+    const source = JSON.stringify([usage?.id, usage?.items.map(item => [item.material_id, item.quantity])]);
+    if (source === loaded.current) return;
+    loaded.current = source;
     if (usage && usage.items.length > 0) {
       setItems(
         usage.items.map((it) => ({
@@ -51,16 +64,9 @@ export default function MaterialUsageSection({ jobId, className, onState }: Prop
     } else {
       setItems([newUsageItemRow()]);
     }
-    setDirty(false);
-  }, [usage?.id, usage?.items.length]);
+  }, [usage, dirty, rootError]);
 
-  const existingMap = useMemo(() => {
-    const map: Record<string, number> = {};
-    for (const it of usage?.items ?? []) {
-      map[it.material_id] = Number(it.quantity);
-    }
-    return map;
-  }, [usage?.items]);
+  const existingMap = useMemo(() => usageQuantities(usage?.items ?? []), [usage?.items]);
 
   const savedCost = (usage?.items ?? []).reduce(
     (sum, it) => sum + Number(it.quantity) * Number(it.unit_cost_at_usage),
@@ -70,18 +76,27 @@ export default function MaterialUsageSection({ jobId, className, onState }: Prop
   const onSave = async () => {
     if(!validateInputDrafts(root.current))return;
     if (saving || upsert.isPending) return;
-    if (usageQuery.isPending || usageQuery.isError || materialsQuery.isPending || materialsQuery.isError) { setRootError('Chưa tải được phiếu vật tư hoặc tồn kho. Tải lại trước khi lưu.'); return; }
+    if (unavailable) {
+      setRootError('Chưa tải được phiếu vật tư hoặc tồn kho. Tải lại trước khi lưu.');
+      return;
+    }
     const rowErrors = validateMaterialUsageRows(items, { optional: true });
     items.forEach((row, index) => {
-      if (row.material_id && !materials.some(material => material.id === row.material_id)) rowErrors[`materials.${index}.material_id`] = 'Chọn lại vật tư có trong danh sách.';
+      if (row.material_id && !materials.some(material => material.id === row.material_id)) {
+        rowErrors[`materials.${index}.material_id`] = 'Chọn lại vật tư có trong danh sách.';
+      }
     });
-    if (Object.keys(rowErrors).length) { setErrors(rowErrors); void focusFirstError(rowErrors, { order: ['materials'] }); return; }
+    if (Object.keys(rowErrors).length) {
+      setErrors(rowErrors);
+      void focusFirstError(rowErrors, { order: ['materials'] });
+      return;
+    }
     const untouched = items.every(row => !row.material_id && !row.quantity.trim());
-    const clean = untouched ? [] : items.map(row => {
-      const material = materials.find(item => item.id === row.material_id)!;
-      return { material_id: row.material_id!, quantity: Number(row.quantity), unit_cost_at_usage: Number(material.avg_unit_cost ?? 0) };
-    });
-    setErrors({}); setRootError(''); setSaving(true);
+    const next = untouched ? [] : items.map(row => ({ material_id: row.material_id!, quantity: Number(row.quantity) }));
+    const clean = priceUsageItems(usage?.items ?? [], next, materials);
+    setErrors({});
+    setRootError('');
+    setSaving(true);
     try {
       await upsert.mutateAsync({ job_id: jobId, usage_date: todayISO(), notes: null, items: clean });
       setDirty(false);
@@ -107,20 +122,26 @@ export default function MaterialUsageSection({ jobId, className, onState }: Prop
         </h3>
       </div>
       {rootError && <p role="alert" className="rounded-md border border-destructive p-3 text-sm text-destructive">{rootError}</p>}
-      {(usageQuery.isError || materialsQuery.isError) && <Button type="button" variant="outline" onClick={() => { void usageQuery.refetch(); void materialsQuery.refetch(); }}>Tải lại vật tư</Button>}
-      <fieldset disabled={saving || upsert.isPending || usageQuery.isPending || usageQuery.isError || materialsQuery.isPending || materialsQuery.isError}>
+      {loadFailed && (
+        <Button type="button" variant="outline" onClick={() => {
+          void usageQuery.refetch();
+          void materialsQuery.refetch();
+        }}>Tải lại vật tư</Button>
+      )}
+      <fieldset disabled={disabled}>
       <MaterialUsageItemsEditor
         items={items} errors={errors}
         onItemsChange={(next) => {
           setItems(next);
-          setDirty(true); setErrors({});
+          setDirty(true);
+          setErrors({});
         }}
         existingQuantitiesByMaterial={existingMap}
       />
       </fieldset>
       {dirty && (
         <div className="flex justify-end mt-2">
-          <Button type="button" size="sm" onClick={onSave} disabled={saving || upsert.isPending || usageQuery.isPending || usageQuery.isError || materialsQuery.isPending || materialsQuery.isError}>
+          <Button type="button" size="sm" onClick={onSave} disabled={disabled}>
             {upsert.isPending ? 'Đang lưu…' : 'Lưu vật tư'}
           </Button>
         </div>

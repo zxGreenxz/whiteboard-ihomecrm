@@ -43,7 +43,7 @@ async function errorOf(res: Response): Promise<AiErrorView> {
   return classifyAiError({ status: res.status, code });
 }
 
-interface ChatOpts {
+export interface ChatOpts {
   application?: "wallet_read";
   messages: ChatMessage[];
   fetchImpl: FetchLike;
@@ -51,7 +51,7 @@ interface ChatOpts {
 }
 
 /** Một lượt hỏi AI đường đọc, kiểm khuôn bằng `parse`; sai khuôn ⇒ thử mô hình kế MỘT lần. */
-async function chatJson<T>(
+export async function chatJson<T>(
   opts: ChatOpts,
   maxTokens: number,
   parse: (content: string) => { ok: true; value: T } | { ok: false },

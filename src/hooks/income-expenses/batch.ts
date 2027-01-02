@@ -25,6 +25,7 @@ import { withOrg, withOrgAll } from "@/lib/orgPayload";
 import { baoLapPhieu } from "./baoPhieuVuaLap";
 import { VOUCHER_QUERY_KEYS } from "./revisions";
 import { revisionErrorMessage } from "@/lib/incomeExpenseRevision";
+import { requestMaterialReceipt } from "@/lib/materials/receiptRequest";
 
 // Compat gateway V2 (Stage-7b drain): RPC chưa có trong generated types cho tới
 // lần regen sau forward-apply — gọi qua cast (mẫu financeV2Mutations.ts).
@@ -655,8 +656,9 @@ export const useCreateIncomeExpenseBatch = (options: {silent?:boolean; buildingN
         : null;
       return { ...created, ketQuaChi };
     },
-    onSuccess: (result) => {
+    onSuccess: (result, input) => {
       lamMoiThuChi(queryClient);
+      if (input.type === "EXPENSE" && result.voucherIds.length > 0) requestMaterialReceipt({ voucherIds: result.voucherIds });
       if (options.silent) return;
       if (result.ketQuaChi) baoLapPhieu(result.ketQuaChi);
       else toast.success(`Đã tạo ${result.voucherCount} phiếu trong một đợt. Xem trạng thái từng phiếu trong danh sách thu chi.`);

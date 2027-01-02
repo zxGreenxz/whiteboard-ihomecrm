@@ -383,9 +383,9 @@ Bảng items không có policy riêng theo parent — chúng cũng kiểm `mater
 - **Tạo phiếu nhập** ([MaterialPurchaseFormDialog](src/components/materials/MaterialPurchaseFormDialog.tsx)):
   1. Chọn ngày nhập, nhà cung cấp (Select thường — danh sách từ `suppliers` chưa xoá), nhập nhiều dòng ([MaterialPicker](src/components/materials/MaterialPicker.tsx) + số lượng + đơn giá), thành tiền/tổng tính realtime. Lưu ý hiệu năng: MaterialPicker render **toàn bộ catalog** vào Command list cho **từng dòng** (mỗi dòng 1 Popover chứa full list) — catalog lớn + nhiều dòng sẽ nặng DOM; được cứu một phần nhờ các dòng dùng chung queryKey `['materials','list',{}]` (dedupe network).
   2. Submit → lọc dòng hợp lệ (`material_id` có + `quantity > 0`); nếu 0 dòng → toast lỗi "Cần ít nhất 1 dòng… SL > 0".
-  3. `useCreateMaterialPurchase`: insert header (không gửi `code` → trigger sinh MP-…), rồi insert items. **Nếu insert items lỗi → rollback bằng cách xoá header** (không có transaction RPC, làm thủ công).
+  3. `useCreateMaterialPurchase` tạo phiếu thường rồi thêm các dòng. Nếu thêm dòng lỗi, nó xoá lại header. Luồng phiếu chi mới dùng RPC giao dịch riêng.
   4. Side-effect DB: mỗi item insert → `trg_mpi_recompute` cập nhật `on_hand`+`avg_unit_cost` của vật tư, `trg_mpi_total` cập nhật `total` phiếu.
-- **Sửa phiếu** (`useUpdateMaterialPurchase`): update header rồi **xoá hết dòng cũ + insert lại** (replace) → trigger tự tính lại tồn cho cả vật tư cũ lẫn mới. **Cảnh báo: không transaction** — đây là 3 request rời (update header → delete items → insert items); nếu bước insert mới fail (mất mạng, RLS, CHECK) thì phiếu còn lại **rỗng**, tồn kho đã bị trigger recompute thiếu hàng và **không có cơ chế khôi phục** (chỉ luồng tạo mới có rollback xoá header).
+- **Sửa phiếu** (`useUpdateMaterialPurchase`) vẫn thay các dòng phiếu thường theo cách cũ. Phiếu lấy từ phiếu chi phải sửa qua RPC Nhập kho, nơi máy chủ gói thay đổi và phần dùng ngay trong một giao dịch.
 - **Xoá phiếu** (`useDeleteMaterialPurchase`): xoá header → CASCADE xoá items → trigger tính lại tồn.
 
 ```mermaid
@@ -419,9 +419,9 @@ sequenceDiagram
 - **Hết read-only từ 2026-06-30 (40369a7)**: có nút **"Tạo phiếu xuất"** mở [MaterialUsageFormDialog](src/components/materials/MaterialUsageFormDialog.tsx) tạo phiếu **bằng tay, không gắn job** (luồng 3 dưới đây); phiếu gắn job vẫn tạo/sửa từ phiếu công việc (luồng 1-2). Banner: *"Phiếu xuất tạo tự động khi staff khai báo vật tư trong phiếu công việc. Mỗi job có nhiều nhất 1 phiếu xuất — sửa qua dialog 'Chi tiết công việc'. Ngoài ra có thể tạo phiếu xuất bằng tay (không gắn job)."*
 - **Dữ liệu**: `useMaterialUsages()` — join `items(+material)` + `job(id,code,title)`, fetch **toàn bộ lịch sử không phân trang** (giống 2 tab phiếu còn lại). Mỗi hàng hiện mã MU, ngày, link tới job (`/tasks`) hoặc nhãn "(không gắn job)", cột **"Người tạo"** (tên + giờ tạo — `user_id` trỏ `auth.users` không embed được nên hook fetch `profiles` riêng rồi map `full_name`), tổng SL, tổng chi phí (`Σ quantity × unit_cost_at_usage`). Expand xem dòng kèm "Giá vốn lúc xuất".
 - **Luồng 1 — sửa/tạo từ "Chi tiết công việc"**: [MaterialUsageSection](src/components/materials/MaterialUsageSection.tsx), nhúng trong [TaskDetailDialog](src/components/tasks/TaskDetailDialog.tsx) (2 vị trí mobile/desktop):
-  1. `useMaterialUsageByJob(jobId)` lấy phiếu hiện có của job (nếu có).
+  1. `useMaterialUsageByJob(jobId)` lấy phiếu hiện có của job (nếu có). Mở lại hộp thì hiện ngay bản còn nhớ trong máy, nhưng khoá ô tới khi bản mới về để không lưu đè số vừa được nhập kho cộng thêm.
   2. User thêm dòng vật tư + số lượng ([MaterialUsageItemsEditor](src/components/materials/MaterialUsageItemsEditor.tsx)). Editor cảnh báo (viền vàng) khi `qty > on_hand + alreadyCounted` — **chỉ cảnh báo, không chặn** (cho phép xuất âm tồn).
-  3. Lưu → `useUpsertJobMaterialUsage`: nếu job đã có phiếu → update header + **xoá hết item cũ** + insert lại (gán `unit_cost_at_usage = materials.avg_unit_cost` hiện tại); nếu chưa có & có item → tạo mới (trigger sinh MU-…); nếu xoá hết item của phiếu cũ → **xoá luôn header** (không để lại phiếu rỗng).
+  3. Lưu → `useUpsertJobMaterialUsage`: nếu job đã có phiếu → update header + **xoá hết item cũ** + insert lại (giá vốn theo mục «Giá vốn khi lưu lại» dưới đây); nếu chưa có & có item → tạo mới (trigger sinh MU-…); nếu xoá hết item của phiếu cũ → **xoá luôn header** (không để lại phiếu rỗng).
   4. Side-effect: trigger `trg_mui_recompute` trừ `on_hand`.
 - **Luồng 2 — tạo ngay khi tạo công việc mới**: [TaskCreateDialog](src/components/tasks/TaskCreateDialog.tsx) nhúng `MaterialUsageItemsEditor` ở mục *"Vật tư sử dụng cho công việc (tuỳ chọn — sẽ tự trừ kho khi lưu)"*:
   1. Submit → `createJob` tạo job trước; nếu có dòng vật tư hợp lệ (`material_id` + `quantity > 0`) thì gọi tiếp `useUpsertJobMaterialUsage` với `usage_date` = ngày hiện tại, `unit_cost_at_usage` snapshot từ `avg_unit_cost` hiện tại.
@@ -432,8 +432,8 @@ sequenceDiagram
   2. Submit → lọc dòng hợp lệ (`material_id` + `quantity > 0`; 0 dòng → toast lỗi) → [useCreateMaterialUsage](src/hooks/useMaterialUsages.ts): insert header `{ job_id: null, usage_date, notes }` (trigger sinh MU-…, `user_id`/`created_at` do trigger audit ghi) rồi insert items với snapshot `unit_cost_at_usage = avg_unit_cost` hiện tại. **Items lỗi → rollback xoá header** (giống luồng tạo phiếu nhập).
   3. `onSuccess` invalidate `['material-usages','list']` + `['materials']` → tab tự cập nhật (khác luồng job — xem gotcha invalidate dưới).
   4. Phiếu tay **không sửa được** sau khi tạo (dialog chỉ có create; upsert/sửa chỉ tồn tại cho phiếu gắn job qua dialog công việc) và cũng chưa có nút xoá trên tab.
-- **Cảnh báo re-snapshot giá vốn**: vì upsert **replace toàn bộ dòng** và caller luôn gán `unit_cost_at_usage = avg_unit_cost` **hiện tại** cho cả các dòng không đổi → chỉ cần bấm "Lưu vật tư" lại sau khi giá vốn đã thay đổi (do phiếu nhập mới) là **chi phí lịch sử của job bị ghi đè** theo giá mới — snapshot chỉ "đóng băng" đến lần lưu kế tiếp, không tuyệt đối. Tương tự, cả 2 caller đều hard-code `usage_date = ngày hiện tại` khi lưu → **ngày phiếu xuất cũng trôi** về lần lưu cuối, không giữ ngày xuất ban đầu.
-- **Cảnh báo không transaction**: tương tự phiếu nhập — nhánh update là delete-all + insert qua các request rời; insert mới fail → phiếu rỗng nhưng header còn (trường hợp này header rỗng chỉ bị dọn ở nhánh "xoá hết item" chủ động, không phải khi lỗi).
+- **Giá vốn khi lưu lại**: [usageCost.ts](src/lib/materials/usageCost.ts) giữ đơn giá đã ghi cho phần không tăng. Phần tăng thêm lấy `avg_unit_cost` hiện tại rồi tính bình quân với phần cũ; món mới hoặc món chưa có giá lấy thẳng `avg_unit_cost`. Cả 2 caller vẫn hard-code `usage_date = ngày hiện tại` khi lưu → **ngày phiếu xuất trôi** về lần lưu cuối, không giữ ngày xuất ban đầu.
+- Phiếu xuất gắn việc do RPC của luồng mới cập nhật trong cùng giao dịch với câu trả lời vật tư. Các màn phiếu xuất cũ vẫn giữ hành vi riêng đã mô tả ở trên.
 - **Gotcha invalidate**: `useUpsertJobMaterialUsage.onSuccess` chỉ invalidate `['material-usages','by-job',jobId]` + `['materials']` — **không** invalidate query list `['material-usages','list']` → tab Phiếu xuất dựa vào remount/staleTime mặc định để tự cập nhật sau khi lưu **từ job**. (Luồng tạo tay `useCreateMaterialUsage` thì có invalidate list.)
 - **Edge case**: UNIQUE index `job_id` đảm bảo 1 job ↔ 1 phiếu xuất; xoá job → CASCADE xoá phiếu xuất → trigger **cộng trả tồn** (kể cả khi vật tư đã tiêu hao thật ngoài đời — rủi ro nghiệp vụ cần lưu ý khi xoá job).
 
@@ -481,6 +481,7 @@ flowchart TD
 | **Ra → Nhà cung cấp** | `material_purchases.supplier_id` | `suppliers.id` (`ON DELETE SET NULL`) | Ghi nguồn nhập. `suppliers` dùng chung với domain Tài sản. |
 | **Vào ← Tài sản (Assets)** | `assets.supplier_id` | `suppliers.id` | Domain Tài sản chia sẻ cùng bảng `suppliers` → mọi thay đổi danh mục NCC ảnh hưởng cả hai. Lưu ý hành xử lệch: Assets **không** lọc `deleted_at` khi đổ dropdown (xem 2.6). |
 | **Ra → Chi phí / Báo cáo** | `material_usage_items.unit_cost_at_usage × quantity` | (tính toán — **tiềm năng, chưa có code**) chi phí vật tư của job | Snapshot giá vốn cho phép tổng hợp chi phí bảo trì theo job/toà nhà. **Hiện chưa report nào tiêu thụ** cột này (chỉ tab Phiếu xuất hiển thị); muốn báo cáo theo toà phải tự join `material_usages → jobs.building_id` — `useMaterialUsages` hiện chỉ lấy `job(id,code,title)`, không lấy building. |
+| **Vào ← Tài chính** | `income_expenses.id` | `material_purchases.income_expense_id` | Phiếu chi mua hàng là nguồn đọc của phiếu nhập. Kho không tạo lại phiếu chi và không tự ghi bảng Tài chính. |
 | **Vào ← Auth** | `user_id` mọi bảng header | `auth.users.id` (`ON DELETE CASCADE`) | Xoá tài khoản auth xoá dây chuyền dữ liệu kho người đó tạo (xem mục 2). |
 | **Quyền** | RLS mọi bảng materials | `can_access_org_entity('materials', …)` ([per_staff_permissions](supabase/migrations/20260529000001_per_staff_permissions.sql)) | Quyền org-level (không scope building) — đồng bộ mô hình RBAC chung của hệ thống. Từ 2026-06-11, trang `materials` có trong catalog phân quyền theo trang ([permissionPages.ts](src/lib/permissionPages.ts)) + route/sidebar gate theo quyền → cấp được cho staff qua UI (xem 4.6). |
 
@@ -488,7 +489,135 @@ flowchart TD
 
 - Không bao giờ `UPDATE materials.on_hand`/`avg_unit_cost` từ app — luôn đi qua bảng `*_items` để trigger tính. Đây là bất biến giữ cache đúng.
 - Cho phép tồn âm: usage không chặn `qty > on_hand` (chỉ cảnh báo UI) → `on_hand` có thể âm nếu xuất vượt; báo cáo cần lường trước.
-- `avg_unit_cost` không đổi khi kiểm kê/xuất; muốn thay đổi giá vốn phải qua phiếu **nhập**. Nhưng nhớ giới hạn **re-snapshot** ở mục 5.1: sửa lại vật tư của job sau khi giá vốn đổi sẽ ghi đè `unit_cost_at_usage` lịch sử.
-- **KHÔNG có liên kết nào sang Tài chính** (`income_expenses`/sổ quỹ): phiếu nhập kho (tiền mua vật tư) **không** sinh phiếu chi, không vào KQKD/sổ quỹ; chi phí vật tư của job cũng không đổ vào báo cáo tài chính nào. Đây là gap kế toán có chủ đích ở hiện tại — ai cần đối soát chi tiêu vật tư phải nhập phiếu chi tay bên Thu chi.
+- `avg_unit_cost` không đổi khi kiểm kê/xuất; muốn thay đổi giá vốn phải qua phiếu **nhập**. Sửa lại vật tư của job chỉ lấy giá mới cho phần tăng thêm (mục 5.1).
+- Phiếu nhập từ phiếu chi liên kết đọc sang Tài chính qua `income_expense_id`, không sinh thêm phiếu chi và không tự ghi sổ quỹ. Phiếu nhập thường vẫn giữ liên kết nhà cung cấp như cũ.
 - Xoá job → CASCADE xoá phiếu xuất → trigger **cộng trả tồn kho**, kể cả khi vật tư đã tiêu hao thật ngoài đời — quy trình vận hành nên cân nhắc trước khi xoá job có phiếu xuất (xem thêm domain [11-cong-viec-su-co](11-cong-viec-su-co.md)).
-- Sửa phiếu nhập / lưu phiếu xuất là chuỗi request rời, **không transaction** (chỉ luồng tạo mới có rollback xoá header) — nếu cần độ bền cao hơn, mô hình chuẩn của repo là gói vào RPC plpgsql như các `*_impl` của domain hợp đồng.
+- Luồng Nhập kho và trả lời vật tư từ phiếu chi chạy trong một giao dịch máy chủ. Các màn cũ cho phiếu nhập thường và phiếu xuất tay vẫn giữ chuỗi request rời.
+
+## 7. Từ phiếu chi mua hàng tới công việc
+
+### Luồng một chiều
+
+Phiếu chi mua hàng kèm ảnh được đọc bằng AI và từ tên phiếu. Máy chủ gợi ý các dòng
+vật tư, số lượng, tiền và việc gần nhất. Người dùng bấm một lần để tạo phiếu nhập.
+Phiếu nhập liên kết tối đa một phiếu chi, sau đó tạo phiếu xuất cho công việc hoặc
+cho đúng phòng. Hoàn thành công việc vẫn có thể mở câu hỏi vật tư. Phiếu chi chưa
+nhập, hàng chờ về, phiếu có vấn đề và việc chưa trả lời nằm trong Cần ghi.
+
+### Bảng và cột bổ sung
+
+- `material_purchases.income_expense_id`, `vendor_name`, `outside_amount`,
+  `voucher_total` và `request_id` nối phiếu nhập với phiếu chi và lượt bấm.
+- `material_purchase_items.line_no` giữ thứ tự dòng người dùng gửi. `paid_amount`
+  giữ đúng tiền trên chứng từ vì đơn giá làm tròn hai chữ số có thể làm `line_total`
+  lệch vài đồng khi mua số lượng lớn. Các cột `source_text`, `used_usage_id`,
+  `used_quantity`, `used_added` và `used_unit_cost` giữ câu nguồn, phần dùng ngay
+  cùng giá vốn của phần đó. `used_unit_cost` là giá bình quân của mọi dòng cùng
+  món trong phiếu nhập và chỉ dùng cho máy chủ tính lại phiếu xuất.
+- `material_usages.building_id` và `room_id` mô tả phiếu xuất không kèm việc.
+- `material_aliases` học tên đã gấp dấu. `material_flow_reviews` giữ quyết định,
+  bản nháp và bản đọc AI. `material_flow_settings` giữ ngày bắt đầu và loại theo dõi.
+
+### Chín hàm máy chủ và bên gọi
+
+| Hàm | Bên gọi và việc chính |
+|---|---|
+| `material_flow_settings_v1` | màn Cài đặt đọc ngày và loại mặc định |
+| `material_flow_inbox_v1` | Kho vật tư đọc Cần ghi, kể cả khi hỏi đích danh |
+| `material_match_data_v1` | bộ chọn vật tư đọc danh mục, tên đã học và lịch sử việc |
+| `material_receive_voucher_v1` | nút Nhập kho tạo hoặc thay phiếu nhập trong một giao dịch |
+| `material_unreceive_voucher_v1` | nút Gỡ khỏi kho hoàn phần dùng ngay và xoá phiếu nhập |
+| `material_job_answer_v1` | màn hoàn thành việc trả lời vật tư, có thể nhập kho cùng lượt |
+| `material_flow_decide_v1` | nút Bỏ qua hoặc Chờ hàng về lưu quyết định |
+| `material_ai_save_v1` | bộ đọc ảnh lưu bản đọc AI theo dấu nội dung |
+| `material_flow_settings_save_v1` | màn Cài đặt lưu ngày và loại được theo dõi |
+
+Hàm nội bộ `material_flow_pick_v1` chọn mã và tính đủ số đếm. Hai hàm
+`material_flow_vouchers_v1` và `material_flow_jobs_v1` dựng chi tiết phiếu và việc
+theo tập mã đã chọn. Các hàm phụ `material_flow_require_v1`,
+`material_flow_uuid_v1`, `material_flow_uuids_v1`, `material_flow_date_v1`,
+`material_flow_number_v1`, `material_flow_lock_v1`, `material_flow_lines_v1`,
+`material_flow_create_materials_v1`, `material_flow_store_lines_v1` và
+`material_flow_clear_receipt_v1` kiểm quyền, khuôn dữ liệu, khoá giao dịch, tạo món
+mới, ghi dòng và hoàn phần dùng ngay. Các hàm đọc chạy dưới quyền người gọi. Hàm
+cài đặt tự kiểm tra đăng nhập, công ty và quyền xem kho. Các hàm ghi yêu cầu quyền
+tạo, sửa hoặc xoá tương ứng.
+
+### Tiền phải khớp
+
+Máy chủ chỉ lưu khi tổng thành tiền các dòng cộng `outside_amount` bằng tổng tiền
+phiếu chi. Ví dụ phiếu chi 80.000 đồng có hai món 50.000 và 20.000 cùng 10.000
+đồng phí vận chuyển thì `outside_amount` là 10.000 và tổng dòng là 70.000.
+Không được tự sửa bảng tiền để làm khớp.
+
+### Ghi tay, có nguồn và cộng thêm
+
+Với từng cặp phiếu xuất `U` và món `M`: `R` là tổng đang ghi, `cu_dung` và
+`cu_cong` là phần dùng và phần đã cộng của phiếu nhập đang sửa, `khac_dung` là
+phần dùng của các phiếu nhập khác, còn `moi` là số dùng ngay của lượt lưu này.
+
+```text
+tra  = cu_cong
+tay  = cu_cong > 0 ? cu_dung - cu_cong : R - khac_dung
+cong = max(moi - tay, 0)
+```
+
+`tra` là phần được trả lại trước khi xoá dòng cũ, `tay` là phần ghi tay được giữ lại
+cho lượt mua này, và `cong` là phần thật sự cộng vào phiếu xuất. Vì vậy lưu lại một
+phiếu không đổi không làm số của việc nhảy, gỡ một phiếu không làm mất phần người
+khác đã ghi, và số tồn luôn bằng nhập trừ xuất. `manual_quantity` ở các việc gợi ý
+của phiếu chi là đúng số `tay` này.
+
+Cách tính trên cần một điều: tổng `used_quantity` của các phiếu nhập nối với `U`
+không bao giờ vượt `R`. Nhập kho chỉ cộng thêm, sửa và gỡ chỉ trừ đúng `cu_cong`,
+nên giữ được. Khi người dùng hạ số ngay trên phiếu xuất của việc,
+`save_job_material_usage_v1` hạ theo phần `used_quantity` của các dòng phiếu nhập,
+phiếu nhập cũ hạ trước. `used_added` giảm đúng phần vừa hạ và `used_unit_cost` nhận
+giá bình quân hiện tại của `U` và `M`. Món không còn trong `U` giữ giá cũ. Dòng
+không đổi thì không ghi, vì mỗi lần ghi khoá thêm món và đầu phiếu nhập, dễ khoá
+chéo khi nhiều người cùng lưu. Hàm nào về sau ghi vào `material_usage_items` của một
+việc cũng phải giữ điều này.
+
+### Số mua và số dùng trên màn công việc
+
+Món đến từ phiếu chi được ghi số dùng nhiều hơn số mua. Phiếu ghi rõ số lượng,
+hoặc tiền hợp với giá lần trước, thì phiếu nhập giữ số mua và phần dùng thêm lấy
+từ kho. Phiếu không ghi số lượng thì phiếu nhập ghi theo số vừa gõ. Món mới chưa
+có trong kho nên không lấy thêm được. `voucherUse` tính các số này cho cả màn
+hình lẫn lời gửi lên máy chủ, nên số đang thấy là số được ghi.
+
+Danh sách tải lại trong lúc đang chọn thì phần người dùng đã chạm vào được giữ.
+Món lấy từ kho vẫn còn dù gợi ý đó mất. Phiếu chi vừa hiện đúng món ấy thì chỉ
+còn dòng phiếu chi, mang theo số đã gõ.
+
+Thêm món, hoặc đổi sang món đã có dòng, thì dùng luôn dòng đó: dòng đang tích
+trước, rồi phiếu chi, rồi kho. Phiếu chi còn chờ hàng về không được tự tích, vì tích
+là nhập kho cả phiếu. Món đó thêm vào thành một dòng lấy từ kho riêng.
+
+Bảng Nhập kho chỉ tự mở sau khi lập phiếu chi ở các trang Thu chi, với phiếu từ
+ngày bắt đầu trong cài đặt trở đi. Phiếu lập ở nơi khác chờ trong Cần ghi.
+
+### Chống ghi đôi, sửa và gỡ
+
+Mỗi phiếu chi có tối đa một phiếu nhập. `request_id` làm cho lần bấm lặp lại trả
+kết quả cũ. Mọi lượt ghi kho giữ một khoá theo công ty rồi mới giữ khoá theo
+việc, và khi tính lại tồn thì giữ khoá `NO KEY UPDATE` trên món. Thay phiếu nhập
+phải mở Nhập kho của phiếu chi, còn `replace_material_purchase_v1` với phiếu có
+nguồn từ phiếu chi sẽ từ chối.
+
+Gỡ phiếu nhập hoàn lại đúng phần `used_added`, rồi tính giá của từng cặp `U` và `M`
+theo tổng số lượng còn lại. Nếu giá không âm, mọi dòng còn lại của cặp nhận cùng giá
+đó, kể cả dòng không bị trừ số. Nếu giá âm, dòng giữ giá cũ. Sau đó máy chủ xoá dòng
+và phiếu nhập trong cùng giao dịch. Đầu phiếu xuất được giữ lại khi sửa để không mất
+ghi chú, ngày, toà hoặc phòng. Sau khi ghi xong, chỉ đầu phiếu thật sự rỗng mới được
+xoá. Trigger trên dòng phiếu nhập chặn màn cũ xoá thẳng món đã ghi dùng ngay và yêu
+cầu bấm «Gỡ khỏi kho». Chỉ lượt dựng lại công ty DEMO (`app_private.demo_reset` bằng
+`on`) được xoá thẳng. Phiếu chi đã huỷ hoặc đã xoá vẫn có thể gỡ.
+
+### Cài đặt theo dõi
+
+Nếu chưa có cài đặt, ngày bắt đầu là 31/12/2026. Loại chi mặc định có
+`rule_key` `vat_tu_dien_nuoc` hoặc `dien_may`. Loại việc mặc định là việc sửa chữa
+hoặc tên sau khi gấp dấu bắt đầu bằng `thay`. Lưu danh sách rỗng nghĩa là không
+theo dõi loại nào. Cài đặt chỉ áp dụng cho Cần ghi, còn hỏi đích danh vẫn trả
+đúng mã mà tài khoản được thấy.

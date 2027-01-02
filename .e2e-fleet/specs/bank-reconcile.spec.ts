@@ -502,9 +502,13 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
         'BQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAQABADASIAAhEBAxEB/8QAFQABAQAA' +
         'AAAAAAAAAAAAAAAAAAn/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAM' +
         'AwEAAhEDEQA/AKpgA//Z';
-      const edge = (browser: Page, x: { kind: string }, job: Job, signedIn = true) =>
-        post(browser, '/functions/v1/bank-reconcile-preview', { o: org, x, jobId: job.jobId, version: job.version,
+      // Edge gọi lại đúng cửa trên nên cũng gặp lịch mỗi phút, lúc đó báo «conflict» trước khi nhận việc.
+      const edge = async (browser: Page, x: { kind: string }, job: Job, signedIn = true) => {
+        const once = () => post(browser, '/functions/v1/bank-reconcile-preview', { o: org, x, jobId: job.jobId, version: job.version,
           ...(x.kind === 'rank' ? {} : { image, maskRev: 'user-1' }) }, signedIn);
+        const answer = await once();
+        return answer.status === 409 && answer.body?.error === 'conflict' ? once() : answer;
+      };
       const denied = { status: 403, body: { code: '42501' } };
       const noKey = { status: 503, body: { error: 'service_unavailable' } };
       // Lấy vé như Edge rồi trả lại nguyên trạng. Sửa quyền hay phạm vi quyền làm đổi phiên bản quyền nên vé cũ vô hiệu;
