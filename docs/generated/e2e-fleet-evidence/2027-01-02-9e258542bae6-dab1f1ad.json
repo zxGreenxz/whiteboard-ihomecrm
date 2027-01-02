@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "9e258542bae6884032f934bb508a5248c979225e",
+  "fleetTree": "3a9df20c05e22eba5899d8bc0adf6774c6b45352",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "9e258542bae6884032f934bb508a5248c979225e",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "abf6148438b07a6d60db7df09359161a7729eb8ad7499382f1d45c82259df6cd",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "dab1f1ad-f7b2-4443-bfee-3bfc054e7504",
+  "startedAt": "2027-01-02T09:48:55.192Z",
+  "completedAt": "2027-01-02T09:51:36.677Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/personal-box-realtime.spec.ts",
+      "tests": 1,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}
