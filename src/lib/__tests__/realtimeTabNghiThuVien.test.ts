@@ -158,6 +158,33 @@ describe("tab nghỉ với thư viện realtime thật", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it("Broadcast giữ nguyên topic khi vào lại ngay và sau khi tab nghỉ, bắt kịp ngay lúc join", async () => {
+    Object.assign(DO_TRE, { mo: 200, sanSang: 1_500 });
+    const onResync = vi.fn();
+    const open = () => subscribeResilient({
+      id: "box", topic: "box-u1", broadcastOnly: true, resyncOnFirstReady: true,
+      bind: (c) => c.on("broadcast", { event: "changed" }, vi.fn()), onResync,
+    });
+    const stop = open();
+    await chay(500);
+    expect(onResync).toHaveBeenCalledTimes(1);
+    stop();
+    don.push(open());
+    await chay(500);
+    expect(sockets[0].topics).toEqual(["realtime:box-u1", "realtime:box-u1"]);
+    expect(onResync).toHaveBeenCalledTimes(2);
+
+    await hienThi("hidden");
+    await chay(AN_QUA_LAU_MS + 1_000);
+    await hienThi("visible");
+    await chay(500);
+    expect(sockets.at(-1)!.topics).toEqual(["realtime:box-u1"]);
+    expect(onResync).toHaveBeenCalledTimes(3);
+    await chay(15_000);
+    expect(onResync).toHaveBeenCalledTimes(3);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   function matMang() {
     MANG.mat = true;
     sockets.at(-1)!.rot();

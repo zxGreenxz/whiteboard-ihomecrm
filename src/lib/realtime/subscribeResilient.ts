@@ -82,8 +82,10 @@ export const ON_DINH_SAU_MS = 30_000;
 export interface ResilientChannelOptions {
   /** Khoá trong store sức khoẻ; duy nhất theo kênh (vd 'hub', 'notif'). */
   id: string;
-  /** Topic gốc. Lần dựng lại thứ n dùng `${topic}:r${n}`. */
+  /** Topic gốc. Với postgres_changes, lần dựng lại thứ n dùng `${topic}:r${n}`. */
   topic: string;
+  /** Broadcast phải giữ cùng topic giữa các máy và sẵn sàng ngay khi join. */
+  broadcastOnly?: boolean;
   /** Gắn các binding .on(...) lên kênh vừa tạo rồi trả lại chính kênh đó. */
   bind: (channel: RealtimeChannel) => RealtimeChannel;
   /** Làm tươi dữ liệu sau một khoảng có thể đã lỡ event. Không được ném. */
@@ -96,6 +98,9 @@ export interface ResilientChannelOptions {
 }
 
 type ChannelStatus = "SUBSCRIBED" | "TIMED_OUT" | "CLOSED" | "CHANNEL_ERROR";
+
+// Mở lại màn trong lúc leave: realtime-js vẫn trả kênh cũ cho tới khi gỡ xong.
+const leavingBroadcasts = new Map<string, Promise<void>>();
 
 /** Hình dạng payload `system` (realtime-js RealtimeSystemPayload) — đọc phòng thủ. */
 interface SystemPayload {
@@ -190,6 +195,15 @@ export function subscribeResilient(options: ResilientChannelOptions): () => void
     }
   };
 
+  const remove = (channel: RealtimeChannel) => {
+    const leaving = goKenh(channel, label);
+    if (options.broadcastOnly) {
+      leavingBroadcasts.set(options.topic, leaving);
+      void leaving.then(() => leavingBroadcasts.delete(options.topic));
+    }
+    return leaving;
+  };
+
   const scheduleRebuild = () => {
     if (rebuildTimer !== null || disposed) return;
     const luot = luotSong;
@@ -200,7 +214,7 @@ export function subscribeResilient(options: ResilientChannelOptions): () => void
       if (disposed) return;
       const old = current;
       current = null;
-      if (old) await goKenh(old, label);
+      if (old) await remove(old);
       if (disposed || luot !== luotSong) return;
       generation += 1;
       open();
@@ -253,6 +267,13 @@ export function subscribeResilient(options: ResilientChannelOptions): () => void
   /** Kênh nhận được event trở lại: về 'connected' và bắt kịp nếu đã có gián đoạn. */
   const markHealthy = () => {
     reportChannelState(options.id, "connected");
+    if (options.broadcastOnly) {
+      // Không có thông báo system của postgres_changes để chờ.
+      choTinHieuDb ||= needResync;
+      needResync = false;
+      daSanSang();
+      return;
+    }
     // Đang đợi: lượt bắt kịp chạy ở `system` 'ok' (daSanSang), không chạy ở SUBSCRIBED.
     if (readyTimer !== null || choTinHieuDb) {
       needResync = false;
@@ -317,12 +338,18 @@ export function subscribeResilient(options: ResilientChannelOptions): () => void
   };
 
   function open() {
-    const topic = generation === 0 ? options.topic : `${options.topic}:r${generation}`;
+    const leaving = options.broadcastOnly && leavingBroadcasts.get(options.topic);
+    if (leaving) {
+      const luot = luotSong;
+      void leaving.then(() => { if (!disposed && luot === luotSong) open(); });
+      return;
+    }
+    const topic = generation === 0 || options.broadcastOnly ? options.topic : `${options.topic}:r${generation}`;
     const channel = options.bind(supabase.channel(topic));
     current = channel;
     // Gắn TRƯỚC subscribe(). Mock/webview rút gọn có thể thiếu .on — khi đó chỉ
     // mất đường báo lỗi postgres_changes, không được làm vỡ kênh.
-    if (typeof channel.on === "function") {
+    if (!options.broadcastOnly && typeof channel.on === "function") {
       channel.on("system", {}, (payload: SystemPayload) => handleSystem(channel, payload));
     }
     // Vòng dựng lại (generation > 0) giữ nguyên 'interrupted' với mốc cũ.
@@ -385,7 +412,7 @@ export function subscribeResilient(options: ResilientChannelOptions): () => void
     forgetChannel(options.id);
     const channel = current;
     current = null;
-    if (channel) void goKenh(channel, label);
+    if (channel) void remove(channel);
   };
 }
 
