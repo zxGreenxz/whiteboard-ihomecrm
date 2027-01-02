@@ -242,7 +242,7 @@ export default function BankEventsPage() {
   const sourcesBlock = <StateBlock loading={sources.isPending} error={sources.isError} retry={reload}>
     {sourceList.length === 0 && <div className="mb-4 rounded-xl border border-dashed bg-card p-5 text-sm">
       <h2 className="text-base font-semibold">Kết nối nguồn tin đầu tiên</h2>
-      <p className="mt-1 text-muted-foreground">Bấm {phone ? 'dấu + ở đầu trang' : 'Thêm nguồn'} để kết nối Android hoặc Gmail. Có tin tiền vào rồi, bạn mới tìm được tài khoản để gắn sổ.</p>
+      <p className="mt-1 text-muted-foreground">Bấm {phone ? 'dấu + ở đầu trang' : 'Thêm nguồn'} để kết nối Android hoặc Gmail. Bạn có thể ghép tay nguồn với sổ quỹ trước khi có tin tiền vào.</p>
     </div>}
     {sourceList.length > 0 && actorId && <Suspense fallback={<Skeleton className="mb-4 h-32 rounded-xl" />}>
       <ReceivingAccounts actorId={actorId} today={day} sources={sourceList} />

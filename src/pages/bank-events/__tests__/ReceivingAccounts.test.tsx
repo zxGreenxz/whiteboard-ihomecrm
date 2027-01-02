@@ -5,14 +5,15 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { fixtureActor, fixtureSource } from '@/lib/bank-events/__tests__/fixtures';
 import { bank, BankError } from '@/lib/bank-reconcile/service';
-import { type Account, type Catalog, type Mapping, bindAccount, catalog, inspect } from '@/lib/bank-reconcile/sources';
+import { type Account, type Catalog, type Mapping, bindAccount, bindSource, cancelSource, catalog, inspect } from '@/lib/bank-reconcile/sources';
 import { flagKey } from '@/lib/bank-reconcile/context';
 import { Panel } from '../ReceivingAccounts';
 
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ organization: null }) }));
 vi.mock('@/lib/bank-reconcile/sources', () => ({
-  catalog: vi.fn(), inspect: vi.fn(), bindAccount: vi.fn(), changeBook: vi.fn(), missingChannels: () => [],
+  catalog: vi.fn(), inspect: vi.fn(), bindAccount: vi.fn(), bindSource: vi.fn(), cancelSource: vi.fn(),
+  changeBook: vi.fn(), missingChannels: () => [],
 }));
 const scope = { actor: fixtureActor, org: 'org', permissions: 1 };
 const books = [{ accountId: 'book', label: 'Sổ nhận tiền mẫu', k: 2 }];
@@ -39,6 +40,58 @@ beforeEach(() => {
   vi.mocked(catalog).mockResolvedValue(empty);
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.resetAllMocks(); });
+
+it('ghép tay trước tin đầu, đổi nguồn phải chọn lại sổ và xác nhận lại', async () => {
+  const mail = { ...fixtureSource, id: 'mail', name: 'Hộp thư mẫu' };
+  const waiting = { ...linked, sourceId: mail.id, bankCode: '@manual', tail4: null,
+    observationId: null, senderRule: '@manual', singleAccount: true };
+  vi.mocked(catalog).mockResolvedValueOnce({ ...empty, books }).mockResolvedValue({ ...empty, books, mappings: [waiting] });
+  const save = vi.fn().mockResolvedValue(undefined);
+  vi.mocked(bindSource).mockReturnValue(save);
+  vi.mocked(cancelSource).mockReturnValue(vi.fn().mockResolvedValue(undefined));
+  show(true, [fixtureSource, mail, { ...mail, id: 'off', enabled: false }, { ...mail, id: 'foreign', organizationId: 'other' }]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Ghép tay' }));
+  const source = screen.getByLabelText('Chọn nguồn nhận tin');
+  expect(within(source).getAllByRole('option')).toHaveLength(3);
+  const picker = () => screen.getByRole('combobox', { name: 'Sổ quỹ ghép tay' }) as HTMLSelectElement;
+  fireEvent.change(source, { target: { value: fixtureSource.id } });
+  fireEvent.change(picker(), { target: { value: 'book' } });
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.change(source, { target: { value: mail.id } });
+  expect(picker().value).toBe('');
+  fireEvent.change(picker(), { target: { value: 'book' } });
+  expect(button('Ghép tay').hasAttribute('disabled')).toBe(true);
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(button('Ghép tay'));
+  const dialog = screen.getByRole('dialog');
+  expect(dialog.textContent).toContain('26/12/2026');
+  expect(bindSource).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Ghép tay' }));
+  await screen.findByText('Chờ tin tiền vào');
+  expect(bindSource).toHaveBeenCalledWith(scope.org, mail.id, 'book', '2026-12-26');
+  expect(save).toHaveBeenCalledOnce();
+  expect(inspect).not.toHaveBeenCalled();
+  expect(screen.queryByText(/@manual/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Ghép tay' })).toBeNull();
+  fireEvent.click(button('Ngừng gắn'));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Ngừng gắn' }));
+  await waitFor(() => expect(cancelSource).toHaveBeenCalledWith(scope.org, waiting));
+});
+
+it('đổi bộ lọc nguồn không làm mất cảnh báo của nguồn ghép tay có tin cần kiểm tra', async () => {
+  const other = { ...fixtureSource, id: 'other', name: 'Nguồn khác' };
+  const waiting = { ...linked, bankCode: '@manual', tail4: null, observationId: null, senderRule: '@manual', singleAccount: true };
+  vi.mocked(catalog).mockResolvedValue({ ...empty, books, mappings: [waiting], rows: [row] });
+  show(true, [fixtureSource, other]);
+  await screen.findByText('Cần kiểm tra tài khoản');
+  fireEvent.change(screen.getByRole('combobox', { name: /Sổ quỹ MB/ }), { target: { value: 'book' } });
+  expect(button('Gắn sổ').hasAttribute('disabled')).toBe(true);
+  fireEvent.click(button('Kết nối tài khoản'));
+  fireEvent.change(screen.getByLabelText('Chọn nguồn nhận tin'), { target: { value: other.id } });
+  expect(screen.getByText('Cần kiểm tra tài khoản')).toBeTruthy();
+  expect(screen.queryByText('Chờ tin tiền vào')).toBeNull();
+  expect(screen.getByRole('combobox', { name: 'Sổ quỹ ghép tay' })).toBeTruthy();
+});
 
 it('phân biệt hàng đợi thường với khảo sát, chặn quét lặp và gắn trước khi đọc xong', async () => {
   const run = vi.fn().mockResolvedValue(undefined);

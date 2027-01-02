@@ -12,15 +12,44 @@ import { fixtureActor, fixtureEvent, fixtureSource, fixtureStatus } from '../../
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const cacheDir = path.join(root, '.e2e-fleet/test-results', `bank-events-vite-${process.pid}`);
 let server: ViteDevServer, base: string;
-const entry = `import React from 'react';import {createRoot} from 'react-dom/client';import {MemoryRouter,Route,Routes} from 'react-router-dom';import {QueryClient,QueryClientProvider} from '@tanstack/react-query';import {RequireSuperAdmin} from '@/components/auth/RequireSuperAdmin';import Page from '@/pages/bank-events/BankEventsPage';import '@/index.css';createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><MemoryRouter initialEntries={['/bien-dong-so-du']}><Routes><Route path='/bien-dong-so-du' element={<RequireSuperAdmin><Page/></RequireSuperAdmin>}/><Route path='/' element={<p>Không có quyền truy cập trang tổng</p>}/></Routes></MemoryRouter></QueryClientProvider>);`;
+const orgId = '77777777-7777-4777-8777-777777777777';
+const entry = `import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {MemoryRouter,Route,Routes} from 'react-router-dom';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {RequireSuperAdmin} from '@/components/auth/RequireSuperAdmin';
+import {ReconcileContext} from '@/lib/bank-reconcile/context';
+import Page from '@/pages/bank-events/BankEventsPage';
+import '@/index.css';
+const scope = location.search === '?manual' ? {org:'${orgId}',actor:'${fixtureActor}',permissions:1,afterSave:()=>{}} : null;
+createRoot(document.getElementById('root')).render(
+  <QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>
+    <MemoryRouter initialEntries={['/bien-dong-so-du']}>
+      <Routes>
+        <Route path='/bien-dong-so-du' element={<RequireSuperAdmin><ReconcileContext.Provider value={scope}><Page/></ReconcileContext.Provider></RequireSuperAdmin>}/>
+        <Route path='/' element={<p>Không có quyền truy cập trang tổng</p>}/>
+      </Routes>
+    </MemoryRouter>
+  </QueryClientProvider>);`;
 test.describe.configure({ mode: 'default' });
 test.use({ storageState: { cookies: [], origins: [] } });
 test.beforeAll(async () => {
   const virtual = new Map([
     ['virtual:bank-auth', `export const useAuth=()=>({data:{id:'${fixtureActor}'},isLoading:false,error:null});`],
-    ['virtual:bank-org', 'export const useOrganization=()=>({organization:null});'],
+    ['virtual:bank-org', `export const useOrganization=()=>({organization:location.search === '?manual' ? {id:'${orgId}',name:'Công ty thử nghiệm'} : null});`],
     ['virtual:bank-layout', 'export default function Layout({children}){return children}'],
-    ['virtual:bank-client', `export const supabase={auth:{getSession:async()=>({data:{session:{access_token:'fixture-jwt',user:{id:'${fixtureActor}'}}},error:null})},rpc:async(name)=>({data:!location.search.includes('denied'),error:null}),functions:{invoke:async(name,options)=>{const response=await fetch('/__bank-api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(options.body)});return {data:await response.json(),error:null}}}};`],
+    ['virtual:bank-client', `
+      async function post(url,body,signal) {
+        const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal});
+        return {data:await response.json(),error:null};
+      }
+      export const supabase={
+        auth:{getSession:async()=>({data:{session:{access_token:'fixture-jwt',user:{id:'${fixtureActor}'}}},error:null})},
+        rpc:(name,args)=>name.startsWith('bank_rec_')
+          ? {abortSignal:signal=>post('/__bank-rpc',{name,args},signal)}
+          : Promise.resolve({data:!location.search.includes('denied'),error:null}),
+        functions:{invoke:(name,options)=>post('/__bank-api',options.body)}
+      };`],
   ]);
   server = await createServer({ configFile: false, root, cacheDir, esbuild: { jsx: 'automatic' },
     css: { postcss: { plugins: [tailwindcss({ ...loadTailwindConfig(path.join(root, 'tailwind.config.ts')), content: [path.join(root, 'src/**/*.{ts,tsx}').replaceAll('\\', '/')] }), autoprefixer()] } },
@@ -237,6 +266,72 @@ for (const viewport of viewports) test(`source lifecycle shows credentials once 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(evidence.calls.filter(call => call.action === 'create_source')).toHaveLength(1); expect(evidence.errors).toEqual([]);
 });
+for (const viewport of viewports) test(`manual cashbook binding before the first credit at ${viewport.width}px`, async ({ page }, info) => {
+  await page.setViewportSize(viewport);
+  const { errors } = await setup(page);
+  const book = { accountId: '88888888-8888-4888-8888-888888888888', label: 'Sổ nhận tiền mẫu', k: 0 };
+  const mapping = {
+    sourceId: fixtureSource.id, accountId: book.accountId, label: book.label,
+    mappingId: '99999999-9999-4999-8999-999999999999', receiverId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    bankCode: '@manual', tail4: null, singleAccount: true, observationId: null, senderRule: '@manual',
+    channel: 'app', rev: 1, from: fixtureStatus.serverTime, to: null, seenAt: null, gap: null,
+  };
+  const writes: unknown[] = [];
+  await page.route(base + '/__bank-rpc', async route => {
+    const { name, args } = route.request().postDataJSON();
+    let data: unknown;
+    switch (name) {
+      case 'bank_rec_settings_v1':
+        expect(args.x).toBeNull();
+        data = { enabled: false, canManage: true, confirmEnabled: false, aiEnabled: false, rev: 0 };
+        break;
+      case 'bank_rec_sources_v1':
+        expect(args.f.catalogOrgId).toBe(orgId);
+        data = { books: [book], rows: [], mappings: writes.length ? [mapping] : [], next: null,
+          inspecting: 0, remaining: 0, paused: 0, errors: 0 };
+        break;
+      case 'bank_rec_map_v1':
+        writes.push(args.x);
+        data = { queued: 0, replayed: false, receiverId: mapping.receiverId };
+        break;
+      default: throw Error('Unexpected reconciliation RPC ' + name);
+    }
+    await route.fulfill({ json: { ok: true, data } });
+  });
+  await page.goto(base + '/__bank.html?manual', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('tab', { name: viewport.width < 768 ? 'Nguồn' : 'Nguồn kết nối' }).click();
+  const panel = page.getByRole('region', { name: 'Tài khoản nhận', exact: true });
+  await expect(panel.getByRole('switch', { name: 'Dò tiền vào' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Ghép tay', exact: true }).click();
+  await expect(panel.getByLabel('Chọn nguồn nhận tin')).toHaveValue(fixtureSource.id);
+  const picker = panel.getByRole('combobox', { name: 'Sổ quỹ ghép tay' });
+  const bind = panel.getByRole('button', { name: 'Ghép tay', exact: true });
+  await expect(picker).toHaveValue('');
+  await picker.selectOption(book.accountId);
+  await expect(bind).toBeDisabled();
+  await panel.getByRole('checkbox', { name: /chỉ nhận tin của một tài khoản/ }).check();
+  await expect(bind).toBeEnabled();
+  await panel.screenshot({ path: info.outputPath(`bank-events-manual-${viewport.width}.png`) });
+  await expect(picker).toHaveValue(book.accountId);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await bind.click();
+  const dialog = page.getByRole('dialog', { name: 'Ghép tay' });
+  await expect(dialog).toContainText(fixtureSource.name);
+  await expect(dialog).toContainText(book.label);
+  await dialog.getByRole('button', { name: 'Hủy' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(writes).toHaveLength(0);
+  await bind.click();
+  await dialog.getByRole('button', { name: 'Ghép tay', exact: true }).click();
+  const linked = panel.getByRole('article').filter({ hasText: 'Chờ tin tiền vào' });
+  await expect(linked).toContainText(book.label);
+  await expect(linked).toContainText(fixtureSource.name);
+  expect(writes).toEqual([expect.objectContaining({ action: 'manual', sourceId: fixtureSource.id, orgId, accountId: book.accountId })]);
+  await panel.screenshot({ path: info.outputPath(`bank-events-manual-saved-${viewport.width}.png`) });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(errors).toEqual([]);
+});
+
 for (const viewport of viewports) test(`can connect the first source at ${viewport.width}px`, async ({ page }) => {
   await page.setViewportSize(viewport);
   const evidence = await setup(page, true);

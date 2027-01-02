@@ -9,7 +9,7 @@ import { CompanySwitches } from '@/components/bank-reconcile/CompanySwitches';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useReconcile } from '@/lib/bank-reconcile/context';
 import { errorMessage, messages, vnTime } from '@/lib/bank-reconcile/messages';
-import { bindAccount, catalog, changeBook, inspect, missingChannels, type Account, type Catalog, type Mapping } from '@/lib/bank-reconcile/sources';
+import { bindAccount, bindSource, cancelSource, catalog, changeBook, inspect, missingChannels, type Account, type Catalog, type Mapping } from '@/lib/bank-reconcile/sources';
 import type { Scope } from '@/lib/bank-reconcile/queries';
 import type { BankSource } from '@/lib/bank-events/service';
 import { vnDay } from '@/lib/bank-events/view';
@@ -20,6 +20,7 @@ type Decision = { action: string; question: string; start: () => Job };
 const channels = { app: 'Ứng dụng', sms: 'SMS', email: 'Email' };
 const accountName = (r: Account | Mapping) => r.bankCode + (r.tail4 ? ' •••• ' + r.tail4 : ' · Không có đuôi số');
 const dateText = (day: string) => day.split('-').reverse().join('/');
+const awaitingNotice = (m: Mapping) => m.senderRule === '@manual' && !m.observationId;
 
 function health(m: Mapping, source?: BankSource) {
   if (!source?.enabled || source.revokedAt || m.gap === 'channel_off') return messages.channel_off;
@@ -49,8 +50,8 @@ function Step({ number, title, done, children }: {
   </section>;
 }
 
-function NextSteps({ enabled, confirm, canView, mapped }: {
-  enabled: boolean; confirm: boolean; canView: boolean; mapped: boolean;
+function NextSteps({ enabled, confirm, canView, mapped, waiting }: {
+  enabled: boolean; confirm: boolean; canView: boolean; mapped: boolean; waiting: boolean;
 }) {
   const ready = enabled && canView && mapped;
   const options = [
@@ -60,7 +61,8 @@ function NextSteps({ enabled, confirm, canView, mapped }: {
       text: 'Mở phiếu trong Thu chi, kiểm tra khoản tiền rồi chọn Ghép với khoản này. Không tạo thêm phiếu.' },
   ];
   return <Step number={4} title="Thu hóa đơn hoặc ghép phiếu">
-    {!ready && <p className="text-muted-foreground">{!mapped ? 'Gắn sổ ở bước 2 để đối soát tiền vào.'
+    {!ready && <p className="text-muted-foreground">{!mapped && waiting ? 'Chờ xác định tài khoản nhận tiền ở bước 2 để đối soát.'
+      : !mapped ? 'Gắn sổ ở bước 2 để đối soát tiền vào.'
       : !enabled ? 'Bật Dò tiền vào để mở mục Đối soát trong Thu chi.'
       : 'Bạn cần quyền xem Thu chi và đối soát để mở danh sách.'}</p>}
     {ready && !confirm && <p className="text-amber-800 dark:text-amber-300">
@@ -142,12 +144,15 @@ export function Panel({ sources, today, company, scope, canView = false }: Props
   const selected = available.find(s => s.id === sourceId);
   const unbound = data?.rows.filter(row => !data.mappings.some(m => m.mappingId === row.mappingId)) ?? [];
   const waiting = selected ? unbound.filter(row => row.sourceId === selected.id) : unbound;
-  const mapped = new Set(data?.mappings.map(item => item.receiverId)).size;
+  const provisional = data?.mappings.filter(awaitingNotice) ?? [];
+  const mapped = new Set(data?.mappings.filter(m => !awaitingNotice(m)).map(item => item.receiverId)).size;
+  const canPair = selected && data && !waiting.length && !data.mappings.some(m => m.sourceId === selected.id);
   const ready = !!data && (data.rows.length > 0 || mapped > 0);
   const status = !data ? query.isError ? 'Chưa tải được tài khoản. ' + errorMessage(query.error) : 'Đang kiểm tra nguồn…'
     : scanning ? 'Đang tìm tài khoản · còn ' + data.inspecting.toLocaleString('vi-VN') + ' tin'
     : !available.length ? 'Thêm hoặc bật một nguồn kết nối cho công ty này để tìm tài khoản.'
-    : ready ? 'Đã tìm thấy tài khoản nhận tiền' : 'Chọn Tìm tài khoản để đọc các tin báo tiền vào.';
+    : ready ? 'Đã tìm thấy tài khoản nhận tiền' : provisional.length ? 'Đã ghép tay, đang chờ xác định tài khoản.'
+    : 'Chọn Tìm tài khoản để đọc các tin báo tiền vào.';
   return <section aria-label="Tài khoản nhận" className="mb-5 min-w-0 overflow-hidden rounded-xl border bg-card text-sm shadow-sm">
     <header className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:px-5">
       <div className="flex min-w-0 items-center gap-3">
@@ -157,6 +162,7 @@ export function Panel({ sources, today, company, scope, canView = false }: Props
         <div className="min-w-0">
           <h2 className="text-base font-semibold">Tài khoản nhận và đối soát</h2>
           <p className="break-words text-[13px] text-muted-foreground">{company} · {mapped} tài khoản đã gắn sổ
+            {provisional.length > 0 && <span> · {provisional.length} nguồn ghép tay đang chờ</span>}
             {unbound.length > 0 && <span className="font-semibold text-amber-800 dark:text-amber-300"> · {unbound.length} chờ chọn sổ</span>}</p>
         </div>
       </div>
@@ -203,8 +209,7 @@ export function Panel({ sources, today, company, scope, canView = false }: Props
             </Button>
           </div>
           <p className="text-[13px] leading-5 text-muted-foreground">
-            Chọn nguồn có tin tiền vào, rồi chọn đúng sổ ở bước 2. Nếu chưa thấy tài khoản, bấm Dò nguồn này.
-            Chỉ gắn sổ sau khi bạn xác nhận.
+            Chọn sổ ở bước 2. Nếu chưa có tin tiền vào, bạn có thể ghép tay nguồn chỉ dùng cho một tài khoản.
           </p>
         </div>}
         {data && (data.remaining > data.inspecting || data.paused > 0 || data.errors > 0) && (
@@ -225,26 +230,36 @@ export function Panel({ sources, today, company, scope, canView = false }: Props
           <Button className="min-h-11" variant="outline" onClick={() => { setPending(undefined); setIssue(''); void query.refetch(); }}>Xem lại</Button>
         </div>
       </div>}
-      <Step number={2} title="Gắn tài khoản vào sổ quỹ" done={mapped > 0 && !unbound.length}>
+      <Step number={2} title="Gắn tài khoản vào sổ quỹ" done={mapped > 0 && !unbound.length && !provisional.length && !canPair}>
+        {!connecting && data && available.length > 0 && <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" className="min-h-11" disabled={disabled || scanning}
+            onClick={() => choose(available.length === 1 ? available[0].id : '')}>
+            <ArrowLeftRight aria-hidden />Ghép tay
+          </Button>
+          <span className="text-[13px] text-muted-foreground">Chọn nguồn và sổ quỹ ngay cả khi chưa có tin tiền vào.</span>
+        </div>}
         {scanning && <p className="rounded-lg bg-primary/5 px-3 py-2 leading-5">
           Đợi tìm xong rồi chọn sổ. Gắn sổ chỉ cho biết tiền về đâu, chưa ghi thu hóa đơn.
         </p>}
-        {selected && data && !scanning && <p role="status" className={waiting.length ? 'sr-only' : 'break-words'}>
+        {connecting && !selected && !scanning && <p className="text-muted-foreground">Chọn nguồn nhận tin ở bước 1 để ghép với sổ quỹ.</p>}
+        {selected && data && !scanning && !canPair && <p role="status" className="break-words">
           {selected.name} · {waiting.length ? waiting.length + ' tài khoản chờ chọn sổ'
-            : 'Chưa có tài khoản mới để gắn. Kiểm tra tin tiền vào và các sổ đã gắn.'}
+            : 'Nguồn đã có sổ. Kiểm tra liên kết bên dưới hoặc dò thêm tài khoản.'}
         </p>}
-        {ready && (!!waiting.length || mapped > 0) && <AccountList data={data} unbound={waiting} sources={sources} org={scope.org} disabled={disabled || scanning} decide={setDecision} />}
-        {!selected && !ready && !scanning && <p className="text-muted-foreground">{!data ? 'Chờ tải thông tin tài khoản ở bước 1.'
-          : 'Chưa có tài khoản để gắn. Kiểm tra nguồn đã có tin tiền vào rồi tìm ở bước 1.'}</p>}
+        {canPair && !scanning && <ManualSource key={selected.id} source={selected} books={data.books}
+          today={today} org={scope.org} disabled={disabled} decide={setDecision} />}
+        {data && (!!waiting.length || data.mappings.length > 0) && <AccountList data={data} unbound={waiting} sources={sources} org={scope.org} disabled={disabled || scanning} decide={setDecision} />}
+        {!data && <p className="text-muted-foreground">Chờ tải thông tin tài khoản ở bước 1.</p>}
       </Step>
       <CompanySwitches scope={scope} wrap={(controls, enabled) =>
         <Step number={3} title="Cài đặt đối soát cho công ty" done={enabled}>{controls}</Step>}
-        nextStep={(enabled, confirm) => <NextSteps enabled={enabled} confirm={confirm} mapped={mapped > 0} canView={canView} />} />
+        nextStep={(enabled, confirm) => <NextSteps enabled={enabled} confirm={confirm} mapped={mapped > 0}
+          waiting={provisional.length > 0} canView={canView} />} />
     </div>
     <Dialog open={!!decision} onOpenChange={open => { if (!open) setDecision(undefined); }}>
       <DialogContent hideClose className="max-w-[min(92vw,28rem)] rounded-xl">
         <DialogTitle>{decision?.action}</DialogTitle>
-        <DialogDescription className="text-foreground">{decision?.question}</DialogDescription>
+        <DialogDescription className="break-words text-foreground">{decision?.question}</DialogDescription>
         <div className="flex justify-end gap-2">
           <Button variant="outline" className="min-h-11" onClick={() => setDecision(undefined)}>Hủy</Button>
           <Button className="min-h-11" onClick={() => decision && void execute(decision.start)}>{decision?.action}</Button>
@@ -258,11 +273,17 @@ type ListProps = { data: Catalog; sources: BankSource[]; disabled: boolean; org:
 function AccountList({ data, sources, unbound, ...props }: ListProps & { unbound: Account[] }) {
   const groups = new Map<string, Mapping[]>();
   for (const m of data.mappings) groups.set(m.receiverId, [...(groups.get(m.receiverId) ?? []), m]);
-  const books = [...new Map(data.rows.flatMap(row => row.books).map(b => [b.accountId, b])).values()];
+  const books = data.books ?? [...new Map(data.rows.flatMap(row => row.books).map(b => [b.accountId, b])).values()];
+  const reserved = new Set(data.mappings.filter(awaitingNotice).map(m => m.sourceId));
   const source = (id: string) => sources.find(s => s.id === id);
   return <div className="min-w-0 divide-y overflow-hidden rounded-lg border [overflow-wrap:anywhere]">
-    {unbound.map(row => <NewAccount key={row.accountKey} row={row} source={source(row.sourceId)} {...props} />)}
+    {data.mappings.filter(awaitingNotice).map(m => <WaitingSource key={m.mappingId} mapping={m} source={source(m.sourceId)}
+      needsReview={data.rows.some(row => row.sourceId === m.sourceId && !data.mappings.some(active => active.mappingId === row.mappingId))}
+      {...props} />)}
+    {unbound.map(row => <NewAccount key={row.accountKey} row={row} source={source(row.sourceId)} {...props}
+      disabled={props.disabled || reserved.has(row.sourceId)} />)}
     {[...groups].map(([id, maps]) => {
+      if (awaitingNotice(maps[0])) return null;
       const row = data.rows.find(r => r.receiverId === id || maps.some(m => r.channels.some(c => c.observationId === m.observationId)));
       return <BoundAccount key={id} maps={maps} row={row} books={row?.books ?? books} sources={sources} {...props} />;
     })}
@@ -280,6 +301,64 @@ function BookPicker({ books, count, value, pick, label }: {
       {b.label}{count ? ' · khớp ' + b.k + ' trên ' + count + ' tin' : ''}
     </option>)}
   </select>;
+}
+
+function ManualSource({ source, books, today, org, disabled, decide }: Controls & {
+  source: BankSource; books: Catalog['books']; today: string;
+}) {
+  const [book, pick] = useState('');
+  const [single, verify] = useState(false);
+  const selected = books?.find(b => b.accountId === book);
+  if (!books?.length) return <p className="text-amber-800 dark:text-amber-300">
+    {books ? 'Chưa có sổ quỹ phù hợp. Kiểm tra sổ đang hoạt động và nhà được nhận tiền.'
+      : 'Chưa tải được danh sách sổ để ghép tay. Hãy cập nhật trạng thái hoặc dò nguồn này.'}
+  </p>;
+  return <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
+    <div className="grid min-w-0 grid-cols-1 items-center gap-3 lg:grid-cols-2">
+      <div className="min-w-0">
+        <p className="text-xs text-muted-foreground">Nguồn ghép tay</p>
+        <p className="break-words font-semibold">{source.name}</p>
+      </div>
+      <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
+        <BookPicker books={books} label="ghép tay" value={book} pick={pick} />
+        <Button className="min-h-11 shrink-0" disabled={disabled || !selected || !single}
+          onClick={() => selected && decide({ action: 'Ghép tay',
+            question: 'Ghép nguồn ' + source.name + ' với sổ ' + selected.label + ' từ ngày ' + dateText(today)
+              + '? Khi nhận diện được một tài khoản duy nhất từ tin tiền vào, CRM sẽ dùng tài khoản đó để đối soát. Thao tác này không tạo phiếu thu.',
+            start: () => bindSource(org, source.id, selected.accountId, today) })}>
+          <ArrowLeftRight aria-hidden />Ghép tay
+        </Button>
+      </div>
+    </div>
+    <label className="flex min-h-11 cursor-pointer items-center gap-2">
+      <input type="checkbox" className="h-4 w-4 shrink-0 accent-primary" checked={single}
+        disabled={disabled} onChange={e => verify(e.target.checked)} />
+      Tôi đã kiểm tra nguồn này chỉ nhận tin của một tài khoản.
+    </label>
+  </div>;
+}
+
+function WaitingSource({ mapping, source, needsReview, org, disabled, decide }: Controls & {
+  mapping: Mapping; source?: BankSource; needsReview: boolean;
+}) {
+  return <article className="flex min-w-0 flex-wrap items-center justify-between gap-2 p-3">
+    <div className="min-w-0">
+      <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
+        {needsReview ? 'Cần kiểm tra tài khoản' : 'Chờ tin tiền vào'}
+      </p>
+      <h3 className="flex flex-wrap items-center gap-2 font-semibold">
+        {source?.name}<ArrowLeftRight aria-hidden className="h-4 w-4" />{mapping.label}
+      </h3>
+      <p className="text-[13px] text-muted-foreground">
+        {needsReview ? 'Chưa xác định được một tài khoản duy nhất. Kiểm tra tin của nguồn này trước khi ngừng gắn và chọn sổ theo từng tài khoản.'
+          : 'Đã ghép tay từ ' + dateText(vnDay(mapping.from)) + '. Bật Dò tiền vào để tự nhận diện tài khoản. Khi có tin mới, bấm Cập nhật trạng thái.'}
+      </p>
+    </div>
+    <Button variant="outline" className="min-h-11" disabled={disabled} onClick={() => decide({
+      action: 'Ngừng gắn', question: 'Bỏ ghép tay nguồn ' + source?.name + ' với sổ ' + mapping.label + '?',
+      start: () => cancelSource(org, mapping),
+    })}>Ngừng gắn</Button>
+  </article>;
 }
 
 function NewAccount({ row, source, org, disabled, decide }: Controls & { row: Account; source?: BankSource }) {
