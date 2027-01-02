@@ -226,6 +226,13 @@ for (const viewport of viewports) test(`source lifecycle shows credentials once 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole('tab', { name: 'Vận hành' }).click();
   await expect(page.getByText('https://fixture.example.test/webhooks/sms')).toBeVisible(); await expect(page.getByText('Đã cấu hình tiếp nhận')).toBeVisible();
+  const downloads = page.getByRole('link', { name: /Tải app Android/ });
+  await expect(downloads).toHaveCount(viewport.width < 768 ? 1 : 2);
+  for (const link of await downloads.all()) {
+    await expect(link).toBeVisible();
+    await expect(link).toContainText('v2.1.0');
+    await expect(link).toHaveAttribute('href', 'https://github.com/zxGreenxz/whiteboard-ihomecrm/releases/download/v2.1.0/ihome-gateway.apk');
+  }
   await page.screenshot({ path: info.outputPath(`bank-events-operations-${viewport.width}.png`), fullPage: true, animations: 'disabled' });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(evidence.calls.filter(call => call.action === 'create_source')).toHaveLength(1); expect(evidence.errors).toEqual([]);

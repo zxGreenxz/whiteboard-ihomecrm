@@ -117,7 +117,7 @@ function Composer({ userId, area, onSent }: { userId: string; area: RefObject<HT
   const [progress, setProgress] = useState(0);
   const draftId = useRef(crypto.randomUUID());
   const picker = useRef<HTMLInputElement>(null);
-  const send = useSendBoxItem();
+  const send = useSendBoxItem(userId);
 
   const addFiles = useCallback((picked: File[]) => {
     const fit = picked.filter((file) => file.size > 0 && file.size <= PERSONAL_BOX_MAX_BYTES);
@@ -224,8 +224,8 @@ function PersonalBox({ userId }: { userId: string }) {
   const [sharingId, setSharingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<BoxItem | null>(null);
   const box = useBoxItems(userId, limit);
-  const share = useShareBoxItem();
-  const remove = useDeleteBoxItem();
+  const share = useShareBoxItem(userId);
+  const remove = useDeleteBoxItem(userId);
   const area = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const items = box.data?.items ?? [];

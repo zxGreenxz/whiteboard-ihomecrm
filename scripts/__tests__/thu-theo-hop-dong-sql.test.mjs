@@ -61,12 +61,12 @@ const FLAG='thu_tien.no_o_to_cu.v1';
 const bat = mode => gieo(`UPDATE app_private.server_feature_flags SET mode=$2,commit_sha='thu',
   migration_sha256=repeat('a',64),maintenance_window_id='thu',approval_reference='thu' WHERE feature_key=$1`, [FLAG,mode?'ON':'OFF']);
 let next=0;
-async function cap({ cu=1973000, moi=3967000, coc=0 }={}) {
+async function cap({ cu=1973000, moi=3967000, coc=0, thangCu='2026-11', thangMoi='2026-12' }={}) {
   const n = ++next;
   const [ct,a,b] = [6000+n,7000+n,8000+n].map(id);
   await gieo("INSERT INTO public.contracts(id,organization_id,user_id,room_id,public_code,signed_date,start_date,end_date,rent_price) VALUES($1,$2,$3,$4,$5,$6,$6,$7,$8)",
     [ct, CTY, LAP, PHONG, 'thu'+n, homNay(-70), homNay(300), TIEN]);
-  for (const [hd,thang,tong,c] of [[a,'2026-11',cu,coc],[b,'2026-12',moi,0]]) {
+  for (const [hd,thang,tong,c] of [[a,thangCu,cu,coc],[b,thangMoi,moi,0]]) {
     await gieo(`INSERT INTO public.invoices(id,organization_id,user_id,contract_id,building_id,room_id,billing_month,issue_date,due_date,invoice_number,status,subtotal,total_amount,paid_amount,kind)
      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$8,$9,'APPROVED',$10,$10,0,'MONTHLY')`, [hd,CTY,LAP,ct,TOA,PHONG,thang,homNay(-3),'HD-'+n+'-'+thang,tong]);
     await gieo("INSERT INTO public.invoice_items(invoice_id,organization_id,type,description,unit_price,quantity,coefficient,amount,sort_order,accounting_class) VALUES($1,$2,'RENT','tiền phòng thử',$3,1,1,$3,1,'REVENUE')", [hd, CTY, tong-c]);
@@ -942,7 +942,10 @@ describe('gỡ nợ đã chép', () => {
 
   it.each(['partial','chain','offset','invaded','paid-source','draft','negative','chain-invaded'])('kịch bản TEST lùi toàn bộ %s', async scenario=>{
     await bat(false);
-    const {b}=await cap();
+    // Kịch bản SQL tự tạo các kỳ lùi 4, 3 và 2 tháng theo ngày của công ty.
+    const {cu, moi}=await n.mot(`SELECT to_char(d - interval '1 month','YYYY-MM') cu, to_char(d,'YYYY-MM') moi
+      FROM (SELECT public.org_today_v1($1) d) t`, [CTY]);
+    const {b}=await cap({thangCu:cu, thangMoi:moi});
     const cli=await n.pool.connect();
     try {
       await cli.query('BEGIN');

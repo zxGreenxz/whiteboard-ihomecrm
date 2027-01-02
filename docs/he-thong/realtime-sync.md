@@ -1,4 +1,4 @@
-# Đồng bộ Realtime (5 họ kênh, bắt kịp, chỉ báo kết nối)
+# Đồng bộ Realtime (6 họ kênh, bắt kịp, chỉ báo kết nối)
 
 > **Phạm vi**: cơ chế đồng bộ dữ liệu thời gian thực giữa các client (nhiều thiết bị, nhiều nhân
 > viên cùng lúc): *bảng nào phát event → invalidate query key nào → màn nào tự làm mới*, chuyện gì xảy
@@ -16,7 +16,7 @@
 
 ---
 
-## 1. Năm họ kênh
+## 1. Sáu họ kênh
 
 | Kênh (topic) | Bảng · filter · event | Gom | Bắt kịp (onResync) | Mount |
 |---|---|---|---|---|
@@ -25,6 +25,7 @@
 | **Zalo danh sách** `zalo-convs-<org>` (id `zalo-convs`) | `zalo_conversations`, `zalo_accounts`, `zalo_labels` · `organization_id=eq.<org>` · `*` | 800 ms, trần 2,5 s, tab ẩn giữ cờ; key **exact** theo org | invalidate exact danh sách/tài khoản/nhãn của org | `/chat-zalo` ([useZaloChat.ts](../../src/hooks/useZaloChat.ts) `useZaloRealtime`) |
 | **Zalo luồng tin** `zalo-msg-<conv>` (id `zalo-msg`) | `zalo_messages` · `conversation_id=eq.<conv>` · `*` | như trên; chỉ làm mới luồng tin đang mở | invalidate exact `["zalo","messages",conv]` | `/chat-zalo`; hội thoại mặc định được CHỐT một lần (useActiveConversation) |
 | **Network Center** `network-center-<actor>` (id `network-center`) | `network_device_current`, `network_interface_current`, `network_incidents`, `network_command_events` · không filter · `*` | Gom theo tòa và bảng tới phút 00 và 30, tab ẩn giữ một lượt bù | Đọc lại danh sách, tòa đang mở và các mục thay đổi. Khi nối lại, bù một lượt cho dữ liệu đang xem. Camera có lịch riêng cùng nhịp | trang Network Center ([realtimeSync.ts](../../src/lib/network-center/realtimeSync.ts)) |
+| **Lưu trữ của tôi** `personal-box-<uid>` | Broadcast `changed` khi gửi, xoá hoặc đổi chia sẻ thành công | 150 ms, tối đa 800 ms | Đọc lại danh sách của tài khoản đang xem qua RPC, giữ kiểm tra 20 giây dự phòng | `/luu-tru` ([usePersonalBox.ts](../../src/hooks/usePersonalBox.ts)) |
 
 Mỗi tab đăng nhập có 2 kênh (hub 19 binding, chuông) khi được xem hoặc mới ẩn dưới 10 phút (§4.1); `/chat-zalo` thêm 2 kênh (4 binding),
 Network Center thêm 1 kênh (4 binding). Chi phí Realtime tính theo binding, không theo kênh — gộp kênh
@@ -33,6 +34,8 @@ không đáng làm; cái đáng gộp là **vòng đời kênh**, và nó đã g
 
 Mọi kênh chỉ dùng event làm **tín hiệu** (bỏ payload) rồi invalidate cache React Query — dữ liệu luôn
 refetch qua query/RPC đã kiểm quyền. Event không phải ranh giới phân quyền (§6).
+
+Kênh Broadcast của Lưu trữ là kênh công khai theo mã tài khoản. Chỉ gửi tín hiệu trống, ai biết tên kênh có thể thấy thời điểm phát hoặc yêu cầu tải lại. Máy nhận bỏ qua payload. Kênh giữ nguyên tên sau khi nối lại để các thiết bị còn gặp nhau và sẵn sàng ngay khi join thành công.
 
 ---
 
