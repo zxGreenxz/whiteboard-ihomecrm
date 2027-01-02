@@ -7,11 +7,12 @@ const time = z.iso.datetime({ offset: true });
 const count = z.int().nonnegative();
 const channel = z.object({ channel: z.enum(['sms', 'app', 'email']), senderRule: z.string(), observationId: id });
 const account = z.object({ sourceId: id, bankCode: z.string(), tail4: z.string().regex(/^\d{3,4}$/).nullable() });
+const books = z.array(z.object({ accountId: id, label: z.string(), k: count }));
 const observation = account.extend({
   accountKey: id, observationId: id, channels: z.array(channel).min(1), active: z.boolean(), firstDay: date,
   n: count, status: z.enum(['unmapped','mapped','closed','revoked','no_tail','ambiguous_account','review_held']),
   mappingId: id.nullable(), receiverId: id.nullable(),
-  books: z.array(z.object({ accountId: id, label: z.string(), k: count })),
+  books,
 });
 const mapping = account.extend({
   ...channel.shape, observationId: id.nullable(), mappingId: id, rev: count, receiverId: id,
@@ -19,6 +20,7 @@ const mapping = account.extend({
   seenAt: time.nullable(), gap: z.string().nullable(),
 });
 const page = z.object({
+  books: books.optional(),
   rows: z.array(observation), next: z.object({ token: z.string(), id }).nullable(),
   remaining: count, inspecting: count, errors: count, paused: count, mappings: z.array(mapping),
 });
@@ -31,10 +33,11 @@ type Span = { from: string; to: string };
 type Target = { sourceId: string; orgId: string; accountId: string; rev: number };
 type Command =
   | (Span & { action: 'inspect'; sourceId: string })
+  | (Target & { action: 'manual'; singleAccount: true; from: string; reason: 'verified' })
   | (Target & z.infer<typeof channel> & { action: 'bind'; singleAccount: boolean; from: string;
       receiverId?: string; reason: 'verified' | 'correction' })
   | (Target & { mappingId: string } & ({ action: 'close'; to: string; reason: 'ended' }
-      | { action: 'revoke'; reason: 'wrong_book' }));
+      | { action: 'revoke'; reason: 'wrong_book' | 'wrong_source' }));
 
 export function periods(to: string, from = '2026-10-09'): Span[] {
   const days = (d: number) => new Date(d).toISOString().slice(0, 10);
@@ -63,12 +66,14 @@ function mergeAccount(first: Account, row: Account) {
 export async function catalog(org: string, to: string, signal: AbortSignal): Promise<Catalog> {
   const groups = new Map<string, Account>();
   const bound = new Map<string, Mapping>();
+  let choices: Account['books'] | undefined;
   const totals = { remaining: 0, inspecting: 0, paused: 0, errors: 0 };
   for (const span of periods(to)) {
     let c: Page['next'] = null;
     do {
       const data: Page = await readBank('sources', { f: { ...span, catalogOrgId: org }, c, n: 100 }, page, signal);
       if (!c) {
+        choices = data.books;
         totals.remaining += data.remaining;
         totals.inspecting += data.inspecting;
         totals.paused += data.paused;
@@ -95,7 +100,7 @@ export async function catalog(org: string, to: string, signal: AbortSignal): Pro
       c = data.next;
     } while (c);
   }
-  return { ...totals, rows: [...groups.values()], mappings: [...bound.values()] };
+  return { ...totals, books: choices, rows: [...groups.values()], mappings: [...bound.values()] };
 }
 
 // Nếu mất phản hồi, chạy lại cùng danh sách và cùng mã cho từng thao tác.
@@ -107,7 +112,7 @@ export function plan(actions: Command[]) {
     for (const { q, x } of steps) {
       const command = x.action === 'bind' && receiverId ? { ...x, receiverId } : x;
       const result = await readBank('map', { q, x: command }, response, signal);
-      if (x.action === 'bind') {
+      if (x.action === 'bind' || x.action === 'manual') {
         if (!result.receiverId) throw new BankError('invalid');
         receiverId = result.receiverId;
       }
@@ -116,6 +121,15 @@ export function plan(actions: Command[]) {
 }
 export function inspect(sourceIds: string[], to: string) {
   return plan(sourceIds.flatMap(sourceId => periods(to).map(span => ({ action: 'inspect' as const, sourceId, ...span }))));
+}
+
+export function bindSource(orgId: string, sourceId: string, accountId: string, from: string) {
+  return plan([{ action: 'manual', sourceId, orgId, accountId, from, singleAccount: true, reason: 'verified', rev: 0 }]);
+}
+
+// Gỡ lựa chọn chờ để có thể chọn lại trong ngày. Nếu tin đầu đã chốt, rev mới sẽ chặn yêu cầu cũ.
+export function cancelSource(orgId: string, { sourceId, accountId, mappingId, rev }: Mapping) {
+  return plan([{ action: 'revoke', reason: 'wrong_source', orgId, sourceId, accountId, mappingId, rev }]);
 }
 
 export function missingChannels(row: Account, mappings: Mapping[]) {

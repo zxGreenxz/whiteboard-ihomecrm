@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { bindAccount, catalog, changeBook, inspect, periods, type Mapping } from '../sources';
+import { bindAccount, bindSource, cancelSource, catalog, changeBook, inspect, periods, type Mapping } from '../sources';
 import { bank } from '../service';
 import { limited } from '../queries';
 
@@ -40,6 +40,26 @@ it('không cộng đôi tiến độ trang sau, không gộp theo đuôi, cộng
   expect(data.rows[0].books[0]).toMatchObject({ accountId: other, k: 5 });
   expect(data.rows[0].channels).toHaveLength(2);
   expect(transport.mock.calls[1][1].c).toEqual(next);
+});
+
+it('ghép tay không giả tin, thử lại cùng mã và chỉ gỡ đúng phiên bản chờ', async () => {
+  const from = '2026-12-25';
+  const choices = [{ accountId: book, label: 'Sổ mẫu', k: 0 }];
+  transport.mockResolvedValueOnce(response({ ...page, rows: [], books: choices }));
+  expect((await catalog(org, from, signal)).books).toEqual(choices);
+  const job = bindSource(org, sourceId, book, from);
+  transport.mockClear().mockRejectedValueOnce(new TypeError());
+  await expect(job(signal)).rejects.toThrow();
+  await job(signal);
+  expect(transport.mock.calls[1]).toEqual(transport.mock.calls[0]);
+  expect(transport.mock.calls[0][1].x).toEqual({ action: 'manual', orgId: org, accountId: book,
+    sourceId, from, reason: 'verified', rev: 0, singleAccount: true });
+  const mappingId = id();
+  await cancelSource(org, { sourceId, mappingId, receiverId, accountId: book, label: 'Mẫu', bankCode: '@manual',
+    tail4: null, channel: 'app', senderRule: '@manual', observationId: null, singleAccount: true, rev: 1,
+    from: from + 'T00:00:00+07:00', to: null, seenAt: null, gap: null })(signal);
+  expect(transport.mock.calls[2][1].x).toEqual({ action: 'revoke', reason: 'wrong_source', orgId: org,
+    accountId: book, sourceId, mappingId, rev: 1 });
 });
 
 it('gắn đủ kênh, thử lại sau mất mạng với cùng mã, chỉ xác nhận nguồn duy nhất nếu thiếu đuôi', async () => {

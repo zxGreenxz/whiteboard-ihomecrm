@@ -11951,6 +11951,61 @@ export type Database = {
           },
         ]
       }
+      material_aliases: {
+        Row: {
+          alias_norm: string
+          alias_text: string
+          created_at: string
+          created_by: string | null
+          hits: number
+          id: string
+          last_used_at: string
+          material_id: string
+          organization_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          alias_norm: string
+          alias_text: string
+          created_at?: string
+          created_by?: string | null
+          hits?: number
+          id?: string
+          last_used_at?: string
+          material_id: string
+          organization_id: string
+          updated_at?: string
+        }
+        Update: {
+          alias_norm?: string
+          alias_text?: string
+          created_at?: string
+          created_by?: string | null
+          hits?: number
+          id?: string
+          last_used_at?: string
+          material_id?: string
+          organization_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "material_aliases_material_id_fkey"
+            columns: ["material_id"]
+            isOneToOne: false
+            referencedRelation: "materials"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "material_aliases_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       material_categories: {
         Row: {
           created_at: string
@@ -11990,34 +12045,192 @@ export type Database = {
           },
         ]
       }
+      material_flow_reviews: {
+        Row: {
+          ai: Json | null
+          ai_at: string | null
+          ai_key: string | null
+          ai_model: string | null
+          created_at: string
+          decided_at: string | null
+          decided_by: string | null
+          draft: Json | null
+          expected_on: string | null
+          id: string
+          income_expense_id: string | null
+          job_id: string | null
+          note: string | null
+          organization_id: string
+          state: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          ai?: Json | null
+          ai_at?: string | null
+          ai_key?: string | null
+          ai_model?: string | null
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          draft?: Json | null
+          expected_on?: string | null
+          id?: string
+          income_expense_id?: string | null
+          job_id?: string | null
+          note?: string | null
+          organization_id: string
+          state?: string | null
+          updated_at?: string
+        }
+        Update: {
+          ai?: Json | null
+          ai_at?: string | null
+          ai_key?: string | null
+          ai_model?: string | null
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          draft?: Json | null
+          expected_on?: string | null
+          id?: string
+          income_expense_id?: string | null
+          job_id?: string | null
+          note?: string | null
+          organization_id?: string
+          state?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "material_flow_reviews_income_expense_id_fkey"
+            columns: ["income_expense_id"]
+            isOneToOne: false
+            referencedRelation: "income_expenses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "material_flow_reviews_income_expense_id_fkey"
+            columns: ["income_expense_id"]
+            isOneToOne: false
+            referencedRelation: "invoice_pnl_cash_entries"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "material_flow_reviews_income_expense_id_fkey"
+            columns: ["income_expense_id"]
+            isOneToOne: false
+            referencedRelation: "legacy_payment_receipt_semantics"
+            referencedColumns: ["voucher_id"]
+          },
+          {
+            foreignKeyName: "material_flow_reviews_income_expense_id_fkey"
+            columns: ["income_expense_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "material_flow_reviews_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "material_flow_reviews_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      material_flow_settings: {
+        Row: {
+          job_type_ids: string[]
+          organization_id: string
+          start_date: string
+          updated_at: string
+          updated_by: string | null
+          voucher_type_ids: string[]
+        }
+        ComputedFields: never
+        Insert: {
+          job_type_ids?: string[]
+          organization_id: string
+          start_date?: string
+          updated_at?: string
+          updated_by?: string | null
+          voucher_type_ids?: string[]
+        }
+        Update: {
+          job_type_ids?: string[]
+          organization_id?: string
+          start_date?: string
+          updated_at?: string
+          updated_by?: string | null
+          voucher_type_ids?: string[]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "material_flow_settings_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: true
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       material_purchase_items: {
         Row: {
           id: string
+          line_no: number | null
           line_total: number | null
           material_id: string
           organization_id: string
+          paid_amount: number | null
           purchase_id: string
           quantity: number
+          source_text: string | null
           unit_price: number
+          used_added: number
+          used_quantity: number
+          used_unit_cost: number
+          used_usage_id: string | null
         }
         ComputedFields: never
         Insert: {
           id?: string
+          line_no?: number | null
           line_total?: never
           material_id: string
           organization_id: string
+          paid_amount?: number | null
           purchase_id: string
           quantity: number
+          source_text?: string | null
           unit_price: number
+          used_added?: number
+          used_quantity?: number
+          used_unit_cost?: number
+          used_usage_id?: string | null
         }
         Update: {
           id?: string
+          line_no?: number | null
           line_total?: never
           material_id?: string
           organization_id?: string
+          paid_amount?: number | null
           purchase_id?: string
           quantity?: number
+          source_text?: string | null
           unit_price?: number
+          used_added?: number
+          used_quantity?: number
+          used_unit_cost?: number
+          used_usage_id?: string | null
         }
         Relationships: [
           {
@@ -12041,6 +12254,13 @@ export type Database = {
             referencedRelation: "material_purchases"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "material_purchase_items_used_usage_id_fkey"
+            columns: ["used_usage_id"]
+            isOneToOne: false
+            referencedRelation: "material_usages"
+            referencedColumns: ["id"]
+          },
         ]
       }
       material_purchases: {
@@ -12048,40 +12268,83 @@ export type Database = {
           code: string
           created_at: string
           id: string
+          income_expense_id: string | null
           notes: string | null
           organization_id: string
+          outside_amount: number
           purchase_date: string
+          request_id: string | null
           supplier_id: string | null
           total: number
           updated_at: string
           user_id: string
+          vendor_name: string | null
+          voucher_total: number | null
         }
         ComputedFields: never
         Insert: {
           code: string
           created_at?: string
           id?: string
+          income_expense_id?: string | null
           notes?: string | null
           organization_id: string
+          outside_amount?: number
           purchase_date?: string
+          request_id?: string | null
           supplier_id?: string | null
           total?: number
           updated_at?: string
           user_id: string
+          vendor_name?: string | null
+          voucher_total?: number | null
         }
         Update: {
           code?: string
           created_at?: string
           id?: string
+          income_expense_id?: string | null
           notes?: string | null
           organization_id?: string
+          outside_amount?: number
           purchase_date?: string
+          request_id?: string | null
           supplier_id?: string | null
           total?: number
           updated_at?: string
           user_id?: string
+          vendor_name?: string | null
+          voucher_total?: number | null
         }
         Relationships: [
+          {
+            foreignKeyName: "material_purchases_income_expense_id_fkey"
+            columns: ["income_expense_id"]
+            isOneToOne: false
+            referencedRelation: "income_expenses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "material_purchases_income_expense_id_fkey"
+            columns: ["income_expense_id"]
+            isOneToOne: false
+            referencedRelation: "invoice_pnl_cash_entries"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "material_purchases_income_expense_id_fkey"
+            columns: ["income_expense_id"]
+            isOneToOne: false
+            referencedRelation: "legacy_payment_receipt_semantics"
+            referencedColumns: ["voucher_id"]
+          },
+          {
+            foreignKeyName: "material_purchases_income_expense_id_fkey"
+            columns: ["income_expense_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "material_purchases_organization_id_fkey"
             columns: ["organization_id"]
@@ -12150,40 +12413,60 @@ export type Database = {
       }
       material_usages: {
         Row: {
+          building_id: string | null
           code: string
           created_at: string
           id: string
           job_id: string | null
           notes: string | null
           organization_id: string
+          room_id: string | null
           updated_at: string
           usage_date: string
           user_id: string
         }
         ComputedFields: never
         Insert: {
+          building_id?: string | null
           code: string
           created_at?: string
           id?: string
           job_id?: string | null
           notes?: string | null
           organization_id: string
+          room_id?: string | null
           updated_at?: string
           usage_date?: string
           user_id: string
         }
         Update: {
+          building_id?: string | null
           code?: string
           created_at?: string
           id?: string
           job_id?: string | null
           notes?: string | null
           organization_id?: string
+          room_id?: string | null
           updated_at?: string
           usage_date?: string
           user_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "material_usages_building_id_fkey"
+            columns: ["building_id"]
+            isOneToOne: false
+            referencedRelation: "building_coverage"
+            referencedColumns: ["building_id"]
+          },
+          {
+            foreignKeyName: "material_usages_building_id_fkey"
+            columns: ["building_id"]
+            isOneToOne: false
+            referencedRelation: "buildings"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "material_usages_job_id_fkey"
             columns: ["job_id"]
@@ -12196,6 +12479,13 @@ export type Database = {
             columns: ["organization_id"]
             isOneToOne: false
             referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "material_usages_room_id_fkey"
+            columns: ["room_id"]
+            isOneToOne: false
+            referencedRelation: "rooms"
             referencedColumns: ["id"]
           },
         ]
@@ -29802,6 +30092,143 @@ export type Database = {
       mark_overdue_invoices_v1: {
         Args: Record<PropertyKey, never>
         Returns: number
+      }
+      material_ai_save_v1: {
+        Args: {
+          p_ai: Json
+          p_ai_key: string
+          p_model: string
+          p_voucher_id: string
+        }
+        Returns: Json
+      }
+      material_flow_answered_v1: {
+        Args: { p_job_ids: string[]; p_voucher_id: string }
+        Returns: undefined
+      }
+      material_flow_clear_receipt_v1: {
+        Args: { p_purchase_id: string }
+        Returns: Json
+      }
+      material_flow_create_materials_v1: {
+        Args: { p_lines: Json; p_organization_id: string }
+        Returns: Json
+      }
+      material_flow_date_v1: {
+        Args: { p_message: string; p_value: Json }
+        Returns: string
+      }
+      material_flow_decide_v1: { Args: { p: Json }; Returns: Json }
+      material_flow_expected_used_v1: { Args: { p: Json }; Returns: Json }
+      material_flow_inbox_v1: {
+        Args: {
+          p_job_ids?: string[]
+          p_limit?: number
+          p_organization_id: string
+          p_voucher_ids?: string[]
+        }
+        Returns: Json
+      }
+      material_flow_jobs_v1: {
+        Args: {
+          p_ids: string[]
+          p_job_type_ids: string[]
+          p_organization_id: string
+          p_voucher_type_ids: string[]
+        }
+        Returns: Json
+      }
+      material_flow_lines_v1: {
+        Args: { p_lines: Json; p_organization_id: string }
+        Returns: {
+          category_id: string
+          job_id: string
+          line_no: number
+          line_total: number
+          material_id: string
+          new_name: string
+          new_unit: string
+          quantity: number
+          source_text: string
+          target: string
+          use_quantity: number
+        }[]
+      }
+      material_flow_lock_v1: {
+        Args: { p_ids: string[]; p_scope: string }
+        Returns: undefined
+      }
+      material_flow_number_v1: { Args: { p_value: Json }; Returns: number }
+      material_flow_pick_v1: {
+        Args: {
+          p_job_types: string[]
+          p_limit: number
+          p_organization_id: string
+          p_start: string
+          p_voucher_types: string[]
+        }
+        Returns: {
+          counts: Json
+          job_ids: string[]
+          voucher_ids: string[]
+        }[]
+      }
+      material_flow_receive_result_v1: {
+        Args: {
+          p_created: Json
+          p_purchase_id: string
+          p_replaced: boolean
+          p_replayed: boolean
+        }
+        Returns: Json
+      }
+      material_flow_require_v1: {
+        Args: { p_actions: string[]; p_message: string }
+        Returns: undefined
+      }
+      material_flow_settings_save_v1: {
+        Args: {
+          p_job_type_ids: string[]
+          p_organization_id: string
+          p_start_date: string
+          p_voucher_type_ids: string[]
+        }
+        Returns: Json
+      }
+      material_flow_settings_v1: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
+      material_flow_store_lines_v1: {
+        Args: { p_clear?: Json; p_lines: Json; p_purchase_id: string }
+        Returns: undefined
+      }
+      material_flow_uuid_v1: {
+        Args: { p_label: string; p_value: Json }
+        Returns: string
+      }
+      material_flow_uuids_v1: {
+        Args: { p_label: string; p_value: Json }
+        Returns: string[]
+      }
+      material_flow_vouchers_v1: {
+        Args: {
+          p_ids: string[]
+          p_job_type_ids: string[]
+          p_organization_id: string
+          p_voucher_type_ids: string[]
+        }
+        Returns: Json
+      }
+      material_job_answer_v1: { Args: { p: Json }; Returns: Json }
+      material_match_data_v1: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
+      material_receive_voucher_v1: { Args: { p: Json }; Returns: Json }
+      material_unreceive_voucher_v1: {
+        Args: { p_purchase_id: string; p_voucher_id: string }
+        Returns: Json
       }
       materials_adjustments_v1: {
         Args: {

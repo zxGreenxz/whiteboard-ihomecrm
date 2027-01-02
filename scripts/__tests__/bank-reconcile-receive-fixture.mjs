@@ -9,11 +9,11 @@ import { buildTransaction } from '../apply-reviewed-migration.mjs';
 import { CHU, CTY, GIU_A, SO_B } from './mot-duong-thu-chi-nen.mjs';
 import { dates, setup } from './bank-reconcile-fixture.mjs';
 
-export const sql2 = readFileSync(
-  'supabase/migrations/' + readdirSync('supabase/migrations')
-    .find((f) => f.endsWith('_doi_soat_chuyen_khoan_nhan_tin.sql')),
+const migrations = readdirSync('supabase/migrations');
+export const sql2 = ['nhan_tin', 'ghep_tay_nguon'].map(name => readFileSync(
+  'supabase/migrations/' + migrations.find(f => f.endsWith('_doi_soat_chuyen_khoan_' + name + '.sql')),
   'utf8',
-);
+)).join('\n');
 export const admin = GIU_A;
 export const ref = 'abcdefghijklmnopqrst';
 export const workerRequest = (tickets) =>
